@@ -33,6 +33,9 @@ settings-rows-pane-shortcuts = 查看各命令的快捷键。目前还不能更�
 # What the Experimental pane is for, under its title.
 settings-rows-pane-experimental = 仍在开发中的功能。
 
+# What a Project's Automations pane is for, under its title.
+settings-rows-pane-repo-automations = 此仓库中自动开始的工作。
+
 # What a Project's Environment pane is for, under its title.
 settings-rows-pane-repo-environment = 此项目的共享变量和个人变量。
 
@@ -40,7 +43,7 @@ settings-rows-pane-repo-environment = 此项目的共享变量和个人变量。
 settings-rows-pane-repo-secrets = 此项目的终端、脚本和计算队列作业可用的机密。
 
 # What the Repository pane Issues is for, under its title. New Workspace is the command's name.
-settings-rows-pane-repo-issues = 选择哪些 Linear 和 Kaneo 事项属于此仓库。看板的待办和“新建工作区”只显示这些事项。
+settings-rows-pane-repo-issues = 属于此仓库的事项。待办、“新建工作区”和自动接手会使用它们。
 
 # What a Project's Git pane is for, under its title.
 settings-rows-pane-repo-git = 设置此项目的工作区如何创建分支、推送和合并。
@@ -619,3 +622,5 @@ settings-rows-prompt-unsent = Ensemblr 无法发送密码。
 integrations-list-and = { $rest }和{ $last }
 # Between the leading names of such a phrase.
 integrations-list-comma = {"、"}
+
+settings-rows-pane-automations = 自动化在哪里运行，以及运行情况。

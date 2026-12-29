@@ -4,10 +4,8 @@
 automations-title = オートメーション
 
 # What the section is for, under its title.
-automations-intro = このプロジェクトの .ensemblr/settings.toml が宣言するコマンドです。オンにすると、それぞれが設定した間隔で実行されます。
 
 # The Project declares no automation.
-automations-empty = このプロジェクトにはオートメーションの宣言がありません。
 
 # The automations are on their way.
 automations-loading = オートメーションを読み込み中…
@@ -19,7 +17,7 @@ automations-never-ran = まだ実行されていません
 automations-notice-changed = 表示中に { $name } が変更されました。現在実行する内容を表示しています。オンにする前に確認してください。
 
 # The Project's automation checkout couldn't be updated. $reason is the daemon's reason.
-automations-fetch-error = プロジェクトのオートメーション用チェックアウトを更新できませんでした: { $reason }
+automations-fetch-error = git リモートから最新の設定を取得できませんでした: { $reason }。取得できるまで、新しい作業は開始されません。各行には最後に読み込んだ内容が表示されています。
 
 # How often an automation fires. $every is a span such as 15m.
 automations-every = { $every } ごと
@@ -28,22 +26,16 @@ automations-every = { $every } ごと
 automations-timeout = { $timeout } 後に停止
 
 # State chip: the automation is off.
-automations-state-off = オフ
 
 # State chip: the automation is on.
-automations-state-on = オン
 
 # State chip: the declared command is not the one that was turned on.
-automations-state-changed = 変更あり
 
 # State chip: the latest run failed.
-automations-state-failing = 失敗中
 
 # Why a changed automation does not run.
-automations-changed-reason = オンにしたあとでコマンドが変更されました。実行するには、もう一度オンにしてください。
 
 # When the next run is due. $span is the time from now, such as 12m.
-automations-next-due = 次の実行は { $span } 後
 
 # A run's outcome: waiting in the Compute queue.
 automations-outcome-queued = 待機中
@@ -76,25 +68,18 @@ automations-last-run-exit = { $outcome } · { $span } 前 · 終了コード { $
 automations-switch = { $name } を設定した間隔で実行
 
 # Opens the latest run's log.
-automations-show-log = ログを表示
 
 # Runs an automation now.
 automations-run-now = 今すぐ実行
 
 # Run now's tooltip while it can run.
-automations-run-now-go = 今すぐ実行する
 
 # Run now's tooltip while the automation is off.
-automations-run-now-off = 先にオンにしてください。
 
 # Run now's tooltip while the command changed.
-automations-run-now-changed = 実行する内容が変更されました。先にもう一度オンにしてください。
 
 # Run now's tooltip while a run holds the Project.
 automations-run-now-busy = このプロジェクトでは実行中のものがあります。終わるまでお待ちください。
-
-# The log panel's title. $name is the automation.
-automations-log-title = { $name } の最新の実行
 
 # The log is on its way.
 automations-log-loading = ログを読み込み中…
@@ -144,6 +129,8 @@ automations-failure-store-failed = Ensemblr はオートメーションの状態
 
 # Run now's tooltip and refusal: another Machine runs automations. $machine is it.
 automations-held-elsewhere = { $machine } でのみ実行されます。
+automations-held-repository-unreadable = { $machine } はこのリポジトリの git リモートを読み取れません。そのマシンのクローンを確認してください。
+automations-held-unknown-work = { $machine } で自動着手のワークスペース「{ $workspace }」がまだ開いていますが、どの課題を担当しているかを読み取れません。そのワークスペースをアーカイブするか、リポジトリがなければもう一度クローンしてください。
 
 # The same, and a switch's tooltip: no Machine is chosen.
 automations-held-none = 先にオートメーションを実行するマシンを選択してください。
@@ -165,3 +152,11 @@ automations-failure-selection-changed = その間に選択が変わったため�
 
 # The daemon refused: the key names no member.
 automations-failure-not-a-member = そのマシンはもうフリートにありません。
+
+# Why nothing starts: $repository, on $machine, takes the same issues. $source is the kind of what they share and $name its name.
+automations-held-shared = { $source ->
+        [linear-team] { $machine } の { $repository } は同じ Linear チーム { $name } の課題を対象にしています。両方を同じマシンで実行する必要があります。
+        [linear-project] { $machine } の { $repository } は同じ Linear プロジェクト { $name } の課題を対象にしています。両方を同じマシンで実行する必要があります。
+        [kaneo] { $machine } の { $repository } は同じ Kaneo プロジェクト { $name } の課題を対象にしています。両方を同じマシンで実行する必要があります。
+       *[forge] { $machine } の { $repository } も { $name } の課題を対象にしています。両方を同じマシンで実行する必要があります。
+    }

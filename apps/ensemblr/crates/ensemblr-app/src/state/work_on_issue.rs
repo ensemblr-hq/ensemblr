@@ -7,14 +7,15 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use ensemblr_client::integrations::{ForgeIssueRow, IntegrationsFailure};
-use ensemblr_client::{ClientError, Failure};
+use ensemblr_client::{ClientError, Failure, WorkspaceSummary};
 use ensemblr_core::forge::ForgeIssue;
-use ensemblr_core::integrations::{LinearAccountId, TrackerIssue, TrackerKey};
+use ensemblr_core::integrations::{IssueAccountId, LinearAccountId, TrackerIssue, TrackerKey};
 use ensemblr_core::{ProjectId, Source, Tracker, WorkspaceId};
 use gpui::{AnyWindowHandle, App, Context, Entity, Subscription};
 
 use super::app::{AppState, Ask};
 use super::trackers::seed_draft;
+use crate::model::trackers::seed_message;
 use crate::strings::failures;
 use crate::strings::integrations::linear_script as words;
 
@@ -94,6 +95,45 @@ impl AppState {
         self.show_found(found, cx)
     }
 
+    /// The live Workspace whose pickup batch holds `issue`, a forge's with its
+    /// own `id` when known, on any Environment as it last said: an issue stays
+    /// held while its Machine is away. One that answers is preferred.
+    pub(crate) fn issue_holder(
+        &self,
+        issue: &TrackerIssue,
+        id: Option<&str>,
+    ) -> Option<&WorkspaceSummary> {
+        let live = |ready: bool| {
+            self.environments
+                .all()
+                .filter(move |(_, conn)| conn.duplicate_of.is_none() && conn.is_ready() == ready)
+                .flat_map(|(_, conn)| conn.store.live())
+        };
+        crate::model::board::holder(live(true), issue, id)
+            .or_else(|| crate::model::board::holder(live(false), issue, id))
+    }
+
+    /// Shows the Workspace whose batch holds `issue`, a forge's with its own
+    /// `id` when known, or names it in a toast of `window` while its Machine is
+    /// away. Returns whether one holds it; `cx` redraws it.
+    pub(crate) fn show_issue_holder(
+        &mut self,
+        issue: &TrackerIssue,
+        id: Option<&str>,
+        window: AnyWindowHandle,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        let Some(holder) = self.issue_holder(issue, id) else {
+            return false;
+        };
+        let (found, name) = ((holder.id, holder.project), holder.name.to_string());
+        if self.store().workspace(found.0).is_some() {
+            return self.show_found(Some(found), cx);
+        }
+        crate::state::toast::info(window, crate::strings::board::issue_held(&name), cx);
+        true
+    }
+
     /// Selects `found`, a Workspace and its Project, returning whether there was
     /// one.
     fn show_found(
@@ -109,9 +149,9 @@ impl AppState {
         true
     }
 
-    /// Opens a Workspace for `identifier` in the selected Linear `account`,
-    /// or selects the live Workspace the app already lists for it, with no
-    /// request. Otherwise the daemon picks the Project by the issue's team; only when several
+    /// Opens a Workspace for the Linear `issue` through its account, or shows
+    /// the live Workspace the app already lists for it, or whose batch holds
+    /// it, with no request. Otherwise the daemon picks the Project by the issue's team; only when several
     /// Projects take it and the selected Workspace's Project is one of them
     /// does the request go again with that Project's checkout. When several
     /// take it and the selected Workspace's Project isn't among them, the
@@ -120,22 +160,19 @@ impl AppState {
     /// the request in `cx` answers.
     pub(crate) fn work_on_linear_issue(
         &mut self,
-        account: ensemblr_core::integrations::TrackerAccountRef,
-        identifier: String,
+        issue: &TrackerIssue,
         window: AnyWindowHandle,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(account) = account.linear() else {
+        let Some(account) = issue.account.and_then(IssueAccountId::linear) else {
             return;
         };
-        if let Some((workspace, project)) = self.live_linear_workspace(account.into(), &identifier)
-        {
-            cx.emit(Ask::Reveal(project));
-            self.select(workspace, cx);
+        let live = self.live_linear_workspace(account.into(), &issue.identifier);
+        if self.show_found(live, cx) || self.show_issue_holder(issue, None, window, cx) {
             return;
         }
         let checkout = self.selected_checkout();
-        self.ask_for_linear_issue(account, identifier, (checkout, false), window, cx);
+        self.ask_for_linear_issue(issue, account, (checkout, false), window, cx);
     }
 
     /// Ends the opening mark of `identifier` in `account`: the repository
@@ -180,24 +217,31 @@ impl AppState {
             .map(|workspace| (workspace.id, workspace.project))
     }
 
-    /// Opens a Workspace for `identifier` in `account` in `project`, the
-    /// Project the repository chooser returned, using its checkout.
+    /// Opens a Workspace for the Linear `issue` in `project`, the Project the
+    /// repository chooser returned, using its checkout, unless a batch took the
+    /// issue meanwhile: then it shows that Workspace.
     pub(crate) fn work_on_linear_issue_in(
         &mut self,
-        account: LinearAccountId,
-        identifier: String,
+        issue: &TrackerIssue,
         project: ProjectId,
         window: AnyWindowHandle,
         cx: &mut Context<'_, Self>,
     ) {
+        let Some(account) = issue.account.and_then(IssueAccountId::linear) else {
+            return;
+        };
+        if self.show_issue_holder(issue, None, window, cx) {
+            self.finish_opening_linear_issue(account, &issue.identifier, cx);
+            return;
+        }
         let checkout = self
             .own_store()
             .project(project)
             .map(|found| (project, found.path.clone()));
-        self.ask_for_linear_issue(account, identifier, (checkout, true), window, cx);
+        self.ask_for_linear_issue(issue, account, (checkout, true), window, cx);
     }
 
-    /// Sends Work on issue for `identifier` in `account`, marking it as
+    /// Sends Work on issue for `issue` in `account`, marking it as
     /// opening until the answer, or, when the repository chooser opens, until
     /// it closes. `checkout` is a Project and its checkout.
     /// With `chosen` the user already picked it in the chooser, so the first
@@ -207,8 +251,8 @@ impl AppState {
     /// several Projects take the issue and it is one of them.
     fn ask_for_linear_issue(
         &mut self,
+        issue: &TrackerIssue,
         account: LinearAccountId,
-        identifier: String,
         (checkout, chosen): (Option<(ProjectId, PathBuf)>, bool),
         window: AnyWindowHandle,
         cx: &mut Context<'_, Self>,
@@ -217,6 +261,7 @@ impl AppState {
             crate::state::toast::error(window, failures::of(&ClientError::Disconnected), cx);
             return;
         };
+        let (issue, identifier) = (issue.clone(), issue.identifier.clone());
         self.issues
             .opening
             .insert((account.into(), identifier.clone()));
@@ -265,11 +310,7 @@ impl AppState {
                                 IntegrationsFailure::SeveralProjectsForIssue { projects, .. },
                             ) = &failure
                             && crate::ui::integrations::trackers::choose_linear_repository(
-                                &app,
-                                (account, identifier.clone()),
-                                projects,
-                                window,
-                                cx,
+                                &app, &issue, projects, window, cx,
                             )
                         {
                             return;
@@ -390,7 +431,11 @@ fn draft_issue(
         let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
         cx.update(|cx| match answer {
             Ok(seed) => app.update(cx, |app, cx| {
-                seed_draft(app, workspace, &seed);
+                seed_draft(
+                    app,
+                    workspace,
+                    seed_message(&seed.prompt, &seed.attachments),
+                );
                 cx.notify();
             }),
             Err(error) => {

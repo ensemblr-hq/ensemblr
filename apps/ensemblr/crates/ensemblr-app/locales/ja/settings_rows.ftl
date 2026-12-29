@@ -33,6 +33,9 @@ settings-rows-pane-shortcuts = すべてのコマンドのキー。ショート�
 # What the Experimental pane is for, under its title.
 settings-rows-pane-experimental = 開発中の機能。
 
+# What a Project's Automations pane is for, under its title.
+settings-rows-pane-repo-automations = このリポジトリで自動的に始まる作業です。
+
 # What a Project's Environment pane is for, under its title.
 settings-rows-pane-repo-environment = このプロジェクトの変数（共有分と自分用）。
 
@@ -40,7 +43,7 @@ settings-rows-pane-repo-environment = このプロジェクトの変数（共有
 settings-rows-pane-repo-secrets = このプロジェクトのターミナル、スクリプト、計算キューのジョブが受け取るシークレット。
 
 # What the Repository pane Issues is for, under its title. New Workspace is the command's name.
-settings-rows-pane-repo-issues = このリポジトリに属する Linear と Kaneo の課題を選びます。ボードのバックログと「新規ワークスペース」には、それだけが表示されます。
+settings-rows-pane-repo-issues = このリポジトリに属する課題です。バックログ、「新規ワークスペース」、自動着手で使います。
 
 # What a Project's Git pane is for, under its title.
 settings-rows-pane-repo-git = このプロジェクトのワークスペースがブランチを作り、プッシュし、マージする方法。
@@ -628,3 +631,5 @@ settings-rows-prompt-unsent = Ensemblr はパスワードを送信できませ�
 integrations-list-and = { $rest }と{ $last }
 # Between the leading names of such a phrase.
 integrations-list-comma = {"、"}
+
+settings-rows-pane-automations = オートメーションの実行場所と、その状況です。

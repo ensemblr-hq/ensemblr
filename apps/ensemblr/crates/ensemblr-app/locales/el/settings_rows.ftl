@@ -33,6 +33,9 @@ settings-rows-pane-shortcuts = Τα πλήκτρα κάθε εντολής. Οι
 # What the Experimental pane is for, under its title.
 settings-rows-pane-experimental = Λειτουργίες που ακόμη διαμορφώνονται.
 
+# What a Project's Automations pane is for, under its title.
+settings-rows-pane-repo-automations = Εργασίες που ξεκινούν μόνες τους σε αυτό το αποθετήριο.
+
 # What a Project's Environment pane is for, under its title.
 settings-rows-pane-repo-environment = Οι μεταβλητές αυτού του έργου, κοινές και δικές σας.
 
@@ -40,7 +43,7 @@ settings-rows-pane-repo-environment = Οι μεταβλητές αυτού το�
 settings-rows-pane-repo-secrets = Τα μυστικά που παίρνουν τα τερματικά, τα σενάρια και οι διεργασίες της ουράς υπολογισμών αυτού του έργου.
 
 # What the Repository pane Issues is for, under its title. New Workspace is the command's name.
-settings-rows-pane-repo-issues = Επιλέξτε ποια ζητήματα Linear και Kaneo ανήκουν σε αυτό το αποθετήριο. Οι εκκρεμότητες του πίνακα και ο «Νέος χώρος εργασίας» δείχνουν μόνο αυτά.
+settings-rows-pane-repo-issues = Ποια ζητήματα ανήκουν σε αυτό το αποθετήριο. Τα χρησιμοποιούν οι εκκρεμότητες, ο «Νέος χώρος εργασίας» και οι αναλήψεις.
 
 # What a Project's Git pane is for, under its title.
 settings-rows-pane-repo-git = Πώς κάνουν branch, push και merge οι χώροι εργασίας αυτού του έργου.
@@ -636,3 +639,5 @@ settings-rows-prompt-unsent = Το Ensemblr δεν μπόρεσε να στεί�
 integrations-list-and = { $rest } και { $last }
 # Between the leading names of such a phrase.
 integrations-list-comma = {", "}
+
+settings-rows-pane-automations = Πού εκτελούνται οι αυτοματισμοί και σε τι κατάσταση βρίσκονται.

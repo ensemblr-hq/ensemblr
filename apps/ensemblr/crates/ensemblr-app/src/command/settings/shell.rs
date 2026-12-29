@@ -11,8 +11,8 @@ use gpui::{App, Div, Entity, Global};
 use serde_json::json;
 
 use super::{
-    CloseSettings, OpenRepoSettings, OpenSettings, OpenSettingsPane, RunSetupWizard, SetTheme,
-    SettingsCommand, id,
+    CloseSettings, OpenRepoAutomations, OpenRepoSettings, OpenSettings, OpenSettingsPane,
+    RunSetupWizard, SetTheme, SettingsCommand, id,
 };
 use crate::command::handlers::on;
 use crate::command::{Ctx, ShowMainWindow};
@@ -47,6 +47,17 @@ pub(super) fn attach(root: Div, ctx: &Ctx, app: &Entity<AppState>) -> Div {
         move |_: &OpenRepoSettings, _, cx| {
             if let Some(workspace) = repo.read(cx).target() {
                 open_repo(&repo, workspace, SettingsPane::RepoEnvironment, cx);
+            }
+        },
+    );
+    let repo = app.clone();
+    let root = on(
+        root,
+        id(SettingsCommand::OpenRepoAutomations),
+        ctx,
+        move |_: &OpenRepoAutomations, _, cx| {
+            if let Some(workspace) = repo.read(cx).target() {
+                open_repo(&repo, workspace, SettingsPane::RepoAutomations, cx);
             }
         },
     );
@@ -130,7 +141,11 @@ pub(crate) fn open_repo(
         .store()
         .workspace(workspace)
         .map(|workspace| workspace.project);
-    let route = Route { pane, project };
+    let route = Route {
+        pane,
+        project,
+        env: None,
+    };
     show(app, route, cx);
 }
 
@@ -140,6 +155,7 @@ pub(crate) fn open_project_settings(app: &Entity<AppState>, project: ProjectId, 
     let route = Route {
         pane: SettingsPane::RepoEnvironment,
         project: Some(project),
+        env: None,
     };
     show(app, route, cx);
 }

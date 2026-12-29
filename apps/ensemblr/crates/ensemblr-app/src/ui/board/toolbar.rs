@@ -106,7 +106,7 @@ pub(super) fn toolbar(
                 })
                 .children(team_button(view, wide, cx))
         })
-        .when(!roomy, |bar| bar.children(filters_button(view, cx)))
+        .children(filters_button(view, roomy, cx))
         .child(h_flex().flex_1())
         .children(stamp(view, wide, cx))
         .child(refresh_button(view, wide, cx))
@@ -114,8 +114,8 @@ pub(super) fn toolbar(
 }
 
 /// The one primary button: New Workspace, or, while a Tracker issue is
-/// selected on the Board, Create Workspace from Issue, which runs what Enter
-/// on the card runs.
+/// selected on the Board that no Workspace holds, Create Workspace from Issue,
+/// which runs what Enter on the card runs.
 fn new_workspace_button(view: &BoardView, cx: &App) -> Button {
     let (label, action) = primary_action(view, cx);
     Button::new("board-new-workspace")
@@ -128,16 +128,10 @@ fn new_workspace_button(view: &BoardView, cx: &App) -> Button {
 
 /// What the primary button of `view` says and dispatches, from the
 /// Backlog's selection in `cx`: New Workspace, or, with a Tracker issue
-/// selected, the label and action of Create Workspace from Issue.
+/// selected that no Workspace holds, the label and action of Create Workspace
+/// from Issue.
 pub(super) fn primary_action(view: &BoardView, cx: &App) -> (&'static str, Box<dyn Action>) {
-    let from_issue = view
-        .app
-        .read(cx)
-        .trackers
-        .backlog
-        .selected_issue()
-        .is_some();
-    if from_issue {
+    if view.app.read(cx).free_issue().is_some() {
         let id = IntegrationsCommand::CreateWorkspaceFromIssue;
         (
             crate::strings::integrations::label(id),
@@ -208,18 +202,31 @@ fn column_rows(
     })
 }
 
-/// Below [`ROOMY`]: the issue view, the team facet and the column
-/// navigator in one menu, each under its heading. None when none applies.
-fn filters_button(view: &BoardView, cx: &Context<'_, BoardView>) -> Option<AnyElement> {
-    let backlog = &view.app.read(cx).trackers.backlog;
+/// The Filters menu of a Board that is `roomy` or not, read through `cx`:
+/// which Workspaces `view` shows, once a pickup started one, and below
+/// [`ROOMY`] also the issue view, the team facet and the column navigator,
+/// each under its heading. None when none applies.
+fn filters_button(
+    view: &BoardView,
+    roomy: bool,
+    cx: &Context<'_, BoardView>,
+) -> Option<AnyElement> {
+    let state = view.app.read(cx);
+    let backlog = &state.trackers.backlog;
+    let pickups_only = backlog.board.pickups;
+    let pickups = pickups_only
+        || state
+            .store()
+            .live()
+            .any(|workspace| workspace.pickup.is_some());
     let filters = backlog.board.clone();
-    let issues = has_issues(view, cx);
+    let issues = !roomy && has_issues(view, cx);
     let people = trackers::assignees(backlog.issues());
     let facets = source_facets(backlog.freshness(), filters.source);
     let teams = trackers::teams(backlog.issues());
-    let teams = trackers::offers_teams(&teams, &filters).then_some(teams);
-    let counts = overflowing(view).then(|| column_counts(view));
-    if !issues && teams.is_none() && counts.is_none() {
+    let teams = (!roomy && trackers::offers_teams(&teams, &filters)).then_some(teams);
+    let counts = (!roomy && overflowing(view)).then(|| column_counts(view));
+    if !pickups && !issues && teams.is_none() && counts.is_none() {
         return None;
     }
     let board = cx.entity().downgrade();
@@ -227,11 +234,18 @@ fn filters_button(view: &BoardView, cx: &Context<'_, BoardView>) -> Option<AnyEl
         Button::new("board-filters")
             .outline()
             .dense()
-            .label(words::FILTERS)
+            .label(if pickups_only {
+                words::FILTERS_PICKUPS
+            } else {
+                words::FILTERS
+            })
             .dropdown_caret(true)
             .probe("board-filters")
             .dropdown_menu(move |menu, window, cx| {
                 let mut rows = Menu::new();
+                if pickups {
+                    rows = workspace_rows(rows, &filters, &board);
+                }
                 if issues {
                     rows = issue_view_rows(rows, &filters, &people, &facets, &board);
                 }
@@ -245,6 +259,31 @@ fn filters_button(view: &BoardView, cx: &Context<'_, BoardView>) -> Option<AnyEl
             })
             .into_any_element(),
     )
+}
+
+/// The Workspaces section of the Filters menu: every one, or those pickups
+/// started, the one `filters` has on checked.
+fn workspace_rows(rows: Menu, filters: &Filters, board: &gpui::WeakEntity<BoardView>) -> Menu {
+    [
+        (words::WORKSPACES_ALL, false),
+        (words::WORKSPACES_PICKUPS, true),
+    ]
+    .into_iter()
+    .fold(rows.heading(words::WORKSPACES), |rows, (label, only)| {
+        let board = board.clone();
+        let change = Filters {
+            pickups: only,
+            ..filters.clone()
+        };
+        rows.row(
+            Row::new(label)
+                .checked(filters.pickups == only)
+                .on_click(move |_, _, cx| {
+                    let change = change.clone();
+                    let _gone = board.update(cx, |board, cx| board.set_issue_filters(change, cx));
+                }),
+        )
+    })
 }
 
 /// A Project in the facet: its id, name and GitHub remote, if it has one.

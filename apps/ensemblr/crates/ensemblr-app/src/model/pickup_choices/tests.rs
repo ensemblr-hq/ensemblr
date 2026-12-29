@@ -1,3 +1,6 @@
+use ensemblr_core::automation::pickup::PickupScope;
+use ensemblr_core::integrations::{file_links, linear_file_links};
+
 use super::testing::{container, read, table};
 use super::*;
 
@@ -28,26 +31,60 @@ fn sources() -> Sources {
     }
 }
 
+/// `links` of `tracker` as the daemon lists them, `picked` in the app or the
+/// file's; `None` for links that can't be read.
+fn listed(tracker: LinkTracker, picked: bool, links: Option<Vec<IssueLink>>) -> PickupLinks {
+    let row = |link: IssueLink| LinkRow {
+        teams: link.teams,
+        ..crate::model::automations::testing::link(link.kind, &link.id, &[])
+    };
+    PickupLinks {
+        tracker,
+        picked,
+        rows: links.map(|links| links.into_iter().map(row).collect()),
+    }
+}
+
+/// What the daemon lists of the file's `scope`: a tracker it names nothing of
+/// is left out.
+fn file_listed(scope: &PickupScope) -> Vec<PickupLinks> {
+    [
+        (
+            LinkTracker::Linear,
+            linear_file_links(&scope.linear_teams, &scope.linear_projects),
+        ),
+        (LinkTracker::Kaneo, file_links(&scope.kaneo_projects)),
+    ]
+    .into_iter()
+    .filter(|(_, links)| !links.is_empty())
+    .map(|(tracker, links)| listed(tracker, false, Some(links)))
+    .collect()
+}
+
 /// The links the file's `scope` makes, with nothing picked in the app.
 fn filed(scope: &PickupScope) -> Links {
-    Links::of(scope, &[])
+    Links::of(&file_listed(scope))
 }
 
 /// The links in effect once `links` are picked for `tracker` in the app, over
 /// a file that names the Linear team `API`; `None` for a pick that can't be
 /// read.
 fn picked(tracker: LinkTracker, links: Option<Vec<IssueLink>>) -> Links {
-    let row = |link: IssueLink| LinkRow {
-        teams: link.teams,
-        ..crate::model::pickup::testing::link(link.kind, &link.id, &[])
-    };
-    let rows = links.map(|links| links.into_iter().map(row).collect());
-    let picks = PickupLinks {
-        tracker,
-        picked: true,
-        rows,
-    };
-    Links::of(&scope(&["API"]), &[picks])
+    let mut all = file_listed(&scope(&["API"]));
+    all.retain(|held| held.tracker != tracker);
+    all.push(listed(tracker, true, links));
+    Links::of(&all)
+}
+
+#[test]
+fn a_files_team_offers_its_statuses_with_no_pickup_merged() {
+    let team = linear_file_links(&["API".to_owned()], &[]);
+    let links = Links::of(&[listed(LinkTracker::Linear, false, Some(team))]);
+
+    let (keys, held) = offered(&sources(), &links);
+
+    assert_eq!(keys, BTreeSet::from(["API".to_owned()]));
+    assert_eq!(held, []);
 }
 
 /// A scope naming the Linear teams `keys`.
@@ -72,110 +109,6 @@ fn a_status_of_two_teams_is_one_choice() {
         .collect();
     assert_eq!(ready.len(), 1);
     assert_eq!(ready[0].keys, ["WEB", "API"]);
-}
-
-#[test]
-fn a_key_of_two_organizations_is_written_as_its_id() {
-    let sources = sources();
-    let offered = addable(List::LinearTeams, &sources, &PickupScope::default());
-
-    let values: Vec<(&str, &str)> = offered
-        .iter()
-        .map(|candidate| (candidate.value.as_str(), candidate.detail.as_str()))
-        .collect();
-    assert_eq!(
-        values,
-        [("team-web", "Acme"), ("API", ""), ("team-other", "Other")]
-    );
-    let projects = addable(List::LinearProjects, &sources, &PickupScope::default());
-    let values: Vec<&str> = projects.iter().map(|c| c.value.as_str()).collect();
-    assert_eq!(values, ["p1", "p2", "Mobile"]);
-}
-
-#[test]
-fn a_chip_shows_an_id_as_its_name_and_drops_it_from_the_menu() {
-    let sources = sources();
-    let scope = scope(&["team-web", "API", "GONE"]);
-
-    let shown = chips(List::LinearTeams, &sources, &scope);
-
-    let labels: Vec<(&str, bool)> = shown
-        .iter()
-        .map(|chip| (chip.label.as_str(), chip.unknown))
-        .collect();
-    assert_eq!(
-        labels,
-        [
-            ("WEB Website", false),
-            ("API API Platform", false),
-            ("GONE", true)
-        ]
-    );
-    assert_eq!(addable(List::LinearTeams, &sources, &scope).len(), 1);
-}
-
-#[test]
-fn an_unread_list_never_says_missing() {
-    let marker = "Nowhere";
-    let teams = scope(&["API"]);
-    let read = sources();
-    let failed = Sources {
-        linear: Tracker {
-            failed: true,
-            ..read.linear.clone()
-        },
-        forge: Some((
-            Forge::Github,
-            Labels::Read {
-                names: vec!["bug".to_owned()],
-                truncated: true,
-            },
-        )),
-        ..Sources::default()
-    };
-
-    assert_eq!(
-        missing(&read, &filed(&teams), marker),
-        [Missing::Status(IssueSource::Linear)]
-    );
-    assert_eq!(missing(&failed, &filed(&teams), marker), []);
-    assert_eq!(
-        chips(List::LinearTeams, &failed, &scope(&["GONE"]))[0],
-        Chip {
-            label: "GONE".to_owned(),
-            unknown: false
-        }
-    );
-}
-
-#[test]
-fn a_shared_key_is_ambiguous_and_a_cut_off_list_knows_of_no_absence() {
-    let unknown = |list, sources: &Sources, scope: &PickupScope| {
-        let chips = chips(list, sources, scope);
-        chips.iter().map(|chip| chip.unknown).collect::<Vec<_>>()
-    };
-    let listed = scope(&["WEB", "NONE"]);
-    assert_eq!(
-        unknown(List::LinearTeams, &sources(), &listed),
-        [false, true]
-    );
-
-    let written = PickupScope {
-        linear_projects: vec!["Elsewhere".to_owned()],
-        ..PickupScope::default()
-    };
-    let holding = |projects: usize| {
-        let ids: Vec<String> = (0..projects).map(|n| format!("p{n}")).collect();
-        let projects: Vec<(&str, &str)> = ids.iter().map(|id| (id.as_str(), id.as_str())).collect();
-        Sources {
-            linear: read(vec![table("Acme", Vec::new(), &projects)]),
-            ..Sources::default()
-        }
-    };
-    let whole = holding(PROJECTS_AT_MOST - 1);
-    assert_eq!(unknown(List::LinearProjects, &whole, &written), [true]);
-    let cut_off = holding(PROJECTS_AT_MOST);
-    assert_eq!(unknown(List::LinearProjects, &cut_off, &written), [false]);
 }
 
 #[test]

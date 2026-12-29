@@ -200,6 +200,7 @@ fn on_repository(
     let route = Route {
         pane: Pane::RepoScripts,
         project: Some(project_id(project)),
+        env: None,
     };
     app.update(cx, |app, cx| app.show(View::Settings(route), cx));
     cx.run_until_parked();
@@ -217,6 +218,7 @@ fn a_repository_pane_names_the_computer_only_when_several_have_it(cx: &mut TestA
     let route = Route {
         pane: Pane::RepoScripts,
         project: Some(project_id(102)),
+        env: None,
     };
     app.update(cx, |app, cx| app.show(View::Settings(route), cx));
     cx.run_until_parked();
@@ -271,6 +273,7 @@ fn picking_a_computer_shows_its_copy(cx: &mut TestAppContext) {
         View::Settings(Route {
             pane: Pane::RepoScripts,
             project: Some(project_id(101)),
+            env: None,
         })
     );
 }
@@ -386,6 +389,7 @@ fn the_issues_pane_asks_only_while_it_shows_and_afresh_each_time(cx: &mut TestAp
         let route = Route {
             pane: Pane::RepoIssues,
             project: Some(project_id(project)),
+            env: None,
         };
         app.update(cx, |app, cx| app.show(View::Settings(route), cx));
     };

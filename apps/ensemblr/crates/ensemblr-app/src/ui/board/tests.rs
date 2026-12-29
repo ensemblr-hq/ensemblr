@@ -5,7 +5,7 @@ use gpui::{AppContext as _, TestAppContext};
 use super::BoardView;
 use crate::model::board::{CardRef, Direction};
 use crate::model::trackers::{Filters, SourceFacet};
-use crate::model::workspaces::testing::{project, workspace, workspace_id};
+use crate::model::workspaces::testing::{project, project_id, workspace, workspace_id};
 use crate::state::app::{AppState, Ask, Feed};
 
 /// Returns an offline app whose one Project holds `workspaces`, the theme
@@ -332,4 +332,202 @@ fn a_backlog_emptied_by_the_assignee_filter_says_no_card_matches(cx: &mut TestAp
     });
 
     assert_eq!(says, crate::strings::board::NO_MATCHES.get());
+}
+
+/// Returns Workspace `n` of Project 1, started by the pickup `implement`
+/// with `issues`.
+fn picked(
+    n: u128,
+    name: &str,
+    issues: Vec<ensemblr_core::integrations::TrackerKey>,
+) -> ensemblr_client::WorkspaceSummary {
+    let mut summary = workspace(n, 1, name);
+    summary.pickup = Some(ensemblr_client::WorkspacePickup {
+        automation: ensemblr_core::AutomationName::new("implement").expect("a name"),
+        issues,
+        pages: Vec::new(),
+    });
+    summary
+}
+
+/// Puts GitHub issue 7 of `acme/website`, taken by Project 1, on `app`'s
+/// Backlog in `cx`.
+fn backlog_issue(app: &gpui::Entity<AppState>, cx: &mut TestAppContext) {
+    let issue = ensemblr_core::integrations::TrackerIssue {
+        key: ensemblr_core::integrations::TrackerKey::Github {
+            repo: "Acme/Website".to_owned(),
+            number: 7,
+        },
+        ..crate::ui::create_from::testing::github_issue(7, project_id(1))
+    };
+    app.update(cx, |app, cx| {
+        crate::state::trackers::receive(
+            &mut app.trackers.backlog,
+            ensemblr_client::integrations::TrackersEvent::Resubscribed {
+                issues: vec![issue],
+                freshness: Vec::new(),
+            },
+        );
+        cx.notify();
+    });
+}
+
+/// Returns the key of issue 7 of `acme/website`, as a pickup recorded it.
+fn recorded() -> ensemblr_core::integrations::TrackerKey {
+    ensemblr_core::integrations::TrackerKey::Github {
+        repo: "acme/website".to_owned(),
+        number: 7,
+    }
+}
+
+#[gpui::test]
+fn the_pickups_filter_hides_issue_cards_and_unmarked_workspaces(cx: &mut TestAppContext) {
+    let app = board_of(
+        vec![picked(1, "Marked", Vec::new()), workspace(2, 1, "By hand")],
+        cx,
+    );
+    backlog_issue(&app, cx);
+    let board = cx.new(|cx| BoardView::new(app.clone(), cx));
+
+    let pickups = Filters {
+        pickups: true,
+        ..Filters::default()
+    };
+    board.update(cx, |board, cx| board.set_issue_filters(pickups, cx));
+
+    board.read_with(cx, |board, _| {
+        let cards: Vec<CardRef> = board
+            .columns
+            .iter()
+            .flat_map(|column| column.cards.iter().copied())
+            .collect();
+        assert_eq!(cards, [CardRef::Workspace(workspace_id(1))]);
+    });
+}
+
+#[gpui::test]
+fn a_held_issue_opens_its_holder_on_another_machine(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx);
+    });
+    let env = |n| ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(n));
+    let app = cx.new(|_| {
+        AppState::offline()
+            .with_own_environment(env(1))
+            .with_ready_environment(
+                env(2),
+                "build-box",
+                crate::model::workspaces::Everything {
+                    projects: vec![project(1, "website")],
+                    workspaces: vec![picked(5, "warm-otter", vec![recorded()])],
+                    ..crate::model::workspaces::Everything::default()
+                },
+            )
+    });
+    backlog_issue(&app, cx);
+    let shown = app.clone();
+    let (_board, cx) = cx.add_window_view(|_, cx| BoardView::new(shown, cx));
+    cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(800.)));
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+    let card = ensemblr_ui::probe::bounds("issue-#7").expect("the issue's card draws");
+
+    cx.simulate_click(card.center(), gpui::Modifiers::none());
+
+    assert_eq!(
+        app.read_with(cx, |app, _| app.selected()),
+        Some(workspace_id(5))
+    );
+    assert_eq!(
+        app.read_with(cx, |app, _| app.trackers.backlog.selected.clone()),
+        None,
+        "no Create Workspace from Issue for a held one"
+    );
+
+    app.update(cx, |app, cx| app.show(crate::model::View::Board, cx));
+    cx.dispatch_action(crate::command::OpenWorkspace);
+    cx.run_until_parked();
+    assert!(app.read_with(cx, |app, _| matches!(
+        app.view(),
+        crate::model::View::Workspace
+    )));
+}
+
+#[gpui::test]
+fn an_issue_stays_held_while_its_holders_machine_is_away(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx);
+    });
+    let env = |n| ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(n));
+    let app = cx.new(|_| {
+        AppState::offline()
+            .with_own_environment(env(1))
+            .with_ready_environment(
+                env(2),
+                "build-box",
+                crate::model::workspaces::Everything {
+                    projects: vec![project(1, "website")],
+                    workspaces: vec![picked(5, "warm-otter", vec![recorded()])],
+                    ..crate::model::workspaces::Everything::default()
+                },
+            )
+    });
+    backlog_issue(&app, cx);
+    app.update(cx, |app, cx| {
+        app.lose_environment(env(2), cx);
+        app.show(crate::model::View::Board, cx);
+    });
+
+    app.read_with(cx, |app, _| {
+        let issue = &app.trackers.backlog.issues()[0];
+        let holder = app.issue_holder(issue, None).map(|workspace| workspace.id);
+        assert_eq!(holder, Some(workspace_id(5)));
+    });
+    let shown = app.clone();
+    let (board, cx) = cx.add_window_view(|_, cx| BoardView::new(shown, cx));
+    cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(800.)));
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+    let card = ensemblr_ui::probe::bounds("issue-#7").expect("the issue's card draws");
+
+    cx.simulate_click(card.center(), gpui::Modifiers::none());
+    cx.dispatch_action(crate::command::OpenWorkspace);
+    cx.run_until_parked();
+
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.selected(), None);
+        assert!(matches!(app.view(), crate::model::View::Board));
+        assert_eq!(
+            app.trackers.backlog.selected,
+            app.trackers
+                .backlog
+                .issues()
+                .first()
+                .map(|issue| issue.key.clone()),
+            "the card is only selected"
+        );
+    });
+    let refused = app.update(cx, |app, _| app.trackers.backlog.selected_issue().cloned());
+    let refused = refused.expect("the selected issue");
+    let at = app.read_with(cx, |app, _| app.project_key(project_id(1)));
+    let made = cx.update(|_, cx| {
+        crate::state::trackers::create_issue(
+            &app,
+            &refused,
+            (at, None, None),
+            (false, None),
+            None,
+            cx,
+        )
+    });
+    let why = cx.foreground_executor().block_test(made);
+    assert!(why.is_err_and(|why| why.words().contains("warm-otter")));
+    let (label, _) = board.read_with(cx, super::toolbar::primary_action);
+    assert_eq!(label, crate::strings::board::NEW_WORKSPACE.get());
 }

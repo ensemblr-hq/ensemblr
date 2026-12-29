@@ -33,6 +33,9 @@ settings-rows-pane-shortcuts = 각 명령의 단축키예요. 아직 변경할 �
 # What the Experimental pane is for, under its title.
 settings-rows-pane-experimental = 개발 중인 기능이에요.
 
+# What a Project's Automations pane is for, under its title.
+settings-rows-pane-repo-automations = 이 저장소에서 저절로 시작되는 작업이에요.
+
 # What a Project's Environment pane is for, under its title.
 settings-rows-pane-repo-environment = 이 프로젝트의 공유 변수와 개인 변수예요.
 
@@ -40,7 +43,7 @@ settings-rows-pane-repo-environment = 이 프로젝트의 공유 변수와 개�
 settings-rows-pane-repo-secrets = 이 프로젝트의 터미널, 스크립트, 실행 대기열 작업에 전달할 시크릿이에요.
 
 # What the Repository pane Issues is for, under its title. New Workspace is the command's name.
-settings-rows-pane-repo-issues = 이 저장소에 속하는 Linear와 Kaneo 이슈를 고르세요. 보드의 백로그와 ‘새 워크스페이스’에는 그 이슈만 표시돼요.
+settings-rows-pane-repo-issues = 이 저장소에 속하는 이슈예요. 백로그, ‘새 워크스페이스’, 이슈 자동 착수가 사용해요.
 
 # What a Project's Git pane is for, under its title.
 settings-rows-pane-repo-git = 이 프로젝트의 워크스페이스에서 브랜치를 만들고 푸시하고 병합하는 방식을 설정해요.
@@ -620,3 +623,5 @@ settings-rows-prompt-unsent = Ensemblr에서 비밀번호를 보내지 못했어
 integrations-list-and = { $rest } 및 { $last }
 # Between the leading names of such a phrase.
 integrations-list-comma = {", "}
+
+settings-rows-pane-automations = 자동화가 실행되는 위치와 현재 상태예요.

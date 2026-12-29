@@ -2,14 +2,29 @@
 //! Environment.
 
 use ensemblr_client::integrations::ForgeIssueRow;
-use ensemblr_client::{IssuePage, WorkspaceSummary};
+use ensemblr_client::{IssuePage, WorkspaceSummary, WorkspacesEvent};
 use ensemblr_core::integrations::TrackerIssue;
 use ensemblr_core::{EnvironmentId, ProjectId, WorkspaceId};
+use gpui::Context;
 
 use crate::model::workspaces::Everything;
 use crate::model::workspaces::testing::{project, project_id, workspace, workspace_id};
-use crate::state::app::AppState;
+use crate::state::app::{AppState, Feed};
 use crate::ui::create_from::testing::long_backlog;
+
+impl AppState {
+    /// Takes `event` from the feed of the Environment `env`.
+    pub(crate) fn hear_from(
+        &mut self,
+        env: EnvironmentId,
+        event: WorkspacesEvent,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(slot) = self.environments.slot_of(env) {
+            self.receive_from(slot, Feed::Event(event), cx);
+        }
+    }
+}
 
 /// Workspace `n` of Project `n`, made from the issue page at `url` with the
 /// forge's `id`.

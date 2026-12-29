@@ -13,6 +13,7 @@ pub(crate) mod agent;
 pub(crate) mod appearance;
 pub(crate) mod automation_machines;
 pub(crate) mod automations;
+pub(crate) mod automations_page;
 pub(crate) mod base_picker;
 pub(crate) mod board;
 pub(crate) mod chat;
@@ -67,6 +68,7 @@ ensemblr_lang::catalogue!(
         "appearance",
         "automation_machines",
         "automations",
+        "automations_page",
         "base_picker",
         "board",
         "chat",

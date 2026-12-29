@@ -2,15 +2,22 @@
 //! three messages unread, and its popover open over them, one that needs a
 //! decision, one that is blocked and one that is done, each from a
 //! different Workspace. With nothing unread the bell is not drawn, so there
-//! is no empty state to show.
+//! is no empty state to show. And the automation notices' toasts (ADR 0317)
+//! over the Main window.
 
+use ensemblr_core::integrations::IssueSource;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Window};
+use gpui_component::WindowExt as _;
 
 use super::fixtures::crowded;
 use super::{Scene, scene};
+use crate::model::automations::notices::{Kind, Notice};
+use crate::model::automations::status::Cause;
+use crate::model::environment::UNKNOWN;
 use crate::model::notifications::{Notification, NotificationId};
-use crate::model::workspaces::testing::workspace_id;
+use crate::model::workspaces::testing::{project_id, workspace_id};
+use crate::state::automation_notices::toast;
 use crate::state::layout::Layout;
 use crate::ui::main_window::MainWindow;
 use crate::ui::sidebar::OpenPopover;
@@ -20,6 +27,7 @@ pub(super) fn scenes() -> Vec<Scene> {
     vec![
         scene("notifications-bell", bell),
         scene("notifications-popover", popover),
+        scene("automation-notice", automation_notice),
     ]
 }
 
@@ -86,4 +94,28 @@ fn bell(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 /// The popover open over the three messages.
 fn popover(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     shown(true, chrome, window, cx)
+}
+
+/// The Main window with an automation that can't run said in a toast, in
+/// `chrome` and `window`, made through `cx`.
+#[expect(clippy::expect_used, reason = "literal snapshot fixtures are valid")]
+fn automation_notice(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let app = cx.new(|_| crowded());
+    let layout = cx.new(|_| Layout::in_memory());
+    let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
+    let notice = Notice {
+        at: Some((UNKNOWN, project_id(1))),
+        count: 1,
+        name: "implement".parse().expect("an automation name"),
+        repository: "website".to_owned(),
+        runner: UNKNOWN,
+        kind: Kind::CantRun(Cause::SignedOut {
+            machine: "build-box".to_owned(),
+            tracker: IssueSource::Linear,
+        }),
+    };
+    window.defer(cx, move |window, cx| {
+        window.push_notification(toast(&app, &notice), cx);
+    });
+    main.into()
 }

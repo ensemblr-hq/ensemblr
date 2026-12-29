@@ -38,6 +38,7 @@ pub(crate) mod move_to;
 pub(crate) mod onboarding;
 pub(crate) mod open_in;
 pub(crate) mod palette;
+pub(crate) mod pickup_mark;
 pub(crate) mod projects;
 mod reveal;
 pub(crate) mod review;

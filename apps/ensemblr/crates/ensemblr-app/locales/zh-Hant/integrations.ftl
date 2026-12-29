@@ -22,5 +22,7 @@ integrations-label-dismiss-issue = 略過議題
 integrations-reason-no-linked-issue = 此工作區並非從議題建立。
 # Why a phase 14 command can't run, as a menu's tooltip says it. Case: no-issue-selected.
 integrations-reason-no-issue-selected = 請先在看板上選取議題。
+# The same for Create Workspace from Issue. Case: issue-held.
+integrations-reason-issue-held = 已有工作區在處理此議題。
 
 integrations-fleet-shared = 這些帳號會與群組中的每部裝置共用。

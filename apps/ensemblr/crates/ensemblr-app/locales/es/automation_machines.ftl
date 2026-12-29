@@ -1,25 +1,4 @@
-## Every word about the one Machine that runs a Fleet's automations (ADR 0276): Repository → Scripts, Settings → Environments, the dialogs and the notices.
-
-# The section of Repository → Scripts.
-automation-machines-title = Dónde se ejecutan las automatizaciones
-
-# Opens the Fleet section of Settings.
-automation-machines-change = Cambiar
-
-# Opens the Fleet section while no Machine is chosen.
-automation-machines-choose = Elegir un equipo
-
-# Over the rows. $machine is the selected Machine.
-automation-machines-line-runs = Las automatizaciones se ejecutan en { $machine }, para todos los repositorios.
-
-# Over the rows while the selected Machine waits. $machine is that one, $stopping the names it waits for, $count how many.
-automation-machines-line-moving = { $count ->
-    [one] Las automatizaciones pasarán a { $machine } cuando { $stopping } se haya detenido. El trabajo ya iniciado allí termina.
-   *[other] Las automatizaciones pasarán a { $machine } cuando { $stopping } se hayan detenido. El trabajo ya iniciado allí termina.
-}
-
-# Over the rows while nothing is chosen.
-automation-machines-line-none = No hay ningún equipo elegido, así que no se ejecuta ninguna automatización.
+## Every word about the Machines that run a Fleet's automations (ADR 0276, 0316): the Default Machine card of You → Automations, Runs on of Repository → Automations and their dialogs.
 
 # A row's pill: the Machine runs another Ensemblr version.
 automation-machines-state-needs-update = Necesita actualizarse
@@ -30,56 +9,8 @@ automation-machines-state-unreachable = No accesible
 # A row's pill: the app is dialing the Machine.
 automation-machines-state-connecting = Conectando
 
-# A row's pill: the selected Machine lacks the repository.
-automation-machines-state-no-repository = Sin repositorio
-
-# A row's pill: the Machine finishes its work before another takes over.
-automation-machines-state-stopping = Deteniéndose
-
-# A row's pill: the selected Machine waits for another to stop.
-automation-machines-state-waiting = En espera
-
-# A row's pill: the selected Machine hasn't asked its Fleet yet.
-automation-machines-state-checking = Comprobando
-
-# Under a row of another version.
-automation-machines-note-older = Hasta que se actualice, puede seguir ejecutando lo que se activó allí.
-
-# Under the selected Machine's row while it can't be reached.
-automation-machines-note-unreached = Este equipo no puede acceder a él. Puede que allí se sigan ejecutando automatizaciones.
-
-# Under the selected Machine's row when it lacks the repository.
-automation-machines-note-no-repository = Este repositorio no está en él. Crea allí un espacio de trabajo para clonarlo.
-
-# Under the selected Machine's row just after it started or woke.
-automation-machines-note-checking = Primero consulta a la flota y luego empieza.
-
-# Under a Machine reached over SSH only.
-automation-machines-outside = Fuera de tu flota: ejecuta lo que esté activado allí, elijas el equipo que elijas.
-
-# Over the pane of a Machine outside the Fleet. $machine is it, $selected the selected Machine.
-automation-machines-outside-selected = { $machine } no está en tu flota, así que puede ejecutar las mismas automatizaciones que { $selected }.
-
-# The same while nothing is selected. $machine is it.
-automation-machines-outside-alone = { $machine } no está en tu flota, así que ejecuta por su cuenta lo que actives aquí.
-
-# A Machine lacks a tracker account. $tracker is Linear or Kaneo.
-automation-machines-lacks-tracker = Allí no se ha iniciado sesión en { $tracker }. Conéctalo en Ajustes, Integraciones.
-
-# A Machine lacks a forge sign-in. $forge is GitHub or GitLab; the command follows.
-automation-machines-lacks-forge = Necesita iniciar sesión en { $forge } para recoger incidencias.
-
-# The label of a Machine's limit picker.
-automation-machines-limit-label = A la vez
-
 # The limit picker's first choice.
-automation-machines-limit-as-set = Según el repositorio
-
-# What the first choice means.
-automation-machines-limit-as-set-detail = Lo que indique cada repositorio
-
-# Under the rows.
-automation-machines-limit-hint = A la vez: en cuántas incidencias de un repositorio trabaja un equipo. Se aplica a todos los repositorios de ese equipo y no cambia ningún archivo.
+automation-machines-limit-as-set = Límite de cada recogida
 
 # A switch's tooltip: the runner can't be reached. $machine is it.
 automation-machines-held-unreachable = No se puede acceder a { $machine }.
@@ -91,20 +22,35 @@ automation-machines-held-no-repository = Este repositorio no está en { $machine
 # A switch's tooltip: the runner runs another version. $machine is it.
 automation-machines-held-update = { $machine } necesita actualizarse.
 
-# The notice shown once after the upgrade.
-automation-machines-notice = Tus automatizaciones se han detenido: ahora una flota las ejecuta en un solo equipo.
-
-# The notice's button.
-automation-machines-notice-button = Elegir un equipo
-
 # In "Copy settings to…".
 automation-machines-copy-note = Qué automatizaciones están activadas y qué equipo las ejecuta no cambia.
 
 # The Fleet's card.
-runs-on-title = Las automatizaciones se ejecutan en
+runs-on-title = Equipo predeterminado
 
 # Under it.
-runs-on-body = Solo este equipo ejecuta automatizaciones y recoge incidencias, para todos los repositorios. Si está apagado, no se ejecuta nada.
+runs-on-body = Ejecuta las automatizaciones de todos los repositorios que no tienen un equipo propio. Si está apagado, no se ejecutan.
+
+# Over the repositories with a Machine of their own, under the default.
+runs-on-except = Excepto
+
+# One of them. $repository is its name, $machine the Machine that runs it.
+runs-on-exception = { $repository } en { $machine }
+
+# One of them whose own Machine left the Fleet, a button that opens its page. $repository is its name.
+runs-on-exception-removed = { $repository }: elige un equipo
+
+# What a sentence calls the repositories without a git remote.
+automation-machines-no-remote-repository = un repositorio sin remoto de git
+
+# While a Machine hasn't stopped work of another repository that takes the same issues. $machine is it.
+runs-on-waiting-shared = Esperando a que { $machine } detenga su trabajo en incidencias que este repositorio comparte.
+
+# The same when it can't be reached.
+runs-on-waiting-shared-unreachable = Esperando a que { $machine } detenga su trabajo en incidencias que este repositorio comparte. No se puede conectar con él.
+
+# The same when it runs another Ensemblr version.
+runs-on-waiting-shared-older = Esperando a que { $machine } detenga su trabajo en incidencias que este repositorio comparte. Necesita actualizarse.
 
 # The picker while nothing is chosen.
 runs-on-choose = Elegir un equipo
@@ -120,7 +66,7 @@ runs-on-waiting-unreachable = Esperando a que se detenga { $machine }. No se pue
 runs-on-waiting-older = Esperando a que se detenga { $machine }. Necesita actualizarse.
 
 # Stops waiting for an unreachable Machine.
-runs-on-give-up = No va a volver
+runs-on-give-up = Dejar de esperar
 
 # An alert about a member on another version. $machine is it.
 runs-on-older = { $machine } usa otra versión de Ensemblr. Hasta que se actualice, puede seguir ejecutando lo que se activó allí.
@@ -141,17 +87,17 @@ runs-on-limit-again = Tras un cambio, una incidencia que vuelve a estar lista, o
 runs-on-limit-backup = Un equipo restaurado desde una copia antigua puede creer que sigue elegido hasta que alcanza la flota.
 
 # The question's title. $machine is the one given up on.
-give-up-title = ¿{ $machine } no va a volver?
+give-up-title = ¿Dejar de esperar a { $machine }?
 
 # Its body. $selected stops waiting for it.
-give-up-body = { $selected } deja de esperarlo.
-give-up-body-alone = Tu flota deja de esperarlo.
+give-up-body = Hazlo si no va a volver. { $selected } ya no esperará a que se detenga.
+give-up-body-alone = Hazlo si no va a volver. Tu flota ya no esperará a que se detenga.
 
 # After it, a paragraph of its own: what a Machine that is still on does. $machine is it.
 give-up-still-on = Si { $machine } sigue encendido en algún sitio, puede iniciar automatizaciones hasta que vuelva a alcanzar tu flota. Lo que ya ha iniciado termina.
 
 # Its button.
-give-up-ok = Dejar de esperarlo
+give-up-ok = Dejar de esperar
 
 # Members that can't be reached now. $machines are their names.
 give-up-unreachable = Ahora no se puede acceder a { $machines }; lo sabrá más tarde. Mientras tanto, no elijas allí otro equipo.
@@ -159,11 +105,67 @@ give-up-unreachable = Ahora no se puede acceder a { $machines }; lo sabrá más 
 # Added to the removal of the selected Machine.
 give-up-remove-selected = Las automatizaciones se detienen hasta que elijas otro equipo.
 
+# Added to the removal of a Machine that repositories chose for themselves. $repositories are their names.
+give-up-remove-repositories = Las automatizaciones de { $repositories } se detienen hasta que elijas otro equipo para ellas.
+
 # The choosing dialog's title. $machine is the one chosen.
 choose-machine-title = ¿Ejecutar las automatizaciones en { $machine }?
 
 # Its first sentence on a move. $machine runs them now.
-choose-machine-move = Primero se detiene { $machine }. El trabajo ya iniciado allí termina.
+choose-machine-move = { $count ->
+        [one] { $machine } termina el trabajo que ya empezó para { $repositories }. Tus otros repositorios se quedan donde están.
+       *[other] { $machine } terminan el trabajo que ya empezaron para { $repositories }. Tus otros repositorios se quedan donde están.
+    }
+
+# The title for repositories with a choice of their own. $repository is their names.
+choose-machine-title-repository = ¿Ejecutar { $repository } en { $machine }?
+
+# The title when they go by the default again. $machine runs the default.
+choose-machine-title-follow = ¿Ejecutar { $repository } en { $machine }, el predeterminado?
+
+# The first sentence when the repository keeps its Machine and stops following the default.
+choose-machine-stays = { $repository } se queda en { $machine } cuando cambie el predeterminado.
+
+# The first sentence when a repository follows the default on the Machine it has.
+choose-machine-follows = { $repository } sigue al predeterminado a partir de entonces.
+
+# The first sentence for a repository that no Machine ran yet.
+choose-machine-first-repository = A partir de entonces, ningún otro equipo de tu flota ejecuta { $repository }.
+
+# Under the default's choice: a repository that keeps its own Machine.
+choose-machine-stays-own = { $repository } se queda en { $machine }, su propio equipo.
+
+# The same for a repository whose own Machine left the Fleet.
+choose-machine-stays-removed = { $repository } sigue detenido hasta que elijas otro equipo para él.
+
+# The chosen Machine has no clone of the repository.
+choose-machine-not-cloned = { $count ->
+        [one] { $repository } no está en { $machine }, así que sus automatizaciones no se ejecutan hasta que crees allí un espacio de trabajo.
+       *[other] { $repository } no están en { $machine }, así que sus automatizaciones no se ejecutan hasta que crees allí un espacio de trabajo para cada uno.
+    }
+
+# The chosen Machine has the repository, which declares nothing.
+choose-machine-empty-repository = { $repository } aún no declara ninguna automatización en { $machine }.
+
+# Why the choice is refused. $first and $second are repositories. $source is the kind of what they share and $name its name.
+choose-machine-shared = { $source ->
+        [linear-team] { $first } y { $second } toman incidencias del mismo equipo de Linear, { $name }. Tienen que ejecutarse en un solo equipo de tu flota.
+        [linear-project] { $first } y { $second } toman incidencias del mismo proyecto de Linear, { $name }. Tienen que ejecutarse en un solo equipo de tu flota.
+        [kaneo] { $first } y { $second } toman incidencias del mismo proyecto de Kaneo, { $name }. Tienen que ejecutarse en un solo equipo de tu flota.
+       *[forge] { $first } y { $second } toman incidencias de { $name }. Tienen que ejecutarse en un solo equipo de tu flota.
+    }
+
+# The other ways out. Issues is the Repository page of that name.
+choose-machine-shared-fix = Elige { $machine } también para { $second }, o cambia sus vínculos en Incidencias.
+
+# The button that moves the repositories that share issues together. $count is how many they are.
+choose-machine-run-together = { $count ->
+        [2] Ejecutar ambos en { $machine }
+       *[other] Ejecutar todos en { $machine }
+    }
+
+# The button that opens a repository's Issues page.
+choose-machine-issues-of = Incidencias de { $repository }
 
 # Its first sentence on a first choice.
 choose-machine-first = A partir de entonces, ningún otro equipo de tu flota ejecuta automatizaciones.
@@ -173,9 +175,6 @@ choose-machine-turn-on = Activar allí
 
 # A pickup's ready marker. $marker is a status or label.
 choose-machine-marked = Incidencias marcadas { $marker }
-
-# Repositories the chosen Machine doesn't have. $machine is it, $repositories their names.
-choose-machine-missing = No están en { $machine }: { $repositories }
 
 # The button. $machine is the one chosen.
 choose-machine-ok = Ejecutar en { $machine }
@@ -195,3 +194,15 @@ choose-machine-selected-unread = No se pudo leer qué se ejecuta ahora en { $mac
 
 # An automation changed while the dialog was open. $name is the automation.
 choose-machine-changed = { $name } cambió mientras mirabas. Revísala de nuevo.
+# When the default or a repository's Machine changed under the dialog.
+choose-machine-stale = El lugar donde se ejecutan las automatizaciones cambió después de que abrieras esto, así que no se cambió nada más. Cierra esto y vuelve a elegir.
+# After a refusal, when some switches were turned before it. $names are automations.
+choose-machine-switched = Estos interruptores de { $machine } ya se habían cambiado: { $names }.
+choose-machine-move-default = { $count ->
+        [one] { $machine } termina el trabajo que ya empezó.
+       *[other] { $machine } terminan el trabajo que ya empezaron.
+    }
+choose-machine-moves = { $count ->
+        [one] Se mueve { $repositories }.
+       *[other] Se mueven estos repositorios: { $repositories }.
+    }

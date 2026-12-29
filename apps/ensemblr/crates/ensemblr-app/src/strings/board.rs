@@ -4,7 +4,7 @@
 use ensemblr_core::BoardColumn;
 use ensemblr_lang::Msg;
 
-use crate::strings::{msg, tr};
+use crate::strings::{msg, tr, tr_with};
 
 /// A column's name.
 pub(crate) fn column(column: BoardColumn) -> &'static str {
@@ -43,3 +43,26 @@ pub(crate) const ALL_PROJECTS: Msg = msg("board-all-projects");
 pub(crate) const NEW_WORKSPACE: Msg = msg("board-new-workspace");
 /// A filter that matches no card.
 pub(crate) const NO_MATCHES: Msg = msg("board-no-matches");
+/// The pickup mark's tooltip, naming the pickup.
+pub(crate) fn pickup_tip(pickup: &str) -> String {
+    tr_with("board-pickup-tip", &[("pickup", pickup.into())])
+}
+
+/// The Filters button while only pickups' Workspaces show.
+pub(crate) const FILTERS_PICKUPS: Msg = msg("board-filters-pickups");
+/// The Filters menu's heading over which Workspaces show.
+pub(crate) const WORKSPACES: Msg = msg("board-workspaces");
+/// Every Workspace and issue.
+pub(crate) const WORKSPACES_ALL: Msg = msg("board-workspaces-all");
+/// Only the Workspaces pickups started.
+pub(crate) const WORKSPACES_PICKUPS: Msg = msg("board-workspaces-pickups");
+
+/// What a Backlog issue's card says while `workspace`'s batch holds it.
+pub(crate) fn issue_held(workspace: &str) -> String {
+    tr_with("board-issue-held", &[("workspace", workspace.into())])
+}
+
+/// A held issue's menu row that opens the Workspace holding it.
+pub(crate) fn issue_open(workspace: &str) -> String {
+    tr_with("board-issue-open", &[("workspace", workspace.into())])
+}

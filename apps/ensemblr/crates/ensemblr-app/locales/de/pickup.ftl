@@ -1,14 +1,8 @@
-## Issue pickup in Repository → Scripts (ADR 0275): its rows, its Add and Edit dialog, the ready marker's menu and a run's record. Tracker names, branches, Workspace names, spans and file names stay as written.
+## Issue pickup in Repository → Automations (ADR 0275): its rows, its Add and Edit dialog, the ready marker's menu and a run's record. Tracker names, branches, Workspace names, spans and file names stay as written.
 
 # The section's title.
-pickup-title = Issue-Übernahme
 # What the section is for.
-pickup-intro = Startet Agenten für bereite Issues.
-pickup-empty = Dieses Projekt übernimmt keine Issues.
-pickup-loading = Übernahmen werden gelesen …
 # Button that opens the dialog for a new pickup.
-pickup-add = Übernahme hinzufügen
-pickup-edit = Bearbeiten
 # Menu item of a row.
 pickup-remove = Entfernen…
 # Menu item on a pickup the Workspace removes: puts the block back.
@@ -23,32 +17,15 @@ pickup-file-unwritable = Nichts wurde gespeichert. Dabei ginge etwas in settings
 
 # The card of teams and projects whose issues are picked up.
 pickup-scope-title = Issues aus
-pickup-scope-linear-teams = Linear-Teams
-pickup-scope-linear-teams-hint = Legt auch fest, welche Linear-Issues der Backlog hier zeigt.
-pickup-scope-linear-teams-all = Alle Teams dieser Projekte
-pickup-scope-linear-projects = Linear-Projekte
-pickup-scope-linear-projects-all = Alle Projekte dieser Teams
-pickup-scope-kaneo-projects = Kaneo-Projekte
 # A list of teams or projects with nothing in it. $tracker is Linear or Kaneo.
 pickup-scope-none = Keine: Issues aus { $tracker } werden nicht übernommen
-pickup-scope-add-team = Team hinzufügen
-pickup-scope-add-linear-project = Linear-Projekt hinzufügen
-pickup-scope-add-kaneo-project = Kaneo-Projekt hinzufügen
 # Tooltip of a chip's × button. $name is the team or project.
-pickup-scope-remove-tip = { $name } entfernen
 # Under a list that the Workspace changes. $entries is the list on the base branch.
-pickup-scope-merged = Auf dem Basis-Branch: { $entries }
-pickup-scope-merged-none = Auf dem Basis-Branch: keine
 # Under a list of the file that isn't used, because the user picked links for the tracker in Repository → Issues. $tracker is Linear or Kaneo.
-pickup-scope-picked = Nicht verwendet: Stattdessen gilt die Auswahl für { $tracker } unter { settings-pane-issues }.
-pickup-scope-from-app = Ausgewählt unter { settings-pane-issues }.
 # Tooltip of a chip no connected account knows.
-pickup-scope-unknown = Kein verbundenes Konto kennt diesen Eintrag.
 # Same as English.
-pickup-scope-repository = Repository
 
 # Before the ready status or label of a row, which follows it.
-pickup-row-marked = Issues mit Markierung
 # $active is how many picked-up Sessions are at work, $limit how many are allowed.
 pickup-row-at-work = { $active } von { $limit } arbeiten
 # $limit is the most Sessions at once, 1 to 10.
@@ -56,23 +33,16 @@ pickup-row-at-most = Höchstens { $limit } gleichzeitig
 pickup-row-batched = Eine Sitzung für alle bereiten Issues
 pickup-row-unbatched = Eine Sitzung je Issue
 # $ago is a span such as 4m. $started and $left are counts of issues.
-pickup-row-latest = Zuletzt vor { $ago }: { $started } gestartet, { $left } ausgelassen
 # $ago is a span such as 4m.
-pickup-row-latest-none = Zuletzt vor { $ago }: kein Issue war bereit
-pickup-row-latest-checked = Zuletzt vor { $ago }: Archivierung geprüft
-pickup-row-changed = Status oder Prompt hat sich seit dem Einschalten geändert. Prüfen Sie beides und schalten Sie die Übernahme erneut ein.
 # Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
-pickup-row-links-changed = Die Auswahl unter { settings-pane-issues } hat sich seit dem Einschalten geändert. Prüfen Sie sie und schalten Sie die Übernahme erneut ein.
 pickup-repository-changed = Beim Einschalten kamen die Issues aus { $approved }. Jetzt kommen sie aus { $now }. Schalten Sie die Übernahme erneut ein, um das zu übernehmen.
 pickup-repository-gone = Beim Einschalten kamen die Issues aus { $approved }. Jetzt wird kein Repository gelesen. Schalten Sie die Übernahme erneut ein.
 pickup-repository-new = Beim Einschalten wurde kein Repository gelesen. Jetzt kommen die Issues aus { $now }. Schalten Sie die Übernahme erneut ein, um das zu übernehmen.
-pickup-row-not-merged = Nicht gemergt
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = Nach dem Merge von { $branch }:
 # A pickup the Workspace removes. $branch is its branch.
 pickup-row-removed = { $branch } entfernt sie. Bis zum Merge läuft sie weiter.
 # Tooltip of the switch of a pickup that isn't merged.
-pickup-row-switch-not-merged = Zuerst mergen: Nur was auf dem Basis-Branch steht, läuft.
 
 pickup-skip-linear = Linear-Issues werden nicht übernommen: Geben Sie mindestens ein Team oder Projekt an.
 pickup-skip-kaneo = Kaneo-Issues werden nicht übernommen: Geben Sie mindestens ein Projekt an.
@@ -91,9 +61,9 @@ pickup-form-add-title = Issue-Übernahme hinzufügen
 pickup-form-edit-title = { $name } bearbeiten
 # Same as English.
 pickup-form-name = Name
-pickup-form-status = Bereit-Status
-pickup-form-label = Bereit-Label
-pickup-form-status-or-label = Bereit-Status oder -Label
+pickup-form-status = Issues mit diesem Status übernehmen
+pickup-form-label = Issues mit diesem Label übernehmen
+pickup-form-status-or-label = Issues mit diesem Status oder Label übernehmen
 # Same as English.
 pickup-form-prompt = Prompt
 pickup-form-prompt-hint = Der Link zum Issue wird danach angefügt.
@@ -104,12 +74,9 @@ pickup-form-at-most = Höchstens
 # After the At most field.
 pickup-form-at-most-unit = Issues gleichzeitig
 pickup-form-at-most-unit-batched = Sitzungen gleichzeitig
-pickup-form-batch = Bereite Issues zusammen bearbeiten
-pickup-form-batch-help = Eine Sitzung übernimmt alle bereiten Issues, höchstens { $count } auf einmal.
+pickup-form-batch-help = Höchstens { $count } auf einmal.
 # $workspace is the Workspace whose settings.toml is written.
-pickup-form-saved-in = In { $workspace } gespeichert. Gilt, sobald dieser Branch gemergt ist.
-pickup-form-turns-off = Wird beim Merge ausgeschaltet, bis Sie sie erneut einschalten.
-pickup-form-stale = Die Datei hat sich seit dem Öffnen dieses Dialogs geändert. Schließen und neu öffnen.
+pickup-form-saved-in = Wird in { $workspace } gespeichert. Gilt, sobald dieser Branch gemergt ist.
 pickup-form-add = Hinzufügen
 pickup-form-save = Speichern
 pickup-form-saving = Speichert…
@@ -142,14 +109,9 @@ pickup-choices-partly-projects = Nicht in jedem Projekt: fehlt in { $projects }.
 pickup-remove-title = { $name } entfernen?
 # $workspace is the Workspace whose settings.toml is written.
 pickup-remove-body = Wird aus der settings.toml von { $workspace } entfernt. Die Übernahme läuft bis zum Merge dieses Branches weiter.
-pickup-remove-body-unmerged = Wird aus der settings.toml von { $workspace } entfernt.
+pickup-remove-body-unmerged = Damit wird die Automatisierung aus der settings.toml von { $workspace } entfernt.
 pickup-remove-ok = Entfernen
 
-pickup-run-show = Lauf anzeigen
-# $name is the pickup.
-pickup-run-title = Letzter Lauf von { $name }
-pickup-run-started = Gestartet
-pickup-run-left-out = Ausgelassen
 # A reason issues were left out; their identifiers follow it.
 pickup-run-taken = Hat bereits einen Workspace
 pickup-run-over-limit = Über dem Limit
@@ -179,3 +141,6 @@ pickup-run-unread = { $tracker } konnte nicht gelesen werden.
 pickup-run-unread-missing = { $tracker } konnte nicht gelesen werden: { $tool } ist nicht installiert.
 pickup-run-unread-signed-out = { $tracker } konnte nicht gelesen werden: { $tool } ist nicht angemeldet.
 pickup-run-unread-limited = { $tracker } konnte nicht gelesen werden: Anfragen werden begrenzt.
+# Same as English.
+pickup-form-marker-example = Ready for agent
+pickup-form-saved-new = Wird in einem neuen Workspace gespeichert. Gilt, sobald dessen Branch gemergt ist.

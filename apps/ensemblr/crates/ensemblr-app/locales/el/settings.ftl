@@ -166,3 +166,4 @@ settings-quick-start-this-computer = Μόνο αυτός ο υπολογιστή
 settings-quick-start-local-only = Συνδεθείτε με το gh ή το glab και η Γρήγορη εκκίνηση μπορεί να δημοσιεύσει και το έργο.
 # A GitLab namespace the user owns, among the owners. $path is the namespace.
 settings-quick-start-gitlab-you = { $path } (εσείς)
+settings-command-open-repo-automations = Αυτοματισμοί αποθετηρίου…

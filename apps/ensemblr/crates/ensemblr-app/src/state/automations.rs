@@ -8,8 +8,9 @@
 
 use std::collections::BTreeSet;
 
-use ensemblr_client::{AutomationList, PickupRepository, RunOutcome};
-use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
+use ensemblr_client::{AutomationList, PickupRepository, RunOutcome, WorkspaceSummary};
+use ensemblr_core::fleet::automations::Held;
+use ensemblr_core::{AutomationName, AutomationRunId, ProjectId, WorkspaceId};
 use gpui::{App, Context, Entity, Subscription};
 
 use crate::model::automation_machines::Runner;
@@ -19,6 +20,9 @@ use crate::state::app::AppState;
 
 mod log;
 mod requests;
+mod runs;
+
+pub(crate) use runs::{RunsList, RunsState};
 
 /// What the Automations section shows in a snapshot, which runs no daemon:
 /// the log panel's state. The list itself comes from the store.
@@ -27,6 +31,8 @@ mod requests;
 pub(crate) struct Fixture {
     /// The open log panel, if the scene shows one.
     pub(crate) log: Option<OpenLog>,
+    /// The runs the dialog of a scene lists.
+    pub(crate) runs: Option<RunsList>,
 }
 
 #[cfg(any(test, feature = "ui-snapshots"))]
@@ -70,6 +76,14 @@ pub(crate) struct Automations {
     log_run: Option<(AutomationRunId, RunOutcome)>,
     /// Log requests made so far; an answer for any but the last is stale.
     log_requests: u64,
+    /// The earlier run the log panel shows; `None` while it shows the latest.
+    log_of: Option<AutomationRunId>,
+    /// The runs dialog's list, while it is open.
+    runs: Option<RunsList>,
+    /// The latest run as it stood when the list was read.
+    runs_latest: Option<(AutomationRunId, RunOutcome)>,
+    /// List requests made so far; an answer for any but the last is stale.
+    run_requests: u64,
     /// The store's resubscription count as last seen.
     resubscriptions: u64,
     _store: Subscription,
@@ -77,7 +91,9 @@ pub(crate) struct Automations {
 
 impl Automations {
     /// `project`'s automations: the pushed list when the store has one,
-    /// and the daemon's own answer to a refresh, asked at once.
+    /// and the daemon's own answer to a refresh, asked at once. It looks at
+    /// the app again only when [`AppState::automations_stamp`] has moved, so
+    /// a streamed line costs it nothing.
     ///
     /// # Arguments
     ///
@@ -93,7 +109,13 @@ impl Automations {
         project: Option<ProjectId>,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let store = cx.observe(&app, |this, _, cx| {
+        let mut seen = app.read(cx).automations_stamp();
+        let store = cx.observe(&app, move |this, app, cx| {
+            let stamp = app.read(cx).automations_stamp();
+            if stamp == seen {
+                return;
+            }
+            seen = stamp;
             let read = this.follow_runner(cx);
             this.adopt_pushed(cx);
             if read {
@@ -117,6 +139,10 @@ impl Automations {
             log: None,
             log_run: None,
             log_requests: 0,
+            log_of: None,
+            runs: None,
+            runs_latest: None,
+            run_requests: 0,
             resubscriptions: 0,
             _store: store,
         };
@@ -127,32 +153,68 @@ impl Automations {
         #[cfg(any(test, feature = "ui-snapshots"))]
         if let Some(fixture) = cx.try_global::<Fixture>() {
             automations.log.clone_from(&fixture.log);
+            automations.runs.clone_from(&fixture.runs);
             return automations;
         }
         automations.open(cx);
         automations
     }
 
-    /// The Project whose automations are shown.
+    /// The Project whose list is shown.
     pub(crate) const fn project(&self) -> Option<ProjectId> {
         self.project
     }
 
-    /// The Project the pane shows, a clone on its own Environment.
-    pub(crate) const fn pane(&self) -> Option<ProjectId> {
-        self.pane
+    /// The Workspace `id` as the Environment that holds the shown Project
+    /// last heard of it, which it keeps while that Environment is away.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - The Workspace.
+    /// * `cx` - The app's context.
+    ///
+    /// # Returns
+    ///
+    /// Its summary; `None` when that Environment has none.
+    pub(crate) fn workspace<'a>(
+        &self,
+        id: WorkspaceId,
+        cx: &'a App,
+    ) -> Option<&'a WorkspaceSummary> {
+        let app = self.app.read(cx);
+        app.store_for(app.project_key(self.project?).env)?
+            .workspace(id)
     }
 
-    /// The Machine that would run these automations.
-    pub(crate) const fn runner(&self) -> Option<&Runner> {
-        self.runner.as_ref()
+    /// The Machine that would run these automations. A clone the pane's own
+    /// Environment can't read looks like one without a remote, so when the list
+    /// shown is that Environment's and says so, it is the one held and named.
+    pub(crate) fn runner(&self, cx: &App) -> Option<Runner> {
+        let told = self.runner.clone()?;
+        let Some(list) = self
+            .list
+            .as_ref()
+            .filter(|list| list.repository_unreadable && Some(list.project) == self.pane)
+        else {
+            return Some(told);
+        };
+        let app = self.app.read(cx);
+        let env = app.project_key(list.project).env;
+        let mut machines = app.automation_machines(Some(list.project)).into_iter();
+        let name = machines.find(|machine| machine.env == env)?.name;
+        Some(Runner {
+            env,
+            name,
+            held: Some(Held::RepositoryUnreadable),
+            ..told
+        })
     }
 
     /// Whether what is shown is the runner's own, not the pane's clone
     /// standing in for it.
     pub(crate) fn of_runner(&self, cx: &App) -> bool {
         self.project
-            .zip(self.runner.as_ref())
+            .zip(self.runner(cx))
             .is_some_and(|(shown, runner)| {
                 runner.project == Some(shown)
                     || self.app.read(cx).project_key(shown).env == runner.env
@@ -175,7 +237,9 @@ impl Automations {
     }
 
     /// Follows the runner when the selection or a connection changes. A new
-    /// runner or Project starts a new generation.
+    /// runner or Project starts a new generation. An open runs dialog keeps
+    /// its automation: its list is read again for another Project, and when
+    /// the runner is back.
     ///
     /// # Arguments
     ///
@@ -200,7 +264,12 @@ impl Automations {
             self.adopted = None;
             self.failure = None;
             self.changed.clear();
+            let asked = self.runs.as_ref().map(|open| open.automation);
             self.close_log(cx);
+            self.close_runs(cx);
+            if let Some(automation) = asked {
+                self.show_runs(automation, cx);
+            }
             cx.notify();
             return true;
         }
@@ -210,6 +279,9 @@ impl Automations {
                 .as_ref()
                 .is_some_and(|runner| runner.off.is_none())
                 && runner.is_some_and(|runner| runner.off.is_some());
+            if came_back && let Some(automation) = self.runs.as_ref().map(|open| open.automation) {
+                self.show_runs(automation, cx);
+            }
             cx.notify();
             return came_back || (moved && self.list.is_none());
         }
@@ -311,6 +383,7 @@ impl Automations {
                 self.pushes += 1;
                 cx.notify();
                 self.follow_latest_run(cx);
+                self.follow_runs(cx);
             }
         }
         if resubscriptions != self.resubscriptions {

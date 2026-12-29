@@ -145,7 +145,11 @@ fn framed(
     cx.set_global(fixture);
     on_route(
         crowded(),
-        Route { pane, project },
+        Route {
+            pane,
+            project,
+            env: None,
+        },
         Some(model),
         chrome,
         window,

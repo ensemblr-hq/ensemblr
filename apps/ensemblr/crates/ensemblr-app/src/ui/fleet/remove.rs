@@ -153,16 +153,33 @@ fn lost_block(name: &str, rows: &[LostRow], cx: &App) -> Div {
 }
 
 /// What removing `key`, called `name`, does to the automations of the Fleet
-/// `card` shows: one paragraph on them, one on what it can still start, and
-/// one on who hears of it later.
-fn automations(card: &Card, key: MachineKey, name: &str) -> Vec<SharedString> {
+/// `card` shows: what stops, for the default and for the repositories with
+/// `key` as their own Machine, which `named` names; what it can still start;
+/// and who hears of it later.
+fn automations(
+    card: &Card,
+    key: MachineKey,
+    name: &str,
+    named: impl Fn(&str) -> String,
+) -> Vec<SharedString> {
     let selected_env = card.selected.as_ref().map(|(env, _)| *env);
     let selected = card
         .members
         .iter()
         .any(|member| member.key == key && Some(member.env) == selected_env);
     let stopping = card.waiting.iter().any(|waited| waited.key == key);
-    let about = if selected {
+    let own: Vec<String> = card
+        .exceptions
+        .iter()
+        .filter(|exception| {
+            exception
+                .machine
+                .as_ref()
+                .is_some_and(|machine| machine.key == key)
+        })
+        .map(|exception| named(&exception.repository))
+        .collect();
+    let default = if selected {
         Some(automation_words::REMOVE_SELECTED.get().to_owned())
     } else {
         let selected = card
@@ -171,13 +188,16 @@ fn automations(card: &Card, key: MachineKey, name: &str) -> Vec<SharedString> {
             .map(|(_, selected)| selected.as_str());
         stopping.then(|| automation_words::give_up_body(selected))
     };
-    let Some(about) = about else {
+    let own = (!own.is_empty()).then(|| automation_words::remove_repositories(&own.join(", ")));
+    let about: Vec<String> = default.into_iter().chain(own).collect();
+    if about.is_empty() {
         return Vec::new();
-    };
+    }
     let unreached = card.unreached(key);
     let later = (!unreached.is_empty()).then(|| automation_words::unheard(&unreached));
-    [about, automation_words::still_on(name)]
+    about
         .into_iter()
+        .chain([automation_words::still_on(name)])
         .chain(later)
         .map(SharedString::from)
         .collect()
@@ -199,6 +219,7 @@ pub(crate) fn confirm(
         &automation_card(&app.read(cx).automation_machines(None)),
         key,
         name,
+        |repository| app.read(cx).repository_name(repository),
     );
     let view = cx.new(|_| Remove {
         app: app.clone(),
@@ -288,9 +309,9 @@ mod tests {
         let stopping = [named(3, "build-box")];
         let shown = card(&all_say(fleet(), Some(&named(2, "Studio")), &stopping));
 
-        let selected = super::automations(&shown, key(2), "Studio");
-        let waited = super::automations(&shown, key(3), "build-box");
-        let other = super::automations(&shown, key(1), "This Mac");
+        let selected = super::automations(&shown, key(2), "Studio", str::to_owned);
+        let waited = super::automations(&shown, key(3), "build-box", str::to_owned);
+        let other = super::automations(&shown, key(1), "This Mac", str::to_owned);
 
         assert_eq!(
             selected,
@@ -310,9 +331,30 @@ mod tests {
 
         let none = card(&all_say(fleet(), None, &stopping));
         assert_eq!(
-            super::automations(&none, key(3), "build-box"),
+            super::automations(&none, key(3), "build-box", str::to_owned),
             [words::give_up_body(None), words::still_on("build-box")],
             "a Machine still waited for is warned about with nothing selected"
+        );
+    }
+
+    #[test]
+    fn removing_a_repositorys_own_machine_says_its_automations_stop() {
+        use crate::model::automation_machines::card::{Exception, card};
+        use crate::model::automation_machines::testing::{fleet, key, named};
+        use crate::strings::automation_machines as words;
+
+        let mut shown = card(&fleet());
+        shown.exceptions = vec![Exception {
+            repository: "api".to_owned(),
+            machine: Some(named(3, "build-box")),
+        }];
+
+        assert_eq!(
+            super::automations(&shown, key(3), "build-box", str::to_owned),
+            [
+                words::remove_repositories("api"),
+                words::still_on("build-box")
+            ]
         );
     }
 

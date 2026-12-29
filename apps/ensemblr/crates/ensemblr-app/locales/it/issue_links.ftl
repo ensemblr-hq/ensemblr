@@ -15,10 +15,10 @@ issue-links-add = Aggiungi
 issue-links-remove = Rimuovi
 
 # The Linear section when nothing is linked.
-issue-links-everything-linear = Tutte le issue di ogni account Linear connesso.
+issue-links-everything-linear = Il backlog mostra tutte le issue di Linear. Le prese in carico non ne prendono.
 
 # The Kaneo section when nothing is linked.
-issue-links-everything-kaneo = Tutte le issue di ogni account Kaneo connesso.
+issue-links-everything-kaneo = Il backlog mostra tutte le issue di Kaneo. Le prese in carico non ne prendono.
 
 # The Linear section when no Linear account is connected, beside a button that opens Integrations.
 issue-links-unconnected-linear = Nessun account Linear è connesso.
@@ -27,19 +27,13 @@ issue-links-unconnected-linear = Nessun account Linear è connesso.
 issue-links-unconnected-kaneo = Nessun account Kaneo è connesso.
 
 # Under the links when the repository's settings file names them. The part in backticks is a file name.
-issue-links-from-file = Dal `settings.toml` di questo repository.
+issue-links-from-file = Da `settings.toml`, condiviso con chiunque usi questo repository. Una modifica qui crea la tua lista { $tracker } e lascia il file com’è.
 
 # Under the links the user picked, which count instead of what the repository's settings file names, if anything. The part in backticks is a file name.
-issue-links-over-file = La tua scelta, al posto del `settings.toml` di questo repository.
+issue-links-over-file = La tua lista, su tutte le tue macchine. `settings.toml` non viene usato.
 
 # Button beside the line above: drops the user's own choice, so the file's list counts again. A file name, so no backticks.
 issue-links-use-file = Usa settings.toml
-
-# Under both sections, when this Machine is in a Fleet: every Machine of it has the same links.
-issue-links-shared = Condivisi con la tua flotta.
-
-# Under both sections, in a Fleet, for a repository with no git remote.
-issue-links-only-here = Questo repository non ha un remoto, quindi i suoi collegamenti restano su questa macchina.
 
 # Under a link that no connected account has any more.
 issue-links-missing = Non è negli account connessi qui. Non porta nessuna issue.
@@ -131,10 +125,20 @@ issue-links-choice = { $name }, { $about }
 issue-links-choice-linked = { $name }, { $about }, già aggiunto
 
 # Under a section's links that were picked before the repository had a git remote, beside the Share button.
-issue-links-this-clone = Solo questo clone usa questi collegamenti. Sono stati scelti prima che il repository avesse un remoto.
+issue-links-this-clone = La tua lista, solo per questo clone. `settings.toml` non viene usato.
 
 # Button beside the line above: gives those links to every clone of the repository and to the whole Fleet.
 issue-links-share = Condividi
 
 # What a screen reader calls the Share button. $tracker is Linear or Kaneo.
 issue-links-share-of = Condividi i collegamenti di { $tracker }
+issue-links-over-file-here = La tua lista, su questa macchina. `settings.toml` non viene usato.
+issue-links-remove-last-title = Rimuovere l’ultimo collegamento?
+issue-links-remove-last-body = Il backlog mostrerà tutte le issue di { $tracker } e le prese in carico non ne prenderanno da { $tracker }.
+issue-links-open-automations = Apri Automazioni
+issue-links-stopped = { $count ->
+        [one] { $names } si è fermata perché i collegamenti alle issue sono cambiati.
+       *[other] { $names } si sono fermate perché i loro collegamenti alle issue sono cambiati.
+    }
+issue-links-share-tip = Dai questi collegamenti a ogni clone di questo repository. Sono stati scelti prima che avesse un remoto git.
+issue-links-file-at = Questa pagina legge la copia in `{ $path }`, non quella di uno spazio di lavoro.

@@ -3,6 +3,7 @@
 //! nothing and is read again.
 
 use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -16,18 +17,21 @@ use ensemblr_core::automation::declaration::Action;
 use ensemblr_core::automation::pickup::PickupLimit;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::{AutomationName, EnvironmentId, ProjectId};
-use gpui::{AppContext as _, Entity, SharedString, TestAppContext};
+use gpui::{AppContext as _, Entity, SharedString, Task, TestAppContext};
 use serde_json::{Value, json};
 
 use super::work::SURVEY_DEADLINE;
 use super::{ChooseMachine, Loaded};
-use crate::model::automation_machines::choice::{Plan, Repo, Survey, plan};
+use crate::model::automation_machines::choice::{Moving, Plan, Repo, Survey, plan};
+use crate::model::automation_machines::scope::Scope;
 use crate::model::automation_machines::testing::{env, host, key, named};
 use crate::model::automations::testing::{list, view};
 use crate::model::workspaces::testing::{project, project_id};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
 use crate::state::fake_daemon::{FakeDaemon, done, gate, subscribed, wait_until};
+use ensemblr_core::fleet::automations::{TakesFrom, select};
+use ensemblr_ui::dialog::Dialog;
 
 /// `value` as JSON; panics when it can't be.
 fn to_json<T: serde::Serialize>(value: T) -> Value {
@@ -45,6 +49,7 @@ fn a_failed_enable_selects_nothing(cx: &mut TestAppContext) {
             Some("overview") => json!({"ok": {
                 "type": "automation", "answer": "overview", "projects": [],
             }}),
+            Some("host") => hosting(None),
             _ => json!({"err": {"code": "automation", "problem": "store_failed"}}),
         },
         _ => done(),
@@ -60,7 +65,9 @@ fn a_failed_enable_selects_nothing(cx: &mut TestAppContext) {
     };
     let app = cx.new(|cx| AppState::connect(&io, places, cx));
     wait_until(cx, |cx| {
-        app.read_with(cx, |app, _| app.store().projects().count() == 1)
+        app.read_with(cx, |app, _| {
+            app.store().projects().count() == 1 && app.store().automation_host.is_some()
+        })
     });
     let env = crate::model::environment::UNKNOWN;
     let me = FleetMember {
@@ -99,10 +106,14 @@ fn a_failed_enable_selects_nothing(cx: &mut TestAppContext) {
             )
         }],
     };
-    let planned = plan(&target, &[], None);
+    let moving = Moving {
+        includes: &|_| true,
+        selected: &|_| None,
+    };
+    let planned = plan(&target, &[], &moving);
     let name = planned.offers[0].automations[0].view.name;
     let planned = planned.ticked(project_id(1), name, true);
-    let dialog = cx.new(|cx| ChooseMachine::new(app, env, cx));
+    let dialog = cx.new(|cx| ChooseMachine::new(app, env, Scope::Default, cx));
     wait_until(cx, |cx| {
         dialog.read_with(cx, |dialog, _| matches!(dialog.loaded, Loaded::Read(_)))
     });
@@ -124,7 +135,7 @@ struct Rig {
     _runtime: tokio::runtime::Runtime,
     own: FakeDaemon,
     /// Studio's daemon, kept answering while the rig lives.
-    _studio: FakeDaemon,
+    studio: FakeDaemon,
     app: Entity<AppState>,
 }
 
@@ -248,7 +259,7 @@ fn rig(
     Rig {
         _runtime: runtime,
         own,
-        _studio: studio,
+        studio,
         app,
     }
 }
@@ -256,7 +267,7 @@ fn rig(
 /// The dialog for `target` once its reads are over.
 fn read(rig: &Rig, target: EnvironmentId, cx: &mut TestAppContext) -> Entity<ChooseMachine> {
     let app = rig.app.clone();
-    let dialog = cx.new(|cx| ChooseMachine::new(app, target, cx));
+    let dialog = cx.new(|cx| ChooseMachine::new(app, target, Scope::Default, cx));
     wait_until(cx, |cx| {
         dialog.read_with(cx, |dialog, _| !matches!(dialog.loaded, Loaded::Reading))
     });
@@ -367,7 +378,7 @@ fn a_silent_machine_is_left_out_after_the_deadline(cx: &mut TestAppContext) {
     });
     let rig = rig(declaring(AutomationState::Off, true), studio, &[], cx);
     let app = rig.app.clone();
-    let dialog = cx.new(|cx| ChooseMachine::new(app, HERE, cx));
+    let dialog = cx.new(|cx| ChooseMachine::new(app, HERE, Scope::Default, cx));
     wait_until(cx, |cx| {
         dialog.read_with(cx, |dialog, _| dialog.answered == 1)
     });
@@ -517,6 +528,136 @@ fn a_refused_switch_is_read_again_with_the_users_other_ticks(cx: &mut TestAppCon
     assert_eq!(turned(&rig.own, "select_machine").len(), 1);
 }
 
+/// This Machine's daemon: it declares `audit`, off, says Studio is the default
+/// until `moved`, then that it is itself, and answers a selection with `chosen`.
+fn choosing(moved: &Arc<AtomicUsize>, chosen: Value) -> FakeDaemon {
+    let moved = Arc::clone(moved);
+    holding(&["website"], move |request| match request["op"].as_str() {
+        Some("host") if moved.load(Ordering::SeqCst) > 0 => hosting(Some(named(1, "Laptop"))),
+        Some("host") => hosting(Some(named(2, "Studio"))),
+        Some("enable") => json!({"ok": {
+            "type": "automation", "answer": "enabled",
+            "automation": to_json(audit(AutomationState::On)),
+        }}),
+        Some("select_machine") => chosen.clone(),
+        _ => overview(&[list_of(1, vec![audit(AutomationState::Off)])]),
+    })
+}
+
+#[gpui::test]
+fn using_the_default_is_refused_when_another_machine_became_it(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let moved = Arc::new(AtomicUsize::new(0));
+    let own = choosing(&moved, hosting(Some(named(1, "Laptop"))));
+    let rig = rig(own, declaring(AutomationState::Off, true), &[], cx);
+    let app = rig.app.clone();
+    let scope = Scope::one("github.com/acme/website".to_owned(), true);
+    let dialog = cx.new(|cx| ChooseMachine::new(app, env(2), scope, cx));
+    wait_until(cx, |cx| {
+        dialog.read_with(cx, |dialog, _| matches!(dialog.loaded, Loaded::Read(_)))
+    });
+    let plan = shown(&dialog, cx).ticked(project_id(1), name("audit"), true);
+    dialog.update(cx, |dialog, cx| dialog.shows(Loaded::Read(plan), None, cx));
+    moved.store(1, Ordering::SeqCst);
+
+    let outcome = confirm(&dialog, cx);
+
+    assert!(outcome.is_err(), "{outcome:?}");
+    assert_eq!(turned(&rig.own, "select_machine"), []);
+    assert_eq!(turned(&rig.studio, "enable"), []);
+}
+
+#[gpui::test]
+fn a_refused_selection_names_the_switches_already_turned(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let refused = json!({"err": {"code": "automation", "problem": "store_failed"}});
+    let own = choosing(&Arc::default(), refused);
+    let rig = rig(own, declaring(AutomationState::Off, true), &[], cx);
+    let dialog = read(&rig, HERE, cx);
+    let plan = shown(&dialog, cx).ticked(project_id(1), name("audit"), true);
+    dialog.update(cx, |dialog, cx| dialog.shows(Loaded::Read(plan), None, cx));
+
+    let why = confirm(&dialog, cx).expect_err("the selection was refused");
+
+    assert_eq!(turned(&rig.own, "enable").len(), 1);
+    assert!(why.contains("audit"), "{why}");
+}
+
+#[gpui::test]
+fn a_selection_the_daemon_finds_stale_says_so_and_what_was_switched(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let refused = json!({"err": {"code": "automation", "problem": "selection_changed"}});
+    let own = choosing(&Arc::default(), refused);
+    let rig = rig(own, declaring(AutomationState::Off, true), &[], cx);
+    let dialog = read(&rig, HERE, cx);
+    let plan = shown(&dialog, cx).ticked(project_id(1), name("audit"), true);
+    dialog.update(cx, |dialog, cx| dialog.shows(Loaded::Read(plan), None, cx));
+
+    let why = confirm(&dialog, cx).expect_err("the selection was refused");
+
+    assert!(
+        why.starts_with(crate::strings::automation_machines::STALE.get()),
+        "{why}"
+    );
+    assert!(why.contains("audit"), "{why}");
+    let sent = rig.own.requests("automation").into_iter();
+    let selections: Vec<Value> = sent
+        .filter(|request| request["op"] == "select_machine")
+        .map(|request| request["shown"]["default"].clone())
+        .collect();
+    assert_eq!(selections, [to_json(key(2))]);
+}
+
+#[gpui::test]
+fn a_default_turns_nothing_once_a_repository_got_a_machine_of_its_own(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let moved = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::clone(&moved);
+    let own = holding(&["website"], move |request| match request["op"].as_str() {
+        Some("host") if seen.load(Ordering::SeqCst) > 0 => {
+            let mut answer = hosting(Some(named(2, "Studio")));
+            answer["ok"]["repositories"] = json!([to_json(ensemblr_client::RepositoryHost {
+                repository: "github.com/acme/website".to_owned(),
+                selected: Some(named(1, "Laptop")),
+                follows: false,
+                stopping: Vec::new(),
+                held: None,
+            })]);
+            answer
+        }
+        Some("host") => hosting(Some(named(2, "Studio"))),
+        _ => overview(&[list_of(1, vec![audit(AutomationState::Off)])]),
+    });
+    let rig = rig(own, declaring(AutomationState::Off, true), &[], cx);
+    let dialog = read(&rig, HERE, cx);
+    let plan = shown(&dialog, cx).ticked(project_id(1), name("audit"), true);
+    dialog.update(cx, |dialog, cx| dialog.shows(Loaded::Read(plan), None, cx));
+    moved.store(1, Ordering::SeqCst);
+
+    let outcome = confirm(&dialog, cx);
+
+    assert!(outcome.is_err(), "{outcome:?}");
+    assert_eq!(turned(&rig.own, "enable"), []);
+    assert_eq!(turned(&rig.own, "select_machine"), []);
+}
+
+#[gpui::test]
+fn a_dialog_that_is_gone_still_says_which_switches_were_turned(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let refused = json!({"err": {"code": "automation", "problem": "store_failed"}});
+    let own = choosing(&Arc::default(), refused);
+    let rig = rig(own, declaring(AutomationState::Off, true), &[], cx);
+    let dialog = read(&rig, HERE, cx);
+    let plan = shown(&dialog, cx).ticked(project_id(1), name("audit"), true);
+    dialog.update(cx, |dialog, cx| dialog.shows(Loaded::Read(plan), None, cx));
+
+    let answer = dialog.update(cx, ChooseMachine::confirm);
+    drop(dialog);
+    let why = outcome(answer, cx).expect_err("the selection was refused");
+
+    assert!(why.contains("audit"), "{why}");
+}
+
 /// The name `text`; panics when it isn't valid.
 fn name(text: &str) -> AutomationName {
     AutomationName::new(text).expect("a valid name")
@@ -525,6 +666,14 @@ fn name(text: &str) -> AutomationName {
 /// Confirms `dialog` and waits for what that comes to.
 fn confirm(dialog: &Entity<ChooseMachine>, cx: &mut TestAppContext) -> Result<bool, SharedString> {
     let answer = dialog.update(cx, ChooseMachine::confirm);
+    outcome(answer, cx)
+}
+
+/// Waits for what `answer` comes to.
+fn outcome(
+    answer: Task<Result<bool, SharedString>>,
+    cx: &mut TestAppContext,
+) -> Result<bool, SharedString> {
     let outcome = Rc::new(RefCell::new(None));
     let seen = Rc::clone(&outcome);
     cx.spawn(|_| async move {
@@ -554,3 +703,146 @@ fn what_is_approved_says_that_a_pickup_batches() {
     assert!(facts(true).contains(crate::strings::pickup::BATCHED.get()));
     assert!(!facts(false).contains(crate::strings::pickup::BATCHED.get()));
 }
+
+/// Uses `cx` to verify missing target repository details are read before approval is offered.
+#[gpui::test]
+fn a_cold_target_reads_details_before_offering_pickup_approval(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let mut pickup = audit(AutomationState::Off);
+    pickup.action = Action::Pickup {
+        issues: "Ready".to_owned(),
+        prompt: "Handle it".to_owned(),
+        max_active: PickupLimit::DEFAULT,
+        batch: false,
+    };
+    pickup.pickup = Some(ensemblr_client::PickupStatus {
+        scope: ensemblr_core::automation::pickup::PickupScope::default(),
+        limit: PickupLimit::DEFAULT,
+        notices: Vec::new(),
+    });
+    let cold = list_of(1, vec![pickup]);
+    let mut fresh = cold.clone();
+    fresh.repository = Some(ensemblr_client::PickupRepository::Read { name: None });
+    let own = holding(&["website"], move |request| match request["op"].as_str() {
+        Some("host") => hosting(None),
+        Some("refresh") => {
+            let mut answer = to_json(&fresh);
+            answer["type"] = json!("automation");
+            answer["answer"] = json!("listed");
+            json!({"ok": answer})
+        }
+        _ => overview(std::slice::from_ref(&cold)),
+    });
+    let rig = rig(own, declaring(AutomationState::Off, false), &[], cx);
+    let dialog = read(&rig, HERE, cx);
+    assert!(matches!(
+        shown(&dialog, cx).offers[0].repository,
+        Some(ensemblr_client::PickupRepository::Read { name: None })
+    ));
+    assert!(
+        rig.own
+            .requests("automation")
+            .iter()
+            .any(|request| request["op"] == "refresh")
+    );
+}
+
+/// The Fleet where this Machine and Studio are members and Studio, the
+/// default, takes the Linear team Web for `website` and `api`.
+fn sharing(app: &Entity<AppState>, cx: &mut TestAppContext) {
+    let member = |n: u8, environment, name: &str| FleetMember {
+        key: key(n),
+        environment,
+        name: name.to_owned(),
+        added_by: key(1),
+        revision: 1,
+        addresses: Vec::new(),
+        hostnames: Vec::new(),
+        port: 7800,
+    };
+    let team = TakesFrom::LinearTeam {
+        organization: "acme".to_owned(),
+        id: "web".to_owned(),
+        name: "Web".to_owned(),
+    };
+    let takes = ["website", "api"]
+        .into_iter()
+        .map(|name| {
+            (
+                format!("github.com/acme/{name}"),
+                BTreeSet::from([team.clone()]),
+            )
+        })
+        .collect();
+    let me = member(1, HERE, "Laptop");
+    let mut list = FleetList {
+        members: [me.clone(), member(2, env(2), "Studio")]
+            .into_iter()
+            .map(|member| (member.key, member))
+            .collect(),
+        takes: BTreeMap::from([(key(2), (1, takes))]),
+        ..FleetList::default()
+    };
+    list = select(&list, &[], Some(key(2)), key(1)).expect("a default");
+    let view = FleetView {
+        me: Some(me),
+        list,
+        listening: Vec::new(),
+        setting: ListenSetting::default(),
+        listen_problem: None,
+    };
+    app.update(cx, |app, cx| app.set_fleet_for_test(view, cx));
+}
+
+#[gpui::test]
+fn a_choice_that_splits_shared_issues_names_the_other_and_offers_both_together(
+    cx: &mut TestAppContext,
+) {
+    FakeDaemon::allow(cx);
+    let rig = rig(
+        holding(&["website", "api"], |request| {
+            match request["op"].as_str() {
+                Some("host") => hosting(Some(named(2, "Studio"))),
+                _ => overview(&[]),
+            }
+        }),
+        declaring(AutomationState::Off, true),
+        &[],
+        cx,
+    );
+    sharing(&rig.app, cx);
+    let app = rig.app.clone();
+    let scope = Scope::one("github.com/acme/website".to_owned(), false);
+    let dialog = cx.new(|cx| ChooseMachine::new(app, HERE, scope, cx));
+    wait_until(cx, |cx| {
+        dialog.read_with(cx, |dialog, _| !matches!(dialog.loaded, Loaded::Reading))
+    });
+
+    let (ready, button, staying, title) = dialog.update(cx, |dialog, cx| {
+        (
+            Dialog::ready(dialog, cx),
+            Dialog::button(dialog, cx),
+            dialog.clash(cx).map(|clash| clash.staying),
+            dialog.question(cx),
+        )
+    });
+
+    assert!(ready);
+    assert_eq!(button.as_deref(), Some("Run both on Laptop"));
+    assert_eq!(staying.as_deref(), Some("github.com/acme/api"));
+    assert!(
+        title.contains("website") && title.contains("Laptop"),
+        "{title}"
+    );
+
+    let window = cx.add_empty_window();
+    window.update(|window, cx| {
+        dialog.update(cx, |dialog, cx| {
+            drop(Dialog::submit(dialog, window, cx));
+        });
+    });
+    let named = dialog.read_with(window, |dialog, _| dialog.scope.named().len());
+    assert_eq!(named, 2);
+}
+
+mod refresh;

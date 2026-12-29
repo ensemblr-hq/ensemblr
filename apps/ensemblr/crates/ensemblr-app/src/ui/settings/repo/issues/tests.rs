@@ -159,6 +159,13 @@ fn click(window: &mut VisualTestContext, probe: &str) {
     window.simulate_click(bounds.center(), gpui::Modifiers::default());
 }
 
+/// Clicks the Remove of a row, and answers the question the last link asks.
+fn remove_last(window: &mut VisualTestContext, probe: &str) {
+    click(window, probe);
+    window.run_until_parked();
+    window.update(ensemblr_ui::dialog::submit);
+}
+
 /// Waits until `fake` got `count` changes and `pane` has the answer to the last.
 fn landed(
     fake: &FakeDaemon,
@@ -280,7 +287,11 @@ fn each_button_sends_what_it_says_and_nothing_else(cx: &mut TestAppContext) {
         ("issue-links-share-linear", LinkChange::Share),
     ];
     for (at, (probe, change)) in clicks.into_iter().enumerate() {
-        click(window, probe);
+        if matches!(change, LinkChange::Remove { .. }) {
+            remove_last(window, probe);
+        } else {
+            click(window, probe);
+        }
         landed(&fake, &pane, at + 1, window);
         assert_eq!(sent(&fake)[at], change);
     }
@@ -316,7 +327,7 @@ fn a_refused_change_is_said_and_outlives_what_the_feed_brings(cx: &mut TestAppCo
         pane.read_with(cx, |pane, cx| pane.links.read(cx).refused().cloned())
     };
 
-    click(window, "issue-links-remove-linear-0");
+    remove_last(window, "issue-links-remove-linear-0");
     landed(&fake, &pane, 1, window);
     let said = refused(window).expect("the refusal is said");
 

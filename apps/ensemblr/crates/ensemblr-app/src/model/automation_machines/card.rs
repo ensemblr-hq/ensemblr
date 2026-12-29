@@ -1,6 +1,8 @@
-//! The Fleet's "Automations run on" card: who can be chosen, and who the
-//! choice still waits for (ADR 0276).
+//! The Default Machine card of You → Automations: who can be chosen, who the
+//! choice still waits for and which repositories it doesn't move (ADR 0276,
+//! 0316).
 
+use ensemblr_client::{AutomationHost, GiveUpScope, MachineRef, Stopping};
 use ensemblr_core::EnvironmentId;
 use ensemblr_core::fleet::MachineKey;
 use ensemblr_core::fleet::automations::Pick;
@@ -25,6 +27,8 @@ pub(crate) struct Member {
 /// A member the Fleet still waits for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Waited {
+    /// The exact confirmation set captured from the host that displayed this wait.
+    pub(crate) scopes: Vec<GiveUpScope>,
     /// Its key.
     pub(crate) key: MachineKey,
     /// The pick it has to stop for.
@@ -51,6 +55,66 @@ pub(crate) struct Card {
     pub(crate) turned_away: Vec<String>,
     /// The names of the members on another Ensemblr version.
     pub(crate) older: Vec<String>,
+    /// The repositories with a Machine of their own.
+    pub(crate) exceptions: Vec<Exception>,
+}
+
+/// A repository the default doesn't move.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Exception {
+    /// Its `origin`.
+    pub(crate) repository: String,
+    /// That Machine; `None` once it left the Fleet.
+    pub(crate) machine: Option<MachineRef>,
+}
+
+impl Exception {
+    /// The name of its Machine; `None` once that left the Fleet.
+    pub(crate) fn runs_on(&self) -> Option<&str> {
+        self.machine.as_ref().map(|machine| machine.name.as_str())
+    }
+}
+
+/// The repositories `host` says have a Machine of their own.
+pub(crate) fn exceptions(host: &AutomationHost) -> Vec<Exception> {
+    host.repositories
+        .iter()
+        .filter(|row| !row.follows)
+        .map(|row| Exception {
+            repository: row.repository.clone(),
+            machine: row.selected.clone(),
+        })
+        .collect()
+}
+
+/// The Machines of `stopping` as the Fleet waits for them, each with the
+/// confirmation set `host` showed for it.
+///
+/// # Arguments
+///
+/// * `host` - The word that lists the confirmation sets.
+/// * `stopping` - The Machines waited for.
+/// * `machines` - Every Environment the app knows.
+pub(crate) fn waited(
+    host: &AutomationHost,
+    stopping: &[Stopping],
+    machines: &[Machine],
+) -> Vec<Waited> {
+    stopping
+        .iter()
+        .map(|stopping| Waited {
+            scopes: host
+                .give_up
+                .iter()
+                .find(|snapshot| snapshot.machine.key == stopping.machine.key)
+                .map_or_else(Vec::new, |snapshot| snapshot.scopes.clone()),
+            key: stopping.machine.key,
+            pick: stopping.pick,
+            name: stopping.machine.name.clone(),
+            contact: find(stopping.machine.environment, machines)
+                .map_or(Connection::Unreachable, |machine| machine.contact),
+        })
+        .collect()
 }
 
 impl Card {
@@ -83,17 +147,7 @@ pub(crate) fn card(machines: &[Machine]) -> Card {
     own_first.sort_by(|(a_far, a), (b_far, b)| (a_far, &a.name).cmp(&(b_far, &b.name)));
     let members: Vec<Member> = own_first.into_iter().map(|(_, member)| member).collect();
     let selected = host.and_then(|host| host.selected.as_ref());
-    let waiting = host
-        .into_iter()
-        .flat_map(|host| &host.stopping)
-        .map(|stopping| Waited {
-            key: stopping.machine.key,
-            pick: stopping.pick,
-            name: stopping.machine.name.clone(),
-            contact: find(stopping.machine.environment, machines)
-                .map_or(Connection::Unreachable, |machine| machine.contact),
-        })
-        .collect();
+    let waiting = host.map_or_else(Vec::new, |host| waited(host, &host.stopping, machines));
     let needs_selection = machines
         .iter()
         .filter(|machine| machine.contact == Connection::Ready && machine.key.is_some())
@@ -109,6 +163,7 @@ pub(crate) fn card(machines: &[Machine]) -> Card {
             .collect(),
         members,
         waiting,
+        exceptions: host.map_or_else(Vec::new, exceptions),
         turned_away: selected
             .and_then(|machine| find(machine.environment, machines))
             .map(super::turned_away)

@@ -6,7 +6,7 @@ mod repository;
 use ensemblr_client::integrations::ForgeIssueRow;
 use ensemblr_client::{ClientError, across};
 use ensemblr_core::ProjectId;
-use ensemblr_core::integrations::{LinearAccountId, TrackerIssue, TrackerKey};
+use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
 use gpui::{AnyWindowHandle, App, ClickEvent, Entity, KeyboardButton, SharedString, Window};
 
 use crate::command::integrations::IntegrationsCommand;
@@ -157,12 +157,12 @@ pub(crate) fn choose_cloning(
 }
 
 /// Asks in `window`, with the repository chooser, which of `projects` the
-/// Linear issue `(account, identifier)` is for, then opens its Workspace in
+/// Linear `issue` is for, then opens its Workspace in
 /// the one chosen. Returns `false` and shows nothing when none of `projects`
 /// is in `app`'s Store.
 pub(crate) fn choose_linear_repository(
     app: &Entity<AppState>,
-    (account, identifier): (LinearAccountId, String),
+    issue: &TrackerIssue,
     projects: &[ProjectId],
     window: AnyWindowHandle,
     cx: &mut App,
@@ -176,8 +176,7 @@ pub(crate) fn choose_linear_repository(
         return false;
     }
     let target = repository::Target::Linear {
-        account,
-        identifier,
+        issue: Box::new(issue.clone()),
         projects: projects.to_vec(),
     };
     window
@@ -232,17 +231,20 @@ fn connected<'a>(
     (app, runtime, window)
 }
 
-/// Opens the existing Workspace for `issue`, or once every connected Environment
-/// of `app` has said which of its Projects take it, a chooser of their
-/// repositories in `window`. When none takes it, or none could say, it says so
-/// instead.
+/// Opens the existing Workspace for `issue` or the one whose batch holds it.
+/// Without one, it waits until every connected Environment of `app` has said
+/// which of its Projects take it, and opens a chooser of their repositories in
+/// `window`. When none takes it, or none could say, it says so instead.
 pub(crate) fn choose_issue(
     app: &Entity<AppState>,
     issue: &TrackerIssue,
     window: &mut Window,
     cx: &mut App,
 ) {
-    if app.update(cx, |app, cx| app.show_live_kaneo_issue(issue, cx)) {
+    let handle = window.window_handle();
+    if app.update(cx, |app, cx| {
+        app.show_live_kaneo_issue(issue, cx) || app.show_issue_holder(issue, None, handle, cx)
+    }) {
         return;
     }
     offer_takers(app, (issue, None), window, cx);
@@ -256,7 +258,11 @@ pub(crate) fn choose_forge_issue(
     window: &mut Window,
     cx: &mut App,
 ) {
-    if app.update(cx, |app, cx| app.show_live_forge_issue(row, cx)) {
+    let handle = window.window_handle();
+    if app.update(cx, |app, cx| {
+        app.show_live_forge_issue(row, cx)
+            || app.show_issue_holder(&row.issue, row.id.as_deref(), handle, cx)
+    }) {
         return;
     }
     offer_takers(app, (&row.issue, row.id.clone()), window, cx);

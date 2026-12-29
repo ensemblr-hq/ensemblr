@@ -31,11 +31,24 @@ const HEADING_HEIGHT: f32 = 24.;
 /// [`gap`]s between groups) scrolling under it at the minimum height,
 /// [`nav_row::GAP`] apart so neighbouring fills never touch. While the
 /// list runs past its foot, as the Repository panes do at 960x600, its
-/// foot fades into the chrome, so the panes below the fold read as there;
-/// its scrollbar hides at rest, as every bar does.
+/// foot fades into the chrome, so the panes below the fold read as there, as
+/// its head does once it is scrolled;
+/// its scrollbar hides at rest, as every bar does. `active` is the place in
+/// `items` of the page shown, which is scrolled into view when it changes.
 #[must_use]
-pub fn column(back: AnyElement, items: Vec<AnyElement>) -> Column {
-    Column { back, items }
+pub fn column(back: AnyElement, items: Vec<AnyElement>, active: Option<usize>) -> Column {
+    Column {
+        back,
+        items,
+        active,
+    }
+}
+
+/// Where the nav is scrolled, and the row it last brought into view.
+#[derive(Default)]
+struct Place {
+    scroll: ScrollHandle,
+    shown: Option<usize>,
 }
 
 /// [`column`]'s element.
@@ -43,6 +56,7 @@ pub fn column(back: AnyElement, items: Vec<AnyElement>) -> Column {
 pub struct Column {
     back: AnyElement,
     items: Vec<AnyElement>,
+    active: Option<usize>,
 }
 
 impl std::fmt::Debug for Column {
@@ -54,13 +68,30 @@ impl std::fmt::Debug for Column {
 }
 
 impl RenderOnce for Column {
+    /// Draws the nav, and brings the page's row into view when the page changed.
+    ///
+    /// # Remarks
+    ///
+    /// gpui 0.3.12 forgets a row asked for before the list was first laid out,
+    /// so the first draw asks for another frame instead.
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let scroll = window
-            .use_keyed_state(ElementId::from("settings-nav-scroll"), cx, |_, _| {
-                ScrollHandle::new()
-            })
-            .read(cx)
-            .clone();
+        let place = window.use_keyed_state(ElementId::from("settings-nav-scroll"), cx, |_, _| {
+            Place::default()
+        });
+        let active = self.active;
+        let scroll = place.update(cx, |place, _| {
+            if place.scroll.bounds().size.height == px(0.) {
+                window.request_animation_frame();
+            } else if place.shown != active {
+                if let Some(row) = active {
+                    place
+                        .scroll
+                        .scroll_to_item(clear_of_foot(&place.scroll, row));
+                }
+                place.shown = active;
+            }
+            place.scroll.clone()
+        });
         // From the last layout: the list's overflow, and whether more of it
         // waits below.
         let more = more_below(scroll.max_offset().y, scroll.offset().y);
@@ -85,6 +116,9 @@ impl RenderOnce for Column {
                             .track_scroll(&scroll)
                             .children(self.items),
                     )
+                    .when(scroll.offset().y < px(-1.), |list| {
+                        list.child(crate::chrome::fade_from(chrome).top_0())
+                    })
                     .when(more, |list| {
                         list.child(crate::chrome::fade_into(chrome).bottom_0())
                     })
@@ -92,6 +126,17 @@ impl RenderOnce for Column {
                     .child(Scrollbar::vertical(&scroll)),
             )
     }
+}
+
+/// The item of `scroll` to bring into view so that `row` is read whole: the
+/// next one for a row at or below the foot, where the fade lies.
+fn clear_of_foot(scroll: &ScrollHandle, row: usize) -> usize {
+    let foot = scroll.bounds().bottom() - px(ROW_HEIGHT);
+    let low = scroll
+        .bounds_for_item(row)
+        .is_some_and(|item| item.bottom() + scroll.offset().y > foot);
+    let last = scroll.children_count().saturating_sub(1);
+    if low { (row + 1).min(last) } else { row }
 }
 
 /// Whether a list that can scroll `max` has more below its viewport at

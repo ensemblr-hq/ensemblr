@@ -1,78 +1,40 @@
-//! The runner, the Machine rows with one state each, the Fleet's card and the
-//! choosing dialog's plan.
+//! The runner, the line under Runs on, what a runner lacks, each Machine's
+//! limit, the default Machine's card and the choosing dialog's plan.
 
-use ensemblr_client::PickupNotice;
+use std::collections::{BTreeMap, BTreeSet};
+
+use ensemblr_client::integrations::SourceProblem;
+use ensemblr_client::{
+    AutomationHost, FleetList, FleetMember, GiveUpScope, MachineGiveUp, PickupNotice,
+    RepositoryHost, Stopping,
+};
 use ensemblr_core::automation::state::AutomationState;
-use ensemblr_core::fleet::automations::Held;
+use ensemblr_core::fleet::automations::{Duties, Duty, Held, Pick, TakesFrom, select};
 use ensemblr_core::integrations::IssueSource;
+use ensemblr_core::{EnvironmentId, ProjectId};
 
-use super::card::card;
-use super::choice::{Plan, Repo, Survey, plan};
-use super::rows::{Lack, Limit, Line, State, rows, sign_in_command};
-use super::testing::{all_say, env, fleet, host, listed, machine, named, project};
-use super::{Above, Connection, Machine, Off, above, runner};
+use super::card::{Exception, card};
+use super::choice::{Moving, Plan, Repo, Survey, plan};
+use super::lack::{Lack, lack, sign_in_command};
+use super::limits::{Limit, limits};
+use super::page::{PageLine, RunsOn, runs_on};
+use super::scope::{Clash, Scope, clash};
+use super::testing::{all_say, env, fleet, host, key, machine, named, project};
+use super::{Connection, Machine, Off, runner};
 
-/// The names and states of the rows of a pane of `pane`.
-fn shown(pane: u8, machines: &[Machine]) -> Vec<(String, Option<State>)> {
-    rows(env(pane), true, machines)
-        .into_iter()
-        .map(|row| (row.name, row.state))
-        .collect()
-}
-
-#[test]
-fn every_member_shows_the_same_rows() {
-    let from = |own: u8| {
-        let machines: Vec<Machine> = fleet()
-            .into_iter()
-            .map(|machine| Machine {
-                own: machine.env == env(own),
-                ..machine
-            })
-            .collect();
-        let mut rows = shown(own, &machines);
-        rows.sort_by(|a, b| a.0.cmp(&b.0));
-        (above(env(own), &machines), rows)
+/// The plan of the default's move of every repository, each run now on
+/// `selected`.
+fn planned_from(target: &Survey, others: &[Survey], selected: Option<EnvironmentId>) -> Plan {
+    let moving = Moving {
+        includes: &|_| true,
+        selected: &|_| selected,
     };
-
-    assert_eq!(from(1), from(2));
-    assert_eq!(from(2), from(3));
-}
-
-#[test]
-fn the_selected_machine_comes_first_then_this_one_then_the_rest_by_name() {
-    let names: Vec<String> = shown(1, &fleet())
-        .into_iter()
-        .map(|(name, _)| name)
-        .collect();
-
-    assert_eq!(names, ["Studio", "This Mac", "build-box"]);
-}
-
-#[test]
-fn the_selected_machine_has_a_row_without_the_repository() {
-    let mut machines = fleet();
-    machines[1].checkout = None;
-    machines[1].list = None;
-
-    assert_eq!(
-        shown(1, &machines)[0],
-        ("Studio".to_owned(), Some(State::NoRepository))
-    );
-    assert_eq!(runner(env(1), &machines).off, Some(Off::NoRepository));
-}
-
-#[test]
-fn a_member_without_the_repository_that_is_not_selected_has_no_row() {
-    let mut machines = fleet();
-    machines[2].checkout = None;
-
-    assert_eq!(shown(1, &machines).len(), 2);
+    plan(target, others, &moving)
 }
 
 #[test]
 fn the_runner_of_a_fleet_pane_is_the_selected_machine() {
-    let found = runner(env(1), &fleet());
+    let found = runner(env(1), &fleet(), None);
 
     assert_eq!(found.env, env(2));
     assert_eq!(found.name, "Studio");
@@ -85,7 +47,9 @@ fn an_ssh_environment_is_its_own_runner() {
     let mut machines = fleet();
     machines.push(Machine {
         key: None,
-        host: Some(ensemblr_client::AutomationHost {
+        host: Some(AutomationHost {
+            repositories: Vec::new(),
+            give_up: Vec::new(),
             fleet: false,
             held: None,
             turned_away: Vec::new(),
@@ -94,178 +58,10 @@ fn an_ssh_environment_is_its_own_runner() {
         ..machine(4, "rented")
     });
 
-    let found = runner(env(4), &machines);
-    let pane = rows(env(4), true, &machines);
+    let found = runner(env(4), &machines, None);
 
     assert_eq!(found.env, env(4));
     assert_eq!(found.off, None);
-    assert_eq!(pane.len(), 1);
-    assert!(pane[0].outside);
-    assert_eq!(pane[0].state, Some(State::On));
-    assert_eq!(above(env(4), &machines), None);
-    let fleet_pane = rows(env(1), true, &machines);
-    assert!(
-        fleet_pane
-            .iter()
-            .any(|row| row.name == "rented" && row.outside && row.state == Some(State::On))
-    );
-}
-
-#[test]
-fn a_row_has_one_state() {
-    let with = |edit: fn(&mut Machine)| {
-        let mut machines = fleet();
-        edit(&mut machines[1]);
-        rows(env(1), true, &machines).remove(0)
-    };
-
-    let older = with(|studio| {
-        studio.contact = Connection::Incompatible;
-        studio.list = Some(listed(&[AutomationState::Changed]));
-    });
-    let away = with(|studio| studio.contact = Connection::Unreachable);
-    let asking = with(|studio| {
-        if let Some(host) = &mut studio.host {
-            host.held = Some(Held::Unasked);
-        }
-    });
-    let changed = with(|studio| {
-        studio.list = Some(listed(&[
-            AutomationState::On,
-            AutomationState::Failing,
-            AutomationState::Changed,
-        ]));
-    });
-    let failing = with(|studio| {
-        studio.list = Some(listed(&[AutomationState::On, AutomationState::Failing]));
-    });
-    let off = with(|studio| studio.list = Some(listed(&[AutomationState::Off])));
-    let empty = with(|studio| studio.list = Some(listed(&[])));
-
-    assert_eq!(older.state, Some(State::NeedsUpdate));
-    assert_eq!(older.limit, Limit::Unknown);
-    assert_eq!(away.state, Some(State::Unreachable { stops: true }));
-    assert_eq!(away.line, Some(Line::Unreached));
-    assert_eq!(away.limit, Limit::Held(None, Off::Unreachable));
-    assert_eq!(asking.state, Some(State::Checking));
-    assert_eq!(changed.state, Some(State::Changed));
-    assert_eq!(failing.state, Some(State::Failing));
-    assert_eq!(off.state, Some(State::Off));
-    assert_eq!(empty.state, None);
-}
-
-#[test]
-fn the_selected_machine_a_member_turns_away_says_by_whom() {
-    let mut machines = fleet();
-    if let Some(host) = &mut machines[1].host {
-        let by = named(3, "build-box");
-        host.held = Some(Held::TurnedAway {
-            machines: vec![by.key],
-        });
-        host.turned_away = vec![by];
-    }
-    let names = vec!["build-box".to_owned()];
-
-    let row = rows(env(1), true, &machines).remove(0);
-
-    assert_eq!(row.state, Some(State::Waiting));
-    assert_eq!(row.line, Some(Line::TurnedAway(names.clone())));
-    assert_eq!(card(&machines).turned_away, names);
-    assert_eq!(runner(env(1), &machines).turned_away, names);
-}
-
-#[test]
-fn a_machine_that_has_not_stopped_is_waited_for() {
-    let build = named(3, "build-box");
-    let machines = all_say(
-        fleet(),
-        Some(&named(2, "Studio")),
-        std::slice::from_ref(&build),
-    );
-
-    let rows = rows(env(1), true, &machines);
-
-    assert_eq!(rows[0].state, Some(State::Waiting));
-    assert_eq!(rows[0].line, None, "the line over the rows says it");
-    assert_eq!(rows[1].name, "build-box");
-    assert_eq!(rows[1].state, Some(State::Stopping));
-    assert_eq!(rows[1].line, None);
-    assert_eq!(
-        above(env(1), &machines),
-        Some(Above::Moving {
-            to: "Studio".to_owned(),
-            stopping: vec!["build-box".to_owned()],
-        })
-    );
-}
-
-#[test]
-fn a_fleet_with_nothing_selected_holds_every_switch() {
-    let machines = all_say(fleet(), None, &[]);
-
-    assert_eq!(above(env(1), &machines), Some(Above::NoneChosen));
-    assert_eq!(runner(env(1), &machines).off, Some(Off::NoSelection));
-    assert!(
-        rows(env(1), true, &machines)
-            .iter()
-            .all(|row| row.state.is_none())
-    );
-}
-
-#[test]
-fn a_repository_without_an_origin_has_its_own_row_alone() {
-    assert_eq!(rows(env(1), false, &fleet()).len(), 1);
-}
-
-#[test]
-fn a_machine_says_what_it_lacks_once_per_kind() {
-    let mut machines = fleet();
-    let mut list = listed(&[AutomationState::On, AutomationState::On]);
-    for view in &mut list.automations {
-        view.pickup = Some(ensemblr_client::PickupStatus {
-            scope: ensemblr_core::automation::pickup::PickupScope::default(),
-            limit: ensemblr_core::automation::pickup::PickupLimit::DEFAULT,
-            notices: vec![
-                PickupNotice::NotConnected {
-                    tracker: IssueSource::Linear,
-                },
-                PickupNotice::NotConnected {
-                    tracker: IssueSource::Github,
-                },
-                PickupNotice::ForgeUnknown,
-            ],
-        });
-    }
-    machines[1].list = Some(list);
-
-    let studio = rows(env(1), true, &machines).remove(0);
-
-    assert_eq!(
-        studio.lacks,
-        [
-            Lack::Tracker(IssueSource::Linear),
-            Lack::Forge {
-                source: IssueSource::Github,
-                host: Some("github.com".to_owned()),
-            },
-        ]
-    );
-}
-
-#[test]
-fn the_sign_in_command_names_a_host_that_needs_naming() {
-    assert_eq!(
-        sign_in_command(IssueSource::Github, Some("github.com")),
-        "gh auth login"
-    );
-    assert_eq!(
-        sign_in_command(IssueSource::Github, Some("git.acme.dev")),
-        "gh auth login --hostname git.acme.dev"
-    );
-    assert_eq!(
-        sign_in_command(IssueSource::Gitlab, Some("git.example.com")),
-        "glab auth login --hostname git.example.com"
-    );
 }
 
 #[test]
@@ -328,8 +124,9 @@ fn survey(n: u8, command: &str, state: AutomationState) -> Survey {
 #[test]
 fn what_runs_on_the_selected_machine_with_the_same_text_is_ticked() {
     let target = survey(2, "just audit", AutomationState::Off);
-    let ticked =
-        |other: Survey| plan(&target, &[other], Some(env(1))).offers[0].automations[0].ticked;
+    let ticked = |other: Survey| {
+        planned_from(&target, &[other], Some(env(1))).offers[0].automations[0].ticked
+    };
 
     assert!(ticked(survey(1, "just audit", AutomationState::On)));
     assert!(!ticked(survey(1, "just other", AutomationState::On)));
@@ -339,18 +136,13 @@ fn what_runs_on_the_selected_machine_with_the_same_text_is_ticked() {
 /// `survey` with its automation a pickup that goes by the links `rows`, whose
 /// fingerprint is `print`.
 fn picking_up(survey: Survey, rows: &[&str], print: u8) -> Survey {
-    use crate::model::pickup::testing::{link, picked, pickup, view};
+    use crate::model::automations::testing::{declared, link, picked, pickup};
     use ensemblr_core::integrations::{LinkKind, LinkTracker};
     let block = pickup("Ready", "/go", "15m");
     let list = &survey.lists[0];
     let teams = rows.iter().map(|name| link(LinkKind::Container, name, &[]));
     let next = ensemblr_client::AutomationList {
-        automations: vec![view(
-            "audit",
-            &block,
-            list.automations[0].state,
-            ensemblr_core::automation::pickup::PickupScope::default(),
-        )],
+        automations: vec![declared("audit", &block, list.automations[0].state)],
         links: vec![picked(LinkTracker::Linear, teams.collect())],
         links_shown: [print; 32],
         repository: None,
@@ -367,7 +159,11 @@ fn a_pickup_is_offered_with_the_targets_links_and_ticked_only_when_they_are_the_
     let off = survey(2, "", AutomationState::Off);
     let on = survey(1, "", AutomationState::On);
     let target = picking_up(off, &["Platform"], 1);
-    let planned = |other| plan(&target, &[other], Some(env(1))).offers.remove(0);
+    let planned = |other| {
+        planned_from(&target, &[other], Some(env(1)))
+            .offers
+            .remove(0)
+    };
 
     let other_links = planned(picking_up(on.clone(), &["Website"], 2));
     assert_eq!(other_links.links, target.lists[0].links);
@@ -380,7 +176,7 @@ fn a_changed_automation_is_never_ticked() {
     let target = survey(2, "just audit", AutomationState::Changed);
     let other = survey(1, "just audit", AutomationState::On);
 
-    let planned = plan(&target, &[other], Some(env(1)));
+    let planned = planned_from(&target, &[other], Some(env(1)));
 
     assert!(!planned.offers[0].automations[0].ticked);
     assert_eq!(planned.changes(), Vec::new());
@@ -400,7 +196,7 @@ fn a_repository_the_target_lacks_is_named_and_unticking_turns_off() {
         ..listed(&[AutomationState::On])
     });
 
-    let planned = plan(&target, &[other], None);
+    let planned = planned_from(&target, &[other], None);
 
     assert_eq!(planned.missing, ["acme/api"]);
     assert_eq!(planned.changes(), Vec::new());
@@ -424,7 +220,7 @@ fn two_repositories(command: &str) -> Plan {
         project: project(9),
         ..target.lists[0].clone()
     });
-    plan(&target, &[], None)
+    planned_from(&target, &[], None)
 }
 
 #[test]
@@ -449,81 +245,546 @@ fn a_tick_is_carried_by_repository_and_name_while_the_text_is_the_same() {
     );
 }
 
-#[test]
-fn a_dialed_machine_says_connecting_not_unreachable() {
-    let mut machines = all_say(fleet(), Some(&named(2, "Studio")), &[]);
-    machines[1].contact = Connection::Connecting;
+/// The repository the pane shows.
+const WEBSITE: &str = "github.com/acme/website";
 
-    let rows = rows(env(1), true, &machines);
+/// What Runs on shows for a pane of `pane` over the repository `key`.
+fn shown(pane: u8, machines: &[Machine], key: Option<&str>) -> RunsOn {
+    let runner = runner(env(pane), machines, key);
+    runs_on(env(pane), machines, &runner, key)
+}
 
-    assert_eq!(rows[0].limit, Limit::Held(None, Off::Connecting));
+/// The line under Runs on of a pane of `pane`.
+fn line(pane: u8, machines: &[Machine]) -> PageLine {
+    shown(pane, machines, Some(WEBSITE)).line
 }
 
 #[test]
-fn with_nothing_selected_a_stopping_machine_names_no_successor() {
-    let build = named(3, "build-box");
-    let mut machines = all_say(fleet(), None, std::slice::from_ref(&build));
+fn the_line_under_runs_on_is_the_first_that_applies() {
+    let followed = fleet();
+    assert_eq!(line(1, &followed), PageLine::Follows);
 
-    let stopping = |machines: &[Machine]| {
-        let rows = rows(env(1), true, machines);
-        let row = rows.into_iter().find(|row| row.env == env(3));
-        row.map(|row| (row.state, row.line))
-    };
+    let mut away = fleet();
+    away[1].contact = Connection::Unreachable;
+    assert_eq!(line(1, &away), PageLine::Unreachable("Studio".to_owned()));
+    away[1].contact = Connection::Incompatible;
+    assert_eq!(line(1, &away), PageLine::Outdated("Studio".to_owned()));
 
-    assert_eq!(stopping(&machines), Some((Some(State::Stopping), None)));
-    machines[2].contact = Connection::Unreachable;
+    let mut cloneless = fleet();
+    cloneless[1].checkout = None;
     assert_eq!(
-        stopping(&machines),
-        Some((Some(State::Unreachable { stops: true }), None))
+        line(1, &cloneless),
+        PageLine::NotCloned {
+            machine: "Studio".to_owned(),
+            env: env(2)
+        }
+    );
+
+    let none = all_say(fleet(), None, &[]);
+    assert_eq!(line(1, &none), PageLine::NoneChosen);
+}
+
+#[test]
+fn a_stopping_machine_that_cannot_be_reached_offers_to_give_up_on_it() {
+    let mut machines = all_say(fleet(), Some(&named(2, "Studio")), &[named(3, "Box")]);
+    assert!(matches!(line(1, &machines), PageLine::Stopping { .. }));
+
+    if let Some(gone) = machines.iter_mut().find(|machine| machine.env == env(3)) {
+        gone.contact = Connection::Unreachable;
+    }
+
+    assert!(matches!(
+        line(1, &machines),
+        PageLine::StoppingUnreachable { waited, shared: false } if waited.name == "Box"
+    ));
+}
+
+#[test]
+fn a_machine_outside_the_fleet_and_one_with_no_fleet_say_so() {
+    let mut machines = fleet();
+    machines.push(Machine {
+        key: None,
+        host: None,
+        ..machine(4, "rented")
+    });
+    assert_eq!(line(4, &machines), PageLine::Outside("rented".to_owned()));
+
+    let alone = vec![Machine {
+        key: None,
+        own: true,
+        host: None,
+        ..machine(1, "laptop")
+    }];
+    assert_eq!(line(1, &alone), PageLine::NoFleet);
+}
+
+#[test]
+fn the_first_thing_a_machine_lacks_is_the_one_told() {
+    let unread = |tracker, problem| PickupNotice::Unread { tracker, problem };
+    let notices = [
+        unread(IssueSource::Github, SourceProblem::GhNotAuthenticated),
+        PickupNotice::NotConnected {
+            tracker: IssueSource::Linear,
+        },
+    ];
+
+    assert_eq!(
+        lack(&notices, Some("github.acme.dev")),
+        Some(Lack::Forge {
+            source: IssueSource::Github,
+            host: Some("github.acme.dev".to_owned())
+        })
+    );
+    assert_eq!(
+        lack(&notices[1..], None),
+        Some(Lack::Tracker(IssueSource::Linear))
     );
 }
 
 #[test]
-fn a_stopping_member_of_another_version_is_told_apart_from_an_unreachable_one() {
+fn a_missing_cli_is_not_a_missing_sign_in() {
+    for (tracker, problem) in [
+        (IssueSource::Github, SourceProblem::GhMissing),
+        (IssueSource::Gitlab, SourceProblem::GlabMissing),
+    ] {
+        let notices = [PickupNotice::Unread { tracker, problem }];
+
+        assert_eq!(lack(&notices, None), Some(Lack::Cli(tracker)));
+    }
+}
+
+#[test]
+fn the_sign_in_command_names_a_host_that_needs_naming() {
+    assert_eq!(
+        sign_in_command(IssueSource::Github, Some("github.com")),
+        "gh auth login"
+    );
+    assert_eq!(
+        sign_in_command(IssueSource::Github, Some("github.acme.dev")),
+        "gh auth login --hostname github.acme.dev"
+    );
+    assert_eq!(
+        sign_in_command(IssueSource::Gitlab, Some("gitlab.acme.dev")),
+        "glab auth login --hostname gitlab.acme.dev"
+    );
+}
+
+#[test]
+fn issues_at_once_lists_this_machine_first_and_holds_one_that_is_away() {
+    let mut machines = fleet();
+    machines[1].contact = Connection::Unreachable;
+
+    let rows = limits(&machines);
+
+    assert_eq!(rows[0].env, env(1));
+    let studio = rows.iter().find(|row| row.env == env(2)).expect("a row");
+    assert!(matches!(studio.limit, Limit::Held(_, Off::Unreachable)));
+}
+
+/// A list with one command automation in each of `states`.
+fn listed(states: &[AutomationState]) -> ensemblr_client::AutomationList {
+    let views = states
+        .iter()
+        .enumerate()
+        .map(|(n, state)| {
+            crate::model::automations::testing::view(&format!("job-{n}"), "just job", *state)
+        })
+        .collect();
+    crate::model::automations::testing::list(views, false)
+}
+
+/// A dialog keeps the displayed scope snapshot when a newer host changes the same stopping pick.
+#[test]
+fn a_give_up_card_keeps_the_displayed_scope_set() {
+    use ensemblr_client::{GiveUpScope, MachineGiveUp};
     let build = named(3, "build-box");
-    let mut machines = all_say(
+    let machines = all_say(
         fleet(),
         Some(&named(2, "Studio")),
         std::slice::from_ref(&build),
     );
-    machines[2].contact = Connection::Incompatible;
+    let scope = GiveUpScope {
+        repository: None,
+        stopping: super::testing::pick(),
+        newest: super::testing::pick(),
+    };
+    let displayed: Vec<_> = machines
+        .into_iter()
+        .map(|machine| Machine {
+            host: machine.host.map(|host| AutomationHost {
+                give_up: vec![MachineGiveUp {
+                    machine: build.clone(),
+                    scopes: vec![scope.clone()],
+                }],
+                ..host
+            }),
+            ..machine
+        })
+        .collect();
+    let dialog = card(&displayed).waiting[0].clone();
+    let next = GiveUpScope {
+        repository: Some("git.test/acme/website".to_owned()),
+        ..scope.clone()
+    };
+    let changed: Vec<_> = displayed
+        .into_iter()
+        .map(|machine| Machine {
+            host: machine.host.map(|host| AutomationHost {
+                give_up: vec![MachineGiveUp {
+                    machine: build.clone(),
+                    scopes: vec![next.clone()],
+                }],
+                ..host
+            }),
+            ..machine
+        })
+        .collect();
+    assert_eq!(dialog.pick, card(&changed).waiting[0].pick);
+    assert_eq!(dialog.scopes, vec![scope]);
+    assert_eq!(card(&changed).waiting[0].scopes, vec![next]);
+}
 
-    assert_eq!(card(&machines).waiting[0].contact, Connection::Incompatible);
+/// `machines` where every member lists `website` as `row` says.
+fn with_row(machines: Vec<Machine>, row: &RepositoryHost) -> Vec<Machine> {
+    machines
+        .into_iter()
+        .map(|machine| Machine {
+            host: machine.host.map(|host| AutomationHost {
+                repositories: vec![row.clone()],
+                ..host
+            }),
+            ..machine
+        })
+        .collect()
+}
+
+/// `website` on the build box, with a choice of its own.
+fn on_the_build_box() -> RepositoryHost {
+    RepositoryHost {
+        repository: WEBSITE.to_owned(),
+        selected: Some(named(3, "build-box")),
+        follows: false,
+        stopping: Vec::new(),
+        held: None,
+    }
 }
 
 #[test]
-fn a_pane_of_a_machine_that_dropped_off_follows_the_fleets_word() {
-    let mut machines = all_say(fleet(), Some(&named(1, "This Mac")), &[]);
-    machines[2].contact = Connection::Unreachable;
-    if let Some(host) = &mut machines[2].host {
-        host.selected = Some(named(2, "Studio"));
-    }
+fn a_repository_with_a_machine_of_its_own_runs_there() {
+    let machines = with_row(fleet(), &on_the_build_box());
 
-    assert_eq!(runner(env(3), &machines).env, env(1));
+    let found = runner(env(1), &machines, Some(WEBSITE));
+    let pane = shown(1, &machines, Some(WEBSITE));
+
+    assert_eq!((found.env, found.own), (env(3), true));
     assert_eq!(
-        above(env(3), &machines),
-        Some(Above::Runs("This Mac".to_owned()))
+        pane.line,
+        PageLine::Own {
+            default: Some("Studio".to_owned())
+        }
+    );
+    let picker = pane.picker.expect("a picker");
+    assert_eq!(picker.shown.as_deref(), Some("build-box"));
+    assert!(!picker.follows && !picker.off);
+    let chosen: Vec<&str> = picker
+        .offers
+        .iter()
+        .filter(|offer| offer.chosen)
+        .map(|offer| offer.name.as_str())
+        .collect();
+    assert_eq!(chosen, ["build-box"]);
+}
+
+/// `website`, whose own Machine was removed from the Fleet.
+fn on_a_removed_machine() -> RepositoryHost {
+    RepositoryHost {
+        selected: None,
+        held: Some(Held::NoSelection),
+        ..on_the_build_box()
+    }
+}
+
+/// What picking a Machine for `website` on the page of This Mac moves.
+fn moved_by_a_pick(machines: &[Machine]) -> Scope {
+    let picker = shown(1, machines, Some(WEBSITE)).picker.expect("a picker");
+    picker.moves(Some(WEBSITE.to_owned()))
+}
+
+#[test]
+fn a_pick_for_a_repository_whose_own_machine_left_moves_only_it() {
+    let own = Scope::one(WEBSITE.to_owned(), false);
+    let removed = with_row(fleet(), &on_a_removed_machine());
+    assert_eq!(moved_by_a_pick(&removed), own);
+    let no_default = all_say(fleet(), None, &[]);
+    let removed = with_row(no_default.clone(), &on_a_removed_machine());
+    assert_eq!(moved_by_a_pick(&removed), own, "with no default either");
+    let elsewhere = with_row(no_default.clone(), &on_the_build_box());
+    assert_eq!(moved_by_a_pick(&elsewhere), own, "with only its own");
+    assert_eq!(moved_by_a_pick(&no_default), Scope::Default);
+    assert_eq!(moved_by_a_pick(&fleet()), own);
+}
+
+#[test]
+fn the_picker_marks_a_machine_without_a_clone_and_follows_by_default() {
+    let mut machines = fleet();
+    machines[2].checkout = None;
+
+    let picker = shown(1, &machines, Some(WEBSITE)).picker.expect("a picker");
+
+    assert!(picker.follows);
+    assert_eq!(picker.default, Some((env(2), "Studio".to_owned())));
+    let cloned: Vec<bool> = picker.offers.iter().map(|offer| offer.cloned).collect();
+    assert_eq!(cloned, [true, true, false]);
+    assert!(picker.offers.iter().all(|offer| !offer.chosen));
+}
+
+#[test]
+fn a_repository_without_a_git_remote_cannot_pick_and_says_why() {
+    let pane = shown(1, &fleet(), None);
+
+    assert_eq!(pane.line, PageLine::NoRemote { lacking: None });
+    assert!(pane.picker.expect("a picker").off);
+
+    let mut elsewhere = fleet();
+    elsewhere[1].checkout = None;
+    assert_eq!(
+        shown(1, &elsewhere, None).line,
+        PageLine::NoRemote {
+            lacking: Some("Studio".to_owned())
+        }
     );
 
-    machines[0].contact = Connection::Unreachable;
-    if let Some(host) = &mut machines[0].host {
-        host.selected = Some(named(3, "build-box"));
-    }
+    let nothing = shown(1, &all_say(fleet(), None, &[]), None);
+
+    assert_eq!(nothing.line, PageLine::NoneChosen);
+    assert!(!nothing.picker.expect("a picker").off);
+}
+
+#[test]
+fn a_repository_held_for_shared_issues_names_the_other_one() {
+    let other = "github.com/acme/api";
+    let row = RepositoryHost {
+        held: Some(Held::SharedIssues {
+            repository: other.to_owned(),
+            machine: key(2),
+            from: Box::new(TakesFrom::Forge {
+                repository: WEBSITE.to_owned(),
+            }),
+        }),
+        ..on_the_build_box()
+    };
+
     assert_eq!(
-        runner(env(3), &machines).env,
-        env(1),
-        "Studio still answers"
+        line(1, &with_row(fleet(), &row)),
+        PageLine::SameIssues {
+            other: other.to_owned(),
+            machine: "Studio".to_owned(),
+        }
     );
 }
 
 #[test]
-fn nothing_is_changed_on_the_word_of_a_machine_that_does_not_answer() {
-    let mut machines = all_say(fleet(), Some(&named(2, "Studio")), &[]);
-    machines[2].key = None;
-    machines[2].contact = Connection::Unreachable;
+fn a_wait_for_work_of_another_repository_says_so() {
+    let build = named(3, "build-box");
+    let waiting = Stopping {
+        machine: named(1, "This Mac"),
+        pick: super::testing::pick(),
+    };
+    let row = RepositoryHost {
+        stopping: vec![waiting],
+        ..on_the_build_box()
+    };
+    let owing = |repository: Option<String>| {
+        with_row(fleet(), &row)
+            .into_iter()
+            .map(|machine| Machine {
+                host: machine.host.map(|host| AutomationHost {
+                    give_up: vec![MachineGiveUp {
+                        machine: named(1, "This Mac"),
+                        scopes: vec![GiveUpScope {
+                            repository: repository.clone(),
+                            stopping: super::testing::pick(),
+                            newest: super::testing::pick(),
+                        }],
+                    }],
+                    ..host
+                }),
+                ..machine
+            })
+            .collect::<Vec<_>>()
+    };
 
-    let outside = runner(env(3), &machines);
+    let elsewhere = line(1, &owing(Some("github.com/acme/api".to_owned())));
+    let own = line(1, &owing(Some(WEBSITE.to_owned())));
 
-    assert_eq!(outside.env, env(2), "its own last word still names it");
-    assert_eq!(outside.off, Some(Off::Connecting));
+    assert_eq!(
+        elsewhere,
+        PageLine::Stopping {
+            to: build.name.clone(),
+            from: "This Mac".to_owned(),
+            shared: true,
+        }
+    );
+    assert!(matches!(own, PageLine::Stopping { shared: false, .. }));
+}
+
+#[test]
+fn a_fleet_lists_the_repositories_the_default_does_not_move() {
+    let machines = with_row(fleet(), &on_the_build_box());
+
+    assert_eq!(
+        card(&machines).exceptions,
+        [Exception {
+            repository: WEBSITE.to_owned(),
+            machine: Some(named(3, "build-box")),
+        }]
+    );
+    let left = card(&with_row(fleet(), &on_a_removed_machine())).exceptions;
+    assert_eq!(
+        left,
+        [Exception {
+            repository: WEBSITE.to_owned(),
+            machine: None,
+        }]
+    );
+}
+
+#[test]
+fn a_repository_whose_own_machine_left_says_so_and_stops() {
+    let line = line(1, &with_row(fleet(), &on_a_removed_machine()));
+
+    assert_eq!(line, PageLine::OwnRemoved);
+    assert!(line.stops());
+}
+
+/// The Fleet where `website` runs on the build box and `api` on Studio, each
+/// taking the team Web.
+fn split_list() -> FleetList {
+    let team = TakesFrom::LinearTeam {
+        organization: "acme".to_owned(),
+        id: "web".to_owned(),
+        name: "Web".to_owned(),
+    };
+    let members = [1, 2, 3].map(|n| {
+        let member = FleetMember {
+            key: key(n),
+            environment: env(n),
+            name: format!("Machine {n}"),
+            added_by: key(1),
+            revision: 1,
+            addresses: Vec::new(),
+            hostnames: Vec::new(),
+            port: 0,
+        };
+        (key(n), member)
+    });
+    let row = |repository: &str| {
+        let sources = BTreeSet::from([team.clone()]);
+        BTreeMap::from([(repository.to_owned(), sources)])
+    };
+    let mut list = FleetList {
+        members: members.into_iter().collect(),
+        takes: BTreeMap::from([(key(2), (1, row(API))), (key(3), (1, row(WEBSITE)))]),
+        ..FleetList::default()
+    };
+    list = select(&list, &[], Some(key(2)), key(1)).expect("a default");
+    list.repositories.insert(
+        WEBSITE.to_owned(),
+        Duties::from_iter([(
+            key(3),
+            Duty {
+                picked: Pick {
+                    revision: 2,
+                    by: key(1),
+                },
+                stopped: None,
+            },
+        )]),
+    );
+    list
+}
+
+/// The repository that shares issues with `website`.
+const API: &str = "github.com/acme/api";
+
+#[test]
+fn a_choice_that_splits_shared_issues_is_refused_and_names_both() {
+    let list = split_list();
+    let follower = Scope::Default;
+
+    let found = clash(&list, &follower, key(1), key(1)).expect("refused");
+
+    assert_eq!(
+        (found.moving.as_str(), found.staying.as_str()),
+        (API, WEBSITE)
+    );
+    let together = follower.together(&found).expect("both have an origin");
+    assert_eq!(
+        together,
+        Scope::Repositories {
+            keys: vec![API.to_owned(), WEBSITE.to_owned()],
+            follow: false
+        }
+    );
+    assert_eq!(clash(&list, &together, key(1), key(1)), None);
+}
+
+#[test]
+fn one_repository_moved_away_from_the_other_is_refused() {
+    let list = split_list();
+    let scope = Scope::one(API.to_owned(), false);
+
+    let found = clash(&list, &scope, key(1), key(1)).expect("refused");
+
+    assert_eq!(
+        (found.moving.as_str(), found.staying.as_str()),
+        (API, WEBSITE)
+    );
+}
+
+#[test]
+fn a_repository_without_a_remote_offers_no_shared_move() {
+    let found = Clash {
+        machine: key(2),
+        moving: String::new(),
+        staying: WEBSITE.to_owned(),
+        from: TakesFrom::Forge {
+            repository: WEBSITE.to_owned(),
+        },
+    };
+
+    assert_eq!(Scope::Default.together(&found), None);
+}
+
+#[test]
+fn one_repositorys_plan_offers_only_its_own_automations() {
+    let mut target = survey(2, "just audit", AutomationState::Off);
+    target.repos.push(Repo {
+        project: project(9),
+        key: API.to_owned(),
+        label: "acme/api".to_owned(),
+    });
+    target.lists.push(ensemblr_client::AutomationList {
+        project: project(9),
+        ..listed(&[AutomationState::Off])
+    });
+    let scope = Scope::one(API.to_owned(), false);
+    let includes = |key: &str| scope.moves(key, None);
+    let moving = Moving {
+        includes: &includes,
+        selected: &|_| None,
+    };
+
+    let planned = plan(&target, &[], &moving);
+
+    let offered: Vec<ProjectId> = planned.offers.iter().map(|offer| offer.project).collect();
+    assert_eq!(offered, [project(9)]);
+}
+
+#[test]
+fn a_new_default_leaves_the_repositories_with_their_own_machine() {
+    let list = split_list();
+
+    assert!(Scope::Default.moves(API, Some(&list)));
+    assert!(!Scope::Default.moves(WEBSITE, Some(&list)));
 }

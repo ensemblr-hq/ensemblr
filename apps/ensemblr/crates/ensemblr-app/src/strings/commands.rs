@@ -202,6 +202,9 @@ pub(crate) const fn in_workspace_submenu(id: CommandId) -> Option<Msg> {
         CommandId::Settings(SettingsCommand::OpenRepoSettings) => {
             Some(msg("commands-in-submenu-settings"))
         }
+        CommandId::Settings(SettingsCommand::OpenRepoAutomations) => {
+            Some(msg("commands-in-submenu-automations"))
+        }
         CommandId::Integrations(IntegrationsCommand::ShowRepoSecrets) => {
             Some(msg("commands-in-submenu-secrets"))
         }

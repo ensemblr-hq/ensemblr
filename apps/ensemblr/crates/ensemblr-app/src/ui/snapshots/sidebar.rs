@@ -13,7 +13,7 @@ use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Entity, Window, point, px};
 
-use super::fixtures::crowded;
+use super::fixtures::{crowded, pickups};
 use super::surfaces::surface;
 use super::{Chromes, Scene};
 use crate::model::create_from::Tab;
@@ -35,6 +35,7 @@ pub(super) fn scenes() -> Vec<Scene> {
     };
     vec![
         scene("sidebar-scrollbar", scrollbar),
+        scene("sidebar-pickup", picked),
         scene("health-popover", health_popover),
         scene("row-menu", row_menu),
         scene("project-menu", project_menu),
@@ -95,6 +96,17 @@ pub(super) fn scenes() -> Vec<Scene> {
         }),
         scene("create-from-fork-question", fork_question),
     ]
+}
+
+/// The sidebar with some of its Workspaces started by pickups.
+fn picked(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let app = cx.new(|_| pickups());
+    let layout = cx.new(|_| Layout::in_memory());
+    layout.update(cx, |layout, cx| {
+        layout.update(|saved| saved.open.sidebar = true, cx);
+    });
+    cx.new(|cx| MainWindow::new(app, layout, chrome, window, cx))
+        .into()
 }
 
 /// Returns the scenes that open one of the Issues toolbar's menus, with what

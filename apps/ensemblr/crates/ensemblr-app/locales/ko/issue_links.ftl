@@ -15,10 +15,10 @@ issue-links-add = 추가
 issue-links-remove = 제거
 
 # The Linear section when nothing is linked.
-issue-links-everything-linear = 연결된 모든 Linear 계정의 모든 이슈를 가져와요.
+issue-links-everything-linear = 백로그에 모든 Linear 이슈가 표시돼요. 자동 착수는 가져오지 않아요.
 
 # The Kaneo section when nothing is linked.
-issue-links-everything-kaneo = 연결된 모든 Kaneo 계정의 모든 이슈를 가져와요.
+issue-links-everything-kaneo = 백로그에 모든 Kaneo 이슈가 표시돼요. 자동 착수는 가져오지 않아요.
 
 # The Linear section when no Linear account is connected, beside a button that opens Integrations.
 issue-links-unconnected-linear = 연결된 Linear 계정이 없어요.
@@ -27,19 +27,13 @@ issue-links-unconnected-linear = 연결된 Linear 계정이 없어요.
 issue-links-unconnected-kaneo = 연결된 Kaneo 계정이 없어요.
 
 # Under the links when the repository's settings file names them. The part in backticks is a file name.
-issue-links-from-file = 이 저장소의 `settings.toml`에서 가져왔어요.
+issue-links-from-file = 이 저장소를 쓰는 모두가 공유하는 `settings.toml`에서 가져왔어요. 여기서 바꾸면 나만의 { $tracker } 목록이 생기고 파일은 그대로 남아요.
 
 # Under the links the user picked, which count instead of what the repository's settings file names, if anything. The part in backticks is a file name.
-issue-links-over-file = 직접 고른 목록이에요. 이 저장소의 `settings.toml` 대신 사용해요.
+issue-links-over-file = 모든 기기에서 쓰는 직접 만든 목록이에요. `settings.toml`은 사용하지 않아요.
 
 # Button beside the line above: drops the user's own choice, so the file's list counts again. A file name, so no backticks.
 issue-links-use-file = settings.toml 사용
-
-# Under both sections, when this Machine is in a Fleet: every Machine of it has the same links.
-issue-links-shared = 플릿과 공유해요.
-
-# Under both sections, in a Fleet, for a repository with no git remote.
-issue-links-only-here = 이 저장소에는 원격 저장소가 없어 연결이 이 기기에만 남아요.
 
 # Under a link that no connected account has any more.
 issue-links-missing = 여기에 연결된 계정에서 찾을 수 없어요. 여기서는 이슈를 가져오지 않아요.
@@ -125,10 +119,19 @@ issue-links-choice = { $name }, { $about }
 issue-links-choice-linked = { $name }, { $about }, 이미 추가됨
 
 # Under a section's links that were picked before the repository had a git remote, beside the Share button.
-issue-links-this-clone = 이 클론만 이 연결을 사용해요. 저장소에 원격 저장소가 생기기 전에 선택했어요.
+issue-links-this-clone = 이 복제본에서만 쓰는 직접 만든 목록이에요. `settings.toml`은 사용하지 않아요.
 
 # Button beside the line above: gives those links to every clone of the repository and to the whole Fleet.
 issue-links-share = 공유
 
 # What a screen reader calls the Share button. $tracker is Linear or Kaneo.
 issue-links-share-of = { $tracker } 연결 공유
+issue-links-over-file-here = 이 기기의 직접 만든 목록이에요. `settings.toml`은 사용하지 않아요.
+issue-links-remove-last-title = 마지막 연결을 제거할까요?
+issue-links-remove-last-body = 백로그에 모든 { $tracker } 이슈가 표시되고, 자동 착수는 { $tracker }에서 아무것도 가져오지 않아요.
+issue-links-open-automations = 자동화 열기
+issue-links-stopped = { $count ->
+       *[other] 이슈 연결이 바뀌어 { $names }이(가) 중지됐어요.
+    }
+issue-links-share-tip = 이 저장소의 모든 복제본에서 이 연결을 사용해요. git 원격 저장소가 생기기 전에 선택했어요.
+issue-links-file-at = 이 페이지는 워크스페이스가 아니라 `{ $path }`에 있는 파일을 읽어요.

@@ -14,9 +14,10 @@ use ensemblr_core::integrations::{
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Window};
 
+use super::fixtures::pickup;
 use super::{Scene, scene};
 use crate::model::View;
-use crate::model::workspaces::testing::{project, project_id};
+use crate::model::workspaces::testing::{project, project_id, workspace};
 use crate::state::app::{AppState, Feed};
 use crate::state::layout::Layout;
 use crate::ui::create_from::testing::github_issue;
@@ -57,6 +58,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("board-gitlab-banner-failed", |chrome, window, cx| {
             gitlab(Some(SourceProblem::GlabFailed), chrome, window, cx)
         }),
+        scene("board-issue-held", issue_held),
         scene("board-gitlab-issues-off", |chrome, window, cx| {
             gitlab_issues_off(chrome, window, cx)
         }),
@@ -373,6 +375,34 @@ fn choose_repository(chrome: Chrome, window_handle: &mut Window, cx: &mut App) -
     let (app, main) = window_holding(held, chrome, window_handle, cx);
     window_handle.defer(cx, move |window, cx| {
         crate::ui::integrations::trackers::choose(&app, key, window, cx);
+    });
+    main.into()
+}
+
+/// Issues of the Backlog that the batches of two pickups' Workspaces hold:
+/// those cards name their holder.
+fn issue_held(chrome: Chrome, window_handle: &mut Window, cx: &mut App) -> AnyView {
+    let issues = team_issues();
+    let keys: Vec<TrackerKey> = issues.iter().map(|issue| issue.key.clone()).collect();
+    let held = Held {
+        issues,
+        failed: false,
+        refreshing: false,
+        projects: &["website"],
+        forge: Forge::Github,
+        problem: SourceProblem::GhNotAuthenticated,
+    };
+    let (app, main) = window_holding(held, chrome, window_handle, cx);
+    app.update(cx, |app, cx| {
+        for (n, name, at) in [(1, "warm-otter", [0, 3]), (2, "quiet-heron", [5, 1])] {
+            let mut summary = workspace(n, 1, name);
+            summary.pickup = Some(pickup(
+                "implement",
+                at.iter().filter_map(|at| keys.get(*at).cloned()).collect(),
+            ));
+            app.receive(Feed::Event(WorkspacesEvent::WorkspaceChanged(summary)), cx);
+        }
+        app.show(View::Board, cx);
     });
     main.into()
 }

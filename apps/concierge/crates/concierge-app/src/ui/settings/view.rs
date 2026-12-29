@@ -492,37 +492,41 @@ impl SettingsView {
             .on_click(cx.listener(|this, _, _, cx| this.close(cx)))
             .into_any_element();
         let mut items = Vec::new();
+        let mut active = None;
         for (index, (heading, sections)) in SettingsSection::GROUPS.iter().enumerate() {
             if index > 0 {
                 items.push(nav::gap());
             }
             items.push(nav::heading(heading.get(), cx));
-            items.extend(
-                sections
-                    .iter()
-                    .filter(|&&section| ensemblr || section != SettingsSection::Ensemblr)
-                    .map(|&section| {
-                        nav::item(
-                            section.id(),
-                            icon(section),
-                            section.label(),
-                            section == current,
-                            true,
-                            cx,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.app
-                                .update(cx, |app, cx| app.show_settings_section(section, cx));
-                        }))
-                        .into_any_element()
-                    }),
-            );
+            let start = items.len();
+            let sections: Vec<SettingsSection> = sections
+                .iter()
+                .copied()
+                .filter(|&section| ensemblr || section != SettingsSection::Ensemblr)
+                .collect();
+            let at = sections.iter().position(|&section| section == current);
+            active = active.or(at.map(|at| start + at));
+            items.extend(sections.iter().map(|&section| {
+                nav::item(
+                    section.id(),
+                    icon(section),
+                    section.label(),
+                    section == current,
+                    true,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.app
+                        .update(cx, |app, cx| app.show_settings_section(section, cx));
+                }))
+                .into_any_element()
+            }));
         }
         div()
             .w(px(SIDEBAR_WIDTH))
             .h_full()
             .flex_none()
-            .child(nav::column(back, items))
+            .child(nav::column(back, items, active))
     }
 
     /// The section's page: its title, the line under it, and its pane, in

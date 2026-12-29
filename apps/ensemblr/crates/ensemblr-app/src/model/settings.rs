@@ -18,8 +18,8 @@ pub(crate) mod roles;
 pub(crate) mod root;
 pub(crate) mod rows;
 
-use ensemblr_core::ProjectId;
 pub(crate) use ensemblr_core::setup::SettingsPane as Pane;
+use ensemblr_core::{EnvironmentId, ProjectId};
 
 /// Where Settings is: a pane, and for a Repository pane, its Project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +29,10 @@ pub(crate) struct Route {
     /// The Project the Repository panes are about; `None` before one is
     /// picked.
     pub(crate) project: Option<ProjectId>,
+    /// The Environment the pane edits when it was opened for one, such as to
+    /// connect a tracker on another Machine; the one Settings already edits
+    /// otherwise.
+    pub(crate) env: Option<EnvironmentId>,
 }
 
 impl Route {
@@ -37,16 +41,33 @@ impl Route {
         Self {
             pane,
             project: None,
+            env: None,
         }
     }
 
     /// `pane`, opened from `view`: in Settings, about the Project picked
     /// there, so moving between panes keeps it; elsewhere, about none yet.
-    pub(crate) const fn opened_from(view: super::View, pane: Pane) -> Self {
+    /// Between Repository panes it keeps the Environment the route named too,
+    /// so a Project whose Environment is away stays the one shown.
+    ///
+    /// # Arguments
+    ///
+    /// * `view` - Where the app is.
+    /// * `pane` - The pane to open.
+    ///
+    /// # Returns
+    ///
+    /// The route to show.
+    pub(crate) fn opened_from(view: super::View, pane: Pane) -> Self {
         match view {
             super::View::Settings(route) => Self {
                 pane,
                 project: route.project,
+                env: if pane.is_repo() && route.pane.is_repo() {
+                    route.env
+                } else {
+                    None
+                },
             },
             _ => Self::to(pane),
         }
@@ -71,13 +92,15 @@ mod tests {
         let picked = Route {
             pane: Pane::RepoEnvironment,
             project: Some(project_id(2)),
+            env: None,
         };
-        for pane in [Pane::RepoSecrets, Pane::General, Pane::RepoScripts] {
+        for pane in [Pane::RepoAutomations, Pane::Automations, Pane::RepoScripts] {
             assert_eq!(
                 Route::opened_from(View::Settings(picked), pane),
                 Route {
                     pane,
                     project: Some(project_id(2)),
+                    env: None,
                 }
             );
         }

@@ -31,3 +31,54 @@ notifications-reason-progress = 진행 상황 알림
 
 # Why a message was written: the agent finished.
 notifications-reason-done = 완료되었습니다
+
+# The title when an automation can't run. $automation is its name, $repository the repository's.
+notifications-automation-cant-run = { $repository }에서 { $automation }을(를) 실행할 수 없어요
+
+# The title when an automation starts to fail.
+notifications-automation-failing = { $repository }에서 { $automation }이(가) 실패하고 있어요
+
+# Under that title.
+notifications-automation-failing-body = 최근 실행이 실패했어요.
+
+# The body when git couldn't fetch, so nothing of a repository runs.
+notifications-automation-fetch-failed-body = git 원격 저장소에서 최신 설정을 가져오지 못했어요. 가져올 때까지 새 작업은 시작되지 않아요.
+
+# The title when a merged automation can be turned on.
+notifications-automation-ready = { $repository }에서 { $automation }을(를) 켤 수 있어요
+
+# Under that title.
+notifications-automation-ready-body = 브랜치가 병합됐어요.
+
+# The title when several automations can't run for one reason.
+notifications-automation-cant-run-many = { $count ->
+   *[other] 자동화 { $count }개를 실행할 수 없어요
+}
+
+# The title when several automations of one repository start to fail.
+notifications-automation-failing-many = { $count ->
+   *[other] { $repository }에서 자동화 { $count }개가 실패하고 있어요
+}
+
+# Under that title.
+notifications-automation-failing-many-body = 최근 실행이 모두 실패했어요.
+
+# The title when several automations of one repository can be turned on.
+notifications-automation-ready-many = { $count ->
+   *[other] { $repository }에서 자동화 { $count }개를 켤 수 있어요
+}
+
+# Under that title.
+notifications-automation-ready-many-body = 브랜치가 병합됐어요.
+
+# On a lock screen, with no names.
+notifications-automation-cant-run-private = 실행할 수 없는 자동화가 있어요
+
+# On a lock screen, with no names.
+notifications-automation-failing-private = 실패하고 있는 자동화가 있어요
+
+# On a lock screen, with no names.
+notifications-automation-ready-private = 켤 수 있는 자동화가 있어요
+
+# The button on the toast, which opens the repository's automations.
+notifications-automation-review = 검토

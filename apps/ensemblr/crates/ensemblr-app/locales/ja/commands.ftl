@@ -291,3 +291,4 @@ commands-label-environment-copy-settings = …に設定をコピー
 
 # The label of an Environment command.
 commands-label-environment-copy-sign-in = …にサインインをコピー
+commands-in-submenu-automations = オートメーション…

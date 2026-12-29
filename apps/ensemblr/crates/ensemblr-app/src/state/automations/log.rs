@@ -1,8 +1,8 @@
-//! The latest run's log panel: opened on a run, kept true to the list,
-//! closed.
+//! A command run's log panel: opened on the latest run or an earlier one,
+//! kept true to the list, closed.
 
 use ensemblr_client::ClientError;
-use ensemblr_core::AutomationName;
+use ensemblr_core::{AutomationName, AutomationRunId};
 use gpui::Context;
 
 use super::Automations;
@@ -27,6 +27,9 @@ impl Automations {
             self.close_log(cx);
             return;
         };
+        if self.log_of.is_some() {
+            return;
+        }
         let latest = declared.latest.as_ref().map(|run| (run.id, run.outcome));
         if latest != self.log_run {
             self.show_log(automation, cx);
@@ -42,6 +45,31 @@ impl Automations {
     /// * `automation` - The automation whose log to show.
     /// * `cx` - The entity's context.
     pub(crate) fn show_log(&mut self, automation: AutomationName, cx: &mut Context<'_, Self>) {
+        self.read_log(automation, None, cx);
+    }
+
+    /// The same for the earlier run `run`, which a newer run doesn't replace.
+    pub(crate) fn show_run_log(
+        &mut self,
+        automation: AutomationName,
+        run: AutomationRunId,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.read_log(automation, Some(run), cx);
+    }
+
+    /// The earlier run whose log is open; `None` for the latest.
+    pub(crate) const fn log_of(&self) -> Option<AutomationRunId> {
+        self.log_of
+    }
+
+    /// Opens the panel on `run`, or on the latest run with `None`.
+    fn read_log(
+        &mut self,
+        automation: AutomationName,
+        run: Option<AutomationRunId>,
+        cx: &mut Context<'_, Self>,
+    ) {
         let (Some(project), Some(client)) = (self.project, self.client(cx)) else {
             return;
         };
@@ -53,7 +81,8 @@ impl Automations {
             .as_ref()
             .and_then(|list| list.automations.iter().find(|view| view.name == automation))
             .and_then(|view| view.latest.as_ref());
-        let asked = latest.map(|run| run.id);
+        let asked = run.or_else(|| latest.map(|run| run.id));
+        self.log_of = run;
         self.log_run = latest.map(|run| (run.id, run.outcome));
         self.log = Some(OpenLog {
             automation,
@@ -92,6 +121,7 @@ impl Automations {
     pub(crate) fn close_log(&mut self, cx: &mut Context<'_, Self>) {
         self.log_requests += 1;
         self.log_run = None;
+        self.log_of = None;
         if self.log.take().is_some() {
             cx.notify();
         }

@@ -11,13 +11,14 @@ use std::path::PathBuf;
 
 use ensemblr_client::{
     ChangeTotals, ClientError, ForgeInfo, HarnessInfo, ProjectInfo, Readiness, Running,
-    SessionState, SessionSummary, WorkspaceSummary, WorkspacesEvent,
+    SessionState, SessionSummary, WorkspacePickup, WorkspaceSummary, WorkspacesEvent,
 };
 use ensemblr_core::activity::{Activity, Mark, NeedsYou};
 use ensemblr_core::forge::{Forge, ForgeCapabilities};
+use ensemblr_core::integrations::TrackerKey;
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::timeline::TurnFailure;
-use ensemblr_core::{BoardColumn, HarnessId, Lifecycle, SessionId, WorkspaceId};
+use ensemblr_core::{AutomationName, BoardColumn, HarnessId, Lifecycle, SessionId, WorkspaceId};
 
 use crate::model::workspaces::testing::{project, workspace, workspace_id};
 use crate::state::app::{AppState, Feed};
@@ -334,6 +335,44 @@ pub(super) const SELECTED: u128 = 1;
 /// need the user, unread rows, long names; their Sessions; and 6 archived.
 pub(crate) fn crowded() -> AppState {
     welcome().selecting(workspace_id(SELECTED))
+}
+
+/// The Workspaces of [`crowded`] that pickups started, with the pickup's
+/// name.
+const PICKED: [(u128, &str); 6] = [
+    (1, "implement"),
+    (2, "implement"),
+    (6, "triage"),
+    (10, "implement-website"),
+    (12, "triage"),
+    (14, "implement"),
+];
+
+/// [`crowded`] with some of its Workspaces started by pickups.
+pub(crate) fn pickups() -> AppState {
+    with_workspaces(
+        workspaces()
+            .into_iter()
+            .map(|mut summary| {
+                summary.pickup = PICKED
+                    .iter()
+                    .find(|(n, _)| workspace_id(*n) == summary.id)
+                    .map(|(_, name)| pickup(name, Vec::new()));
+                summary
+            })
+            .collect(),
+    )
+    .selecting(workspace_id(SELECTED))
+}
+
+/// The pickup `name` as a Workspace records it, holding `issues`.
+#[expect(clippy::expect_used, reason = "literal snapshot fixtures are valid")]
+pub(super) fn pickup(name: &str, issues: Vec<TrackerKey>) -> WorkspacePickup {
+    WorkspacePickup {
+        automation: AutomationName::new(name).expect("a valid name"),
+        issues,
+        pages: Vec::new(),
+    }
 }
 
 /// [`crowded`] with no agent at work in the selected Workspace, so its PR

@@ -2,6 +2,9 @@
 //! many columns fit expanded (the design language, §3.4; phase 7,
 //! Builder B). The app keeps no Board order of its own (ADR 0105).
 
+use ensemblr_client::{WorkspacePickup, WorkspaceSummary};
+use ensemblr_core::forge::ForgeIssue;
+use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
 use ensemblr_core::{BoardColumn, WorkspaceId};
 
 use crate::model::project::AppProject;
@@ -131,6 +134,97 @@ pub(crate) fn columns(store: &Store, filter: &str, facet: Option<&AppProject>) -
                 .collect(),
         }
     })
+}
+
+/// `columns` with only the cards of Workspaces a pickup started, as `store`
+/// says; no Tracker issue's card stays.
+pub(crate) fn started_by_pickups(columns: [Column; 5], store: &Store) -> [Column; 5] {
+    columns.map(|column| Column {
+        kind: column.kind,
+        cards: column
+            .cards
+            .into_iter()
+            .filter(|card| {
+                matches!(card, CardRef::Workspace(id)
+                    if store.workspace(*id).is_some_and(|summary| summary.pickup.is_some()))
+            })
+            .collect(),
+    })
+}
+
+/// The Workspace among `live`, the live ones of every Machine, whose pickup
+/// batch holds `issue`, a forge's with its own `id` when known; the lowest id
+/// when several do.
+pub(crate) fn holder<'a>(
+    live: impl Iterator<Item = &'a WorkspaceSummary>,
+    issue: &TrackerIssue,
+    id: Option<&str>,
+) -> Option<&'a WorkspaceSummary> {
+    live.filter(|workspace| {
+        workspace
+            .pickup
+            .as_ref()
+            .is_some_and(|pickup| holds(pickup, issue, id))
+    })
+    .min_by_key(|workspace| workspace.id)
+}
+
+/// Whether the batch of `pickup` holds `issue`, a forge's with its own `id`
+/// when known.
+///
+/// # Remarks
+///
+/// A forge's id outlives a rename of the repository, and tells the issue from
+/// one that has its repository's old name and its number now. So the names
+/// decide only while the batch's page, or `issue`, has no id.
+fn holds(pickup: &WorkspacePickup, issue: &TrackerIssue, id: Option<&str>) -> bool {
+    let asked = matches!(
+        issue.key,
+        TrackerKey::Github { .. } | TrackerKey::Gitlab { .. }
+    )
+    .then(|| ForgeIssue::new(&issue.url, id.map(str::to_owned)))
+    .flatten();
+    let named = || {
+        pickup
+            .issues
+            .iter()
+            .any(|held| same_issue(held, &issue.key))
+    };
+    let Some(asked) = asked else {
+        return named();
+    };
+    let pages: Vec<(ForgeIssue, bool)> = pickup
+        .pages
+        .iter()
+        .filter_map(|page| {
+            let held = ForgeIssue::new(&page.url, page.id.clone())?;
+            (held.number() == asked.number()).then_some((held, page.id.is_some()))
+        })
+        .collect();
+    let told_by_id = id.is_some() && !pages.is_empty() && pages.iter().all(|(_, known)| *known);
+    pages.iter().any(|(held, _)| held.is(&asked)) || (!told_by_id && named())
+}
+
+/// Whether `a` and `b` name one issue: a forge reads a repository's name
+/// without regard to case, every other part is exact.
+fn same_issue(a: &TrackerKey, b: &TrackerKey) -> bool {
+    match (a, b) {
+        (
+            TrackerKey::Github { repo, number },
+            TrackerKey::Github {
+                repo: other,
+                number: others,
+            },
+        )
+        | (
+            TrackerKey::Gitlab { repo, iid: number },
+            TrackerKey::Gitlab {
+                repo: other,
+                iid: others,
+            },
+        ) => number == others && repo.eq_ignore_ascii_case(other),
+        _ => a == b,
+    }
 }
 
 /// How many columns are expanded in a panel `panel_inner` wide: the most
@@ -383,8 +477,9 @@ pub(crate) fn keyboard_move(
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_client::WorkspacesEvent;
+    use ensemblr_client::{IssuePage, WorkspacesEvent};
     use ensemblr_core::BoardColumn;
+    use ensemblr_core::integrations::{KaneoOrganizationId, TrackerIssue, TrackerKey};
 
     use super::{
         CardRef, Column, Direction, before_on_its_daemon, columns, drop_index, expanded,
@@ -543,6 +638,132 @@ mod tests {
                 .iter()
                 .all(|column| column.issues().next().is_none())
         );
+    }
+
+    /// Returns Workspace `n` of Project 1, started by the pickup `implement`
+    /// with `issues`.
+    fn picked(n: u128, issues: Vec<TrackerKey>) -> ensemblr_client::WorkspaceSummary {
+        let mut summary = workspace(n, 1, "A");
+        summary.pickup = Some(ensemblr_client::WorkspacePickup {
+            automation: ensemblr_core::AutomationName::new("implement").expect("a name"),
+            issues,
+            pages: Vec::new(),
+        });
+        summary
+    }
+
+    /// Returns the issue `key` names, on the page its repository spells.
+    fn issue(key: TrackerKey) -> TrackerIssue {
+        let url = match &key {
+            TrackerKey::Github { repo, number } => {
+                format!("https://github.com/{repo}/issues/{number}")
+            }
+            _ => String::new(),
+        };
+        TrackerIssue {
+            key,
+            url,
+            ..crate::ui::create_from::testing::github_issue(1, project_id(1))
+        }
+    }
+
+    /// Returns the page of issue `number` of `repo`, with the forge's `id`.
+    fn page(repo: &str, number: u64, id: Option<&str>) -> IssuePage {
+        IssuePage {
+            url: format!("https://github.com/{repo}/issues/{number}"),
+            id: id.map(str::to_owned),
+        }
+    }
+
+    /// Returns GitHub issue `number` of `repo`.
+    fn github(repo: &str, number: u64) -> TrackerKey {
+        TrackerKey::Github {
+            repo: repo.to_owned(),
+            number,
+        }
+    }
+
+    #[test]
+    fn a_held_issue_names_its_holder_whatever_the_repository_s_case() {
+        let held = [picked(
+            2,
+            vec![github("Acme/Website", 7), github("acme/website", 7)],
+        )];
+        let holding =
+            |key| super::holder(held.iter(), &issue(key), None).map(|workspace| workspace.id);
+        assert_eq!(holding(github("acme/WEBSITE", 7)), Some(workspace_id(2)));
+        assert_eq!(holding(github("acme/website", 8)), None);
+        assert_eq!(
+            holding(TrackerKey::Gitlab {
+                repo: "acme/website".to_owned(),
+                iid: 7
+            }),
+            None
+        );
+    }
+
+    #[test]
+    fn a_batch_holds_an_issue_of_a_renamed_repository_and_no_other_under_its_old_name() {
+        let mut batch = picked(3, vec![github("acme/old", 7)]);
+        let holds = |batch: &ensemblr_client::WorkspaceSummary, repo: &str, id: Option<&str>| {
+            super::holder([batch].into_iter(), &issue(github(repo, 7)), id).is_some()
+        };
+        assert!(holds(&batch, "acme/old", Some("I_7")), "no page to ask");
+
+        batch.pickup.as_mut().expect("a pickup").pages = vec![page("acme/old", 7, Some("I_7"))];
+        assert!(holds(&batch, "acme/new", Some("I_7")), "renamed");
+        assert!(!holds(&batch, "acme/old", Some("I_900")), "the name reused");
+        assert!(holds(&batch, "acme/old", None), "a Backlog row has no id");
+        assert!(!holds(&batch, "acme/new", None));
+
+        batch.pickup.as_mut().expect("a pickup").pages = vec![page("acme/old", 7, None)];
+        assert!(
+            holds(&batch, "acme/old", Some("I_7")),
+            "a batch without ids"
+        );
+    }
+
+    #[test]
+    fn a_kaneo_key_is_exact() {
+        let key = |text: &str| TrackerKey::Kaneo {
+            organization: KaneoOrganizationId::new("acme"),
+            key: text.to_owned(),
+        };
+        let held = [picked(1, vec![key("WEB-1")])];
+        assert!(super::holder(held.iter(), &issue(key("WEB-1")), None).is_some());
+        assert!(super::holder(held.iter(), &issue(key("web-1")), None).is_none());
+    }
+
+    #[test]
+    fn an_archived_holder_holds_nothing() {
+        let mut archived = picked(1, vec![github("acme/website", 7)]);
+        archived.lifecycle = ensemblr_core::Lifecycle::Archived;
+        let mut store = Store::default();
+        store.reset(Everything {
+            projects: vec![project(1, "website")],
+            workspaces: vec![archived],
+            ..Everything::default()
+        });
+        assert!(super::holder(store.live(), &issue(github("acme/website", 7)), None).is_none());
+    }
+
+    #[test]
+    fn the_pickups_filter_hides_issue_cards_and_unmarked_workspaces() {
+        let mut store = Store::default();
+        let mut marked = picked(1, Vec::new());
+        marked.column = BoardColumn::Backlog;
+        let mut unmarked = workspace(2, 1, "B");
+        unmarked.column = BoardColumn::Backlog;
+        store.reset(Everything {
+            projects: vec![project(1, "website")],
+            workspaces: vec![marked, unmarked],
+            ..Everything::default()
+        });
+
+        let all = super::with_issues(columns(&store, "", None), &[0]);
+        let filtered = super::started_by_pickups(all, &store);
+
+        assert_eq!(filtered[0].cards, [CardRef::Workspace(workspace_id(1))]);
     }
 
     /// Cards of different heights: the gaps fall between their middles.

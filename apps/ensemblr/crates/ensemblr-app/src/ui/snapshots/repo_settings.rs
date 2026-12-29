@@ -11,7 +11,6 @@ use ensemblr_client::settings::{
     DiffLine, DiffLineKind, LayerValue, MergePreview, MergeToken, RepoFile, RepoKey, RepoKeyView,
     RepoSettingsView,
 };
-use ensemblr_core::automation::pickup::PickupSettings;
 use ensemblr_core::layers::Provenance;
 use ensemblr_core::layers::prompts::PromptKey;
 use ensemblr_core::settings::Scripts;
@@ -169,8 +168,6 @@ fn no_workspace(pane: Pane, chrome: Chrome, window: &mut Window, cx: &mut App) -
         sessions: Vec::new(),
         harnesses: Vec::new(),
     }));
-    let none = super::automations::project_list(Vec::new(), false, None);
-    app.fold(Feed::Event(WorkspacesEvent::AutomationsChanged(none)));
     framed(pane, app, checkout(), Merge::Idle, chrome, window, cx)
 }
 
@@ -211,7 +208,8 @@ pub(super) fn framed_with(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyView {
-    let (main, _) = opened(log, pane, app, view, merge, chrome, window, cx);
+    let fixture = AutomationsFixture { log, runs: None };
+    let (main, _) = opened(fixture, pane, app, view, merge, chrome, window, cx);
     main
 }
 
@@ -222,7 +220,7 @@ pub(super) fn framed_with(
     reason = "framed_with's eight, which it hands on"
 )]
 pub(super) fn opened(
-    log: Option<OpenLog>,
+    fixture: AutomationsFixture,
     pane: Pane,
     app: AppState,
     view: RepoSettingsView,
@@ -232,7 +230,7 @@ pub(super) fn opened(
     cx: &mut App,
 ) -> (AnyView, gpui::Entity<AppState>) {
     cx.set_global(Fixture { view, merge });
-    cx.set_global(AutomationsFixture { log });
+    cx.set_global(fixture);
     let app = cx.new(|_| app);
     Prefs::offline(&app, cx);
     if let Some(config) = Prefs::get(cx).map(|prefs| prefs.config.clone()) {
@@ -243,6 +241,7 @@ pub(super) fn opened(
     let route = Route {
         pane,
         project: Some(project_id(PROJECT)),
+        env: None,
     };
     app.update(cx, |app, cx| app.show(View::Settings(route), cx));
     (main.into(), app)
@@ -365,7 +364,7 @@ pub(super) fn checkout() -> RepoSettingsView {
         infisical: parsed.settings.infisical,
         diagnostics: parsed.diagnostics,
         stranded: true,
-        pickup: PickupSettings::default(),
+        automations: std::collections::BTreeMap::new(),
     }
 }
 

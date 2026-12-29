@@ -297,6 +297,71 @@ fn forge_row(takers: Vec<ProjectId>) -> ForgeIssueRow {
     }
 }
 
+/// Asks through [`choose_issue`] or, with `id`, [`choose_forge_issue`] for
+/// `issue`, which Workspace 5's batch holds on `batch`'s page; returns the
+/// Workspace selected and whether a dialog opened.
+fn chosen_while_held(
+    issue: &TrackerIssue,
+    id: Option<&str>,
+    pages: Vec<ensemblr_client::IssuePage>,
+    cx: &mut TestAppContext,
+) -> (Option<ensemblr_core::WorkspaceId>, bool) {
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        ensemblr_ui::theme::init(cx);
+    });
+    let mut batch = crate::model::workspaces::testing::workspace(5, 1, "warm-otter");
+    batch.pickup = Some(ensemblr_client::WorkspacePickup {
+        automation: "implement".parse().expect("a name"),
+        issues: vec![issue.key.clone()],
+        pages,
+    });
+    let app = cx.new(|_| AppState::two_environments());
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let body = cx.new(|_| gpui::Empty);
+        gpui::base::Root::new(body, window, cx)
+    });
+    window.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            let event = ensemblr_client::WorkspacesEvent::WorkspaceChanged(batch);
+            app.receive(crate::state::app::Feed::Event(event), cx);
+        });
+        match id {
+            Some(id) => {
+                let row = ForgeIssueRow {
+                    issue: issue.clone(),
+                    id: Some(id.to_owned()),
+                };
+                choose_forge_issue(&app, &row, window, cx);
+            }
+            None => choose_issue(&app, issue, window, cx),
+        }
+    });
+    window.run_until_parked();
+    let selected = window.update(|_, cx| app.read(cx).selected());
+    (selected, has_dialog(window))
+}
+
+#[gpui::test]
+fn an_issue_a_batch_holds_shows_its_workspace_and_no_chooser(cx: &mut TestAppContext) {
+    let held = Some(crate::model::workspaces::testing::workspace_id(5));
+    let kaneo = &crate::ui::snapshots::issues_view::kaneo_fixture(false).issues[0];
+    assert_eq!(
+        chosen_while_held(kaneo, None, Vec::new(), cx),
+        (held, false)
+    );
+
+    let forge = forge_row(vec![project_id(1)]).issue;
+    let page = ensemblr_client::IssuePage {
+        url: "https://github.com/octocat/before/issues/42".to_owned(),
+        id: Some("I_42".to_owned()),
+    };
+    assert_eq!(
+        chosen_while_held(&forge, Some("I_42"), vec![page], cx),
+        (held, false)
+    );
+}
+
 /// A forge issue needs no account: the row's own takers are offered with the
 /// other Machine's, and no account overview is asked for.
 #[gpui::test]

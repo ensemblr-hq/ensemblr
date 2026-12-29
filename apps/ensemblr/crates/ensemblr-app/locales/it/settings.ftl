@@ -159,3 +159,4 @@ settings-quick-start-this-computer = Solo questo computer
 # Quick start's note under it. Neither forge is signed in; `gh` and `glab` are the commands.
 settings-quick-start-local-only = Accedi con gh o glab e l’avvio rapido potrà pubblicare anche il progetto.
 settings-quick-start-gitlab-you = { $path } (tu)
+settings-command-open-repo-automations = Automazioni del repository…

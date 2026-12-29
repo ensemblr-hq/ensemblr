@@ -1,47 +1,19 @@
-//! A Project's automations as plain data (ADR 0250): what the Automations
-//! section decides to show from the daemon's list, with no I/O. Whether
-//! Run now may be pressed and why not, how long ago or from now a time is,
-//! and the open log's three states live here; the entity that asks the
-//! daemon is `state::automations`, the section that draws them
+//! A repository's automations as plain data (ADR 0250, 0275, 0315): the page's
+//! rows ([`rows`]), what each one says and offers ([`status`]), the Add and
+//! Edit dialog's fields ([`draft`]), a run's record ([`runs`]) and the open
+//! command log. No I/O; the entity that asks the daemon is
+//! `state::automations`, the page that draws them
 //! `ui::settings::repo::automations`.
+
+pub(crate) mod draft;
+pub(crate) mod notices;
+pub(crate) mod overview;
+pub(crate) mod rows;
+pub(crate) mod runs;
+pub(crate) mod status;
 
 use ensemblr_client::{AutomationList, AutomationView, SessionSummary};
 use ensemblr_core::AutomationName;
-use ensemblr_core::automation::state::AutomationState;
-
-/// Whether Run now may be pressed for an automation, and if not, why.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RunNow {
-    /// It is on and the Project is idle.
-    Ready,
-    /// The automation is off.
-    Off,
-    /// The declared command is not the one the user turned on.
-    Changed,
-    /// One of the Project's runs is queued or running.
-    Busy,
-}
-
-impl RunNow {
-    /// Whether the button works.
-    pub(crate) const fn enabled(self) -> bool {
-        matches!(self, Self::Ready)
-    }
-}
-
-/// Whether `automation` of `list` may be run now: off and changed
-/// automations never, an on or failing one only while no run holds the
-/// Project. The daemon decides again when asked and refuses the same way.
-pub(crate) fn run_now(list: &AutomationList, automation: &AutomationView) -> RunNow {
-    match automation.state {
-        AutomationState::Off => RunNow::Off,
-        AutomationState::Changed
-        | AutomationState::LinksChanged
-        | AutomationState::RepositoryChanged => RunNow::Changed,
-        AutomationState::On | AutomationState::Failing if list.busy => RunNow::Busy,
-        AutomationState::On | AutomationState::Failing => RunNow::Ready,
-    }
-}
 
 /// `list` with `automation` in place of the one of its name; unchanged when
 /// the list has none by that name.
@@ -110,20 +82,27 @@ pub(crate) struct OpenLog {
     pub(crate) state: LogState,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "ui-snapshots"))]
+#[cfg_attr(
+    any(test, feature = "ui-snapshots"),
+    expect(clippy::expect_used, reason = "literal snapshot fixtures are valid")
+)]
 pub(crate) mod testing {
-    //! Lists and views for the tests of this module and of the entity that
-    //! holds them.
+    //! Lists, views and links for tests and scenes.
 
-    use ensemblr_client::{AutomationList, AutomationView};
+    use ensemblr_client::integrations::{LinkRow, LinkState};
+    use ensemblr_client::{AutomationList, AutomationView, PickupLinks, PickupStatus};
     use ensemblr_core::AutomationName;
-    use ensemblr_core::automation::declaration::Action;
+    use ensemblr_core::automation::declaration::{Action, Automation};
     use ensemblr_core::automation::interval::Span;
+    use ensemblr_core::automation::pickup::{PickupLimit, PickupScope};
     use ensemblr_core::automation::state::AutomationState;
+    use ensemblr_core::integrations::{LinkKind, LinkTracker};
 
     use crate::model::workspaces::testing::project_id;
 
     /// A view of the automation `name` running `command`, in `state`.
+    #[cfg(test)]
     pub(crate) fn view(name: &str, command: &str, state: AutomationState) -> AutomationView {
         AutomationView {
             name: AutomationName::new(name).expect("a valid name"),
@@ -147,11 +126,108 @@ pub(crate) mod testing {
             project: project_id(1),
             automations,
             busy,
+            repository_unreadable: false,
             fetch_error: None,
             active_pickups: 0,
             links: Vec::new(),
             links_shown: [0; 32],
             repository: None,
+        }
+    }
+
+    /// The name `text`; panics when it isn't one.
+    pub(crate) fn name(text: &str) -> AutomationName {
+        AutomationName::new(text).expect("a valid automation name")
+    }
+
+    /// The links `rows` of `tracker`, picked in the app.
+    pub(crate) fn picked(tracker: LinkTracker, rows: Vec<LinkRow>) -> PickupLinks {
+        PickupLinks {
+            tracker,
+            picked: true,
+            rows: Some(rows),
+        }
+    }
+
+    /// The link to the `kind` that `name` is the id and name of, in Acme and
+    /// narrowed to `teams`.
+    pub(crate) fn link(kind: LinkKind, name: &str, teams: &[&str]) -> LinkRow {
+        LinkRow {
+            kind,
+            id: name.to_owned(),
+            name: Some(name.to_owned()),
+            key: String::new(),
+            teams: teams.iter().map(|team| (*team).to_owned()).collect(),
+            organizations: vec!["Acme".to_owned()],
+            state: LinkState::Found,
+        }
+    }
+
+    /// Eleven links with long names, a project narrowed to many teams among
+    /// them.
+    pub(crate) fn long_links() -> Vec<LinkRow> {
+        let teams = [
+            "ENG", "WEB", "API", "OPS", "DATA", "DOCS", "MOBILE", "DESIGN",
+        ];
+        let narrowed = link(
+            LinkKind::Project,
+            "Everything the website needs before the relaunch in the second quarter",
+            &teams,
+        );
+        let team = |n| {
+            let name = format!("Platform and developer experience working group {n}");
+            link(LinkKind::Container, &name, &[])
+        };
+        std::iter::once(narrowed)
+            .chain((1..=10).map(team))
+            .collect()
+    }
+
+    /// A pickup block that runs every `every`, marked `issues`.
+    pub(crate) fn pickup(issues: &str, prompt: &str, every: &str) -> Automation {
+        Automation {
+            every: Span::parse_every(every).expect("a valid interval"),
+            action: Action::Pickup {
+                issues: issues.to_owned(),
+                prompt: prompt.to_owned(),
+                max_active: PickupLimit::DEFAULT,
+                batch: false,
+            },
+        }
+    }
+
+    /// A command block that runs `command` every `every`.
+    pub(crate) fn command(command: &str, every: &str) -> Automation {
+        Automation {
+            every: Span::parse_every(every).expect("a valid interval"),
+            action: Action::Command {
+                command: command.to_owned(),
+                timeout: Span::parse("1h").expect("a valid span"),
+            },
+        }
+    }
+
+    /// The daemon's view of `block` under `text`, in `state`.
+    pub(crate) fn declared(
+        text: &str,
+        block: &Automation,
+        state: AutomationState,
+    ) -> AutomationView {
+        let pickup = matches!(block.action, Action::Pickup { .. }).then(|| PickupStatus {
+            scope: PickupScope::default(),
+            limit: PickupLimit::DEFAULT,
+            notices: Vec::new(),
+        });
+        AutomationView {
+            name: name(text),
+            action: block.action.clone(),
+            every: block.every,
+            state,
+            enabled_at: None,
+            last_fired_at: None,
+            next_due_at: None,
+            latest: None,
+            pickup,
         }
     }
 }
@@ -161,52 +237,9 @@ mod tests {
     use ensemblr_core::automation::state::AutomationState;
 
     use super::testing::{list, view};
-    use super::{RunNow, compact_span, run_now, started_by, with_view};
+    use super::{compact_span, started_by, with_view};
     use ensemblr_client::{SessionState, SessionSummary};
     use ensemblr_core::AutomationRef;
-
-    #[test]
-    fn run_now_is_disabled_with_the_reason_while_off() {
-        let off = view("nightly", "just nightly", AutomationState::Off);
-        let list = list(vec![off.clone()], false);
-
-        assert_eq!(run_now(&list, &off), RunNow::Off);
-        assert!(!RunNow::Off.enabled());
-    }
-
-    #[test]
-    fn run_now_is_disabled_with_the_reason_while_changed() {
-        let changed = view("nightly", "just nightly", AutomationState::Changed);
-        let list = list(vec![changed.clone()], false);
-
-        assert_eq!(run_now(&list, &changed), RunNow::Changed);
-    }
-
-    #[test]
-    fn run_now_is_disabled_with_the_reason_while_the_project_has_a_run_going() {
-        let on = view("nightly", "just nightly", AutomationState::On);
-        let list = list(vec![on.clone()], true);
-
-        assert_eq!(run_now(&list, &on), RunNow::Busy);
-    }
-
-    #[test]
-    fn run_now_is_enabled_for_an_on_automation_when_idle() {
-        let on = view("nightly", "just nightly", AutomationState::On);
-        let failing = view("weekly", "just weekly", AutomationState::Failing);
-        let list = list(vec![on.clone(), failing.clone()], false);
-
-        assert_eq!(run_now(&list, &on), RunNow::Ready);
-        assert_eq!(run_now(&list, &failing), RunNow::Ready);
-    }
-
-    #[test]
-    fn an_off_automation_says_off_even_while_the_project_is_busy() {
-        let off = view("nightly", "just nightly", AutomationState::Off);
-        let list = list(vec![off.clone()], true);
-
-        assert_eq!(run_now(&list, &off), RunNow::Off);
-    }
 
     #[test]
     fn a_view_replaces_the_one_of_its_name_only() {

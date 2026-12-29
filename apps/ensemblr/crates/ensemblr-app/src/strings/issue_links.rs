@@ -1,7 +1,7 @@
 //! Repository › Issues' words (ADR 0278): the links of each tracker, where
 //! they come from, and the dialog that adds one.
 
-use ensemblr_client::integrations::{LinkChoice, LinkRow, LinkSource, LinkState};
+use ensemblr_client::integrations::{LinkChoice, LinkReach, LinkRow, LinkSource, LinkState};
 use ensemblr_core::integrations::{LinkKind, LinkTracker};
 use ensemblr_lang::Msg;
 
@@ -13,15 +13,12 @@ pub(crate) const ADD: Msg = msg("issue-links-add");
 pub(crate) const REMOVE: Msg = msg("issue-links-remove");
 /// A section whose pick the daemon can't read.
 pub(crate) const UNREADABLE: Msg = msg("issue-links-unreadable");
+pub(crate) const REMOVE_LAST: Msg = msg("issue-links-remove-last-title");
+pub(crate) const OPEN_AUTOMATIONS: Msg = msg("issue-links-open-automations");
 /// Drops the pick, so the settings file is in effect again.
 pub(crate) const USE_FILE: Msg = msg("issue-links-use-file");
-/// Under both sections, in a Fleet.
-pub(crate) const SHARED: Msg = msg("issue-links-shared");
-/// The same for a repository with no remote, whose links can't be shared.
-pub(crate) const ONLY_HERE: Msg = msg("issue-links-only-here");
-/// Under links picked before the repository had a remote, which no other clone
-/// has.
-pub(crate) const THIS_CLONE: Msg = msg("issue-links-this-clone");
+/// Why links of one clone can be shared: the Share button's tooltip.
+pub(crate) const SHARE_TIP: Msg = msg("issue-links-share-tip");
 /// Gives those links to every clone.
 pub(crate) const SHARE: Msg = msg("issue-links-share");
 /// Under the list when Linear may have more projects than it gave.
@@ -117,13 +114,56 @@ pub(crate) fn unconnected(tracker: LinkTracker) -> &'static str {
     }
 }
 
-/// Where the links come from, when that isn't plain.
-pub(crate) fn source(source: LinkSource) -> Option<&'static str> {
-    match source {
-        LinkSource::Nowhere | LinkSource::Unreadable => None,
-        LinkSource::File => Some(tr("issue-links-from-file")),
-        LinkSource::Picked => Some(tr("issue-links-over-file")),
-    }
+/// Where the links of `tracker` come from and how far they reach, over them;
+/// `None` when there is nothing to say. File names are in backticks.
+///
+/// # Arguments
+///
+/// * `tracker` - The tracker.
+/// * `source` - Where its links come from.
+/// * `reach` - How far a pick goes.
+/// * `this_clone` - Whether this pick stays with one clone.
+pub(crate) fn source(
+    tracker: LinkTracker,
+    source: LinkSource,
+    reach: LinkReach,
+    this_clone: bool,
+) -> Option<String> {
+    Some(match source {
+        LinkSource::Nowhere | LinkSource::Unreadable => return None,
+        LinkSource::File => tr_with(
+            "issue-links-from-file",
+            &[("tracker", self::tracker(tracker).into())],
+        ),
+        LinkSource::Picked if this_clone => tr("issue-links-this-clone").to_owned(),
+        LinkSource::Picked if reach == LinkReach::Shared => tr("issue-links-over-file").to_owned(),
+        LinkSource::Picked => tr("issue-links-over-file-here").to_owned(),
+    })
+}
+
+/// Which copy of the settings file the page reads: the one in the repository's
+/// folder `path`.
+pub(crate) fn file_at(path: &str) -> String {
+    tr_with("issue-links-file-at", &[("path", path.into())])
+}
+
+/// What the question over the last link of `tracker` says.
+pub(crate) fn remove_last(tracker: LinkTracker) -> String {
+    tr_with(
+        "issue-links-remove-last-body",
+        &[("tracker", self::tracker(tracker).into())],
+    )
+}
+
+/// The alert while the pickups `names` are stopped for their changed links.
+pub(crate) fn stopped(names: &[String]) -> String {
+    tr_with(
+        "issue-links-stopped",
+        &[
+            ("names", names.join(", ").into()),
+            ("count", names.len().into()),
+        ],
+    )
 }
 
 /// What the dialog's field searches.

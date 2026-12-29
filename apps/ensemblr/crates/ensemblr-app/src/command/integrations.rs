@@ -77,6 +77,8 @@ pub(crate) enum IntegrationsReason {
     NoLinkedIssue,
     /// No Tracker issue is selected on the Board.
     NoIssueSelected,
+    /// A Workspace has the selected Tracker issue.
+    IssueHeld,
 }
 
 /// A phase 14 command's entry.
@@ -153,6 +155,7 @@ pub(crate) fn availability(id: IntegrationsCommand, ctx: &Ctx) -> Availability {
         {
             why(IntegrationsReason::NoIssueSelected)
         }
+        (C::CreateWorkspaceFromIssue, _) if facts.issue_held => why(IntegrationsReason::IssueHeld),
         _ => Live,
     }
 }
@@ -188,6 +191,7 @@ mod tests {
             integrations: IntegrationsCtx {
                 linked_issue: true,
                 issue_selected: true,
+                issue_held: false,
             },
             ..selected.clone()
         };

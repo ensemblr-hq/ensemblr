@@ -110,7 +110,19 @@ fn shown(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyView {
-    on_route(crowded(), Route { pane, project }, None, chrome, window, cx).0
+    on_route(
+        crowded(),
+        Route {
+            pane,
+            project,
+            env: None,
+        },
+        None,
+        chrome,
+        window,
+        cx,
+    )
+    .0
 }
 
 /// Returns the accounts, Infisical link and rows the scenes show, the link

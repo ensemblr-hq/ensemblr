@@ -236,8 +236,9 @@ impl Raised {
 mod tests {
     use super::{Opens, REMEMBERED, Raised};
 
+    /// What a click on the notification of a Session opens.
     fn opens() -> Opens {
-        Opens {
+        Opens::Workspace {
             workspace: "0192f2a0-7c1e-7d3a-9b4e-000000000001".parse().unwrap(),
             session: Some("0192f2a0-7c1e-7d3a-9b4e-000000000002".parse().unwrap()),
         }

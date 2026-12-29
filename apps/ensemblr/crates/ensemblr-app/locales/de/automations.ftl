@@ -4,10 +4,8 @@
 automations-title = Automatisierungen
 
 # What the section is for, under its title.
-automations-intro = Befehle, die die .ensemblr/settings.toml dieses Projekts deklariert. Jeder läuft in seinem Intervall, sobald er eingeschaltet ist.
 
 # The Project declares no automation.
-automations-empty = Dieses Projekt deklariert keine Automatisierungen.
 
 # The automations are on their way.
 automations-loading = Automatisierungen werden gelesen …
@@ -19,7 +17,7 @@ automations-never-ran = Noch nicht gelaufen
 automations-notice-changed = { $name } hat sich geändert, während die Seite offen war. Was jetzt ausgeführt wird, steht da; prüfen Sie es, bevor Sie einschalten.
 
 # The Project's automation checkout couldn't be updated. $reason is the daemon's reason.
-automations-fetch-error = Der Automatisierungs-Checkout des Projekts ließ sich nicht aktualisieren: { $reason }
+automations-fetch-error = Die neuesten Einstellungen ließen sich nicht vom Git-Remote abrufen: { $reason }. Bis das gelingt, startet nichts Neues. Die Zeilen zeigen die zuletzt gelesene Fassung.
 
 # How often an automation fires. $every is a span such as 15m.
 automations-every = Alle { $every }
@@ -28,22 +26,16 @@ automations-every = Alle { $every }
 automations-timeout = Bricht nach { $timeout } ab
 
 # State chip: the automation is off.
-automations-state-off = Aus
 
 # State chip: the automation is on.
-automations-state-on = An
 
 # State chip: the declared command is not the one that was turned on.
-automations-state-changed = Geändert
 
 # State chip: the latest run failed.
-automations-state-failing = Fehlerhaft
 
 # Why a changed automation does not run.
-automations-changed-reason = Der Befehl hat sich geändert, seit er eingeschaltet wurde. Schalten Sie ihn erneut ein, damit er läuft.
 
 # When the next run is due. $span is the time from now, such as 12m.
-automations-next-due = Nächster Lauf in { $span }
 
 # A run's outcome: waiting in the Compute queue.
 automations-outcome-queued = In der Warteschlange
@@ -76,25 +68,18 @@ automations-last-run-exit = { $outcome } vor { $span } · Exit { $code }
 automations-switch = { $name } in seinem Intervall ausführen
 
 # Opens the latest run's log.
-automations-show-log = Log anzeigen
 
 # Runs an automation now.
 automations-run-now = Jetzt ausführen
 
 # Run now's tooltip while it can run.
-automations-run-now-go = Jetzt ausführen lassen
 
 # Run now's tooltip while the automation is off.
-automations-run-now-off = Schalten Sie sie zuerst ein.
 
 # Run now's tooltip while the command changed.
-automations-run-now-changed = Was sie ausführt, hat sich geändert. Schalten Sie sie zuerst erneut ein.
 
 # Run now's tooltip while a run holds the Project.
 automations-run-now-busy = Ein Lauf blockiert dieses Projekt. Warte, bis er endet.
-
-# The log panel's title. $name is the automation.
-automations-log-title = Letzter Lauf von { $name }
 
 # The log is on its way.
 automations-log-loading = Log wird gelesen …
@@ -144,6 +129,8 @@ automations-failure-store-failed = Ensemblr konnte den Zustand der Automatisieru
 
 # Run now's tooltip and refusal: another Machine runs automations. $machine is it.
 automations-held-elsewhere = Läuft nur auf { $machine }.
+automations-held-repository-unreadable = { $machine } kann das Git-Remote dieses Repositorys nicht lesen. Prüfen Sie dort den Klon.
+automations-held-unknown-work = Auf { $machine } ist noch der Workspace { $workspace } einer Übernahme offen, und welche Issues er hält, lässt sich dort nicht lesen. Archivieren Sie diesen Workspace oder klonen Sie sein Repository neu, falls es fehlt.
 
 # The same, and a switch's tooltip: no Machine is chosen.
 automations-held-none = Wählen Sie zuerst den Rechner, der Automatisierungen ausführt.
@@ -165,3 +152,11 @@ automations-failure-selection-changed = Die Wahl hat sich inzwischen geändert, 
 
 # The daemon refused: the key names no member.
 automations-failure-not-a-member = Dieser Rechner ist nicht mehr in Ihrer Flotte.
+
+# Why nothing starts: $repository, on $machine, takes the same issues. $source is the kind of what they share and $name its name.
+automations-held-shared = { $source ->
+        [linear-team] { $repository } auf { $machine } nimmt Issues aus demselben Linear-Team, { $name }. Beide müssen auf demselben Rechner laufen.
+        [linear-project] { $repository } auf { $machine } nimmt Issues aus demselben Linear-Projekt, { $name }. Beide müssen auf demselben Rechner laufen.
+        [kaneo] { $repository } auf { $machine } nimmt Issues aus demselben Kaneo-Projekt, { $name }. Beide müssen auf demselben Rechner laufen.
+       *[forge] { $repository } auf { $machine } nimmt ebenfalls Issues aus { $name }. Beide müssen auf demselben Rechner laufen.
+    }

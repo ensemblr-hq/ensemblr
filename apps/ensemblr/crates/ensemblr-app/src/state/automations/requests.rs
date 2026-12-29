@@ -16,9 +16,9 @@ use crate::strings::failures;
 
 impl Automations {
     /// Brings the Project's automation checkout up to date and reads the
-    /// list. Another Machine that can't be asked is left alone: its last list
-    /// is shown, and the page says where it stands. A run holding the Project makes the daemon refuse the fetch:
-    /// the list is then read as it stands.
+    /// list; while a run holds the Project the daemon skips the fetch. Another
+    /// Machine that can't be asked is left alone: its last list is shown, and
+    /// the page says where it stands.
     ///
     /// # Arguments
     ///
@@ -31,14 +31,7 @@ impl Automations {
             return;
         }
         self.run(
-            move |client| async move {
-                match client.refresh_automations(project).await {
-                    Err(ClientError::Daemon(Failure::Automation(AutomationFailure::Busy {
-                        ..
-                    }))) => client.list_automations(project).await,
-                    answer => answer,
-                }
-            },
+            move |client| async move { client.refresh_automations(project).await },
             Self::answered,
             cx,
         );
@@ -277,6 +270,7 @@ impl Automations {
                 }
                 cx.notify();
                 this.follow_latest_run(cx);
+                this.follow_runs(cx);
             });
         })
         .detach();

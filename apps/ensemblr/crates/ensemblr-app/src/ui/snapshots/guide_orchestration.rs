@@ -3,7 +3,6 @@
 //! settings, and the menus of Where automations run and Issue pickup.
 
 mod agents;
-mod automations;
 mod dialogs;
 mod settings;
 
@@ -62,7 +61,6 @@ pub(super) fn surfaces() -> Vec<Surface> {
         agents::surfaces(),
         dialogs::surfaces(),
         settings::surfaces(),
-        automations::surfaces(),
     ]
     .into_iter()
     .flatten()

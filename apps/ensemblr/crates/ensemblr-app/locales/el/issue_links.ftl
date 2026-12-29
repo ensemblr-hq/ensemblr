@@ -15,10 +15,10 @@ issue-links-add = Προσθήκη
 issue-links-remove = Αφαίρεση
 
 # The Linear section when nothing is linked.
-issue-links-everything-linear = Όλα τα ζητήματα από κάθε συνδεδεμένο λογαριασμό Linear.
+issue-links-everything-linear = Οι εκκρεμότητες δείχνουν όλα τα ζητήματα του Linear. Οι αναλήψεις δεν παίρνουν κανένα.
 
 # The Kaneo section when nothing is linked.
-issue-links-everything-kaneo = Όλα τα ζητήματα από κάθε συνδεδεμένο λογαριασμό Kaneo.
+issue-links-everything-kaneo = Οι εκκρεμότητες δείχνουν όλα τα ζητήματα του Kaneo. Οι αναλήψεις δεν παίρνουν κανένα.
 
 # The Linear section when no Linear account is connected, beside a button that opens Integrations.
 issue-links-unconnected-linear = Δεν έχει συνδεθεί λογαριασμός Linear.
@@ -27,19 +27,13 @@ issue-links-unconnected-linear = Δεν έχει συνδεθεί λογαρια
 issue-links-unconnected-kaneo = Δεν έχει συνδεθεί λογαριασμός Kaneo.
 
 # Under the links when the repository's settings file names them. The part in backticks is a file name.
-issue-links-from-file = Από το `settings.toml` αυτού του αποθετηρίου.
+issue-links-from-file = Από το `settings.toml`, κοινό για όλους όσοι χρησιμοποιούν αυτό το αποθετήριο. Μια αλλαγή εδώ δημιουργεί δική σας λίστα { $tracker } και αφήνει το αρχείο όπως είναι.
 
 # Under the links the user picked, which count instead of what the repository's settings file names, if anything. The part in backticks is a file name.
-issue-links-over-file = Δική σας επιλογή, αντί για το `settings.toml` αυτού του αποθετηρίου.
+issue-links-over-file = Η δική σας λίστα, σε όλα τα μηχανήματά σας. Το `settings.toml` δεν χρησιμοποιείται.
 
 # Button beside the line above: drops the user's own choice, so the file's list counts again. A file name, so no backticks.
 issue-links-use-file = Χρήση του settings.toml
-
-# Under both sections, when this Machine is in a Fleet: every Machine of it has the same links.
-issue-links-shared = Κοινά με το Fleet σας.
-
-# Under both sections, in a Fleet, for a repository with no git remote.
-issue-links-only-here = Αυτό το αποθετήριο δεν έχει απομακρυσμένο, οπότε οι συνδέσεις του μένουν σε αυτό το μηχάνημα.
 
 # Under a link that no connected account has any more.
 issue-links-missing = Δεν βρέθηκε στους λογαριασμούς που είναι συνδεδεμένοι εδώ. Δεν φέρνει ζητήματα.
@@ -128,10 +122,20 @@ issue-links-choice = { $name }, { $about }
 issue-links-choice-linked = { $name }, { $about }, έχει ήδη προστεθεί
 
 # Under a section's links that were picked before the repository had a git remote, beside the Share button.
-issue-links-this-clone = Μόνο αυτός ο κλώνος χρησιμοποιεί αυτές τις συνδέσεις. Επιλέχθηκαν προτού το αποθετήριο αποκτήσει απομακρυσμένο.
+issue-links-this-clone = Η δική σας λίστα, μόνο για αυτόν τον κλώνο. Το `settings.toml` δεν χρησιμοποιείται.
 
 # Button beside the line above: gives those links to every clone of the repository and to the whole Fleet.
 issue-links-share = Κοινή χρήση
 
 # What a screen reader calls the Share button. $tracker is Linear or Kaneo.
 issue-links-share-of = Κοινή χρήση των συνδέσεων του { $tracker }
+issue-links-over-file-here = Η δική σας λίστα, σε αυτό το μηχάνημα. Το `settings.toml` δεν χρησιμοποιείται.
+issue-links-remove-last-title = Αφαίρεση της τελευταίας σύνδεσης;
+issue-links-remove-last-body = Οι εκκρεμότητες θα δείχνουν όλα τα ζητήματα του { $tracker } και οι αναλήψεις δεν θα παίρνουν κανένα.
+issue-links-open-automations = Άνοιγμα Αυτοματισμών
+issue-links-stopped = { $count ->
+        [one] Το { $names } σταμάτησε, επειδή άλλαξαν οι συνδέσεις ζητημάτων του.
+       *[other] Τα { $names } σταμάτησαν, επειδή άλλαξαν οι συνδέσεις ζητημάτων τους.
+    }
+issue-links-share-tip = Δώστε αυτές τις συνδέσεις σε κάθε κλώνο του αποθετηρίου. Επιλέχθηκαν προτού αποκτήσει git remote.
+issue-links-file-at = Αυτή η σελίδα διαβάζει το αντίγραφο στο `{ $path }`, όχι κάποιου χώρου εργασίας.

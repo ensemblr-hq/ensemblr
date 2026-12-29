@@ -29,3 +29,11 @@ board-all-projects = 모든 프로젝트
 board-new-workspace = 새 워크스페이스
 # A filter that matches no card.
 board-no-matches = 조건에 맞는 카드가 없어요.
+
+board-pickup-tip = 자동 착수 { $pickup }(으)로 시작됨
+board-filters-pickups = 필터: 자동 착수
+board-workspaces = 워크스페이스
+board-workspaces-all = 전체
+board-workspaces-pickups = 자동 착수로 시작됨
+board-issue-held = 워크스페이스 { $workspace }에서 작업 중
+board-issue-open = { $workspace } 열기

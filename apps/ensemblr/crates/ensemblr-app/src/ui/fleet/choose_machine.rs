@@ -1,14 +1,18 @@
-//! "Run automations on <Machine>?" (ADR 0276): every automation the Machine
-//! can run, each with what it does in full, ticked or not. Confirming turns
-//! the ticked ones on there and the unticked ones off, then selects the
-//! Machine; a refusal selects nothing. That is ADR 0250's approval, given to
-//! that Machine's daemon.
+//! "Run automations on <Machine>?" (ADR 0276, 0316): every automation the
+//! Machine can run of the repositories the choice moves, each with what it
+//! does in full, ticked or not. Confirming turns the ticked ones on there and
+//! the unticked ones off, then selects the Machine; a refusal selects nothing.
+//! That is ADR 0250's approval, given to that Machine's daemon. A choice that
+//! would run repositories with the same issues on two Machines is refused
+//! before the click.
 
+mod refused;
+mod scope;
 mod work;
 
 use std::collections::HashSet;
 
-use ensemblr_client::AutomationView;
+use ensemblr_client::{AutomationView, ShownMachines};
 use ensemblr_core::automation::declaration::Action;
 use ensemblr_core::{AutomationName, EnvironmentId, ProjectId};
 use ensemblr_ui::commands::command_chip;
@@ -22,8 +26,8 @@ use gpui::{
 use gpui_component::checkbox::Checkbox;
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
-use crate::model::automation_machines::card::card;
 use crate::model::automation_machines::choice::{Offer, Offered, Plan};
+use crate::model::automation_machines::scope::Scope;
 use crate::state::app::AppState;
 use crate::strings::automation_machines as words;
 
@@ -46,27 +50,36 @@ pub(crate) struct ChooseMachine {
     app: Entity<AppState>,
     /// The Machine being chosen.
     env: EnvironmentId,
+    /// What the choice moves.
+    scope: Scope,
     loaded: Loaded,
     /// The Projects whose long list of Issue links is open.
     open_links: HashSet<ProjectId>,
     /// The automation of a Project that changed between showing it and
     /// turning it on.
     changed: Option<(ProjectId, AutomationName)>,
+    /// The switches turned before that one was refused, in words.
+    switched: Option<String>,
+    /// Which Machines ran what the choice is about when the plan was read.
+    shown: ShownMachines,
+    /// The user closed it, so what confirming comes to is said elsewhere.
+    dismissed: bool,
     /// How many reads of an Environment have answered, for a test to wait on
     /// before it moves the clock past the deadline.
     #[cfg(test)]
     answered: usize,
 }
 
-/// Opens the dialog for running automations on `env`.
+/// Opens the dialog for running what `scope` moves on `env`.
 pub(crate) fn open(
     app: &Entity<AppState>,
     env: EnvironmentId,
+    scope: Scope,
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<ChooseMachine> {
     let app = app.clone();
-    let view = cx.new(|cx| ChooseMachine::new(app, env, cx));
+    let view = cx.new(|cx| ChooseMachine::new(app, env, scope, cx));
     dialog::open(Size::Medium, &view, window, cx);
     view
 }
@@ -90,14 +103,23 @@ fn facts_of(view: &AutomationView) -> (String, String) {
 }
 
 impl ChooseMachine {
-    /// The dialog for `env`, reading what it can run at once.
-    fn new(app: Entity<AppState>, env: EnvironmentId, cx: &mut Context<'_, Self>) -> Self {
+    /// The dialog for `env` and `scope`, reading what it can run at once.
+    fn new(
+        app: Entity<AppState>,
+        env: EnvironmentId,
+        scope: Scope,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
         let view = Self {
             app,
             env,
+            scope,
             loaded: Loaded::Reading,
             open_links: HashSet::new(),
             changed: None,
+            switched: None,
+            shown: ShownMachines::default(),
+            dismissed: false,
             #[cfg(test)]
             answered: 0,
         };
@@ -116,18 +138,6 @@ impl ChooseMachine {
         self.loaded = loaded;
         self.changed = changed;
         cx.notify();
-    }
-
-    /// The names of the chosen Machine and of the one selected now.
-    fn names(&self, cx: &App) -> (String, Option<(EnvironmentId, String)>) {
-        let shown = card(&self.app.read(cx).automation_machines(None));
-        let name = shown
-            .members
-            .iter()
-            .find(|member| member.env == self.env)
-            .map(|member| member.name.clone())
-            .unwrap_or_default();
-        (name, shown.selected)
     }
 
     /// The box of one automation, what it does and how often.
@@ -230,35 +240,56 @@ impl ChooseMachine {
             .enumerate()
             .map(|(index, offer)| self.offer(index, offer, cx))
             .collect();
+        let uncloned = self.uncloned(cx);
+        let nothing = (offers.is_empty() && uncloned.is_empty()).then(|| {
+            let moved = self.moved_names(cx);
+            note(
+                if moved.is_empty() {
+                    words::nothing_declared(name)
+                } else {
+                    words::nothing_declared_by(&moved, name)
+                },
+                cx,
+            )
+        });
+        let lacking = if uncloned.is_empty() {
+            &plan.missing
+        } else {
+            &uncloned
+        };
+        let moved = (self.scope == Scope::Default).then(|| plan.moved());
         v_flex()
             .gap(px(ensemblr_ui::space::CARD))
+            .children(nothing)
             .children(
-                offers
-                    .is_empty()
-                    .then(|| note(words::nothing_declared(name), cx)),
+                moved
+                    .filter(|moved| !moved.is_empty())
+                    .map(|moved| note(words::moves(&moved), cx)),
             )
+            .children((!lacking.is_empty()).then(|| note(words::not_cloned(lacking, name), cx)))
             .children((!offers.is_empty()).then(|| {
                 v_flex()
                     .gap_3()
                     .child(note(words::MOVE_TURN_ON.get(), cx))
                     .children(offers)
             }))
-            .children(
-                (!plan.missing.is_empty()).then(|| note(words::not_on(name, &plan.missing), cx)),
-            )
             .into_any_element()
     }
 }
 
 impl Render for ChooseMachine {
-    /// What the choice does, what to turn on, and what changed meanwhile.
+    /// What the choice does, what to turn on, and what changed meanwhile; or
+    /// why it is refused.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let (name, selected) = self.names(cx);
-        let lead = match &selected {
-            Some((env, from)) if *env != self.env => words::moves_from(from),
-            _ => words::FIRST.get().to_owned(),
-        };
-        let body = match &self.loaded {
+        let body = v_flex()
+            .debug_selector(|| "choose-machine".to_owned())
+            .gap(px(ensemblr_ui::space::CARD));
+        if let Some(clash) = self.clash(cx) {
+            return body.child(self.refused(&clash, cx));
+        }
+        let name = self.target_name(cx);
+        let (lead, unread) = self.lead(cx);
+        let plan = match &self.loaded {
             Loaded::Reading => note(words::reading(&name), cx).into_any_element(),
             Loaded::Failed => alert(
                 IconName::TriangleAlert,
@@ -268,14 +299,10 @@ impl Render for ChooseMachine {
             ),
             Loaded::Read(plan) => self.plan(plan, &name, cx),
         };
-        let unread = matches!(&self.loaded, Loaded::Read(plan) if plan.unread);
-        let unread = selected
-            .filter(|_| unread)
-            .map(|(_, from)| note(words::selected_unread(&from), cx));
-        v_flex()
-            .debug_selector(|| "choose-machine".to_owned())
-            .gap(px(ensemblr_ui::space::CARD))
-            .child(div().text_body().child(lead))
+        let unread = unread
+            .filter(|_| matches!(&self.loaded, Loaded::Read(plan) if plan.unread))
+            .map(|from| note(words::selected_unread(&from), cx));
+        body.child(div().text_body().child(lead))
             .children(unread)
             .children(self.changed.map(|(_, changed)| {
                 alert(
@@ -285,37 +312,61 @@ impl Render for ChooseMachine {
                     cx,
                 )
             }))
-            .child(body)
+            .children(self.switched.clone().map(|switched| note(switched, cx)))
+            .child(plan)
+            .children(self.staying(cx))
     }
 }
 
 impl Dialog for ChooseMachine {
-    /// The question, naming the Machine.
+    /// The question, naming the repositories and the Machine.
     fn title(&self, cx: &Context<'_, Self>) -> Option<SharedString> {
-        Some(words::choose_title(&self.names(cx).0).into())
+        Some(self.question(cx).into())
     }
 
-    /// "Run on" the Machine, or that the switches are being turned.
+    /// "Run on" the Machine, or that the switches are being turned; for a
+    /// refused choice "Run both on" it, where that helps.
     fn button(&self, cx: &Context<'_, Self>) -> Option<SharedString> {
+        let together = self.together(cx);
         let label = if dialog::working(cx.entity_id()) {
             words::WORKING.get().to_owned()
+        } else if let Some(scope) = together {
+            words::run_together(&self.target_name(cx), scope.named().len())
         } else {
-            words::run_on(&self.names(cx).0)
+            words::run_on(&self.target_name(cx))
         };
         Some(label.into())
     }
 
-    /// Only once what the Machine can run was read.
-    fn ready(&self, _cx: &Context<'_, Self>) -> bool {
+    /// Only once what the Machine can run was read, and nothing refuses it, or
+    /// both repositories can move together.
+    fn ready(&self, cx: &Context<'_, Self>) -> bool {
+        if self.clash(cx).is_some() {
+            return self.together(cx).is_some();
+        }
         matches!(self.loaded, Loaded::Read(_))
     }
 
-    /// Turns the switches as ticked, then selects the Machine.
+    /// Turns the switches as ticked, then selects the Machine. A refused
+    /// choice asks again about both repositories instead, and stays open.
     fn submit(
         &mut self,
         _window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<bool, SharedString>> {
+        if let Some(scope) = self.together(cx) {
+            self.scope = scope;
+            self.loaded = Loaded::Reading;
+            self.changed = None;
+            self.read(None, cx);
+            cx.notify();
+            return Task::ready(Ok(false));
+        }
         self.confirm(cx)
+    }
+
+    /// Notes that nobody reads the dialog any more.
+    fn dismissed(&mut self, _window: &mut Window, _cx: &mut Context<'_, Self>) {
+        self.dismissed = true;
     }
 }

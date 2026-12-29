@@ -22,5 +22,7 @@ integrations-label-dismiss-issue = 이슈 숨기기
 integrations-reason-no-linked-issue = 이 워크스페이스는 이슈에서 생성되지 않았어요.
 # Why a phase 14 command can't run, as a menu's tooltip says it. Case: no-issue-selected.
 integrations-reason-no-issue-selected = 먼저 보드에서 이슈를 선택해 주세요.
+# The same for Create Workspace from Issue. Case: issue-held.
+integrations-reason-issue-held = 이미 다른 워크스페이스가 이 이슈를 맡고 있어요.
 
 integrations-fleet-shared = 이 계정들은 플릿의 모든 기기와 공유돼요.

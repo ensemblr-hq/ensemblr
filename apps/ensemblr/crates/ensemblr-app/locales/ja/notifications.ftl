@@ -31,3 +31,54 @@ notifications-reason-progress = 進捗の報告
 
 # Why a message was written: the agent finished.
 notifications-reason-done = 完了しました
+
+# The title when an automation can't run. $automation is its name, $repository the repository's.
+notifications-automation-cant-run = { $repository } で { $automation } を実行できません
+
+# The title when an automation starts to fail.
+notifications-automation-failing = { $repository } で { $automation } が失敗しています
+
+# Under that title.
+notifications-automation-failing-body = 最新の実行が失敗しました。
+
+# The body when git couldn't fetch, so nothing of a repository runs.
+notifications-automation-fetch-failed-body = git リモートから最新の設定を取得できませんでした。取得できるまで、新しい作業は開始されません。
+
+# The title when a merged automation can be turned on.
+notifications-automation-ready = { $repository } で { $automation } をオンにできます
+
+# Under that title.
+notifications-automation-ready-body = ブランチがマージされました。
+
+# The title when several automations can't run for one reason.
+notifications-automation-cant-run-many = { $count ->
+   *[other] { $count } 件のオートメーションを実行できません
+}
+
+# The title when several automations of one repository start to fail.
+notifications-automation-failing-many = { $count ->
+   *[other] { $repository } で { $count } 件のオートメーションが失敗しています
+}
+
+# Under that title.
+notifications-automation-failing-many-body = 最新の実行がそれぞれ失敗しました。
+
+# The title when several automations of one repository can be turned on.
+notifications-automation-ready-many = { $count ->
+   *[other] { $repository } で { $count } 件のオートメーションをオンにできます
+}
+
+# Under that title.
+notifications-automation-ready-many-body = ブランチがマージされました。
+
+# On a lock screen, with no names.
+notifications-automation-cant-run-private = 実行できないオートメーションがあります
+
+# On a lock screen, with no names.
+notifications-automation-failing-private = 失敗しているオートメーションがあります
+
+# On a lock screen, with no names.
+notifications-automation-ready-private = オンにできるオートメーションがあります
+
+# The button on the toast, which opens the repository's automations.
+notifications-automation-review = 確認

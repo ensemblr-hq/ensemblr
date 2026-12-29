@@ -40,6 +40,8 @@ actions!(
         CloseSettings,
         /// Shows the Repository panes for the target Workspace's Project.
         OpenRepoSettings,
+        /// Shows Repository → Automations for the target Workspace's Project.
+        OpenRepoAutomations,
         /// Opens the command palette.
         ShowPalette,
         /// Shows the setup wizard again; it undoes nothing.
@@ -121,6 +123,7 @@ pub(crate) enum SettingsCommand {
     CloseSettings,
     OpenSettingsPane(SettingsPane),
     OpenRepoSettings,
+    OpenRepoAutomations,
     ShowPalette,
     RunSetupWizard,
     RecheckSetup,
@@ -215,6 +218,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     pane(SettingsPane::Appearance),
     pane(SettingsPane::Integrations),
     pane(SettingsPane::Environments),
+    pane(SettingsPane::Automations),
     pane(SettingsPane::Diagnostics),
     pane(SettingsPane::Shortcuts),
     pane(SettingsPane::Experimental),
@@ -265,6 +269,12 @@ pub(crate) const COMMANDS: &[Command] = &[
         Keys::None,
         Scope::Workspace,
     ),
+    command(
+        id(SettingsCommand::OpenRepoAutomations),
+        &[(MenuPlace::Workspace, 2)],
+        Keys::None,
+        Scope::Workspace,
+    ),
 ];
 
 /// Every id this table holds, data ones once per value, for the tests.
@@ -274,6 +284,7 @@ pub(crate) fn every_id() -> Vec<CommandId> {
         SettingsCommand::OpenSettings,
         SettingsCommand::CloseSettings,
         SettingsCommand::OpenRepoSettings,
+        SettingsCommand::OpenRepoAutomations,
         SettingsCommand::ShowPalette,
         SettingsCommand::RunSetupWizard,
         SettingsCommand::RecheckSetup,
@@ -350,7 +361,8 @@ pub(crate) fn availability(command: SettingsCommand, ctx: &Ctx) -> Availability 
         }
         SettingsCommand::OpenInMenu
         | SettingsCommand::CopyWorkspacePath
-        | SettingsCommand::OpenRepoSettings => window(on_target(false)),
+        | SettingsCommand::OpenRepoSettings
+        | SettingsCommand::OpenRepoAutomations => window(on_target(false)),
     }
 }
 
@@ -361,6 +373,7 @@ pub(crate) fn action(command: SettingsCommand) -> Box<dyn Action> {
         SettingsCommand::CloseSettings => Box::new(CloseSettings),
         SettingsCommand::OpenSettingsPane(pane) => Box::new(OpenSettingsPane { pane }),
         SettingsCommand::OpenRepoSettings => Box::new(OpenRepoSettings),
+        SettingsCommand::OpenRepoAutomations => Box::new(OpenRepoAutomations),
         SettingsCommand::ShowPalette => Box::new(ShowPalette),
         SettingsCommand::RunSetupWizard => Box::new(RunSetupWizard),
         SettingsCommand::RecheckSetup => Box::new(RecheckSetup),
@@ -401,6 +414,9 @@ pub(crate) fn run(
     match command {
         SettingsCommand::OpenRepoSettings => {
             open_repo(app, workspace, SettingsPane::RepoEnvironment, cx);
+        }
+        SettingsCommand::OpenRepoAutomations => {
+            open_repo(app, workspace, SettingsPane::RepoAutomations, cx);
         }
         _ => tools::run(command, app, workspace, window, cx),
     }

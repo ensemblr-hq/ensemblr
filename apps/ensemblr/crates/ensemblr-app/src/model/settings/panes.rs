@@ -196,7 +196,9 @@ pub(crate) const fn groups(pane: Pane) -> &'static [Group] {
         Pane::Integrations => INTEGRATIONS,
         Pane::Diagnostics => DIAGNOSTICS,
         Pane::Experimental => EXPERIMENTAL,
-        Pane::About
+        Pane::Automations
+        | Pane::RepoAutomations
+        | Pane::About
         | Pane::Environments
         | Pane::Shortcuts
         | Pane::RepoEnvironment

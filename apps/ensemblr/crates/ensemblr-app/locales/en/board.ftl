@@ -29,3 +29,16 @@ board-all-projects = All Projects
 board-new-workspace = New Workspace
 # A filter that matches no card.
 board-no-matches = No cards match.
+
+# The mark of a Workspace a pickup started: its tooltip, naming the pickup.
+board-pickup-tip = Started by pickup { $pickup }
+# The Filters button while only the Workspaces pickups started are shown.
+board-filters-pickups = Filters: pickups
+# The Filters menu's section over which Workspaces show.
+board-workspaces = Workspaces
+board-workspaces-all = All
+board-workspaces-pickups = Started by pickups
+# A Backlog issue's card while a Workspace's batch holds it.
+board-issue-held = In Workspace { $workspace }
+# That card's menu row.
+board-issue-open = Open { $workspace }

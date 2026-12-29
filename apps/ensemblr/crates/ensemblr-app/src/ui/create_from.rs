@@ -517,7 +517,7 @@ impl CreateFrom {
     /// follow it; without one they stay as they are, unless the Machine that
     /// listed them has dropped out, and Create clones first. Does nothing
     /// while a Workspace is being made.
-    fn choose_machine(&mut self, env: EnvironmentId, cx: &mut Context<'_, Self>) {
+    pub(crate) fn choose_machine(&mut self, env: EnvironmentId, cx: &mut Context<'_, Self>) {
         if self.creating.is_some() {
             return;
         }

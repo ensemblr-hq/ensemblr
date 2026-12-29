@@ -12,6 +12,7 @@ use gpui::TestAppContext;
 use super::{Named, connected, field, opens_named, run, settle, tab_state, window};
 use crate::command::chat::ChatTabCommand;
 use crate::model::chat::TabKey;
+use crate::model::trackers::seed_message;
 use crate::model::workspaces::testing::workspace_id;
 use crate::state::fake_daemon::FakeDaemon;
 use crate::state::trackers::seed_draft;
@@ -35,7 +36,14 @@ fn sending_the_seeded_draft_leaves_exactly_the_sessions_tab(cx: &mut TestAppCont
     let named = Named::default();
     let fake = opens_named(Arc::clone(&named), || {});
     let (app, _runtime) = connected(&fake, 0, cx);
-    app.update(cx, |app, _| seed_draft(app, workspace_id(1), &seed()));
+    app.update(cx, |app, _| {
+        let seed = seed();
+        seed_draft(
+            app,
+            workspace_id(1),
+            seed_message(&seed.prompt, &seed.attachments),
+        );
+    });
     let (chat, cx) = window(&app, cx);
     let (order, active, _) = tab_state(&chat, cx);
     assert_eq!(order.len(), 1, "the Workspace opens on one tab: {order:?}");
@@ -64,7 +72,14 @@ fn a_seed_landing_on_the_blank_draft_leaves_one_tab_after_sending(cx: &mut TestA
     assert_eq!(tab_state(&chat, cx).0.len(), 1, "the blank draft is open");
 
     app.update(cx, |app, cx| {
-        seed_draft(app, workspace_id(1), &seed());
+        {
+            let seed = seed();
+            seed_draft(
+                app,
+                workspace_id(1),
+                seed_message(&seed.prompt, &seed.attachments),
+            );
+        };
         cx.notify();
     });
     cx.run_until_parked();
@@ -91,7 +106,14 @@ fn a_seed_keeps_the_new_chat_the_user_opened(cx: &mut TestAppContext) {
     let opened = tab_state(&chat, cx).1.unwrap();
 
     app.update(cx, |app, cx| {
-        seed_draft(app, workspace_id(1), &seed());
+        {
+            let seed = seed();
+            seed_draft(
+                app,
+                workspace_id(1),
+                seed_message(&seed.prompt, &seed.attachments),
+            );
+        };
         cx.notify();
     });
     cx.run_until_parked();

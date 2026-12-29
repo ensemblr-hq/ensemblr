@@ -153,3 +153,4 @@ settings-quick-start-this-computer = 僅限這台電腦
 settings-quick-start-local-only = 用 gh 或 glab 登入後，快速開始也能發布該專案。
 # A GitLab namespace the user owns, among the owners. $path is the namespace.
 settings-quick-start-gitlab-you = { $path }（你）
+settings-command-open-repo-automations = 儲存庫自動化…

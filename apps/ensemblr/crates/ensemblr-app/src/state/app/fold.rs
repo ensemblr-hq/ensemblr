@@ -82,10 +82,6 @@ impl AppState {
         }
         let connected = matches!(&feed, Feed::Connected { .. });
         let resubscribed = matches!(&feed, Feed::Event(WorkspacesEvent::Resubscribed { .. }));
-        let hosted = matches!(
-            &feed,
-            Feed::Event(WorkspacesEvent::AutomationHostChanged(_))
-        );
         let id_before = self.environments.slot(slot).and_then(|conn| conn.id);
         let changed = self.fold_slot(slot, feed);
         if id_before != self.environments.slot(slot).and_then(|conn| conn.id) {
@@ -100,6 +96,7 @@ impl AppState {
         }
         if connected || resubscribed {
             self.read_automation_host(slot, cx);
+            self.forget_declared(slot);
             self.refresh_web_host(slot, cx);
             self.finish_pending_moves(cx);
             self.ask_takes_again(cx);
@@ -111,9 +108,6 @@ impl AppState {
             .filter(|_| connected);
         crate::state::trackers::settle(self, reconnected);
         self.sync_forge_environments(cx);
-        if hosted {
-            self.announce_stopped_automations(cx);
-        }
         cx.notify();
     }
 
@@ -168,10 +162,6 @@ impl AppState {
             Feed::Event(WorkspacesEvent::FleetChanged | WorkspacesEvent::Resubscribed { .. })
         );
         let resubscribed = matches!(&feed, Feed::Event(WorkspacesEvent::Resubscribed { .. }));
-        let hosted = matches!(
-            &feed,
-            Feed::Event(WorkspacesEvent::AutomationHostChanged(_))
-        );
         let before = self.selected();
         let arrival = self.arrival(&feed);
         let changed = self.fold(feed);
@@ -186,6 +176,7 @@ impl AppState {
         }
         if connected || resubscribed {
             self.read_automation_host(Slot::Own, cx);
+            self.forget_declared(Slot::Own);
             self.follow_updates(cx);
             self.finish_pending_moves(cx);
             self.ask_takes_again(cx);
@@ -208,9 +199,6 @@ impl AppState {
         }
         crate::state::trackers::follow(self, cx);
         self.sync_forge_environments(cx);
-        if hosted {
-            self.announce_stopped_automations(cx);
-        }
         cx.notify();
     }
 

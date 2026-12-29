@@ -15,10 +15,10 @@ issue-links-add = 追加
 issue-links-remove = 外す
 
 # The Linear section when nothing is linked.
-issue-links-everything-linear = 接続中のすべての Linear アカウントの全課題。
+issue-links-everything-linear = バックログには Linear の全課題が表示されます。自動着手の対象はありません。
 
 # The Kaneo section when nothing is linked.
-issue-links-everything-kaneo = 接続中のすべての Kaneo アカウントの全課題。
+issue-links-everything-kaneo = バックログには Kaneo の全課題が表示されます。自動着手の対象はありません。
 
 # The Linear section when no Linear account is connected, beside a button that opens Integrations.
 issue-links-unconnected-linear = Linear アカウントが接続されていません。
@@ -27,19 +27,13 @@ issue-links-unconnected-linear = Linear アカウントが接続されていま�
 issue-links-unconnected-kaneo = Kaneo アカウントが接続されていません。
 
 # Under the links when the repository's settings file names them. The part in backticks is a file name.
-issue-links-from-file = このリポジトリの `settings.toml` によるものです。
+issue-links-from-file = このリポジトリを使う全員で共有する `settings.toml` の内容です。ここで変更すると自分専用の { $tracker } リストが作られ、ファイルはそのまま残ります。
 
 # Under the links the user picked, which count instead of what the repository's settings file names, if anything. The part in backticks is a file name.
-issue-links-over-file = 自分で選んだものです。このリポジトリの `settings.toml` の代わりに使われます。
+issue-links-over-file = すべてのマシンで使う独自リストです。`settings.toml` は使われません。
 
 # Button beside the line above: drops the user's own choice, so the file's list counts again. A file name, so no backticks.
 issue-links-use-file = settings.toml を使う
-
-# Under both sections, when this Machine is in a Fleet: every Machine of it has the same links.
-issue-links-shared = フリートで共有されます。
-
-# Under both sections, in a Fleet, for a repository with no git remote.
-issue-links-only-here = このリポジトリにはリモートがないため、リンクはこのマシンにだけ残ります。
 
 # Under a link that no connected account has any more.
 issue-links-missing = ここで接続中のアカウントには見つかりません。ここから課題は入りません。
@@ -125,10 +119,19 @@ issue-links-choice = { $name }、{ $about }
 issue-links-choice-linked = { $name }、{ $about }、追加済み
 
 # Under a section's links that were picked before the repository had a git remote, beside the Share button.
-issue-links-this-clone = このリンクを使うのはこのクローンだけです。リポジトリにリモートができる前に選ばれました。
+issue-links-this-clone = このクローン専用の独自リストです。`settings.toml` は使われません。
 
 # Button beside the line above: gives those links to every clone of the repository and to the whole Fleet.
 issue-links-share = 共有
 
 # What a screen reader calls the Share button. $tracker is Linear or Kaneo.
 issue-links-share-of = { $tracker } のリンクを共有
+issue-links-over-file-here = このマシンの独自リストです。`settings.toml` は使われません。
+issue-links-remove-last-title = 最後のリンクを外しますか？
+issue-links-remove-last-body = バックログには { $tracker } のすべての課題が表示され、自動着手は { $tracker } から何も取得しなくなります。
+issue-links-open-automations = オートメーションを開く
+issue-links-stopped = { $count ->
+       *[other] 課題のリンクが変わったため、{ $names } を停止しました。
+    }
+issue-links-share-tip = このリポジトリのすべてのクローンでこのリンクを使います。git リモートができる前に選ばれたものです。
+issue-links-file-at = このページが読み込むのは `{ $path }` にあるファイルで、ワークスペースのものではありません。
