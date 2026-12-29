@@ -56,7 +56,7 @@ A row has three lines:
 
 Click a row to open that Session's chat tab. The row of the open tab is highlighted.
 
-A closed row is dimmed and says **Closed** where the last line would be. Click it to reopen the Session in a tab. Closed rows are hidden by default. The button that floats at the top right of the panel, **Show closed agents** or **Hide closed agents**, toggles them for the Workspace while the app runs. With no Session, the panel says **No agents in this Workspace yet.** With only closed ones hidden, it says **No open agents. Closed ones are hidden.**
+A closed row is dimmed and says **Closed** where the last line would be. Click it to reopen the Session in a tab. Closed rows are hidden by default. In a narrow panel, the bar at the top says how many are closed, with **Show** or **Hide** beside the count, or **No closed agents** when there are none. In a wide panel an eye button beside the tabs, **Show closed agents** or **Hide closed agents**, does the same. The choice holds for the Workspace while the app runs. With no Session, the panel says **No agents in this Workspace yet.** With only closed ones hidden, it says **No open agents. Closed ones are hidden.**
 
 ![The Agents tab saying No open agents. Closed ones are hidden.](images/orchestration-agents-all-closed.png)
 
