@@ -499,7 +499,6 @@ pub(crate) fn tools(tab: &Entity<FilesTab>, floating: bool, cx: &App) -> AnyElem
         .probe("files-go-to-file")
         .ghost()
         .dense()
-        .icon(IconName::Search)
         .accessibility_label(words::GO_TO_FILE)
         .on_click(move |_, window, cx| commands::run(command, &review, window, cx));
     if !floating {
@@ -507,11 +506,15 @@ pub(crate) fn tools(tab: &Entity<FilesTab>, floating: bool, cx: &App) -> AnyElem
             .min_w_0()
             .gap_1()
             .children(picker)
-            .child(search.tip(tip_with_keys(words::GO_TO_FILE, CommandId::Review(command))))
+            .child(
+                search
+                    .icon(IconName::Search)
+                    .tip(tip_with_keys(words::GO_TO_FILE, CommandId::Review(command))),
+            )
             .into_any_element();
     }
     let muted = cx.theme().muted_foreground;
-    let field = search.flex_1().min_w_0().child(
+    let field = search.icon(IconName::Search).flex_1().min_w_0().child(
         h_flex()
             .flex_grow(1.)
             .min_w_0()
