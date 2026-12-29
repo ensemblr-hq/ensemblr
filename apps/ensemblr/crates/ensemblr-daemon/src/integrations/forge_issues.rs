@@ -143,7 +143,7 @@ fn noted(shared: &Shared, host: &str, viewer: &Result<Viewer, SourceProblem>) {
         Ok(viewer) => {
             viewers.insert(host.to_owned(), viewer.login.clone());
         }
-        Err(problem) if list::signs_out(problem) => {
+        Err(problem) if problem.signs_out() => {
             viewers.remove(host);
         }
         Err(_) => {}

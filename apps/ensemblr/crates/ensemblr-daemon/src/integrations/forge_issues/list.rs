@@ -94,17 +94,6 @@ impl Held {
     }
 }
 
-/// Whether `problem` means nobody can be named whose rows may be shown.
-pub(super) fn signs_out(problem: &SourceProblem) -> bool {
-    matches!(
-        problem,
-        SourceProblem::GhMissing
-            | SourceProblem::GhNotAuthenticated
-            | SourceProblem::GlabMissing
-            | SourceProblem::GlabNotAuthenticated { .. }
-    )
-}
-
 /// Puts the edited `row` in `rows`, or takes it out once it is closed: a list
 /// holds open issues alone.
 fn put(rows: &mut Vec<ForgeIssueRow>, row: ForgeIssueRow) {
@@ -281,7 +270,7 @@ impl Lists {
         let mut listings = lock(&self.listings);
         let held = listings.entry(id.to_owned()).or_default();
         let changed = match viewer {
-            Err(problem) if signs_out(problem) => held.forget(problem.clone()),
+            Err(problem) if problem.signs_out() => held.forget(problem.clone()),
             Err(problem) => held.fail(problem.clone()),
             Ok(login) if held.viewer.as_ref() != Some(login) => {
                 *held = Held {
@@ -334,7 +323,7 @@ impl Lists {
                 held.failure = None;
                 held.failure_since = None;
             }
-            Err(problem) if signs_out(&problem) => {
+            Err(problem) if problem.signs_out() => {
                 held.forget(problem);
             }
             Err(problem) => {

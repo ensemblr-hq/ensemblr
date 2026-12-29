@@ -550,6 +550,21 @@ pub enum SourceProblem {
     },
 }
 
+impl SourceProblem {
+    /// Returns whether this means nobody is signed in who could be shown a
+    /// forge's rows: no user, or no program to ask as one.
+    #[must_use]
+    pub fn signs_out(&self) -> bool {
+        matches!(
+            self,
+            Self::GhMissing
+                | Self::GhNotAuthenticated
+                | Self::GlabMissing
+                | Self::GlabNotAuthenticated { .. }
+        )
+    }
+}
+
 /// Returns the capabilities supported by legacy Linear accounts.
 fn linear_capabilities() -> ensemblr_core::integrations::IssueCapabilities {
     ensemblr_core::integrations::IssueCapabilities {

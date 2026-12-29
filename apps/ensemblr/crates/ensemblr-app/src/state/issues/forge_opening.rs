@@ -194,12 +194,12 @@ impl AppState {
         let Some(opening) = self.take_opening(request) else {
             return;
         };
-        let Some(asked) = opening.forge.clone() else {
+        let Some(asked) = opening.forge.as_ref() else {
             return;
         };
         let refused = answer.as_ref().err().and_then(refusal);
         let elsewhere = matches!(refused, Some(ForgeIssueRefusal::UnknownRepository))
-            || refused.is_some_and(|refused| self.unplaced(env, &asked, refused));
+            || refused.is_some_and(|refused| self.unplaced(env, asked, refused));
         if elsewhere && !rest.is_empty() {
             self.issues.pending = Some(opening);
             self.read_forge_detail(rest, request, cx);
@@ -213,13 +213,13 @@ impl AppState {
         }
         match answer {
             Ok(detail) if self.forge_client(env).is_some() => {
-                self.show_forge_detail(env, &detail, &asked, cx);
+                self.show_forge_detail(env, &detail, asked, cx);
                 if self.issues.forges.doubts(env, &detail.row.issue) {
                     self.read_forge_again(env, cx);
                 }
             }
             Ok(_) => {}
-            Err(error) => self.refuse_opening(&asked, failures::of(&error), cx),
+            Err(error) => self.refuse_opening(asked, failures::of(&error), cx),
         }
     }
 

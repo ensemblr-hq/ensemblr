@@ -579,7 +579,7 @@ impl Plan {
             .map_err(Clone::clone);
         let index = self.index(false);
         let lists = &shared.integrations.forge_issues.lists;
-        let signed_out = login.as_ref().is_err_and(list::signs_out);
+        let signed_out = login.as_ref().is_err_and(SourceProblem::signs_out);
         let mut switched = false;
         for repository in index.repositories() {
             if repository.repo.host != host {

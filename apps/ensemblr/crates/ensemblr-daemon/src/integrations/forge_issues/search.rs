@@ -16,7 +16,7 @@ use tokio::time::Instant;
 
 use super::call::{self, Ask, Miss, Viewer};
 use super::index::{self, Index, Repository};
-use super::list::{bounded, signs_out, source_of};
+use super::list::{bounded, source_of};
 use super::refresh;
 use super::rows::{GhRest, GitlabIssue, Issue};
 use crate::shared::Shared;
@@ -195,7 +195,7 @@ impl Search<'_> {
         refresh::checked(self.shared, &host, &viewer);
         let login = match &viewer {
             Ok(viewer) => Some(viewer.login.clone()),
-            Err(problem) if signs_out(problem) => None,
+            Err(problem) if problem.signs_out() => None,
             Err(_) => super::known_viewer(self.shared, &host),
         };
         let searched = login.is_some();

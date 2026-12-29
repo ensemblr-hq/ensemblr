@@ -7,18 +7,6 @@ use ensemblr_client::integrations::{
 };
 use ensemblr_core::forge::Forge;
 
-/// Returns whether `problem` means nobody is signed in who could be shown
-/// these rows: no user, or no program to ask as one.
-fn signs_out(problem: &SourceProblem) -> bool {
-    matches!(
-        problem,
-        SourceProblem::GhMissing
-            | SourceProblem::GhNotAuthenticated
-            | SourceProblem::GlabMissing
-            | SourceProblem::GlabNotAuthenticated { .. }
-    )
-}
-
 /// Returns the repository `source` reads, `None` while it isn't named.
 fn repo_of(source: &TrackerSource) -> Option<(Forge, &str)> {
     let (forge, repo) = match source {
@@ -64,7 +52,7 @@ fn may_return(list: &ForgeIssueList) -> bool {
         let passing = held
             .failure
             .as_ref()
-            .is_some_and(|problem| !signs_out(problem));
+            .is_some_and(|problem| !problem.signs_out());
         held.refreshing || (passing && unnamed(&held.source))
     })
 }
@@ -77,7 +65,8 @@ fn unresolved(list: &ForgeIssueList, repository: &ForgeRepository) -> bool {
             .iter()
             .filter(|held| reads(&held.source, repository))
     };
-    let signed_out = |held: &SourceFreshness| held.failure.as_ref().is_some_and(signs_out);
+    let signed_out =
+        |held: &SourceFreshness| held.failure.as_ref().is_some_and(SourceProblem::signs_out);
     !sources().any(signed_out) && sources().any(|held| held.refreshing || held.failure.is_some())
 }
 
