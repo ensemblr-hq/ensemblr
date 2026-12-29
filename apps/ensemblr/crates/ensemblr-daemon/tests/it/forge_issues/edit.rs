@@ -88,7 +88,7 @@ async fn a_save_sends_the_text_on_standard_input_and_shows_at_once() {
     });
 
     let saved = client
-        .update_forge_issue(&page(42), Some("I_42".to_owned()), patch)
+        .update_forge_issue(&page(42), Some("I_42".to_owned()), None, patch)
         .await
         .unwrap();
 
@@ -144,7 +144,7 @@ async fn a_closed_issue_leaves_the_list_and_the_backlog() {
     };
 
     let saved = client
-        .update_forge_issue(&page(7), Some("I_7".to_owned()), close)
+        .update_forge_issue(&page(7), Some("I_7".to_owned()), None, close)
         .await
         .unwrap();
 
@@ -184,7 +184,10 @@ async fn an_edit_never_overwrites_what_it_did_not_see() {
     });
     let url = page(42);
 
-    let conflict = client.update_forge_issue(&url, None, stale).await.unwrap();
+    let conflict = client
+        .update_forge_issue(&url, None, None, stale)
+        .await
+        .unwrap();
 
     assert_eq!(
         conflict.outcome,
@@ -200,7 +203,7 @@ async fn an_edit_never_overwrites_what_it_did_not_see() {
     let patch = retitled("Retry uploads", "Mine");
     assert!(refused(
         client
-            .update_forge_issue(&url, another, patch.clone())
+            .update_forge_issue(&url, another, None, patch.clone())
             .await,
         &ForgeIssueRefusal::NotFound
     ));
@@ -212,7 +215,7 @@ async fn an_edit_never_overwrites_what_it_did_not_see() {
     graphql(&fixture, "octocat_demo_1", &pull);
     assert!(refused(
         client
-            .update_forge_issue(&page(1), None, patch.clone())
+            .update_forge_issue(&page(1), None, None, patch.clone())
             .await,
         &ForgeIssueRefusal::NotAnIssue
     ));
@@ -221,7 +224,7 @@ async fn an_edit_never_overwrites_what_it_did_not_see() {
     graphql(&fixture, "octocat_demo_42", &theirs);
     assert!(refused(
         client
-            .update_forge_issue(&url, None, tick("hubot", true))
+            .update_forge_issue(&url, None, None, tick("hubot", true))
             .await,
         &ForgeIssueRefusal::Denied
     ));
@@ -245,7 +248,7 @@ async fn a_tick_keeps_the_others_and_says_what_the_forge_dropped() {
     patched(&fixture, 42, "Retry uploads", "Text", "open", &["mona"]);
 
     let partly = client
-        .update_forge_issue(&page(42), None, tick("hubot", true))
+        .update_forge_issue(&page(42), None, None, tick("hubot", true))
         .await
         .unwrap();
 
@@ -261,7 +264,7 @@ async fn a_tick_keeps_the_others_and_says_what_the_forge_dropped() {
         [json!({"assignees": ["mona", "hubot"]})]
     );
     let url = page(42);
-    let same = client.update_forge_issue(&url, None, tick("mona", true));
+    let same = client.update_forge_issue(&url, None, None, tick("mona", true));
     assert_eq!(same.await.unwrap().outcome, ForgeIssueOutcome::Saved);
     assert_eq!(sent(&fixture, Forge::Github).len(), 1, "nothing to write");
     daemon.shutdown().await;
@@ -292,7 +295,7 @@ async fn a_gitlab_edit_is_one_write_to_the_project_s_number() {
     let url = "https://gitlab.com/group/proj/-/work_items/42";
 
     let saved = client
-        .update_forge_issue(url, Some("942".to_owned()), patch)
+        .update_forge_issue(url, Some("942".to_owned()), None, patch)
         .await
         .unwrap();
 
@@ -314,6 +317,53 @@ async fn a_gitlab_edit_is_one_write_to_the_project_s_number() {
     let writes = calls(&fixture, Forge::Gitlab, "--method PUT");
     assert_eq!(writes.len(), 1);
     assert!(!writes[0].contains("Retry all"), "no text in the arguments");
+    daemon.shutdown().await;
+}
+
+/// The user opened each issue as one account and another is signed in now:
+/// a write, a conflict and a change already made are all refused, and nothing
+/// is written.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_save_after_another_sign_in_writes_nothing() {
+    let fixture = Fixture::new();
+    let lab = clone(&fixture, "lab", "https://gitlab.com/group/proj.git");
+    let (daemon, client) = daemon(&fixture).await;
+    client.add_project(fixture.root.clone()).await.unwrap();
+    client.add_project(lab).await.unwrap();
+    let mut theirs = github_issue(42, "Text", &["mona"], 3);
+    theirs["data"]["viewer"]["login"] = json!("hubot");
+    graphql(&fixture, "octocat_demo_42", &theirs);
+    gitlab_issue_42(&fixture, "issue");
+    fixture.gitlab_get("user", r#"{"id":8,"username":"other"}"#);
+    fixture.gitlab_get("projects/5/members/all/8", r#"{"access_level":30}"#);
+    let lab_page = "https://gitlab.com/group/proj/-/issues/42";
+
+    for (forge, url, opened, assignee) in [
+        (Forge::Github, page(42), "mona", "mona"),
+        (Forge::Gitlab, lab_page.to_owned(), "tanuki", "author"),
+    ] {
+        for patch in [
+            retitled("Retry uploads", "Mine"),
+            retitled("An old title", "Mine"),
+            tick(assignee, true),
+        ] {
+            let opened = Some(opened.to_owned());
+            assert!(refused(
+                client.update_forge_issue(&url, None, opened, patch).await,
+                &ForgeIssueRefusal::SignInChanged
+            ));
+        }
+        assert!(sent(&fixture, forge).is_empty(), "nothing was written");
+    }
+
+    for (url, now) in [(page(42), "hubot"), (lab_page.to_owned(), "other")] {
+        let stale = retitled("An old title", "Mine");
+        let same = client.update_forge_issue(&url, None, Some(now.to_owned()), stale);
+        assert!(matches!(
+            same.await.unwrap().outcome,
+            ForgeIssueOutcome::Conflict { .. }
+        ));
+    }
     daemon.shutdown().await;
 }
 
@@ -356,7 +406,9 @@ async fn a_list_read_before_a_save_does_not_undo_it() {
     fs::remove_file(&gate).unwrap();
 
     let patch = retitled("Retry uploads", "Retry all uploads");
-    let saved = client.update_forge_issue(&page(42), None, patch).await;
+    let saved = client
+        .update_forge_issue(&page(42), None, None, patch)
+        .await;
     assert_eq!(saved.unwrap().outcome, ForgeIssueOutcome::Saved);
     held.write_all(b"go\n").unwrap();
     drop(held);

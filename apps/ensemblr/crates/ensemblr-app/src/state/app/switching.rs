@@ -50,14 +50,13 @@ impl Remake {
     /// began, or why not.
     async fn run(mut self) -> Result<Option<WorkspaceSummary>, AcrossError> {
         if let Some(issue) = &self.issue {
-            let assigned_ok = matches!(
-                self.new.source,
+            let (assigned_ok, id) = match &self.new.source {
                 SourceRequest::Issue {
-                    assigned_ok: true,
-                    ..
-                }
-            );
-            self.new.source = across::issue_source(&self.to, issue, assigned_ok)
+                    assigned_ok, id, ..
+                } => (*assigned_ok, id.clone()),
+                _ => (false, None),
+            };
+            self.new.source = across::issue_source(&self.to, issue, assigned_ok, id)
                 .await?
                 .ok_or(AcrossError::NotSignedIn)?;
         }
@@ -756,6 +755,7 @@ mod tests {
                     repo: Some("o/r".to_owned()),
                     number: 42,
                     assigned_ok: true,
+                    id: None,
                 },
                 base: None,
                 name: None,

@@ -108,6 +108,12 @@ fn numbers(list: &ForgeIssueList) -> Vec<(String, u64)> {
         .collect()
 }
 
+/// Who each repository of `list` was read as.
+fn viewers(list: &ForgeIssueList) -> Vec<Option<&str>> {
+    let repositories = list.repositories.iter();
+    repositories.map(|held| held.viewer.as_deref()).collect()
+}
+
 /// The source of `project` in `sources`.
 fn source_of(sources: &[SourceFreshness], project: ProjectId) -> &SourceFreshness {
     sources
@@ -289,6 +295,7 @@ async fn a_failing_repository_keeps_its_rows_and_hides_no_other() {
     );
     assert_eq!(other_user.rows.len(), 1, "no row of the last user is kept");
     assert_eq!(other_user.rows[0].issue.viewer.as_deref(), Some("hubot"));
+    assert_eq!(viewers(&other_user), [Some("hubot"); 3]);
 
     fs::write(
         fixture.gh.join("login.fail"),
@@ -297,6 +304,7 @@ async fn a_failing_repository_keeps_its_rows_and_hides_no_other() {
     .unwrap();
     let signed_out = client.forge_issues(false).await.unwrap();
     assert!(signed_out.rows.is_empty(), "{:?}", signed_out.rows);
+    assert_eq!(viewers(&signed_out), [None; 3]);
     assert_eq!(
         source_of(&signed_out.sources, demo).failure,
         Some(SourceProblem::GhNotAuthenticated)
@@ -378,7 +386,7 @@ async fn an_address_outside_the_projects_is_refused() {
         "https://github.com/octocat/demo/pull/1",
     ] {
         assert!(unknown(&client.forge_issue(url).await), "{url}");
-        let update = client.update_forge_issue(url, None, ForgeIssuePatch::default());
+        let update = client.update_forge_issue(url, None, None, ForgeIssuePatch::default());
         assert!(unknown(&update.await), "{url}");
     }
     let asked = calls(&fixture, Forge::Github, "graphql");
@@ -445,6 +453,7 @@ async fn search_covers_every_state_and_keeps_what_one_source_found() {
             ("#1", IssueState::Completed),
         ]
     );
+    assert_eq!(viewers(&list), [Some("mona"), Some("tanuki")]);
     let asked = calls(&fixture, Forge::Github, "search/issues");
     assert!(asked[0].contains("%22retry%22+%22repo%3Ax%2Fy%22+repo%3Aoctocat%2Fdemo+is%3Aissue"));
     let asked = calls(&fixture, Forge::Gitlab, "search=");

@@ -250,6 +250,7 @@ impl World {
                     repo: None,
                     number: 5,
                     assigned_ok: false,
+                    id: None,
                 },
                 base: None,
                 name: None,

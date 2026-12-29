@@ -282,6 +282,7 @@ integrations-issues-failure-unknown-repository = Ce ticket n’appartient au dé
 integrations-issues-failure-not-found = Ce ticket n’existe plus.
 integrations-issues-failure-not-an-issue = Ce n’est pas un ticket.
 integrations-issues-failure-denied = Vous n’êtes pas autorisé à modifier ce ticket.
+integrations-issues-failure-sign-in-changed = Vous avez changé de compte depuis que vous avez ouvert ce ticket.
 integrations-issues-failure-unread-missing = { $forge ->
     [gitlab] glab n’est pas installé.
    *[other] gh n’est pas installé.

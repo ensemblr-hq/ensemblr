@@ -627,7 +627,7 @@ pub(crate) fn create_issue(
     let asked = io.run(async move {
         let source = match resolved {
             Some(source) => source,
-            None => match across::issue_source(&client, &issue, assigned_ok).await? {
+            None => match across::issue_source(&client, &issue, assigned_ok, None).await? {
                 Some(source) => source,
                 None => return Ok(None),
             },

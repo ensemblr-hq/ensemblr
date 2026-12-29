@@ -275,6 +275,7 @@ integrations-issues-failure-unknown-repository = この課題は、ここのど�
 integrations-issues-failure-not-found = この課題はもうありません。
 integrations-issues-failure-not-an-issue = これは課題ではありません。
 integrations-issues-failure-denied = この課題を変更する権限がありません。
+integrations-issues-failure-sign-in-changed = この課題を開いたあとで、アカウントが切り替わりました。
 integrations-issues-failure-unread-missing = { $forge ->
     [gitlab] glab がインストールされていません。
    *[other] gh がインストールされていません。

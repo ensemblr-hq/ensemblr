@@ -125,6 +125,7 @@ pub(crate) fn failure(failure: &IntegrationsFailure) -> Option<String> {
         R::NotFound => tr("integrations-issues-failure-not-found").to_owned(),
         R::NotAnIssue => tr("integrations-issues-failure-not-an-issue").to_owned(),
         R::Denied => tr("integrations-issues-failure-denied").to_owned(),
+        R::SignInChanged => tr("integrations-issues-failure-sign-in-changed").to_owned(),
         R::Unread { problem } => unread(problem),
     })
 }

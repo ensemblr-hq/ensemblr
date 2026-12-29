@@ -13,6 +13,7 @@ pub(crate) async fn source(client: &Client, input: &str) -> Result<SourceRequest
             repo: None,
             number,
             assigned_ok: false,
+            id: None,
         });
     }
     let accounts = client.integrations_overview().await?.kaneo;

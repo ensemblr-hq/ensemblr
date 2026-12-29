@@ -58,6 +58,7 @@ pub(crate) fn repository(forge: Forge, path: &str) -> ForgeRepository {
             key: path.to_owned(),
             name: path.rsplit('/').next().unwrap_or(path).to_owned(),
         },
+        viewer: None,
     }
 }
 

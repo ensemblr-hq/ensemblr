@@ -374,6 +374,7 @@ fn from_issue(project: ProjectId, repo: &str, number: u64) -> NewWorkspace {
             repo: Some(repo.to_owned()),
             number,
             assigned_ok: false,
+            id: None,
         },
     )
 }
@@ -832,6 +833,7 @@ fn from_assigned_issue(project: ProjectId, repo: &str, number: u64) -> NewWorksp
             repo: Some(repo.to_owned()),
             number,
             assigned_ok: true,
+            id: None,
         },
     )
 }

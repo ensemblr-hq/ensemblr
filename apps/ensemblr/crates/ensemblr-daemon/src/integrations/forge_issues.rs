@@ -86,8 +86,17 @@ pub(crate) async fn handle(
                 detail: Box::new(read.detail),
             }))
         }
-        IntegrationsRequest::UpdateForgeIssue { url, id, patch } => {
-            let (outcome, detail) = edit::save(shared, &url, id.as_deref(), &patch).await?;
+        IntegrationsRequest::UpdateForgeIssue {
+            url,
+            id,
+            viewer,
+            patch,
+        } => {
+            let seen = edit::Seen {
+                id: id.as_deref(),
+                viewer: viewer.as_deref(),
+            };
+            let (outcome, detail) = edit::save(shared, &url, seen, &patch).await?;
             Ok(Response::Integrations(
                 IntegrationsResponse::ForgeIssueUpdated {
                     outcome,

@@ -16,9 +16,9 @@ The Issues view listed the issues of Tracker accounts only. ADR 0253 left the fo
 
 **The daemon acts only on the repositories of its own Projects.** A page from anywhere else is refused, for reads, writes and pictures. Pictures are fetched with the user's sign-in, so only an upload of the issue's own repository is.
 
-**An issue is its forge's own id** (ADR 0271). A row carries it, an edit sends it back, and a Workspace's summary names the page and id of the issue it was made from.
+**An issue is its forge's own id** (ADR 0271). A row carries it and an edit sends it back. A request for a Workspace may send it too, and then a different issue under the same number is refused. The Workspace's summary names the page and id of the issue it was made from.
 
-**An edit reads, compares, then writes.** The daemon reads the issue fresh and refuses another id, a pull request, or a GitLab task or incident. If the title or description changed since the user opened it, nothing is written and the draft stays. It writes once, then says which fields the forge silently dropped. Assignees are ticks, so adding one person removes nobody. What the user may edit is read with the issue, on GitLab from their membership level in the project, and only that is offered. Closing means completed.
+**An edit reads, compares, then writes.** The daemon reads the issue fresh and refuses another id, a pull request, or a GitLab task or incident. An edit also says who was signed in when the issue was opened, and the daemon refuses it if someone else is signed in now. If the title or description changed since the user opened it, nothing is written and the draft stays. It writes once, then says which fields the forge silently dropped. Assignees are ticks, so adding one person removes nobody. What the user may edit is read with the issue, on GitLab from their membership level in the project, and only that is offered. Closing means completed.
 
 **Only the Issues view takes an assigned issue.** The Board, agents and the CLI still refuse one. A closed issue is refused everywhere.
 

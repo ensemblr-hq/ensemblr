@@ -86,7 +86,8 @@ impl Client {
         }
     }
 
-    /// Writes `patch` to the issue whose page is `url`, if it still has `id`.
+    /// Writes `patch` to the issue whose page is `url`, if it still has `id`
+    /// and `viewer` is still who is signed in.
     ///
     /// # Errors
     ///
@@ -95,12 +96,14 @@ impl Client {
         &self,
         url: &str,
         id: Option<String>,
+        viewer: Option<String>,
         patch: ForgeIssuePatch,
     ) -> Result<ForgeIssueSaved, ClientError> {
         match self
             .integrations(IntegrationsRequest::UpdateForgeIssue {
                 url: url.to_owned(),
                 id,
+                viewer,
                 patch,
             })
             .await?

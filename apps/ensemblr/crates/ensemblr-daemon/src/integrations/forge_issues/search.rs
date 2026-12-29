@@ -60,7 +60,7 @@ pub(super) async fn answer(
         .cloned()
         .collect();
     let mut list = ForgeIssueList {
-        repositories: asked.iter().map(Repository::listed).collect(),
+        repositories: asked.iter().map(|held| held.listed(None)).collect(),
         ..ForgeIssueList::default()
     };
     if repository.is_none() {
@@ -82,6 +82,12 @@ pub(super) async fn answer(
     let lists = &shared.integrations.forge_issues.lists;
     let mark = lists.mark();
     let viewers = super::viewers(shared, &asked).await;
+    for (listed, held) in list.repositories.iter_mut().zip(&asked) {
+        let viewer = viewers.get(&held.repo.host);
+        listed.viewer = viewer
+            .and_then(|viewer| viewer.as_ref().ok())
+            .map(|viewer| viewer.login.clone());
+    }
     let index = Arc::new(index);
     let (github, gitlab): (Vec<_>, Vec<_>) = asked
         .into_iter()

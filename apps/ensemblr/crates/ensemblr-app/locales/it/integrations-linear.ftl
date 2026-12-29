@@ -281,6 +281,7 @@ integrations-issues-failure-unknown-repository = Questa issue non appartiene al 
 integrations-issues-failure-not-found = La issue non c’è più.
 integrations-issues-failure-not-an-issue = Questa non è una issue.
 integrations-issues-failure-denied = Non hai il permesso di modificare questa issue.
+integrations-issues-failure-sign-in-changed = Hai cambiato account da quando hai aperto questa issue.
 integrations-issues-failure-unread-missing = { $forge ->
     [gitlab] glab non è installato.
    *[other] gh non è installato.

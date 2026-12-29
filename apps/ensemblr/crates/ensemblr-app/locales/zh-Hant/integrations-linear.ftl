@@ -275,6 +275,7 @@ integrations-issues-failure-unknown-repository = 此議題不在這裡任何專�
 integrations-issues-failure-not-found = 此議題已不存在。
 integrations-issues-failure-not-an-issue = 這不是議題。
 integrations-issues-failure-denied = 你沒有權限變更此議題。
+integrations-issues-failure-sign-in-changed = 開啟此議題後，帳號已切換。
 integrations-issues-failure-unread-missing = { $forge ->
     [gitlab] 尚未安裝 glab。
    *[other] 尚未安裝 gh。

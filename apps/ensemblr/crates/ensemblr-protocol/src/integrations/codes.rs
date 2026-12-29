@@ -216,6 +216,10 @@ pub enum ForgeIssueRefusal {
     /// The forge doesn't let the signed-in user do it.
     #[error("you aren't allowed to change that issue")]
     Denied,
+    /// Another user is signed in to the forge than the one who opened the
+    /// issue.
+    #[error("you're signed in as someone else since you opened that issue")]
+    SignInChanged,
     /// `gh` or `glab` couldn't ask.
     #[error("the forge couldn't be asked")]
     Unread {

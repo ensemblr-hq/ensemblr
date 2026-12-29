@@ -434,6 +434,7 @@ async fn an_issue_names_its_workspace_from_its_title() {
                 repo: None,
                 number: 12,
                 assigned_ok: false,
+                id: None,
             },
         ),
     )
@@ -447,6 +448,7 @@ async fn an_issue_names_its_workspace_from_its_title() {
                 repo: None,
                 number: 13,
                 assigned_ok: false,
+                id: None,
             },
         ),
     )
@@ -456,6 +458,46 @@ async fn an_issue_names_its_workspace_from_its_title() {
     assert_eq!(summary.name.as_str(), "Fix login page");
     assert_eq!(summary.branch.as_str(), "octocat/fix-login-page");
     assert_eq!(missing, Err(Failure::IssueNotFound { number: 13 }));
+    daemon.close();
+}
+
+/// The source names the forge's id the user saw: another issue under that
+/// number makes nothing, and the same one under a renamed repository does.
+#[tokio::test]
+async fn an_issue_source_holds_to_the_forge_id() {
+    let fixture = Fixture::new();
+    let renamed = r#"{"number":12,"id":"I_12","title":"Fix the login page",
+        "url":"https://github.com/octocat/demo/issues/12","state":"OPEN","assignees":[]}"#;
+    for file in ["issue-12.json", "issue-octocat-old-demo-12.json"] {
+        fs::write(fixture.gh.join(file), renamed).unwrap();
+    }
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+    let ask = |repo: Option<&str>, id: &str| {
+        new_workspace(
+            project.id,
+            SourceRequest::Issue {
+                repo: repo.map(str::to_owned),
+                number: 12,
+                assigned_ok: false,
+                id: Some(id.to_owned()),
+            },
+        )
+    };
+
+    for repo in [None, Some("octocat/old-demo")] {
+        let replaced = create(&daemon, ask(repo, "I_99")).await;
+        assert_eq!(replaced, Err(Failure::IssueNotFound { number: 12 }));
+    }
+    assert!(!git_ok(
+        &fixture.root,
+        &["rev-parse", "--verify", "refs/heads/octocat/fix-login-page"]
+    ));
+    let (summary, _) = create(&daemon, ask(Some("octocat/old-demo"), "I_12"))
+        .await
+        .unwrap();
+
+    assert_eq!(summary.branch.as_str(), "octocat/fix-login-page");
     daemon.close();
 }
 

@@ -495,6 +495,11 @@ pub enum IntegrationsRequest {
         /// issue read with another one is not written.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         id: Option<String>,
+        /// Who was signed in when the user opened it: the row's `viewer`. An
+        /// issue read by another user is not written, and neither a conflict
+        /// nor a change that is already made is answered.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        viewer: Option<String>,
         /// What changes.
         patch: ForgeIssuePatch,
     },

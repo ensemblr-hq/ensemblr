@@ -59,11 +59,12 @@ impl Repository {
         }
     }
 
-    /// The repository as a list names it.
-    pub(crate) fn listed(&self) -> ForgeRepository {
+    /// The repository as a list names it, its rows read as `viewer`.
+    pub(crate) fn listed(&self, viewer: Option<String>) -> ForgeRepository {
         ForgeRepository {
             forge: self.repo.forge,
             container: self.container(),
+            viewer,
         }
     }
 }

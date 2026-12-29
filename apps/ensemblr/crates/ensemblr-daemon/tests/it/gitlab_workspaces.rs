@@ -269,6 +269,7 @@ async fn cached_upstream_issue_selection_is_accepted() {
                 repo: Some("gitlab.com/upstream/repo".into()),
                 number: 3,
                 assigned_ok: false,
+                id: None,
             },
         ),
     )
@@ -343,6 +344,7 @@ async fn a_gitlab_issue_says_itself_whether_it_is_taken() {
                 repo: Some("gitlab.com/group/repo".into()),
                 number: 3,
                 assigned_ok: false,
+                id: None,
             },
         )
     };
@@ -378,8 +380,19 @@ async fn a_gitlab_issue_says_itself_whether_it_is_taken() {
     );
     fixture.gitlab_get(
         "projects/group%2Frepo/issues",
-        &row(r#""state":"opened","assignees":[{"id":4}]"#),
+        &row(r#""id":903,"state":"opened","assignees":[{"id":4}]"#),
     );
+    let mut replaced = taking.clone();
+    if let SourceRequest::Issue { id, .. } = &mut replaced.source {
+        *id = Some("999".to_owned());
+    }
+    assert_eq!(
+        create(&daemon, replaced).await,
+        Err(Failure::IssueNotFound { number: 3 })
+    );
+    if let SourceRequest::Issue { id, .. } = &mut taking.source {
+        *id = Some("903".to_owned());
+    }
     create(&daemon, taking).await.unwrap();
     daemon.close();
 }
@@ -494,6 +507,7 @@ fn ask_of(project: ProjectId, repo: &str) -> NewWorkspace {
             repo: Some(repo.into()),
             number: 3,
             assigned_ok: false,
+            id: None,
         },
     )
 }

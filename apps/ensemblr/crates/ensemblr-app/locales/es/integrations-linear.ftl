@@ -278,6 +278,7 @@ integrations-issues-failure-unknown-repository = Esa incidencia no está en el r
 integrations-issues-failure-not-found = La incidencia ya no existe.
 integrations-issues-failure-not-an-issue = Eso no es una incidencia.
 integrations-issues-failure-denied = No tienes permiso para cambiar esa incidencia.
+integrations-issues-failure-sign-in-changed = Has cambiado de cuenta desde que abriste esa incidencia.
 integrations-issues-failure-unread-missing = { $forge ->
     [gitlab] glab no está instalado.
    *[other] gh no está instalado.

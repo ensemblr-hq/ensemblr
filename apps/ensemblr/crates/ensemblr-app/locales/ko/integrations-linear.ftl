@@ -276,6 +276,7 @@ integrations-issues-failure-unknown-repository = 이 이슈는 여기 있는 어
 integrations-issues-failure-not-found = 이 이슈는 더 이상 없어요.
 integrations-issues-failure-not-an-issue = 이슈가 아니에요.
 integrations-issues-failure-denied = 이 이슈를 변경할 권한이 없어요.
+integrations-issues-failure-sign-in-changed = 이 이슈를 연 뒤에 계정이 바뀌었어요.
 integrations-issues-failure-unread-missing = { $forge ->
     [gitlab] glab가 설치되어 있지 않아요.
    *[other] gh가 설치되어 있지 않아요.

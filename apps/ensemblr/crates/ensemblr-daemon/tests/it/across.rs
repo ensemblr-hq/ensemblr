@@ -509,7 +509,7 @@ fn linear_key(organization: &str) -> TrackerKey {
 async fn issue_source_names_the_destinations_account() {
     let (_fake, _fixture, daemon, client, account) = linear_destination().await;
 
-    let source = across::issue_source(&client, &listed_elsewhere(linear_key("org-a")), false)
+    let source = across::issue_source(&client, &listed_elsewhere(linear_key("org-a")), false, None)
         .await
         .unwrap();
     assert_eq!(
@@ -526,6 +526,7 @@ async fn issue_source_names_the_destinations_account() {
             number: 7,
         }),
         false,
+        Some("I_7".to_owned()),
     )
     .await
     .unwrap();
@@ -535,6 +536,7 @@ async fn issue_source_names_the_destinations_account() {
             repo: Some("octocat/demo".to_owned()),
             number: 7,
             assigned_ok: false,
+            id: Some("I_7".to_owned()),
         })
     );
     daemon.shutdown().await;
@@ -544,7 +546,7 @@ async fn issue_source_names_the_destinations_account() {
 async fn issue_source_refuses_when_not_signed_in() {
     let (_fake, _fixture, daemon, client, _) = linear_destination().await;
 
-    let source = across::issue_source(&client, &listed_elsewhere(linear_key("org-b")), false)
+    let source = across::issue_source(&client, &listed_elsewhere(linear_key("org-b")), false, None)
         .await
         .unwrap();
     assert_eq!(source, None);

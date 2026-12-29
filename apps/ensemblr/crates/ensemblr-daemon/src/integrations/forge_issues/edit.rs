@@ -171,24 +171,41 @@ fn turn(shared: &Shared, target: &Target) -> Arc<AsyncMutex<()>> {
     )
 }
 
-/// Saves `patch` to the issue whose page is `url`, whose forge id the user saw
-/// as `id`. The detail returned is the issue as it is now.
+/// What the user saw of the issue they edited.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Seen<'a> {
+    /// The forge's own id.
+    pub(super) id: Option<&'a str>,
+    /// Who was signed in.
+    pub(super) viewer: Option<&'a str>,
+}
+
+/// Saves `patch` to the issue whose page is `url`, which the user saw as
+/// `seen`. The detail returned is the issue as it is now.
 ///
 /// # Errors
 ///
 /// The refusal of an issue that is gone, moved, no issue or not this user's to
-/// change, or of a write the forge didn't take.
+/// change, of another user signed in since it was opened, or of a write the
+/// forge didn't take.
 pub(super) async fn save(
     shared: &Arc<Shared>,
     url: &str,
-    id: Option<&str>,
+    seen: Seen<'_>,
     patch: &ForgeIssuePatch,
 ) -> Result<(ForgeIssueOutcome, ForgeIssueDetail), Failure> {
     let target = detail::target(shared, url).await?;
     let turn = turn(shared, &target);
     let _held = turn.lock().await;
     let read = detail::read(shared, &target).await.map_err(refused)?;
-    if id.is_some_and(|id| read.detail.row.id.as_deref() != Some(id)) {
+    let viewer = read.detail.row.issue.viewer.as_deref();
+    if seen.viewer.is_some_and(|seen| viewer != Some(seen)) {
+        return Err(refused(ForgeIssueRefusal::SignInChanged));
+    }
+    if seen
+        .id
+        .is_some_and(|id| read.detail.row.id.as_deref() != Some(id))
+    {
         return Err(refused(ForgeIssueRefusal::NotFound));
     }
     let changed = conflicts(&read.detail, patch);

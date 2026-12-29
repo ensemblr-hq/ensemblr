@@ -50,7 +50,7 @@ fn clones_of_one_repository_are_one_with_all_their_projects() {
     );
     let widgets = index.repository("GITHUB.com/Acme/Widgets").unwrap();
     assert_eq!(widgets.projects, [project(1), project(2)]);
-    let listed = index.repositories()[0].listed();
+    let listed = index.repositories()[0].listed(None);
     assert_eq!(listed.forge, Forge::Gitlab);
     let container = listed.container;
     assert_eq!(

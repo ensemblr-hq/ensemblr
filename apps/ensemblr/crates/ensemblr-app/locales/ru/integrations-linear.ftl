@@ -282,6 +282,7 @@ integrations-issues-failure-unknown-repository = Эта задача не отн
 integrations-issues-failure-not-found = Этой задачи больше нет.
 integrations-issues-failure-not-an-issue = Это не задача.
 integrations-issues-failure-denied = Вам не разрешено изменять эту задачу.
+integrations-issues-failure-sign-in-changed = С тех пор как вы открыли эту задачу, учётная запись сменилась.
 integrations-issues-failure-unread-missing = { $forge ->
     [gitlab] glab не установлен.
    *[other] gh не установлен.

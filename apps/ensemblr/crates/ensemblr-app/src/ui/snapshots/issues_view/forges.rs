@@ -65,6 +65,7 @@ fn repository(forge: Forge, host: &str, path: &str) -> ForgeRepository {
             key: path.to_owned(),
             name: path.rsplit('/').next().unwrap_or(path).to_owned(),
         },
+        viewer: None,
     }
 }
 

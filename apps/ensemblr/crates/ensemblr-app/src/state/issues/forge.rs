@@ -362,12 +362,13 @@ impl AppState {
         }
         let env = open.env;
         let (url, id) = (detail.issue.url.clone(), open.id.clone());
+        let viewer = detail.issue.viewer.clone();
         let Some(client) = self.forge_client(env) else {
             return;
         };
         let asked = io.run({
             let patch = patch.clone();
-            async move { client.update_forge_issue(&url, id, patch).await }
+            async move { client.update_forge_issue(&url, id, viewer, patch).await }
         });
         self.issues.edit_request = self.issues.edit_request.wrapping_add(1);
         let number = self.issues.edit_request;

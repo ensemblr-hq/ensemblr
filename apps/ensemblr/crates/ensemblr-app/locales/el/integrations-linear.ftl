@@ -277,6 +277,7 @@ integrations-issues-failure-unknown-repository = Αυτό το ζήτημα δε
 integrations-issues-failure-not-found = Το ζήτημα δεν υπάρχει πια.
 integrations-issues-failure-not-an-issue = Αυτό δεν είναι ζήτημα.
 integrations-issues-failure-denied = Δεν σας επιτρέπεται να αλλάξετε αυτό το ζήτημα.
+integrations-issues-failure-sign-in-changed = Έχετε αλλάξει λογαριασμό από τότε που ανοίξατε το ζήτημα.
 integrations-issues-failure-unread-missing = { $forge ->
     [gitlab] Το glab δεν είναι εγκατεστημένο.
    *[other] Το gh δεν είναι εγκατεστημένο.

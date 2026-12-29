@@ -413,11 +413,13 @@ impl Lists {
     fn compose(&self, index: &Index) -> ForgeIssueList {
         let mut rows = Vec::new();
         let mut sources = Vec::new();
+        let mut repositories = Vec::new();
         let mut cut = BTreeSet::new();
         for repository in index.repositories() {
             let id = repository.id();
             let listing = self.listing(&id);
             let held = lock(&listing.held);
+            repositories.push(repository.listed(held.viewer.clone()));
             rows.extend(held.rows.iter().map(|row| {
                 let mut row = row.clone();
                 row.issue.takers.clone_from(&repository.projects);
@@ -447,11 +449,7 @@ impl Lists {
         ForgeIssueList {
             rows,
             sources,
-            repositories: index
-                .repositories()
-                .iter()
-                .map(Repository::listed)
-                .collect(),
+            repositories,
             cut: cut.into_iter().collect(),
         }
     }

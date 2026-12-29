@@ -267,6 +267,7 @@ async fn source_of(
                 repo: None,
                 number: *number,
                 assigned_ok: false,
+                id: None,
             },
             None,
         ),

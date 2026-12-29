@@ -37,6 +37,11 @@ pub struct ForgeRepository {
     /// so every Machine gives one repository one id, `key` is the path and
     /// `name` the path's last segment.
     pub container: IssueContainer,
+    /// The signed-in user its rows were read as. `None` when nobody is signed
+    /// in there or nobody was asked, so rows held from another user are stale
+    /// even when this answer has none.
+    #[serde(default)]
+    pub viewer: Option<String>,
 }
 
 /// The issues one Environment listed or found.

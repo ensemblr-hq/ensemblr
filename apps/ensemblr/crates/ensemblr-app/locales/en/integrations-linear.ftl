@@ -301,6 +301,7 @@ integrations-issues-failure-not-found = The issue isn’t there any more.
 integrations-issues-failure-not-an-issue = That isn’t an issue.
 # Why a GitHub or GitLab issue request was refused.
 integrations-issues-failure-denied = You aren’t allowed to change that issue.
+integrations-issues-failure-sign-in-changed = You’ve switched accounts since you opened that issue.
 # gh or glab is missing. $forge is github or gitlab.
 integrations-issues-failure-unread-missing = { $forge ->
     [gitlab] glab isn’t installed.
