@@ -5,8 +5,9 @@
 //! brings forward (`focus`).
 //!
 //! The card has the approval card's shape (DL §4.1): the Needs-you
-//! diamond, what the agent wants to do, why Ensemblr asks, what the call
-//! names in mono, and Decline then Approve. It answers only by its buttons:
+//! diamond, what the agent wants to do, why Ensemblr asks (or what a Merge
+//! Back deletes), what the call names in mono, and Decline then Approve. It
+//! answers only by its buttons:
 //! Escape never takes a decision (DL §4.3). It waits with no timeout, and
 //! goes once the daemon says nothing waits.
 

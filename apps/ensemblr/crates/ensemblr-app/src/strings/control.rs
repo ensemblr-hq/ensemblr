@@ -57,9 +57,15 @@ pub(crate) fn title(asker: Asker, kind: &ConfirmationKind) -> String {
     }
 }
 
-/// Why Ensemblr asks, under the title.
+/// The card's body under the title, for `kind`: why Ensemblr asks, or for a
+/// Merge Back what it deletes and keeps, as the app's own confirm says it.
+///
+/// The title is one line and cuts off, so a warning goes here, where it wraps.
 pub(crate) fn why(kind: &ConfirmationKind) -> &'static str {
     match kind {
+        ConfirmationKind::ControlWrite { op } if op == "mergeWorktree" => {
+            tr("child-worktrees-merge-confirm-body")
+        }
         ConfirmationKind::ControlWrite { .. } | ConfirmationKind::CreateWorkspace { .. } => {
             tr("control-why-write")
         }
@@ -270,5 +276,17 @@ mod tests {
             op: "setWorkspaceStatus".to_owned(),
         };
         assert_eq!(super::target(&other, "you/fix", None), None);
+    }
+
+    #[test]
+    fn a_merge_back_approval_says_what_is_deleted_under_a_short_title() {
+        let merge = ConfirmationKind::ControlWrite {
+            op: "mergeWorktree".to_owned(),
+        };
+        assert_eq!(
+            title(Asker::Terminal, &merge),
+            "An agent in a terminal wants to merge a child worktree"
+        );
+        assert!(super::why(&merge).contains("Any files git ignores there"));
     }
 }

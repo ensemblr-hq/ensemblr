@@ -39,7 +39,7 @@ The home directory, `~/.config`, caches and Harness homes are built as ADR 0018 
 
 ## Consequences
 
-- A moved home that holds other things, such as `~/.config`, makes them writable at every level, except the startup entries and the secrets.
+- If a home the Task writes also holds other things, those are writable at every level, except the startup entries and the secrets. That happens when the variable moves the home to `~/.config`, or when `~/.claude` or `~/.codex` is a link there.
 - A relative `CLAUDE_CONFIG_DIR` stays unguarded. Claude Code resolves it against its working directory, which a Task may write.
 - When Codex and Pi share one home, a Codex Task can still change Pi's settings there.
 - On Linux a new file at the top of a moved home doesn't last, as in `~/.claude`.
