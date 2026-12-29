@@ -138,7 +138,7 @@ If creation fails after git ran, Ensemblr removes the worktree and, if it cut th
 
 ### The sidebar
 
-The sidebar lists Workspaces under their Projects. Above the Projects are **Board**, **History**, **Issues** (while a Linear or Kaneo account is connected, or a Project has a GitHub or GitLab repository) and **Needs you**, which appears while Workspaces wait for you and counts them. Pinned Workspaces have their own group. Each Workspace row has two lines: a status mark, the name and the change stats, then the branch. The second line also marks Child worktrees and a running script or terminal. Rows for Workspaces that are being created, archived, restored, deleted, moved or continued say so (**Creating…**, **Archiving…** and so on), and commands on them wait until the work ends.
+The sidebar lists Workspaces under their Projects. Above the Projects are **Board**, **History**, **Issues** (while a Linear or Kaneo account is connected, or a Project has a GitHub or GitLab repository) and **Needs you**, which appears while Workspaces wait for you and counts them. Pinned Workspaces have their own group. Each Workspace row has two lines: a status mark, the name and the change stats, then the branch. The second line also marks Child worktrees, a running script or terminal, and a Workspace that an [issue pickup](automations.md#issue-pickup) made. That mark's tooltip says **Started by pickup** and the pickup's name. Rows for Workspaces that are being created, archived, restored, deleted, moved or continued say so (**Creating…**, **Archiving…** and so on), and commands on them wait until the work ends.
 
 ![The sidebar with pinned Workspaces and Projects](images/workspaces-sidebar.png)
 
@@ -161,14 +161,14 @@ Right-click a row, or select **More** on it, to open the Workspace menu. The Boa
 | **Change Status** | A submenu that moves the Workspace to a Board column. |
 | **Move to…** | Moves the Workspace to another Environment. |
 | **Copy** | A submenu with **Branch Name** and **Path**. |
-| **Repository** | A submenu with **Settings…** and **Secrets…**, the Project's settings and secrets. |
+| **Repository** | A submenu with **Settings…**, **Automations…** and **Secrets…**, the Project's settings, automations and secrets. |
 | **Archive…** | Archives the Workspace. |
 
 ![The Change Status submenu listing the five Board columns](images/workspaces-menu-status.png)
 
 ![The Copy submenu with Branch Name and Path](images/workspaces-menu-copy.png)
 
-![The Repository submenu with Settings and Secrets](images/workspaces-menu-repository.png)
+![The Repository submenu with Settings, Automations and Secrets](images/workspaces-menu-repository.png)
 
 ![The Rename Workspace dialog](images/workspaces-rename.png)
 
@@ -202,7 +202,7 @@ Select **Board** in the sidebar to see every Workspace in five columns: **Backlo
 
 ![The Board with Workspaces in five columns](images/workspaces-board.png)
 
-A card shows the status mark and name, the agent's last line (or the mark's name), the Project and branch, and the change stats. A card that needs you has a tinted edge.
+A card shows the status mark and name, the agent's last line (or the mark's name), the Project and branch, and the change stats. A card that needs you has a tinted edge. A Workspace that a pickup made has a mark before its Project, with the pickup's name when the card is wide enough.
 
 To change a card's column, drag it to another column, or use **Change Status** in its menu. Dropping a card between two others puts it there. With the keyboard:
 
@@ -214,6 +214,8 @@ To change a card's column, drag it to another column, or use **Change Status** i
 | `Shift+F10` | Open the card menu. |
 
 The toolbar has a **Filter cards** field, which matches name, branch and Project, and a Project facet that starts at **All Projects**. When the columns don't all fit, a **Columns** button lists them with their card counts, and picking one scrolls it into view. A narrower window folds the issue view, the team menu and that list into one **Filters** menu. When the window is narrow, the Board keeps at least three columns expanded and collapses **Canceled** first, then **Done**. A collapsed column still takes drops.
+
+Once a pickup has made a Workspace, **Filters** has a **Workspaces** group. **Started by pickups** keeps only those Workspaces and hides tracker issues, and the button then reads **Filters: pickups**. **All** shows everything again.
 
 ![The Board's Project menu, open on All Projects](images/workspaces-board-facet.png)
 
@@ -238,6 +240,8 @@ Right-click an issue card to open it in its tracker, or to choose **Create Works
 Drag an issue to **In progress** to create a Workspace for it. If more than one Project takes the issue, Ensemblr asks which. Dragging an issue to **Canceled** dismisses it on this Machine, with an Undo.
 
 ![The question which repository an issue is for](images/workspaces-choose-repository.png)
+
+An issue that a batch pickup gave to an agent stays in the Backlog until the agent moves it. Its card then names the Workspace that has it, as in **In Workspace warm-otter**, in place of the priority and assignee. Selecting the card opens that Workspace, on whichever Machine it is. You can't drag it into a second Workspace or create one from it, though you can still dismiss it from its menu.
 
 Which Linear and Kaneo issues a Project takes is set in **Settings**, under **Issues** in the Project's section. Each list there has **Add**, and your own choice is used instead of the repository's `settings.toml`. With nothing chosen or written there, a Project takes all issues from your connected accounts. See [Integrations](integrations.md) for connecting trackers.
 

@@ -1,12 +1,141 @@
 # Automations
 
-This page covers a Project's automations: how the repository declares them, how you turn them on, which Machine runs them, commands and issue pickup, and the built-in factory commands.
+An automation is work a repository starts on an interval: a shell command, or an issue pickup that starts agents on issues that are ready. The repository declares it in `.ensemblr/settings.toml`, and it runs only after you turn it on.
 
-## What an automation is
+- [Set up automations in a repository](#set-up-automations-in-a-repository)
+- [Set up the factory](#set-up-the-factory)
+- [Run one repository on one Machine and another on another](#run-one-repository-on-one-machine-and-another-on-another)
+- [Where the Linear or Kaneo project comes from](#where-the-linear-or-kaneo-project-comes-from)
 
-An automation is one `[automations.<name>]` block in a repository's `.ensemblr/settings.toml`. It does one thing on an interval once you have turned it on. It is either a command (a shell command) or an issue pickup (it starts agents on issues that are ready).
+## Set up automations in a repository
 
-The daemon runs automations, so they run with no app window open. Nothing runs until you turn it on. No agent can turn one on, run one or choose the Machine: only the app and the CLI can.
+Add the automation on the repository's **Automations** page, merge it into the Base branch, then turn it on there.
+
+1. Open **Settings**, pick the repository in the sidebar's **Repository** group, and open **Automations**.
+2. Choose **Add**, then **Issue Pickup…** or **Scheduled Command…**. An empty page has **Add issue pickup** and **Add scheduled command**.
+3. Fill in the dialog and choose **Add**.
+4. For a pickup that takes Linear or Kaneo issues, add the team or project under **Settings → Repository → Issues**, if none is linked. The row's **Link issues** button opens that page. GitHub and GitLab need no link.
+5. Commit and merge the branch of the Workspace the dialog wrote to, and push it.
+6. In a Fleet, choose a Machine under **Runs on**, if none is chosen.
+7. Turn the row's switch on.
+
+The daemon runs automations, so they run with no app window open. No agent can turn one on, run one or choose the Machine: only the app and the CLI can. You can also write the block in `settings.toml` yourself and start at step 5 ([Declare one](#declare-one)).
+
+### Turn one on
+
+![The Scheduled commands section with a command automation that is off](images/automations-commands.png)
+
+There is no confirmation dialog, because the row shows everything you approve. The first run comes one full `every` later.
+
+Pickups are listed under **Issue pickups** and commands under **Scheduled commands**. Each row has a line that says how it is doing or what stands in its way, with a button that fixes it where there is one. A block that exists only in a Workspace can't be turned on. A merge made in Ensemblr shows on the page at once. One made elsewhere shows once the Base branch is fetched, whether by Ensemblr, by an agent or by you in a terminal, and at the latest with the next run or visit to the page. Turning on is refused, and the new text shown, if one of these changed in the meantime: the command, or a pickup's marker, prompt, Issue links or repository. A change to `every`, `timeout`, `max_active` or `batch` doesn't stop it, so check those in the file. A pickup also needs its repository to be identifiable.
+
+Turning one off lets a running command finish and cancels one still waiting in the Compute queue. Sessions already started keep going, and a pickup run under way makes no further Workspace.
+
+The command line does the same:
+
+| Command | What it does |
+| --- | --- |
+| `ensemblr automation list --project <p>` | Fetches unless the Project is busy, then lists name, kind, state, interval, next and latest run. `--json` for scripts. |
+| `ensemblr automation enable --project <p> <name>` | Prints what you approve and turns it on without asking. |
+| `ensemblr automation disable --project <p> <name>` | Turns it off, also when the file no longer declares it. |
+| `ensemblr automation run-now --project <p> <name>` | Runs it now. |
+| `ensemblr automation log --project <p> <name>` | Shows the latest run, or `--run <id>` a named one. |
+| `ensemblr automation limit [1-10 \| default]` | Shows or sets this Machine's limit. |
+| `ensemblr automation machine show` | Shows the chosen Machine and who it waits for. |
+| `ensemblr automation machine set <member>` | Chooses the default Machine, after asking. With `--project <p>`, repeatable, chooses it for those repositories only. It turns nothing on. |
+| `ensemblr automation machine follow --project <p>` | Makes repositories use the default again, after asking. |
+| `ensemblr automation machine give-up <member>` | Stops waiting for a Machine, after asking. |
+
+`--project` takes a name, an id or the start of an id. CLI times are in UTC.
+
+### What your approval covers
+
+| Changed after you turned it on | What happens |
+| --- | --- |
+| `command`, `issues` or `prompt` | It stops until you turn it on again, even if the text is changed back. |
+| The repository its forge issues come from | The same. |
+| The Issue links picked under **Issues** | It stops, and carries on by itself if you pick the approved links again. |
+| `every`, `timeout`, `max_active`, `batch` | It stays on. The merge was the review. |
+| The `[linear]` and `[kaneo]` lists in the file | It stays on. The merge was the review. |
+
+The row then says what changed, for example **Its command changed**. A change of picks made on another Machine counts once it reaches the Machine that runs your automations; until then that Machine uses the list you approved. Approvals are kept on each Machine. Leaving a Fleet turns every automation on that Machine off, and removing the Project deletes its automation records.
+
+### Add or edit in the app
+
+To change an automation, open its row's **⋯** menu and choose **Edit…**. Both dialogs write to a Workspace's `settings.toml`. **Save in** lists your live Workspaces and **New Workspace**, which is preselected, except for a block that is already waiting in a Workspace. Until the merge, a new row reads **Not merged**, with a button that opens the Workspace.
+
+A scheduled command asks for a **Name** (only when adding), the **Command**, **Every** and **Stops after**.
+
+A pickup's dialog names where its issues come from under the title, or says **No issues are linked yet.** with **Link issues**. It asks for a **Name** (only when adding), **Take issues with this status**, **label** or **status or label** with a **Choose** menu, the **Prompt**, **Every** (starts at `15m`), **At most** and **One Session for all ready issues**. **Choose** lists open statuses only: no completed, canceled or duplicate Linear status and no final Kaneo column. Labels are listed as before. A saved marker that names a closed status keeps its text, and a line under the field says so, as in **Linear has no open status with this name.**
+
+![The Edit dialog of an issue pickup](images/automations-edit-pickup.png)
+
+![The Choose menu of the ready marker, with Linear statuses and GitHub labels](images/automations-marker-menu.png)
+
+Changing the marker or prompt of a pickup, or the command of a scheduled command, turns it off when merged. The row shows what changes under **After {branch} merges:**.
+
+![A pickup row showing the values it will have after its branch merges](images/automations-pickup-unmerged.png)
+
+The row's **⋯** menu has **Remove…**, and **Keep It** after a removal that isn't merged. A removed automation runs until the removal is merged.
+
+![A pickup row's menu with Remove](images/automations-row-menu-remove.png)
+
+![The menu of a removed pickup with Keep It](images/automations-row-menu-keep.png)
+
+![The confirmation to remove a pickup](images/automations-remove-pickup.png)
+
+## Set up the factory
+
+Run `/factory:adopt` from the repository's **Automations** page, merge the pull request it opens, then turn on its two pickups, `explore` and `implement`.
+
+Before you start, `git status` must be clean, the repository needs an `origin`, and `gh` or `glab` must be signed in.
+
+1. Open the repository's **Automations** page and choose **Set up** on the **Set up the factory** card. With automations already there, choose **Add**, then **Set Up the Factory**.
+2. Send the message. It is typed into a chat in a new Workspace: `/factory:adopt`.
+3. Answer its one round of questions: the pack, the trackers and their scope, the two ready markers (it proposes `Needs triage` and `Ready for agent`) and the gates.
+4. Do what the pull request lists under "Do this by hand", such as creating missing Linear or Kaneo statuses.
+5. Merge the pull request.
+6. In a Fleet, choose a Machine under **Runs on**, if none is chosen.
+7. Turn on `explore` and `implement`.
+
+Anyone who can set a marker can start an agent on your Machine, so think about that in a public repository.
+
+## Run one repository on one Machine and another on another
+
+Put both Machines in one [Fleet](environments.md), choose a default Machine, then give one repository a Machine of its own under **Runs on**. Here `website` stays on `studio` and `api` moves to `build-box`.
+
+1. Make a Workspace of `api` on `build-box`, so the repository is cloned there.
+2. On `build-box`, connect the trackers its pickups read and sign in to `gh` or `glab`.
+3. Open **Settings → You → Automations**, choose `studio` in the **Default Machine** card, then choose **Run on studio** in the dialog.
+4. Open the Automations page of `api` and choose `build-box` under **Runs on**.
+5. In **Run api on build-box?**, tick the automations to run, then choose **Run on build-box**.
+
+The line under the picker then reads **Chosen for this repository only. Your default is studio.** To move `api` back, choose **Use the default (studio)** in the same menu.
+
+From the command line:
+
+```sh
+ensemblr automation machine set studio
+ensemblr automation machine set build-box --project api
+ensemblr automation enable triage --project api    # on build-box
+ensemblr automation machine follow --project api   # back to the default
+```
+
+Repositories that can take the same issue have to share a Machine ([Which Machine runs them](#which-machine-runs-them)).
+
+## Where the Linear or Kaneo project comes from
+
+A list you picked in the app under **Settings → Repository → Issues** is used; for a tracker you picked nothing for, the `[linear]` or `[kaneo]` list in `.ensemblr/settings.toml` is used.
+
+1. Open **Settings**, pick the repository under **Repository**, and choose **Issues**.
+2. Read the line over each tracker's list:
+   - **From `settings.toml`, shared with everyone who uses this repository.** The file's list is in effect.
+   - **Your own list, on all your Machines.** (or **on this Machine**, or **for this clone only**) Yours is in effect and the file isn't used.
+3. To change it for yourself, use **Add** and **Remove**. The app never writes the file.
+4. To change it for everyone, edit the file, commit, merge and push.
+5. To drop your own list, choose **Use settings.toml**.
+
+The app and the pickups read different copies of the file. The **Issues** page, the Backlog and New Workspace read the one in the repository's own folder. Pickups read the one at the tip of the Base branch on the remote. After a merge, update the folder to see the same list in both places. **Issues from**, on a repository's Automations page, shows what the pickups take and ends in **from `settings.toml`** or **your own list**.
 
 ## Declare one
 
@@ -48,7 +177,7 @@ projects = ["SHOP"]
 
 A span is a whole number followed directly by `s`, `m` or `h`, as in `90s`, `15m` or `2h`. Days, decimals, spaces and combinations aren't accepted.
 
-A name is 1 to 64 ASCII letters, digits and hyphens. A block is skipped, without affecting the others, when its name is bad, when it mixes command and pickup keys, when it lacks a valid `every` or its whole action, or when `max_active` or `batch` can't be used. The **Issue pickup** section lists skipped blocks with the reason. An unknown key is reported, and the block still counts.
+A name is 1 to 64 ASCII letters, digits and hyphens. A block is skipped, without affecting the others, when its name is bad, when it mixes command and pickup keys, when it lacks a valid `every` or its whole action, or when `max_active` or `batch` can't be used. The **Issue pickups** section lists skipped blocks with the reason. An unknown key is reported, and the block still counts.
 
 ### Where the file is read from
 
@@ -56,77 +185,45 @@ Ensemblr reads automations from the tip of the Base branch on the remote, never 
 
 The branch is fetched right before every run, so a merged change to an automation that is on counts by its next run. The fetch can't ask for a password and has 60 seconds. A failed fetch is recorded as a run, **Fetch failed**, and runs nothing. The file must be a regular UTF-8 TOML file of at most 1 MiB.
 
-## Turn one on
-
-1. Open **Settings**, pick the repository in the sidebar's **Repository** group, and open **Scripts**.
-2. Find the row: pickups are under **Issue pickup**, commands under **Automations**.
-3. Turn the row's switch on.
-
-![The Automations section of the Scripts pane with a command automation off and another on](images/automations-commands.png)
-
-There is no confirmation dialog, because the row shows everything you approve. The first run comes one full `every` later. A block that exists only in a Workspace shows **Not merged** and can't be turned on. Turning on is refused, and the new text shown, if one of these changed in the meantime: the command, or a pickup's marker, prompt, Issue links or repository. A change to `every`, `timeout`, `max_active` or `batch` doesn't stop it, so check those in the file. A pickup also needs its repository to be identifiable.
-
-Turning one off lets a running command finish and cancels one still waiting in the Compute queue. Sessions already started keep going, and a pickup run under way makes no further Workspace.
-
-The command line does the same:
-
-| Command | What it does |
-| --- | --- |
-| `ensemblr automation list --project <p>` | Fetches unless the Project is busy, then lists name, kind, state, interval, next and latest run. `--json` for scripts. |
-| `ensemblr automation enable --project <p> <name>` | Prints what you approve and turns it on without asking. |
-| `ensemblr automation disable --project <p> <name>` | Turns it off, also when the file no longer declares it. |
-| `ensemblr automation run-now --project <p> <name>` | Runs it now. |
-| `ensemblr automation log --project <p> <name>` | Shows the latest run, or `--run <id>` a named one. |
-| `ensemblr automation limit [1-10 \| default]` | Shows or sets this Machine's limit. |
-| `ensemblr automation machine show` | Shows the chosen Machine and who it waits for. |
-| `ensemblr automation machine set <member>` | Chooses a Machine, after asking. It turns nothing on. |
-| `ensemblr automation machine give-up <member>` | Stops waiting for a Machine, after asking. |
-
-`--project` takes a name, an id or the start of an id. CLI times are in UTC.
-
-### What your approval covers
-
-| Changed after you turned it on | What happens |
-| --- | --- |
-| `command`, `issues` or `prompt` | It stops until you turn it on again, even if the text is changed back. |
-| The repository its forge issues come from | The same. |
-| The Issue links picked under **Issues** | It stops, and carries on by itself if you pick the approved links again. |
-| `every`, `timeout`, `max_active`, `batch` | It stays on. The merge was the review. |
-| The `[linear]` and `[kaneo]` lists in the file | It stays on. The merge was the review. |
-
-The row then shows **Changed** and the reason. A change of picks made on another Machine counts once it reaches the Machine that runs your automations; until then that Machine uses the list you approved. Approvals are kept on each Machine. Leaving a Fleet turns every automation on that Machine off, and removing the Project deletes its automation records.
-
 ## Which Machine runs them
 
-Outside a Fleet, a Machine runs what you turned on there. In a Fleet, exactly one Machine you choose runs automations, for every repository and both kinds. With none chosen, or with the chosen one off, nothing runs, and nothing moves to another Machine by itself. If two Machines that can't reach each other were each given a different choice, both can run automations until they meet. A Machine you reach over SSH only, outside the Fleet, runs what is turned on there.
+Outside a Fleet, a Machine runs what you turned on there. In a Fleet, each repository's automations run on one Machine, pickups and commands together: the default Machine, or one chosen for that repository. With none chosen, or with the chosen one off, nothing runs there, and nothing moves to another Machine by itself. If two Machines that can't reach each other were each given a different choice, both can run automations until they meet. A Machine you reach over SSH only, outside the Fleet, runs what is turned on there.
 
-**Where automations run**, in the repository's Scripts pane, names the Machine. **Change** or **Choose a Machine** leads to **Settings → Environments → Fleet → Automations run on**.
+The **Runs on** picker at the top of a repository's Automations page names its Machine. The menu offers **Use the default**, every Machine of the Fleet, and **Change the Default…**, which leads to **Settings → You → Automations**. A Machine marked **Not cloned there** can be picked; nothing runs on it until you make a Workspace of the repository there. A Machine that can't be reached or needs an update is greyed out. If no Machine is chosen, the picker reads **Choose a Machine**, and choosing one there chooses the default.
 
-![Where automations run: studio is chosen, with each Machine's At once choice](images/automations-where-run.png)
+The line under the picker says whether the repository follows the default or has a Machine of its own, which Machine is still finishing its work, or what stands in the way. A repository without a git remote always uses the default, so its picker is off, and it runs only if the default Machine holds it.
 
-![Where automations run with no Machine chosen and a Choose a Machine button](images/automations-no-machine.png)
+On **Settings → You → Automations**, the **Default Machine** card holds the choice for every repository without a Machine of its own. Under it, **Except** names each repository that has one, and clicking a name opens its page. Changing the default leaves those repositories where they are, and the dialog says so.
 
-![The Automations run on card with Limits of this choice open](images/automations-runs-on.png)
+Two repositories that can take the same issue have to run on one Machine: Linear teams or projects that overlap, the same Kaneo project, or the same forge repository. A choice that would split them is refused before you confirm it. The dialog names both repositories and what they share, offers **Run both on** the chosen Machine (**Run all on** for more than two), and links to each one's Issues page. If two such repositories end up apart anyway, because their Issue links changed, neither starts new work until they are back on one. The Runs on line then offers **Run both on** a Machine and **Issues of** the other repository.
 
-![The Machine menu of Automations run on, with ci-mac, build-box and studio](images/automations-runs-on-menu.png)
+![The Default Machine card set to studio, above the Repositories list and each Machine's Issues at once choice](images/automations-where-run.png)
 
-Choosing a Machine opens **Run automations on {machine}?**. It lists every automation that Machine can run, by repository, with its command or prompt, interval, marker, Issue links and repository. What is on there already, or runs unchanged in the same form on the Machine chosen now, is ticked. **Run on {machine}** turns the ticked ones on there and the others off, then chooses the Machine. If one is refused, nothing is chosen, although switches before it have already been turned.
+![The Runs on card with no Machine chosen and a Choose a Machine button](images/automations-no-machine.png)
 
-![The dialog Run automations on studio, listing automations by repository with checkboxes](images/automations-choose-machine.png)
+![The Default Machine card with Limits of this choice open](images/automations-runs-on.png)
 
-The old Machine stops first, and work it already started runs to its end. The new one starts nothing until then. If the old Machine can't be reached or needs an update, **It won't come back** stops the wait after a confirmation. A Machine you gave up on can still start automations until it reaches your Fleet again.
+![The Default Machine menu, with ci-mac, build-box and studio](images/automations-runs-on-menu.png)
 
-![Automations run on, waiting for build-box to stop, with It won't come back](images/automations-runs-on-waiting.png)
+Choosing a default opens **Run automations on {machine}?**, and choosing one for a repository opens **Run {repository} on {machine}?**. Either lists what that Machine can run of the repositories the choice moves, by repository, with its command or prompt, interval, marker, Issue links and repository. What is on there already, or runs unchanged in the same form on the Machine chosen now, is ticked. **Run on {machine}** turns the ticked ones on there and the others off, then chooses the Machine. If one is refused, nothing is chosen, although switches before it have already been turned.
+
+![The dialog Run automations on build-box, listing automations by repository with checkboxes](images/automations-choose-machine.png)
+
+The old Machine finishes the work it already started, and the new one starts nothing until then. If the old Machine can't be reached or needs an update, **Stop waiting** ends the wait after a confirmation. A Machine you gave up on can still start automations until it reaches your Fleet again.
+
+![The Default Machine card waiting for build-box to stop, with Stop waiting](images/automations-runs-on-waiting.png)
 
 ![The confirmation to stop waiting for build-box](images/automations-give-up.png)
 
-Removing the chosen Machine from the Fleet stops automations until you choose another one.
+Removing the chosen Machine from the Fleet stops automations until you choose another one. A repository that had it as its own Machine stays stopped until you choose another one on that repository's page. **Except** names it, and changing the default doesn't start it again.
 
 ![The dialog that removes studio from the Fleet, saying automations stop until you choose another Machine](images/automations-fleet-remove.png)
 
-After an upgrade from a version where every Machine could run them, a notice says that your automations have stopped, with **Choose a Machine**.
+## Every repository at once
 
-![The notice that automations have stopped, with a Choose a Machine button](images/automations-notice.png)
+**Settings → You → Automations** has a **Repositories** list with every repository that declares an automation, on every connected Machine. Each one has its name and what it does now: **Can't run** with the reason, that its Machine can't be reached or is connecting, **Failing**, how many are at work, **Turned off** or **Idle**. Under it are the Machine that runs it and what its latest run did. The list has no switches. Open a repository to reach its Automations page, where you change its Machine and see what you approve. With no repository to list, a button opens the Automations page of the selected one, such as **Open website's Automations**.
+
+A repository whose Machine can't be reached stays in the list with what was last heard. A line under the list names the Machines that can't be reached, because repositories that are only there are missing.
 
 ## Intervals and Run now
 
@@ -134,7 +231,21 @@ The daemon checks every 30 seconds, so a run can start up to half a minute late.
 
 A Project has one run at a time, across all its automations. One that falls due during another run of the Project is skipped and waits a full interval. When several are due together, the one that ran longest ago goes first.
 
-**Run now** works on an automation that is on and unchanged, on the Machine that runs automations, while no run holds the Project. It fetches first and restarts the interval.
+**Run now** is on the row, or in its **⋯** menu when the row's button is a fix. It works on an automation that is on and unchanged, on the Machine that runs automations, while no run holds the Project. It fetches first and restarts the interval.
+
+## When Ensemblr tells you
+
+The app sends a notice in three cases, once for each change and never for each run:
+
+| Notice | When |
+| --- | --- |
+| **{name} can't run in {repository}** | Something has stood in the way of an automation that is on for five minutes, such as a missing sign-in or a marker no tracker has. The notice gives the reason. |
+| **{name} is failing in {repository}** | A run failed. When git couldn't fetch, the notice says that nothing runs, and it comes only after a second run in a row couldn't. |
+| **{name} is ready to turn on in {repository}** | A new automation was merged and isn't on anywhere. Those a repository already has when Ensemblr first reads it cause no notice. |
+
+While the Ensemblr window is the one you're in, the notice appears inside it with **Review**. Otherwise it is a desktop notification, under **Notify me when an agent needs me** in **Settings → You → General**. Both open the repository's Automations page. On the macOS lock screen the notification names no automation or repository.
+
+A Machine that is asleep, can't be reached or is still connecting causes no notice, so one that sleeps every night stays quiet. The same notice comes again only after the automation has worked in between. What stops several automations at once, such as a missing sign-in on their Machine or missing links in their repository, is one notice. Each app decides for itself, so two computers can each show one.
 
 ## Command automations
 
@@ -148,11 +259,11 @@ It waits in the [Compute queue](orchestration.md#the-compute-queue) like any hea
 
 ## Issue pickup
 
-![The Issue pickup section: the lists it takes issues from, and two pickups](images/automations-pickups.png)
+![The Runs on card with Issues from, and two issue pickups below it](images/automations-pickups.png)
 
 On each run, a pickup asks the trackers for open issues with its marker, skips those that a live Workspace on this Machine already holds, and orders the rest by priority (urgent first, none last), then by oldest update. While there is a free place it makes a Workspace for an issue and starts one Session there. A run reads at most 1000 issues per tracker. With no issue ready it starts no agent and spends no tokens. The pickup writes nothing to a tracker: the agent moves the issue.
 
-The Session is a root Orchestrator with AFK on and Plan Mode off, in the Permission mode set for the repository on that Machine, else the app's default; a mode picked in one Workspace doesn't carry over. It runs on your default model, or, if that is a frontier model, a standard model of the same Harness. Its first message is the prompt followed by the issue as a chip; in a slash command the Harness gets the issue's URL. The Workspace is named after the issue's identifier, its setup script runs, and the chat tab's tooltip says **Started by automation** and the pickup's name. A Session that fails isn't tried again, since its Workspace holds the issue. To retry, archive the Workspace while the issue is still marked.
+The Session is a root Orchestrator with AFK on and Plan Mode off, in the Permission mode set for the repository on that Machine, else the app's default; a mode picked in one Workspace doesn't carry over. It runs on your default model, or, if that is a frontier model, a standard model of the same Harness. Its first message is the prompt followed by the issue as a chip; in a slash command the Harness gets the issue's URL. The Workspace is named after the issue's identifier, its setup script runs, and the chat tab's tooltip says **Started by automation** and the pickup's name. A Session that fails isn't tried again, since its Workspace holds the issue. To retry, archive the Workspace while the issue is still marked. If Ensemblr stopped after making the Workspace and before starting its agent, the issue is picked up again.
 
 ### Ready markers
 
@@ -169,27 +280,19 @@ Assigned issues are picked up too. If no searched tracker has the marker and no 
 
 ### Which issues it takes
 
-Linear and Kaneo need a scope, and with an empty one pickup takes no issue there, although the Backlog then shows every issue. The scope is the list in effect under [**Settings → Repository → Issues**](integrations.md#which-issues-belong-to-which-repository): your pick if you made one, else the file's `[linear]` and `[kaneo]`, tracker by tracker. A change to the file counts once it is merged into the Base branch and pushed. `linear.teams` takes keys or ids, `linear.projects` names or ids, `kaneo.projects` keys or ids. With both Linear lists an issue must match both.
+Linear and Kaneo need a scope, and with an empty one pickup takes no issue there, although the Backlog then shows every issue. The scope is the [list in effect](#where-the-linear-or-kaneo-project-comes-from). `linear.teams` takes keys or ids, `linear.projects` names or ids, `kaneo.projects` keys or ids. With both Linear lists an issue must match both.
 
-The **Issues from** card shows the teams and projects in effect and says when your pick is used in place of the file's. **Add team**, **Add Linear project** and **Add Kaneo project** edit the file's lists.
-
-![The Add team menu with one team left to add](images/automations-add-team.png)
-
-![The Add Linear project menu with two projects](images/automations-add-linear-project.png)
-
-![The Add Kaneo project menu with two projects](images/automations-add-kaneo-project.png)
+**Edit in Issues**, beside **Issues from**, opens the page where you change the Linear and Kaneo lists. The Automations page has no controls for them.
 
 `ensemblr automation enable` prints the scope too, as does the dialog that chooses the Machine. Turning a pickup on approves your pick.
 
-![Issues from with a pick made under Issues: the picked team and project, and the file's list marked as not used](images/automations-pickups-picked.png)
-
 GitHub and GitLab need no scope: issues come from the repository's own remote, or from the upstream with `git.show_upstream_issues`. `git.forge = "none"` stops asking the forge. If the forge can't be identified, Linear and Kaneo issues still start but the run fails. A key or name found in two Linear organizations is skipped with a notice, so use the id. If one connected account of a tracker can't be read, none of that tracker's issues start in that run.
 
-The Machine that runs automations needs the tracker accounts and a signed-in `gh` or `glab`. **Where automations run** says what a Machine lacks.
+The Machine that runs automations needs the tracker accounts and a signed-in `gh` or `glab`. When one is missing, the row says so and, where the app can, offers the fix. When the pickup has another source that works, it goes on with that one and the row says which issues are skipped.
 
 ### One Session for all ready issues
 
-For work that looks at issues side by side, such as triage, set `batch = true`, or turn on **Take ready issues together** in the pickup's form. A run then opens one Workspace and gives all free ready issues to one Session, up to 20 at a time. The rest are listed as **Over the limit** and a later run takes them.
+For work that looks at issues side by side, such as triage, set `batch = true`, or turn on **One Session for all ready issues** in the pickup's dialog. A run then opens one Workspace and gives all free ready issues to one Session, up to 20 at a time. The rest are listed as **Over the limit** and a later run takes them.
 
 While that Session works the block starts no other, and issues that become ready wait and are taken together. A batch takes one place of the limit. Its issues stay in the Backlog and merging its pull request completes none of them, so say in the prompt how to move them. A failed batch holds its issues until its Workspace is archived.
 
@@ -213,37 +316,13 @@ The Workspace stays if:
 
 The block also has to be on and unchanged, on the Machine that runs automations.
 
-### Add or edit a pickup in the app
-
-**Add pickup** and **Edit** write to the `settings.toml` of the Workspace the Scripts pane writes to, so the change counts once that branch is merged. They are missing when there is no such Workspace or the file doesn't parse. Command automations have no form; write them in the file.
-
-![The Add an issue pickup dialog](images/automations-add-pickup.png)
-
-The dialog asks for a **Name** (only when adding), the **Ready status**, **Ready label** or **Ready status or label** with a **Choose** menu, the **Prompt**, **Every** (starts at `15m`), **At most** and **Take ready issues together**. **Choose** lists open statuses only: no completed, canceled or duplicate Linear status and no final Kaneo column. Labels are listed as before. A saved marker that names a closed status keeps its text, and a line under the field says so, as in **Linear has no open status with this name.**
-
-![The Edit dialog of a pickup with Take ready issues together on](images/automations-edit-pickup.png)
-
-![The Choose menu of the ready marker, with Linear statuses and GitHub labels](images/automations-marker-menu.png)
-
-Changing the marker or prompt of a pickup that is on turns it off when merged. The row shows what changes under **After {branch} merges:**.
-
-![A pickup row showing the values it will have after its branch merges](images/automations-pickup-unmerged.png)
-
-The row's **⋯** menu has **Remove…**, and **Keep It** after a removal that isn't merged. A removed pickup runs until the removal is merged.
-
-![A pickup row's menu with Remove](images/automations-row-menu-remove.png)
-
-![The menu of a removed pickup with Keep It](images/automations-row-menu-keep.png)
-
-![The confirmation to remove a pickup](images/automations-remove-pickup.png)
-
 ## Limits
 
 `max_active` is the most pickup Sessions of one Project at work at once, counted over all its pickups (default 2). A Session is at work while it starts, runs, waits for you or for a plan review, or waits out a usage limit with **Continue at reset** armed. A finished or failed Session frees its place, and its Workspace still holds the issue.
 
-Each Machine can have its own limit, 1 to 10, that replaces `max_active` for every repository there, each still counted by itself. Set it under **Where automations run**, in **At once** (**As set** means what each repository says), or with `ensemblr automation limit`. No single limit covers all repositories together.
+Each Machine can have its own limit, 1 to 10, that replaces `max_active` for every repository there, each still counted by itself. Set it under **Settings → You → Automations**, in **Issues at once** (**Use each pickup's limit** keeps the number in each repository's `settings.toml`), or with `ensemblr automation limit`. No single limit covers all repositories together.
 
-![The At once menu under Where automations run, with As set and 1 to 10, and 6 ticked](images/automations-at-once.png)
+![The Issues at once menu of a Machine, with Use each pickup's limit ticked above 1 to 10](images/automations-at-once.png)
 
 A batch holds at most 20 issues. Ensemblr keeps 50 runs per automation and shows the last 256 KiB of a log.
 
@@ -262,13 +341,13 @@ A run also waits while another run of the Project goes, and stops if the fetch f
 
 A row shows the interval, the next run and the latest one. An outcome is Queued, Running, Succeeded, Failed, Timed out, Cancelled or Fetch failed. **Failing** stays on the row until a run succeeds, and the automation keeps running on its interval.
 
-A command's **Show log** opens **Latest run of {name}**; a long log shows its end.
+A row's **⋯** menu has **Runs…**, which opens **Runs of {name}**. A failing row has **Show run** for the same dialog. It lists the runs Ensemblr keeps, newest first and grouped by day, so you can read what happened overnight. Two or more pickup runs in a row that found no ready issue are one line with their times. A command's run shows its outcome and how long it took; **Show log** opens its log, and a long log shows its end.
 
-![The latest run of a command, showing the end of its log](images/automations-command-log.png)
+![The runs of a command, with the log of the latest one](images/automations-command-log.png)
 
-A pickup's **Show run** lists what it **Started** (issue and Workspace) and what it **Left out**, by reason. It names issues by identifier, never by title. The app shows only the latest run; use `ensemblr automation log <name> --project <p> --run <id>` for older ones. A run that a stopped daemon left behind is **Cancelled**, and a pickup run that left a Workspace without a working agent is **Failed**. A pickup run also fails if a tracker couldn't be read, while the other trackers' issues still start.
+A pickup's run lists the issues it started (**Started 1 of 2** when an agent didn't start), each with its link and the Workspace that got it, and keeps the ones it left out behind a line such as **13 issues skipped**, by reason. It names issues by identifier, never by title. An archived Workspace is named but can't be opened. A run that a stopped daemon left behind is **Cancelled**, and a pickup run that left a Workspace without a working agent is **Failed**. A pickup run also fails if a tracker couldn't be read, while the other trackers' issues still start.
 
-![The latest run of a pickup, with issues started and left out](images/automations-run-record.png)
+![The runs of a pickup, with issues started and a night of empty runs folded](images/automations-run-record.png)
 
 ## The built-in factory
 
@@ -276,9 +355,7 @@ Three commands ship with Ensemblr and work on Claude Code, Codex and Pi. Only yo
 
 ### `/factory:adopt`
 
-Prepares an existing repository as one pull request and changes no app code. It asks once about the pack, the trackers and their scope, the two ready markers (it proposes `Needs triage` and `Ready for agent`) and the gates. It writes `AGENTS.md`, `.ensemblr-factory/verify.md` and `.ensemblr/settings.toml`, including the pickups `explore` and `implement`, and creates missing GitHub and GitLab labels. If the repository has no CI file and you agree, it writes one for the app too. Missing Linear or Kaneo statuses you create yourself. It needs a clean `git status`, an `origin` and a signed-in `gh` or `glab`. Afterwards: create any missing statuses, merge, choose the Machine and turn on `explore` and `implement`.
-
-Anyone who can set a marker can start an agent on your Machine, so think about that in a public repository.
+Prepares an existing repository as one pull request and changes no app code. It writes `AGENTS.md`, `.ensemblr-factory/verify.md` and `.ensemblr/settings.toml`, including the pickups and the `[linear]` or `[kaneo]` lists, and creates missing GitHub and GitLab labels. If the repository has no CI file and you agree, it writes one for the app too. [Set up the factory](#set-up-the-factory) has the steps.
 
 ### `/factory:maintain`
 

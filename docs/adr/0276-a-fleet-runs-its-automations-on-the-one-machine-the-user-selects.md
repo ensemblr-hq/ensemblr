@@ -1,5 +1,7 @@
 # A Fleet runs its automations on the one Machine the user selects
 
+Amended by [ADR 0316](0316-a-repository-can-have-an-automations-machine-of-its-own.md): a default Automations Machine with repository choices and shared-issue checks. [ADR 0317](0317-the-app-says-when-an-automation-needs-the-user.md) replaces the notice after the upgrade.
+
 Applies to Ensemblr. Amends ADR 0189, 0195, 0250 and 0259. ADR 0275 covers issue pickup.
 
 ADR 0250 keeps an automation's switch on one Environment. A user who turns the same automation on at a desktop and at a server gets every run twice. With a pickup, two agents then work on one issue. The user wants to choose one Machine, change that choice from any Machine, and be sure that no other one starts anything.

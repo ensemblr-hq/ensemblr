@@ -1,6 +1,6 @@
 # A pickup's repository is approved with it, and a name that matches nothing is said
 
-Amends [ADR 0275](0275-an-automation-can-pick-up-ready-issues-and-start-a-session-for-each.md) and [ADR 0278](0278-a-repositorys-issue-links-are-picked-in-the-app-and-shared-with-the-fleet.md).
+Amends [ADR 0275](0275-an-automation-can-pick-up-ready-issues-and-start-a-session-for-each.md) and [ADR 0278](0278-a-repositorys-issue-links-are-picked-in-the-app-and-shared-with-the-fleet.md). Amended by [ADR 0317](0317-the-app-says-when-an-automation-needs-the-user.md): `Overview` names a repository only from what the Machine has already read.
 
 Two faults in issue pickup were found before its first release. A mistyped status, label, team or project gave a run that succeeded and said that no issue was ready. And with `git.show_upstream_issues` or another `git.remote_origin`, issues came from a repository that Settings and `ensemblr automation enable` didn't show: both printed the Project's own. That repository comes from the clone's remotes or from `gh repo set-default`. Every worktree shares them, so an agent can change them, and whoever writes the issues of the repository it names writes what an AFK Session is started on.
 

@@ -391,7 +391,7 @@ printf '%s' "$KANEO_KEY" | ensemblr kaneo connect
 
 ## Automations
 
-An automation is a command, or an issue pickup, that a Project's Base branch declares and the daemon runs on an interval once you turn it on. Only you turn one on or off, or run it: agents have no control tool for it. Every command below except `limit` and `machine` takes `--project <PROJECT>`, which is required.
+An automation is a command, or an issue pickup, that a Project's Base branch declares and the daemon runs on an interval once you turn it on. Only you turn one on or off, or run it: agents have no control tool for it. Every command below except `limit` and `machine` takes `--project <PROJECT>`, which is required. `machine set` and `machine follow` also take it, to name repositories.
 
 | Command | What it does |
 | --- | --- |
@@ -402,10 +402,11 @@ An automation is a command, or an issue pickup, that a Project's Base branch dec
 | `ensemblr automation log <NAME> --project <PROJECT>` | Print the latest run's log. `--run <RUN-ID>` prints another run's. The last 50 runs of an automation are kept. |
 | `ensemblr automation limit [LIMIT]` | Show or set how many pickup Sessions of one Project may be at work at once on this Machine: 1 to 10, or `default` for what each repository says. A batch counts as one. |
 | `ensemblr automation machine show` | Show which Machine of the Fleet runs automations and which it is waiting for. `--json` for JSON. |
-| `ensemblr automation machine set <MEMBER>` | Run automations on this member of the Fleet and nowhere else. `<MEMBER>` is its name or the start of its fingerprint. Asks first unless `--yes`. Turn the automations on there with `automation enable`. |
+| `ensemblr automation machine set <MEMBER>` | Make this member of the Fleet the default Machine for automations. With `--project <PROJECT>`, which you can repeat, run those repositories on it and leave the default as it is. `<MEMBER>` is its name or the start of its fingerprint; `<PROJECT>` is a name, an id or a `host/path`. Asks first unless `--yes`. Turn the automations on there with `automation enable`. |
+| `ensemblr automation machine follow --project <PROJECT>` | Make these repositories use the default Machine again. `--project` is required and can be repeated. Asks first unless `--yes`. |
 | `ensemblr automation machine give-up <MEMBER>` | Stop waiting for a Machine that won't come back. Asks first unless `--yes`. |
 
-A Machine that is in no Fleet runs its own automations. In a Fleet, one selected Machine runs them, and `list` and `enable` say so when they will not run on the Machine you are on.
+A Machine that is in no Fleet runs its own automations. In a Fleet, each repository's automations run on one Machine, the default or one of its own, and `list` and `enable` say so when they will not run on the Machine you are on.
 
 ```
 ensemblr automation list --project bach

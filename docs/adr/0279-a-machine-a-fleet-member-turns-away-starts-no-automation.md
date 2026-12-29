@@ -1,5 +1,7 @@
 # A Machine a Fleet member turns away starts no automation
 
+Amended by [ADR 0316](0316-a-repository-can-have-an-automations-machine-of-its-own.md): a default Automations Machine with repository choices and shared-issue checks.
+
 Applies to Ensemblr. Amends ADR 0276.
 
 ADR 0276 lets a removed Machine run until it hears of its removal, and some Machines never heard. The user removes a sleeping Machine A on B and selects B. B, and every other member that knows, restarts before A wakes. Who still had to be told lived only in memory, and a restart queued the current members alone, so nobody tried A again. A wakes and asks. The members close the handshake on its key, ADR 0276 counts that as an answer, and A fires beside B for good.

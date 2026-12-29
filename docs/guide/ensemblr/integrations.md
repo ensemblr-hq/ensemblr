@@ -58,7 +58,7 @@ It holds your accounts' issues and the open issues of every Project's repository
 - The second menu narrows to a team or a repository (**All teams**, **All repositories** or **All teams and repositories**).
 - The other menus filter by which issues are loaded (**Recent**, **Started** or **Unstarted**, for Linear and Kaneo), state (**All states**, or a state the listed issues are in) and assignee (**Any assignee**, **Assigned to me** or **Unassigned**).
 - **Reload issues** refreshes the list. While the Issues view or the Board is on screen in an active window, Ensemblr also checks Linear and Kaneo for changes every minute. It reads a GitHub or GitLab repository again once its list is five minutes old, so a change made there can take that long to show.
-- Pick an issue to read its **Description** and **Comments**, with the pictures uploaded to them. **Open in Linear**, **Open in Kaneo**, **Open in GitHub** or **Open in GitLab** opens its page, and **New Workspace** starts work on it (**Open Workspace** when one already holds it).
+- Pick an issue to read its **Description** and **Comments**, with the pictures uploaded to them. **Open in Linear**, **Open in Kaneo**, **Open in GitHub** or **Open in GitLab** opens its page, and **New Workspace** starts work on it (**Open Workspace** when one already holds it). The same goes for an issue that a [batch pickup](automations.md#one-session-for-all-ready-issues) gave to an agent. While that Workspace's Machine is away, the view only names it, as in **In Workspace warm-otter**.
 - **Edit issue** edits the title and description in place. On a Linear issue, **State**, **Assignee** and **Priority** (**Urgent**, **High**, **Medium**, **Low**, **No priority**) are pickers that apply as soon as you choose. **Save** writes the title and description.
 
 If one organization or repository can't be read, the view shows what it has from the others and says why, with **Retry**, or with **Open integrations** when an account has to be reconnected.
@@ -117,9 +117,9 @@ Linear issues aren't tied to a repository, so at first every connected account's
 
 An issue belongs to the repository when its Linear project or its team is in the list. The New Workspace dialog then lists only those issues for that repository, and an issue that no repository takes is left off the Board's Backlog. A repository with an empty list still takes every issue. If you link a Linear project alone, issues that are in no Linear project don't show; add their team as well to see them.
 
-**Remove** takes an entry out. An entry that none of your connected accounts can find stays in the list, takes no issues and says so.
+**Remove** takes an entry out. If it is the last Linear entry, Ensemblr asks first, because the Backlog will then show every Linear issue and pickups will take none from Linear. An entry that none of your connected accounts can find stays in the list, takes no issues and says so.
 
-![A repository's Issues pane with its Linear project and team, its Kaneo project, and Use settings.toml under each](images/integrations-issues-pane.png)
+![A repository's Issues pane with its Linear project and team, its Kaneo project, and Use settings.toml above each list](images/integrations-issues-pane.png)
 
 What you pick works at once and writes no file. In a Fleet, every Machine uses the same list for the same repository. See [What the Fleet shares](environments.md#what-the-fleet-shares).
 
@@ -141,11 +141,11 @@ projects = ["Website"]
 
 Name a team by its key or its id, and a Linear project by its name or its id. Upper and lower case don't matter. When two connected organizations use the same key or name, use the id. With both lists, an issue belongs to the repository when it is in one of the projects and in one of the teams, and the pane shows which teams each project is limited to. Leave `projects` out to take every issue of the teams, or `teams` out to take the projects' issues from any team. [Terminals](terminals.md) has the full `settings.toml` reference.
 
-The **Issues** pane shows the file's list until you change it. From then on your own list is used instead, and the two are never combined. **Use settings.toml** drops yours and goes back to the file's, on every Machine in your Fleet. If `teams` or `projects` in the file has a mistake that keeps Ensemblr from reading it, you can't change the file's list in the pane until you correct the file.
+This pane is the only place in the app that edits these links, and it never writes the file. The **Issues** pane shows the list from the file in the repository's own folder until you change it, while pickups read the file [on the Base branch](automations.md#where-the-linear-or-kaneo-project-comes-from). From then on your own list is used instead, and the two are never combined. **Use settings.toml** drops yours and goes back to the file's, on every Machine in your Fleet. If `teams` or `projects` in the file has a mistake that keeps Ensemblr from reading it, you can't change the file's list in the pane until you correct the file.
 
 #### Issue pickup uses the same list
 
-An automation that picks up ready issues takes Linear and Kaneo issues from the list in effect here: yours if you changed it, the file's otherwise. With an empty list it takes none from that tracker. [Issue pickup](automations.md#issue-pickup) has the rest.
+An automation that picks up ready issues takes Linear and Kaneo issues from the list in effect here: yours if you changed it, the file's otherwise. With an empty list it takes none from that tracker. If you change the links of a pickup that is on, it stops, and the pane says so with **Open Automations**, where you can turn it on again. [Issue pickup](automations.md#issue-pickup) has the rest.
 
 ### Work on issue from Linear
 
@@ -200,7 +200,7 @@ Linear runs `ensemblr linear open` with the issue's identifier and the folder yo
 The daemon then:
 
 1. Finds the issue by its identifier in every connected Linear account.
-2. Opens the Workspace that was already created from that issue, if one is live. It makes no second Workspace and adds no new draft.
+2. Opens the live Workspace that was already created from that issue, or whose batch pickup holds it, if there is one. It makes no second Workspace and adds no new draft.
 3. Otherwise picks the Project, creates the Workspace the way dragging the issue out of the Backlog does (same branch, name, check that the repository takes the issue, and link to it), and puts the issue in a draft.
 
 #### How the Project is chosen

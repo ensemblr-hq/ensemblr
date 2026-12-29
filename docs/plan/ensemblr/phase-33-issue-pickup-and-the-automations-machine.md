@@ -1,5 +1,7 @@
 # Phase 33: Issue pickup and the automations Machine
 
+> Changed on 2026-12-29 (PS-515 to PS-517). Pickups, commands and the choice of the Machine have Settings pages of their own (ADR 0315), and a repository can have a Machine of its own, which this file lists as out of scope (ADR 0316). Parts 4 and 5, "Out of scope" and the tests named for the old panes are history.
+
 - Linear: [PS-430](https://linear.app/soldunov-dev/issue/PS-430), a sub-issue of [TSC-312](https://linear.app/theswisscheese/issue/TSC-312)
 - Depends on: [phase 30](phase-30-kaneo.md), [phase 31](phase-31-project-automations.md), [phase 32](phase-32-fleet-accounts-and-secret-rows.md)
 - ADRs: 0275 and 0276, with 0111, 0189, 0195, 0237, 0250, 0251, 0253, 0259, 0260, 0268, 0269, 0271
