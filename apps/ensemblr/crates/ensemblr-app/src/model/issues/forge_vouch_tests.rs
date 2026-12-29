@@ -347,3 +347,49 @@ fn an_environment_still_naming_repositories_is_searched_again_as_they_are_named(
     assert!(answer(&mut model, 1, renamed));
     assert_eq!(model.forges.searchable(|_| false), []);
 }
+
+#[test]
+fn another_projects_unnamed_source_keeps_nothing() {
+    for (refreshing, failure) in [(true, None), (false, Some(SourceProblem::GhFailed))] {
+        let mut model = searched();
+        let mut later = both(Some("mia"), Some("mia"));
+        later.repositories.remove(0);
+        let mut theirs = source(Forge::Gitlab, None, refreshing, failure);
+        theirs.source = TrackerSource::Gitlab {
+            project: project_id(2),
+            repo: None,
+        };
+        later.sources = vec![theirs];
+
+        assert!(answer(&mut model, 1, later));
+        model.forges.take_hits(env(1), Ok(found()));
+
+        assert_eq!(titles(&model), ["Lab"]);
+    }
+}
+
+#[test]
+fn a_search_that_names_another_user_reads_the_list_once() {
+    let mut signed_out = both(None, Some("mia"));
+    let problem = Some(SourceProblem::GhNotAuthenticated);
+    signed_out.sources = vec![source(Forge::Github, Some("acme/api"), false, problem)];
+    for theirs in [both(Some("bo"), Some("mia")), signed_out] {
+        let mut model = searched();
+        let mine = both(Some("mia"), Some("mia"));
+        assert!(!model.forges.take_hits(env(1), Ok(mine)));
+
+        assert!(model.forges.take_hits(env(1), Ok(theirs.clone())));
+        assert!(!model.forges.take_hits(env(1), Ok(theirs)));
+    }
+}
+
+#[test]
+fn an_older_search_never_brings_back_the_user_the_list_replaced() {
+    let mut model = searched();
+    answer(&mut model, 1, both(Some("bo"), Some("mia")));
+
+    assert!(model.forges.take_hits(env(1), Ok(found())));
+
+    assert_eq!(titles(&model), ["Lab"]);
+    assert!(!model.forges.take_hits(env(1), Ok(found())));
+}

@@ -207,10 +207,14 @@ fn still_read(mut held: ForgeIssueList) -> ForgeIssueList {
 }
 
 #[test]
-fn a_repository_still_being_read_retires_nothing() {
+fn a_repository_still_being_named_retires_nothing() {
     let mine = read_as("mia", list(vec![row(api(1, "Mine"), "node-1")]));
-    let mut model = listing(vec![mine]);
-    let partial = still_read(list(Vec::new()));
+    let mut model = listing(vec![still_read(mine)]);
+    let mut partial = still_read(list(Vec::new()));
+    partial.sources[0].source = TrackerSource::Github {
+        project: crate::model::workspaces::testing::project_id(1),
+        repo: None,
+    };
 
     let number = model.forges.begin_read(env(1), false).expect("it is ready");
     let taken = model.forges.take_list(env(1), number, Ok(at(1, partial)));

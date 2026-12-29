@@ -834,3 +834,28 @@ async fn a_switch_a_detail_read_finds_reads_the_list_again_as_the_new_user() {
     assert_eq!(list_reads(&fixture, "demo"), 2);
     daemon.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_out_outranks_a_parent_lookup_that_fails_in_passing() {
+    let fixture = Fixture::new();
+    let checkout = fork(&fixture);
+    let (daemon, client) = daemon(&fixture).await;
+    let lab = client.add_project(checkout).await.unwrap().id;
+    let parent = fixture.api_answer(Forge::Gitlab, "GET", "projects/1");
+    listed_by(&client, false).await;
+    fs::write(format!("{}.status", parent.display()), "500").unwrap();
+    let kept = listed_by(&client, true).await;
+    let passing = source_of(&kept.sources, lab).clone();
+
+    fixture.write_api(Forge::Gitlab, "GET", "user", 401, None, "{}");
+    let out = listed_by(&client, true).await;
+
+    assert!(out.rows.is_empty(), "{:?}", numbers(&out));
+    let failed = source_of(&out.sources, lab);
+    assert!(
+        matches!(&failed.failure, Some(problem) if problem.signs_out()),
+        "{failed:?}"
+    );
+    assert!(failed.failure_since > passing.failure_since, "{failed:?}");
+    daemon.shutdown().await;
+}

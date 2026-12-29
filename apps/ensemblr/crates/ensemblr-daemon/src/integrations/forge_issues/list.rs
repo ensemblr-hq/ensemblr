@@ -394,7 +394,7 @@ impl Lists {
                 });
                 let listed = held.failure.clone();
                 let listed = listed.map(|problem| (problem, held.failure_since));
-                let (failure, failure_since) = named.or(listed).unzip();
+                let (failure, failure_since) = sign_out_first(named, listed).unzip();
                 sources.push(SourceFreshness {
                     source: source_of(repository, project),
                     fetched_at: held.fetched_at,
@@ -413,6 +413,19 @@ impl Lists {
             repositories,
             cut: cut.into_iter().collect(),
         }
+    }
+}
+
+/// Picks what a source says failed, of `named`, why its Project couldn't be
+/// named, and `listed`, why its repository couldn't be read: a sign-out,
+/// which takes the rows away, over a failure in passing, and else the naming.
+fn sign_out_first(
+    named: Option<(SourceProblem, Option<i64>)>,
+    listed: Option<(SourceProblem, Option<i64>)>,
+) -> Option<(SourceProblem, Option<i64>)> {
+    match listed {
+        Some(listed) if listed.0.signs_out() => Some(listed),
+        listed => named.or(listed),
     }
 }
 

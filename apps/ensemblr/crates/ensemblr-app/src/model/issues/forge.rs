@@ -2,7 +2,7 @@
 //! ready Environment answered for its Projects' repositories, what it found
 //! for the search box's words and what was saved since, merged into one list.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use ensemblr_client::integrations::{
@@ -13,7 +13,7 @@ use ensemblr_core::forge::{ForgeIssue, parse_issue_url};
 use ensemblr_core::integrations::{ContainerId, Person, TrackerIssue};
 
 use super::forge_open::ForgeRef;
-use super::vouch::{naming, vouches};
+use super::vouch::{disputed, naming, readers, vouches};
 
 /// One issue of the merged list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,9 +53,9 @@ struct Held {
     sent: bool,
     /// The search on its way is out of date, so the newest one follows it.
     again: bool,
-    /// The repository and user an answer named that `list` doesn't vouch
-    /// for, when the list was last read for that.
-    doubted: Option<(Option<ContainerId>, Option<String>)>,
+    /// Each repository and user an answer named that `list` doesn't vouch
+    /// for, which the list was read for.
+    doubted: BTreeSet<(Option<ContainerId>, Option<String>)>,
 }
 
 /// An issue as a write of this run left it.
@@ -134,7 +134,10 @@ impl Held {
         let repository_changed = held.is_some_and(|held| {
             held.repositories.iter().any(|repository| {
                 let viewer = repository.viewer.as_deref();
-                viewer.is_some_and(|viewer| !vouches(list, &repository.container.id, viewer))
+                viewer.is_some_and(|viewer| {
+                    let takers = readers(held, repository);
+                    !vouches(list, &repository.container.id, viewer, &takers)
+                })
             })
         });
         let gone = |row: &ForgeIssueRow| !vouches_row(list, &row.issue);
@@ -157,7 +160,7 @@ impl Held {
         }
         let container = issue.container.as_ref().map(|held| held.id.clone());
         let named = (container, issue.viewer.clone());
-        self.doubted.replace(named.clone()) != Some(named)
+        self.doubted.insert(named)
     }
 }
 
@@ -165,7 +168,9 @@ impl Held {
 /// names no reader or repository has nothing to vouch for.
 fn vouches_row(list: &ForgeIssueList, issue: &TrackerIssue) -> bool {
     let read = issue.viewer.as_deref().zip(issue.container.as_ref());
-    read.is_none_or(|(viewer, container)| vouches(list, container.id.as_str(), viewer))
+    read.is_none_or(|(viewer, container)| {
+        vouches(list, container.id.as_str(), viewer, &issue.takers)
+    })
 }
 
 impl ForgeIssues {
@@ -279,7 +284,7 @@ impl ForgeIssues {
                     self.written.retain(|written| {
                         written.env != env || vouches_row(&list, &written.row.issue)
                     });
-                    held.doubted = None;
+                    held.doubted.clear();
                     held.list = Some(Arc::new(list));
                     self.rebuild();
                 }
@@ -367,7 +372,8 @@ impl ForgeIssues {
     }
 
     /// Takes what `env` found, less what its list no longer vouches for. The
-    /// caller drops a stale search's answer.
+    /// caller drops a stale search's answer. The list alone decides who reads
+    /// what: an answer that says otherwise only has it read.
     ///
     /// # Returns
     ///
@@ -383,10 +389,15 @@ impl ForgeIssues {
         held.searching = false;
         match answer {
             Ok(mut hits) => {
+                let list = held.list.as_deref();
+                let disputes = list.map_or_else(Vec::new, |list| disputed(list, &hits));
                 let doubted = hits
                     .rows
                     .iter()
                     .fold(false, |read, row| held.doubt(&row.issue) | read);
+                let doubted = disputes
+                    .into_iter()
+                    .fold(doubted, |read, named| held.doubted.insert(named) | read);
                 if let Some(list) = &held.list {
                     hits.rows.retain(|row| vouches_row(list, &row.issue));
                 }

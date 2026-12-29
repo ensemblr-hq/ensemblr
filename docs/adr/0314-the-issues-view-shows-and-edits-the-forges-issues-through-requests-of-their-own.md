@@ -32,7 +32,7 @@ The Issues view listed the issues of Tracker accounts only. ADR 0253 left the fo
 
 **Across Machines, rows are merged by the forge's id.** Where two list the same issue, the assignee's own listing wins, as in ADR 0263. An open issue stays with the Machine and sign-in that listed it, as they were when the user selected it. A save changes the issue's content in every Machine's copy, never who listed that copy or for which Projects.
 
-**A Machine shows only what its list still vouches for.** Held rows, search hits and a save's late answer all pass one check, per repository and signed-in user. A confirmed sign-out, another user or a removed repository ends it at once. While who is signed in isn't known yet, what was read stays.
+**A Machine shows only what its list still vouches for.** Held rows, search hits and a save's late answer all pass one check, per repository and signed-in user. A confirmed sign-out, another user or a removed repository ends it at once. While who is signed in isn't known yet, what was read stays. A Project whose repository has no name yet keeps only rows that are its own. A search that names another user, or a sign-out, has the list read at once, and the list decides what goes.
 
 **An open belongs to the action that started it.** Another open, Edit and every write end it, so a late answer can't replace what the user is typing. A click on a chip or the title band shows that the issue is loading, and it is dropped if the user moves to another view or Workspace first. A link no Machine has listed goes to the next one when a Machine can't yet tell whose page it is, and to the browser when none serves it.
 
@@ -45,7 +45,7 @@ The Issues view listed the issues of Tracker accounts only. ADR 0253 left the fo
 
 - A change made on GitHub or GitLab shows within about five minutes, or on Refresh.
 - A list holds each repository's 100 most recently updated open issues, and at most 8,000 in all, or fewer when the text would not fit one message. A search has the same limit. Both say which repositories have more.
-- A search runs in the background lanes, so it can't delay opening or saving an issue.
+- A search runs in the background lanes, so it can't delay opening or saving an issue. The time it waits there counts against its deadline: with very many repositories on one host, a search typed while their lists are still being read can run out of time, and it says so.
 - Two people saving in the same second can still overwrite each other. Comparing first narrows that gap and can't close it.
 - Only the Projects' repositories are shown, and comments are read, not written.
 - The protocol version is 103. `EVENT_FORMAT` and the store's `user_version` don't change, so a rollback still works.

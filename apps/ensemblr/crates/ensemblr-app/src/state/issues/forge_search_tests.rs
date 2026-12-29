@@ -427,3 +427,27 @@ fn hits_for_the_words_in_the_box_show_before_the_search_that_follows(cx: &mut Te
     own.release();
     until(&pair, cx, |app| !app.issues.forges.searching());
 }
+
+#[gpui::test]
+fn a_search_with_no_hits_read_as_somebody_else_reads_the_list_at_once(cx: &mut TestAppContext) {
+    let held = read_as("mia", api("Secret"));
+    let (pair, own) = own_only(cx, &listed_as("mia", &held), &held);
+    pair.list(1, cx);
+    until(&pair, cx, |app| !app.issues.forges.reading());
+    let mut theirs = listed_as("bo", &held);
+    theirs.rows.clear();
+    own.now(|says| {
+        says.list = listed(&theirs);
+        says.found = found(&theirs);
+    });
+    let lists = asked(&pair.own, "forge_issues").len();
+
+    search(&pair, "secret", cx);
+
+    until(&pair, cx, |app| {
+        app.issues.forges.rows().is_empty()
+            && !app.issues.forges.searching()
+            && !app.issues.forges.reading()
+    });
+    assert_eq!(asked(&pair.own, "forge_issues").len(), lists + 1);
+}
