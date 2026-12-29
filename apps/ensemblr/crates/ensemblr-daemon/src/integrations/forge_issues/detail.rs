@@ -7,11 +7,11 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ensemblr_core::forge::Forge;
+use ensemblr_core::forge::{Forge, GITHUB_HOST, parse_issue_url};
 use ensemblr_core::integrations::Person;
 use ensemblr_protocol::{Failure, ForgeIssueDetail, ForgeIssueRefusal};
 
-use super::call::{Ask, Viewer};
+use super::call::{self, Ask, Viewer};
 use super::index::{self, Repository};
 use super::{refresh, refused};
 use crate::shared::Shared;
@@ -51,6 +51,26 @@ pub(super) async fn target(shared: &Arc<Shared>, url: &str) -> Result<Target, Fa
         repository: repository.clone(),
         number,
         dir,
+    })
+}
+
+/// [`target`] for a read of a page, which waits for a Project still being
+/// named no longer than `Config::forge_issues_wait`. An edit and a picture
+/// wait for [`target`]'s own answer.
+///
+/// # Errors
+///
+/// As [`target`], and [`ForgeIssueRefusal::Unread`] when no repository named
+/// in that time holds the page, which says nothing of whose it is.
+pub(super) async fn linked(shared: &Arc<Shared>, url: &str) -> Result<Target, Failure> {
+    let wait = shared.config.forge_issues_wait;
+    let found = tokio::time::timeout(wait, target(shared, url)).await;
+    found.unwrap_or_else(|_| {
+        let page = parse_issue_url(url);
+        let gitlab = page.is_some_and(|page| page.host != GITHUB_HOST);
+        let forge = if gitlab { Forge::Gitlab } else { Forge::Github };
+        let problem = call::failed(forge);
+        Err(refused(ForgeIssueRefusal::Unread { problem }))
     })
 }
 

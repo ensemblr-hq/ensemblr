@@ -90,7 +90,7 @@ pub(crate) async fn handle(
             }))
         }
         IntegrationsRequest::ForgeIssue { url } => {
-            let target = detail::target(shared, &url).await?;
+            let target = detail::linked(shared, &url).await?;
             let read = detail::read(shared, &target).await.map_err(refused)?;
             Ok(Response::Integrations(IntegrationsResponse::ForgeIssue {
                 detail: Box::new(read.detail),

@@ -756,3 +756,47 @@ async fn a_search_asks_nothing_of_a_signed_out_host() {
     assert!(searched.is_empty(), "{searched:?}");
     daemon.shutdown().await;
 }
+
+/// The refusal in `answer`.
+fn refusal_of<T: std::fmt::Debug>(answer: Result<T, ClientError>) -> ForgeIssueRefusal {
+    match answer {
+        Err(ClientError::Daemon(Failure::Integrations(IntegrationsFailure::ForgeIssue {
+            refusal,
+        }))) => refusal,
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_read_of_an_unmatched_page_doesnt_wait_out_an_unrelated_naming() {
+    let fixture = Fixture::new();
+    demo_issue(&fixture);
+    let checkout = fork(&fixture);
+    let (daemon, client) = hasty(&fixture).await;
+    client.add_project(fixture.root.clone()).await.unwrap();
+    client.add_project(checkout).await.unwrap();
+    let named = fixture.api_answer(Forge::Gitlab, "GET", "projects/group%2Fproj");
+    let gate = Gate::new(format!("{}.hold", named.display()));
+    until(&client, |list| shows(list, &[DEMO])).await;
+    let waiting = gate.reached().await;
+    let elsewhere = "https://github.com/acme/elsewhere/issues/1";
+    let other = client.clone();
+    let editing = tokio::spawn(async move {
+        let patch = retitled("Old", "New");
+        other.update_forge_issue(elsewhere, None, None, patch).await
+    });
+
+    let read = tokio::time::timeout(PATIENCE, client.forge_issue(elsewhere));
+    let read = refusal_of(read.await.unwrap());
+
+    let problem = SourceProblem::GhFailed;
+    assert_eq!(read, ForgeIssueRefusal::Unread { problem });
+    client.forge_issue(&page(1)).await.unwrap();
+    assert!(!editing.is_finished(), "an edit waits for the naming");
+    drop(waiting);
+    let edited = refusal_of(editing.await.unwrap());
+    assert_eq!(edited, ForgeIssueRefusal::UnknownRepository);
+    let read = refusal_of(client.forge_issue(elsewhere).await);
+    assert_eq!(read, ForgeIssueRefusal::UnknownRepository);
+    daemon.shutdown().await;
+}
