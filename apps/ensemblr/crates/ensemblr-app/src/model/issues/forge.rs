@@ -391,13 +391,9 @@ impl ForgeIssues {
             Ok(mut hits) => {
                 let list = held.list.as_deref();
                 let disputes = list.map_or_else(Vec::new, |list| disputed(list, &hits));
-                let doubted = hits
-                    .rows
-                    .iter()
-                    .fold(false, |read, row| held.doubt(&row.issue) | read);
                 let doubted = disputes
                     .into_iter()
-                    .fold(doubted, |read, named| held.doubted.insert(named) | read);
+                    .fold(false, |read, named| held.doubted.insert(named) | read);
                 if let Some(list) = &held.list {
                     hits.rows.retain(|row| vouches_row(list, &row.issue));
                 }

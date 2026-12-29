@@ -54,6 +54,27 @@ fn one_search_runs_per_machine_and_the_newest_words_follow_it(cx: &mut TestAppCo
 }
 
 #[gpui::test]
+fn a_waiting_search_ends_though_the_last_repository_went_meanwhile(cx: &mut TestAppContext) {
+    let held = api("Old");
+    let (pair, own) = own_only(cx, &of(&held), &held);
+    pair.list(1, cx);
+    own.now(|says| says.held = Some("search_forge_issues"));
+    search(&pair, "a", cx);
+    had(&pair.own, "search_forge_issues", 1, cx);
+    search(&pair, "ab", cx);
+
+    own.now(|says| {
+        says.list = listed(&ForgeIssueList::default());
+        says.held = None;
+    });
+    pair.list(0, cx);
+    own.release();
+
+    until(&pair, cx, |app| !app.issues.searching);
+    assert_eq!(queries(&pair.own), [json!("a"), json!("ab")]);
+}
+
+#[gpui::test]
 fn a_machine_arriving_under_search_words_is_searched(cx: &mut TestAppContext) {
     let held = api("Old");
     let mut done_issue = github("acme/web", 7, 1);

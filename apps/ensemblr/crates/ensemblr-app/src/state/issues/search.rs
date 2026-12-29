@@ -122,9 +122,15 @@ impl AppState {
     /// Searches `env` for the box's words anew, when the filters pick it:
     /// after it arrived, or after what it found may no longer be shown.
     pub(super) fn search_forge_again(&mut self, env: EnvironmentId, cx: &mut Context<'_, Self>) {
-        if self.issues.search.is_empty() || !self.forge_search_environments().contains(&env) {
-            return;
+        if !self.issues.search.is_empty() && self.forge_search_environments().contains(&env) {
+            self.resend_search(env, cx);
         }
+    }
+
+    /// Sends the box's words to `env` and shows it as being searched. Words
+    /// that waited go even when the filters no longer pick `env`: only an
+    /// answer ends the search they show.
+    fn resend_search(&mut self, env: EnvironmentId, cx: &mut Context<'_, Self>) {
         self.issues.forges.mark_searching(env);
         self.issues.settle_search();
         self.search_forge(env, cx);
@@ -163,7 +169,7 @@ impl AppState {
                     cx.notify();
                 }
                 if again {
-                    app.search_forge_again(env, cx);
+                    app.resend_search(env, cx);
                 }
             });
         })
