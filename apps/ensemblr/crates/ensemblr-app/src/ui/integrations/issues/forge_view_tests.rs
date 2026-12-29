@@ -358,6 +358,7 @@ fn batch_holds(screen: &mut Screen<'_>, machine: ensemblr_core::EnvironmentId, p
             url: "https://github.com/acme/before/issues/42".to_owned(),
             id: Some("node-api".to_owned()),
         }],
+        released: false,
     });
     screen.app.update(screen.cx, |app, cx| {
         let event = ensemblr_client::WorkspacesEvent::WorkspaceChanged(batch);

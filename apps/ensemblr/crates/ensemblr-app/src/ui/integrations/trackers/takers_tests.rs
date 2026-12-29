@@ -298,11 +298,12 @@ fn forge_row(takers: Vec<ProjectId>) -> ForgeIssueRow {
 }
 
 /// Asks through [`choose_issue`] or, with `id`, [`choose_forge_issue`] for
-/// `issue`, which Workspace 5's batch holds on `batch`'s page; returns the
+/// `issue`, which Workspace 5's batch holds as `held`, on `pages`; returns the
 /// Workspace selected and whether a dialog opened.
 fn chosen_while_held(
     issue: &TrackerIssue,
     id: Option<&str>,
+    held: TrackerKey,
     pages: Vec<ensemblr_client::IssuePage>,
     cx: &mut TestAppContext,
 ) -> (Option<ensemblr_core::WorkspaceId>, bool) {
@@ -313,8 +314,9 @@ fn chosen_while_held(
     let mut batch = crate::model::workspaces::testing::workspace(5, 1, "warm-otter");
     batch.pickup = Some(ensemblr_client::WorkspacePickup {
         automation: "implement".parse().expect("a name"),
-        issues: vec![issue.key.clone()],
+        issues: vec![held],
         pages,
+        released: false,
     });
     let app = cx.new(|_| AppState::two_environments());
     let (_, window) = cx.add_window_view(|window, cx| {
@@ -347,17 +349,21 @@ fn an_issue_a_batch_holds_shows_its_workspace_and_no_chooser(cx: &mut TestAppCon
     let held = Some(crate::model::workspaces::testing::workspace_id(5));
     let kaneo = &crate::ui::snapshots::issues_view::kaneo_fixture(false).issues[0];
     assert_eq!(
-        chosen_while_held(kaneo, None, Vec::new(), cx),
+        chosen_while_held(kaneo, None, kaneo.key.clone(), Vec::new(), cx),
         (held, false)
     );
 
     let forge = forge_row(vec![project_id(1)]).issue;
+    let before = TrackerKey::Github {
+        repo: "octocat/before".to_owned(),
+        number: 42,
+    };
     let page = ensemblr_client::IssuePage {
         url: "https://github.com/octocat/before/issues/42".to_owned(),
         id: Some("I_42".to_owned()),
     };
     assert_eq!(
-        chosen_while_held(&forge, Some("I_42"), vec![page], cx),
+        chosen_while_held(&forge, Some("I_42"), before, vec![page], cx),
         (held, false)
     );
 }

@@ -401,6 +401,53 @@ fn a_fetch_that_failed_is_said_once_a_second_run_in_a_row_failed_to_fetch() {
         steps(&[(1, FetchFailed), (2, Failed), (3, FetchFailed)]),
         [nothing(), vec![Kind::Failing], nothing()]
     );
+    assert_eq!(
+        steps(&[(1, Failed), (2, FetchFailed), (3, Failed), (4, FetchFailed)]),
+        [vec![Kind::Failing], nothing(), nothing(), nothing()],
+        "a run between them fetched, said of already or not"
+    );
+}
+
+#[test]
+fn only_the_last_failed_fetch_is_kept() {
+    let mut state = NoticeState::default();
+    for run in 0..5 {
+        let cause = failed(run, RunOutcome::FetchFailed);
+        let line = for_cause(website(Standing::Failing, false), &cause);
+        state.observe(&heard(&["implement"]), &[line], 0);
+    }
+
+    let text = serde_json::to_string(state.saved()).expect("writes");
+    assert_eq!(text.matches(super::FETCH_FAILED_ONCE).count(), 1, "{text}");
+}
+
+/// What `state` says at `now` of `website`, whose runner is away as `why`.
+fn say_away(state: &mut NoticeState, why: Away, now: i64) -> Vec<Kind> {
+    let cause = Cause::Away {
+        why,
+        machine: "Studio".to_owned(),
+    };
+    let line = for_cause(website(Standing::CantRun, false), &cause);
+    let said = state.observe(&heard(&["implement"]), &[line], now);
+    said.into_iter().map(|notice| notice.kind).collect()
+}
+
+#[test]
+fn no_machine_chosen_and_no_clone_on_the_chosen_one_are_each_said() {
+    for (first, then) in [
+        (Away::NoMachine, Away::NotCloned),
+        (Away::NotCloned, Away::NoMachine),
+    ] {
+        let mut state = NoticeState::default();
+        say_away(&mut state, first, 0);
+        let said = say_away(&mut state, first, CANT_RUN_HELD_MS);
+        assert_eq!(said.len(), 1, "{first:?}");
+
+        let mut state = restarted(&state);
+        say_away(&mut state, then, 2 * CANT_RUN_HELD_MS);
+        let said = say_away(&mut state, then, 3 * CANT_RUN_HELD_MS);
+        assert_eq!(said.len(), 1, "{then:?}");
+    }
 }
 
 #[test]

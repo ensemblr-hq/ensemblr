@@ -8,12 +8,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 use ensemblr_client::settings::{RepoFile, RepoSettingsView};
 use ensemblr_client::{
     AutomationHost, AutomationList, FleetList, FleetMember, FleetView, ListenSetting, MachineRef,
-    PickupNotice,
+    PickupNotice, RepositoryHost,
 };
 use ensemblr_core::AutomationName;
 use ensemblr_core::automation::declaration::Automation;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::fleet::MachineKey;
+use ensemblr_core::fleet::automations::Held;
 use ensemblr_core::integrations::IssueSource;
 use ensemblr_core::paths::Places;
 use ensemblr_ui::dialog;
@@ -804,6 +805,42 @@ fn the_picker_and_the_dialog_it_opens_work_by_keyboard(cx: &mut TestAppContext) 
     rig.window.run_until_parked();
 
     assert!(rig.window.debug_bounds("choose-machine").is_none());
+}
+
+#[gpui::test]
+fn the_machine_of_the_page_can_be_clicked_once_the_repositorys_own_left(cx: &mut TestAppContext) {
+    let daemon = Daemon {
+        origin: Some("github.com/acme/website"),
+        ..Daemon::empty()
+    };
+    let mut rig = Rig::new(daemon, cx);
+    joined(&mut rig);
+    let word = AutomationHost {
+        environment: UNKNOWN,
+        repositories: vec![RepositoryHost {
+            repository: "github.com/acme/website".to_owned(),
+            selected: None,
+            follows: false,
+            stopping: Vec::new(),
+            held: Some(Held::NoSelection),
+        }],
+        ..host(1, None, Vec::new())
+    };
+    rig.app.update(rig.window, |app, cx| {
+        app.take_automation_host(UNKNOWN, word, cx);
+    });
+    rig.window.run_until_parked();
+
+    rig.click("automations-runs-on-picker");
+    let row = rig
+        .window
+        .debug_bounds("choice-Laptop")
+        .expect("the menu opened");
+    rig.window
+        .simulate_click(row.center(), gpui::Modifiers::none());
+    rig.window.run_until_parked();
+
+    assert!(rig.window.debug_bounds("choose-machine").is_some());
 }
 
 /// Where an edit in [`edit_saved`] goes.

@@ -206,7 +206,7 @@ fn summary_of(
 ) -> WorkspaceSummary {
     let workspace = &entry.workspace;
     WorkspaceSummary {
-        pickup: pickup_of(workspace, forge),
+        pickup: pickup_of(workspace, forge, shared.state.released(workspace)),
         id: workspace.id,
         project: workspace.project,
         name: workspace.name.clone(),
@@ -519,10 +519,12 @@ pub(crate) fn drop_rows(
 }
 
 /// Returns the persisted pickup origin of `workspace` and its Batch identities,
-/// forge issues keyed by `forge` and with their pages.
+/// forge issues keyed by `forge` and with their pages, saying whether it is
+/// `released` and so holds none of them.
 fn pickup_of(
     workspace: &ensemblr_core::Workspace,
     forge: &ForgeKeys,
+    released: bool,
 ) -> Option<ensemblr_protocol::WorkspacePickup> {
     workspace
         .pickup
@@ -539,5 +541,6 @@ fn pickup_of(
             automation,
             issues: crate::integrations::trackers::batch_keys(&workspace.issues, forge),
             pages: crate::integrations::trackers::batch_pages(&workspace.issues),
+            released,
         })
 }

@@ -224,7 +224,7 @@ mod tests {
     use gpui::{KeyUpEvent, Keystroke, TestAppContext};
     use serde_json::json;
 
-    use crate::model::workspaces::testing::{project, project_id, workspace_id};
+    use crate::model::workspaces::testing::{project, project_id, workspace, workspace_id};
     use crate::state::app::AppState;
     use crate::state::fake_daemon::{FakeDaemon, done, subscribed};
 
@@ -349,7 +349,12 @@ mod tests {
     /// ask as taken by Projects 1 and 3, and opens a Workspace for any ask
     /// that carries a checkout.
     fn linear_daemon() -> FakeDaemon {
-        FakeDaemon::start(|request| {
+        linear_daemon_with(Vec::new())
+    }
+
+    /// [`linear_daemon`] with the live `workspaces`.
+    fn linear_daemon_with(workspaces: Vec<serde_json::Value>) -> FakeDaemon {
+        FakeDaemon::start(move |request| {
             match (request["type"].as_str(), request["integrations"].as_str()) {
                 (Some("subscribe_workspaces"), _) => subscribed(
                     &json!([
@@ -357,7 +362,7 @@ mod tests {
                         project(2, "nimbus"),
                         project(3, "orbit")
                     ]),
-                    &json!([]),
+                    &json!(workspaces),
                 ),
                 (Some("integrations"), Some("open_linear_issue"))
                     if request["work_dir"].is_null() =>
@@ -478,6 +483,52 @@ mod tests {
             cx.update(|_, cx| !app.read(cx).issues().is_opening(account.into(), "ENG-1"))
         });
         assert_eq!(asked_linear(&fake).len(), 1, "no second ask");
+    }
+
+    /// Checks that the ask the app repeats by itself for the selected
+    /// Workspace's Project doesn't go out once a batch took the issue while the
+    /// first one was under way, and does otherwise.
+    #[gpui::test]
+    fn the_automatic_retry_asks_the_holder_first(cx: &mut TestAppContext) {
+        for taken in [false, true] {
+            let selected = serde_json::to_value(workspace(1, 1, "warm-otter")).expect("a summary");
+            let fake = linear_daemon_with(vec![selected]);
+            let (app, _runtime, window) = super::super::connected(&fake, cx);
+            wait_until_projects(&app, window);
+            let account = LinearAccountId::from_uuid(uuid::Uuid::from_u128(42));
+            let mut batch = workspace(5, 3, "busy-heron");
+            batch.pickup = Some(ensemblr_client::WorkspacePickup {
+                automation: "implement".parse().expect("a name"),
+                issues: vec![eng_1().key],
+                pages: Vec::new(),
+                released: false,
+            });
+            window.update(|window, cx| {
+                let handle = window.window_handle();
+                app.update(cx, |app, cx| {
+                    app.select(workspace_id(1), cx);
+                    app.work_on_linear_issue(&eng_1(), handle, cx);
+                    if taken {
+                        let event = ensemblr_client::WorkspacesEvent::WorkspaceChanged(batch);
+                        app.receive(crate::state::app::Feed::Event(event), cx);
+                    }
+                });
+            });
+            crate::ui::chat::view::tests::settle(window, |cx| {
+                cx.update(|_, cx| !app.read(cx).issues().is_opening(account.into(), "ENG-1"))
+            });
+
+            let asked = asked_linear(&fake);
+            if taken {
+                assert_eq!(asked.len(), 1, "no second Workspace");
+                window.update(|_, cx| {
+                    assert_eq!(app.read(cx).selected(), Some(workspace_id(5)));
+                });
+            } else {
+                assert_eq!(asked.len(), 2);
+                assert_eq!(asked[1]["work_dir"], "/home/you/code/concierge");
+            }
+        }
     }
 
     /// The Linear issue `ENG-1`, read through account 42.

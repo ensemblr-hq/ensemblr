@@ -108,6 +108,28 @@ fn a_renamed_repository_matches_by_id_and_a_reused_name_does_not() {
 }
 
 #[gpui::test]
+fn a_released_workspace_is_not_the_one_of_its_issue(cx: &mut gpui::TestAppContext) {
+    let kaneo = crate::ui::snapshots::issues_view::kaneo_fixture(false).issues[0].clone();
+    let url = "https://github.com/octocat/one/issues/42";
+    let released = |mut summary: WorkspaceSummary| {
+        summary.pickup = Some(ensemblr_client::WorkspacePickup {
+            automation: "implement".parse().expect("a name"),
+            issues: Vec::new(),
+            pages: Vec::new(),
+            released: true,
+        });
+        summary
+    };
+    let app = app_with(vec![
+        released(from_page(201, url, Some("I_1"))),
+        released(from_page(202, &kaneo.url, None)),
+    ]);
+
+    assert_eq!(app.live_forge_workspace(&row(url, Some("I_1"))), None);
+    assert_eq!(cx.update(|cx| app.live_kaneo_workspace(&kaneo, cx)), None);
+}
+
+#[gpui::test]
 fn a_kaneo_issue_finds_a_workspace_whose_detail_never_loaded(cx: &mut gpui::TestAppContext) {
     let issue = crate::ui::snapshots::issues_view::kaneo_fixture(false).issues[0].clone();
     let app = app_with(vec![from_page(201, &issue.url, None)]);

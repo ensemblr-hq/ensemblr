@@ -477,7 +477,7 @@ fn old_pickup_lineage_marks_a_closed_root_but_commands_do_not() {
         "branch": "studio", "ownership": "cut", "base": "main", "source": { "kind": "default_branch" }, "column": "in_progress"
     })).unwrap();
     let old = ensemblr_core::events::fold_workspace(None, workspace, &created).unwrap();
-    assert!(super::pickup_of(&old, &super::ForgeKeys::default()).is_none());
+    assert!(super::pickup_of(&old, &super::ForgeKeys::default(), false).is_none());
     for (pickup, depth, same_project, expected) in [
         (true, 0, true, true),
         (false, 0, true, false),
@@ -501,7 +501,7 @@ fn old_pickup_lineage_marks_a_closed_root_but_commands_do_not() {
         )
         .unwrap();
         assert_eq!(
-            super::pickup_of(&closed, &super::ForgeKeys::default()).is_some(),
+            super::pickup_of(&closed, &super::ForgeKeys::default(), false).is_some(),
             expected
         );
     }

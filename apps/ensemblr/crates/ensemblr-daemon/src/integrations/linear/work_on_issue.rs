@@ -196,7 +196,8 @@ fn lookup_failure(identifier: &str, why: &IssueLookupFailure) -> Failure {
 }
 
 /// Returns the live Workspace in `shared` made from `issue` in `organization`,
-/// else the one whose batch holds it, if any.
+/// else the one whose batch holds it, if any. One whose start was interrupted
+/// holds nothing while it has no Session.
 fn existing(
     shared: &Shared,
     organization: &LinearOrganizationId,
@@ -213,6 +214,7 @@ fn existing(
             .values()
             .map(|entry| &entry.workspace)
             .filter(|workspace| workspace.lifecycle == Lifecycle::Live)
+            .filter(|workspace| !shared.state.released(workspace))
     };
     live()
         .find(|workspace| {

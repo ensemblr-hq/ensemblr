@@ -804,6 +804,7 @@ fn batch_takes_eng_1(app: &mut AppState, cx: &mut gpui::Context<'_, AppState>) {
         automation: "implement".parse().expect("a name"),
         issues: vec![eng_1().key],
         pages: Vec::new(),
+        released: false,
     });
     let event = ensemblr_client::WorkspacesEvent::WorkspaceChanged(batch);
     app.receive(crate::state::app::Feed::Event(event), cx);

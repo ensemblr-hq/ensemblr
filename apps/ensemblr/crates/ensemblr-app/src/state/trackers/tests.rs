@@ -183,6 +183,7 @@ fn an_issue_a_batch_takes_while_its_link_resolves_makes_no_workspace(
             key: "KAN-4".to_owned(),
         }],
         pages: Vec::new(),
+        released: false,
     });
     let takes = |app: &gpui::Entity<AppState>, cx: &mut gpui::TestAppContext| {
         app.update(cx, |app, cx| {
@@ -217,6 +218,7 @@ fn a_held_issue_of_a_renamed_repository_makes_no_workspace(cx: &mut gpui::TestAp
             url: page("before"),
             id: Some("I_7".to_owned()),
         }],
+        released: false,
     });
     let app = cx.new(|_| AppState::two_environments());
     app.update(cx, |app, cx| {

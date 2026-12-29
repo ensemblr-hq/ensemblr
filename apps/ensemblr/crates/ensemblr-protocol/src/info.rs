@@ -486,4 +486,8 @@ pub struct WorkspacePickup {
     /// issue from another one after its repository was renamed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pages: Vec<IssuePage>,
+    /// Its start was interrupted and it has no Session, so it holds no issue.
+    /// Its mark and its issues stay.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub released: bool,
 }

@@ -35,6 +35,7 @@ use ensemblr_protocol::{
 
 pub(super) use archive::archive_unmarked;
 pub(crate) use hold::{holds_an_issue, working};
+pub(crate) use report::interrupted;
 pub(super) use taken::{stopped_elsewhere, stopped_here};
 
 use super::{limit, store};

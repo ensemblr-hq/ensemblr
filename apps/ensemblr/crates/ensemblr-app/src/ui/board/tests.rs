@@ -346,6 +346,7 @@ fn picked(
         automation: ensemblr_core::AutomationName::new("implement").expect("a name"),
         issues,
         pages: Vec::new(),
+        released: false,
     });
     summary
 }

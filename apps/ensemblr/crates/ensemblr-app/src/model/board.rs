@@ -152,6 +152,15 @@ pub(crate) fn started_by_pickups(columns: [Column; 5], store: &Store) -> [Column
     })
 }
 
+/// Whether `workspace` holds its issues, its own and its batch's: it doesn't
+/// once its start was interrupted and it has no Session.
+pub(crate) fn holds_issues(workspace: &WorkspaceSummary) -> bool {
+    !workspace
+        .pickup
+        .as_ref()
+        .is_some_and(|pickup| pickup.released)
+}
+
 /// The Workspace among `live`, the live ones of every Machine, whose pickup
 /// batch holds `issue`, a forge's with its own `id` when known; the lowest id
 /// when several do.
@@ -161,10 +170,11 @@ pub(crate) fn holder<'a>(
     id: Option<&str>,
 ) -> Option<&'a WorkspaceSummary> {
     live.filter(|workspace| {
-        workspace
-            .pickup
-            .as_ref()
-            .is_some_and(|pickup| holds(pickup, issue, id))
+        holds_issues(workspace)
+            && workspace
+                .pickup
+                .as_ref()
+                .is_some_and(|pickup| holds(pickup, issue, id))
     })
     .min_by_key(|workspace| workspace.id)
 }
@@ -648,8 +658,23 @@ mod tests {
             automation: ensemblr_core::AutomationName::new("implement").expect("a name"),
             issues,
             pages: Vec::new(),
+            released: false,
         });
         summary
+    }
+
+    #[test]
+    fn a_released_batch_holds_nothing_and_an_older_one_hides_no_newer() {
+        let key = github("acme/website", 7);
+        let mut released = picked(2, vec![key.clone()]);
+        released.pickup.as_mut().expect("a pickup").released = true;
+        let live = [released, picked(3, vec![key.clone()])];
+        let holding = |live: &[ensemblr_client::WorkspaceSummary]| {
+            super::holder(live.iter(), &issue(key.clone()), None).map(|workspace| workspace.id)
+        };
+
+        assert_eq!(holding(&live[..1]), None);
+        assert_eq!(holding(&live), Some(workspace_id(3)));
     }
 
     /// Returns the issue `key` names, on the page its repository spells.

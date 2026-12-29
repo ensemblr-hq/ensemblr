@@ -11,6 +11,7 @@ use rusqlite::{Connection, OptionalExtension as _, params};
 
 use super::super::store::{self, Ended, STOPPED_REASON};
 use crate::shared::Shared;
+use crate::state::State;
 use crate::store::{Store, StoreError};
 
 /// The most issues a report lists as left out; the rest are only counted.
@@ -74,12 +75,14 @@ pub(in crate::automation) fn insert(
 
 /// Replaces the report of `run`. A run whose Project was removed has none any
 /// more, and gets none. A Workspace whose start it calls interrupted is marked
-/// so for as long as it is here, since reports are pruned ([`interrupted`]).
+/// so for as long as it is here, since reports are pruned ([`interrupted`]),
+/// and noted in `state`, which summaries read.
 ///
 /// # Errors
 ///
 /// A [`StoreError`] when the write fails.
 pub(super) fn save(
+    state: &State,
     store: &mut Store,
     run: AutomationRunId,
     report: &PickupReport,
@@ -90,17 +93,37 @@ pub(super) fn save(
             "UPDATE automation_pickup_runs SET report = ?2 WHERE run = ?1",
             params![run.to_string(), text],
         )?;
-        for picked in &report.started {
-            let why = StartProblem::Interrupted;
-            if picked.state == (PickedUpState::NotStarted { why }) {
-                sql.execute(
-                    "INSERT OR IGNORE INTO automation_interrupted (workspace) VALUES (?1)",
-                    params![picked.workspace.to_string()],
-                )?;
-            }
+        for workspace in interrupted_starts(report) {
+            sql.execute(
+                "INSERT OR IGNORE INTO automation_interrupted (workspace) VALUES (?1)",
+                params![workspace.to_string()],
+            )?;
         }
         Ok(())
-    })
+    })?;
+    for workspace in interrupted_starts(report) {
+        state.note_interrupted(workspace);
+    }
+    Ok(())
+}
+
+/// The Workspaces whose start `report` calls interrupted.
+fn interrupted_starts(report: &PickupReport) -> impl Iterator<Item = WorkspaceId> {
+    let why = StartProblem::Interrupted;
+    let not_started = PickedUpState::NotStarted { why };
+    report
+        .started
+        .iter()
+        .filter(move |picked| picked.state == not_started)
+        .map(|picked| picked.workspace)
+}
+
+/// Publishes the Workspaces `report` calls interrupted, which hold no issue
+/// from then on. Call it with neither the store's nor the records' lock held.
+pub(super) fn publish_interrupted(shared: &Shared, report: &PickupReport) {
+    for workspace in interrupted_starts(report) {
+        crate::workspaces::publish(shared, workspace);
+    }
 }
 
 /// The Workspaces whose start was interrupted before their Session was recorded
@@ -109,7 +132,7 @@ pub(super) fn save(
 /// # Errors
 ///
 /// A [`StoreError`] when the read fails. An id that doesn't parse is skipped.
-pub(super) fn interrupted(store: &Store) -> Result<Vec<WorkspaceId>, StoreError> {
+pub(crate) fn interrupted(store: &Store) -> Result<Vec<WorkspaceId>, StoreError> {
     store.read(|connection| {
         let mut query = connection.prepare("SELECT workspace FROM automation_interrupted")?;
         let rows = query.query_map([], |row| row.get::<_, String>(0))?;
@@ -227,13 +250,15 @@ pub(in crate::automation) fn recover(shared: &Shared, now: i64) {
             reason: Some(STOPPED_REASON.to_owned()),
         };
         let mut store = shared.state.store();
-        let mut written = save(&mut store, run.run, &report);
+        let mut written = save(&shared.state, &mut store, run.run, &report);
         if written.is_ok() && failed {
             written = store::finish_run(&mut store, run.run, &ended);
         }
+        drop(store);
         if let Err(error) = written {
             tracing::warn!(%error, run = %run.run, "couldn't settle a pickup run");
         }
+        publish_interrupted(shared, &report);
     }
 }
 

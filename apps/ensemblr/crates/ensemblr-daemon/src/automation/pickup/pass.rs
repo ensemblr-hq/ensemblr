@@ -144,12 +144,13 @@ pub(super) async fn run(shared: &Arc<Shared>, mut pass: Pass) {
     };
     {
         let mut store = shared.state.store();
-        let written = report::save(&mut store, pass.run, &done.report)
+        let written = report::save(&shared.state, &mut store, pass.run, &done.report)
             .and_then(|()| store::finish_run(&mut store, pass.run, &ended));
         if let Err(error) = written {
             tracing::warn!(project = %pass.project, %error, "couldn't record how a pickup run ended");
         }
     }
+    report::publish_interrupted(shared, &done.report);
     runner::ended(shared);
     view::push(shared, pass.project);
 }
@@ -729,7 +730,8 @@ fn cancelled(reason: &str) -> Stop {
 /// [`Stop::Failed`] when the store fails: nothing may be made that a later
 /// daemon couldn't find.
 fn save(shared: &Shared, pass: &Pass, done: &Done) -> Result<(), Stop> {
-    report::save(&mut shared.state.store(), pass.run, &done.report).map_err(store_failed)
+    let mut store = shared.state.store();
+    report::save(&shared.state, &mut store, pass.run, &done.report).map_err(store_failed)
 }
 
 /// Logs `error` and stops the pass. It takes the error by value to serve as a

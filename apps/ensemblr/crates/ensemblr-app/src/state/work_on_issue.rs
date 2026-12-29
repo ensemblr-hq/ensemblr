@@ -15,6 +15,7 @@ use gpui::{AnyWindowHandle, App, Context, Entity, Subscription};
 
 use super::app::{AppState, Ask};
 use super::trackers::seed_draft;
+use crate::model::board::holds_issues;
 use crate::model::trackers::seed_message;
 use crate::strings::failures;
 use crate::strings::integrations::linear_script as words;
@@ -38,6 +39,7 @@ impl AppState {
         };
         self.store()
             .live()
+            .filter(|workspace| holds_issues(workspace))
             .find(|workspace| {
                 workspace
                     .issue_page
@@ -64,6 +66,7 @@ impl AppState {
         let asked = ForgeIssue::new(&row.issue.url, row.id.clone())?;
         self.store()
             .live()
+            .filter(|workspace| holds_issues(workspace))
             .find(|workspace| {
                 workspace
                     .issue_page
@@ -153,7 +156,8 @@ impl AppState {
     /// the live Workspace the app already lists for it, or whose batch holds
     /// it, with no request. Otherwise the daemon picks the Project by the issue's team; only when several
     /// Projects take it and the selected Workspace's Project is one of them
-    /// does the request go again with that Project's checkout. When several
+    /// does the app ask again by itself, as
+    /// [`Self::work_on_linear_issue_in`] that Project. When several
     /// take it and the selected Workspace's Project isn't among them, the
     /// repository chooser asks which, then the request goes again with that
     /// Project's checkout. Shows the Workspace or a refusal in `window` once
@@ -209,6 +213,7 @@ impl AppState {
             .organization;
         self.store()
             .live()
+            .filter(|workspace| holds_issues(workspace))
             .find(|workspace| {
                 workspace.linear_issue.as_ref().is_some_and(|issue| {
                     issue.identifier == identifier && issue.organization == *organization
@@ -246,9 +251,10 @@ impl AppState {
     /// it closes. `checkout` is a Project and its checkout.
     /// With `chosen` the user already picked it in the chooser, so the first
     /// and only request carries that checkout and a refusal is a toast; the
-    /// chooser doesn't open again. Otherwise the first request leaves the
-    /// Project to the daemon and asks again with `checkout` only when
-    /// several Projects take the issue and it is one of them.
+    /// chooser doesn't open again. Otherwise the request leaves the Project to
+    /// the daemon and, only when several Projects take the issue and
+    /// `checkout`'s is one of them, goes on through
+    /// [`Self::work_on_linear_issue_in`], which asks who holds it first.
     fn ask_for_linear_issue(
         &mut self,
         issue: &TrackerIssue,
@@ -267,28 +273,15 @@ impl AppState {
             .insert((account.into(), identifier.clone()));
         cx.notify();
         let wanted = identifier.clone();
-        let first_path = checkout
+        let selected = checkout
             .as_ref()
-            .filter(|_| chosen)
-            .map(|(_, path)| path.clone());
-        let retry = checkout.filter(|_| !chosen);
+            .filter(|_| !chosen)
+            .map(|(project, _)| *project);
+        let path = checkout.filter(|_| chosen).map(|(_, path)| path);
         let asked = io.run(async move {
-            let first = client
-                .open_linear_issue_in_account(wanted.clone(), first_path, Some(account))
-                .await;
-            match (first, retry) {
-                (
-                    Err(ClientError::Daemon(Failure::Integrations(
-                        IntegrationsFailure::SeveralProjectsForIssue { projects, .. },
-                    ))),
-                    Some((project, path)),
-                ) if projects.contains(&project) => {
-                    client
-                        .open_linear_issue_in_account(wanted, Some(path), Some(account))
-                        .await
-                }
-                (first, _) => first,
-            }
+            client
+                .open_linear_issue_in_account(wanted, path, Some(account))
+                .await
         });
         cx.spawn(async move |app, cx| {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
@@ -309,11 +302,18 @@ impl AppState {
                             && let Failure::Integrations(
                                 IntegrationsFailure::SeveralProjectsForIssue { projects, .. },
                             ) = &failure
-                            && crate::ui::integrations::trackers::choose_linear_repository(
-                                &app, &issue, projects, window, cx,
-                            )
                         {
-                            return;
+                            if let Some(project) = selected.filter(|id| projects.contains(id)) {
+                                app.update(cx, |app, cx| {
+                                    app.work_on_linear_issue_in(&issue, project, window, cx);
+                                });
+                                return;
+                            }
+                            if crate::ui::integrations::trackers::choose_linear_repository(
+                                &app, &issue, projects, window, cx,
+                            ) {
+                                return;
+                            }
                         }
                         finished(cx);
                         let text = refusal_text(&app, &failure, Some(&identifier), cx);

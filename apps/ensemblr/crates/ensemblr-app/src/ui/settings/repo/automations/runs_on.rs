@@ -205,15 +205,7 @@ impl AutomationsPane {
             .shown
             .clone()
             .unwrap_or_else(|| machine_words::RUNS_ON_CHOOSE.get().to_owned());
-        let default = picker
-            .default
-            .clone()
-            .map(|(env, name)| Entry::Default { env, name });
-        let entries: Vec<Entry> = default
-            .into_iter()
-            .chain(picker.offers.iter().cloned().map(Entry::Machine))
-            .chain([Entry::Change])
-            .collect();
+        let entries = Entry::all(picker);
         let (kept, follows) = (picker.clone(), picker.follows);
         let this = cx.entity().downgrade();
         pick_button(
@@ -404,6 +396,20 @@ enum Entry {
 }
 
 impl Entry {
+    /// The entries of `picker`'s menu: the default when one is chosen, each
+    /// Machine and the page where the default is chosen.
+    fn all(picker: &Picker) -> Vec<Self> {
+        let default = picker
+            .default
+            .clone()
+            .map(|(env, name)| Self::Default { env, name });
+        default
+            .into_iter()
+            .chain(picker.offers.iter().cloned().map(Self::Machine))
+            .chain([Self::Change])
+            .collect()
+    }
+
     /// Its row of the menu, the repository going by the default when
     /// `follows`.
     fn row(&self, follows: bool) -> PickRow {
@@ -517,7 +523,94 @@ fn stopping_line(to: &str, from: &str, shared: bool) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{NAMES_CHARS, cut_names};
+    use ensemblr_client::{AutomationHost, RepositoryHost};
+    use ensemblr_core::fleet::automations::Held;
+
+    use super::{Entry, NAMES_CHARS, cut_names};
+    use crate::model::automation_machines::testing::{all_say, env, fleet, named};
+    use crate::model::automation_machines::{Machine, page, runner};
+    use crate::strings::automations_page as words;
+
+    /// The repository the rows are of.
+    const WEBSITE: &str = "github.com/studio/website";
+
+    /// `machines` where every member says `website` has a choice of its own,
+    /// `selected`; `None` once that Machine left the Fleet.
+    fn own(machines: Vec<Machine>, selected: Option<(u8, &str)>) -> Vec<Machine> {
+        let row = RepositoryHost {
+            repository: WEBSITE.to_owned(),
+            selected: selected.map(|(n, name)| named(n, name)),
+            follows: false,
+            stopping: Vec::new(),
+            held: selected.is_none().then_some(Held::NoSelection),
+        };
+        machines
+            .into_iter()
+            .map(|machine| Machine {
+                host: machine.host.map(|host| AutomationHost {
+                    repositories: vec![row.clone()],
+                    ..host
+                }),
+                ..machine
+            })
+            .collect()
+    }
+
+    /// The menu of the page of This Mac over `machines`: each row's label,
+    /// whether it is ticked and whether it is held off.
+    fn menu(machines: &[Machine]) -> Vec<(String, bool, bool)> {
+        let runner = runner(env(1), machines, Some(WEBSITE));
+        let picker = page::runs_on(env(1), machines, &runner, Some(WEBSITE))
+            .picker
+            .expect("a picker");
+        Entry::all(&picker)
+            .iter()
+            .map(|entry| entry.row(picker.follows))
+            .map(|row| (row.pick.label.to_string(), row.pick.checked, row.disabled))
+            .collect()
+    }
+
+    /// The rows of a menu with a default, the one labelled `ticked` ticked and
+    /// none held off.
+    fn rows(ticked: Option<&str>) -> Vec<(String, bool, bool)> {
+        [
+            words::use_default("Studio"),
+            "This Mac".to_owned(),
+            "Studio".to_owned(),
+            "build-box".to_owned(),
+            words::CHANGE_DEFAULT.get().to_owned(),
+        ]
+        .into_iter()
+        .map(|label| {
+            let checked = ticked == Some(label.as_str());
+            (label, checked, false)
+        })
+        .collect()
+    }
+
+    #[test]
+    fn a_row_is_ticked_only_for_a_choice_that_stands() {
+        assert_eq!(
+            menu(&fleet()),
+            rows(Some(&words::use_default("Studio"))),
+            "follows the default"
+        );
+        assert_eq!(
+            menu(&own(fleet(), Some((3, "build-box")))),
+            rows(Some("build-box")),
+            "with a Machine of its own"
+        );
+        assert_eq!(
+            menu(&own(fleet(), None)),
+            rows(None),
+            "its own Machine left"
+        );
+        assert_eq!(
+            menu(&own(all_say(fleet(), None, &[]), None)),
+            rows(None)[1..],
+            "its own Machine left, with no default"
+        );
+    }
 
     #[test]
     fn long_names_are_cut_between_words_and_short_ones_are_whole() {

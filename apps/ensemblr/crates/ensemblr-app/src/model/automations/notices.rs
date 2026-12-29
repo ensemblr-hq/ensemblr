@@ -246,10 +246,8 @@ impl Saved {
                     return (None, None);
                 };
                 let (told, since) = (told_as(&kind), since.unwrap_or(now));
-                if self.was_told(clone, &name, &told) {
-                    return (None, None);
-                }
-                if !self.failed_again(clone, &name, watched) {
+                let again = self.failed_again(clone, &name, watched);
+                if !again || self.was_told(clone, &name, &told) {
                     return (None, None);
                 }
                 if matches!(kind, Kind::CantRun(_)) && now - since < CANT_RUN_HELD_MS {
@@ -262,27 +260,27 @@ impl Saved {
         }
     }
 
-    /// Notes a run of `watched`, called `name` on `clone`, that couldn't fetch,
-    /// and forgets the one before once a run failed otherwise. Returns `false`
-    /// for the first such run in a row, which isn't said.
+    /// Keeps the last failed run of `watched`, called `name` on `clone`, when it
+    /// couldn't fetch, and forgets the one before. It runs for every failed run,
+    /// one that isn't said too, so that the count in a row stays true. Returns
+    /// `false` for the first run in a row that couldn't fetch.
     fn failed_again(&mut self, clone: &str, name: &str, watched: &Watched) -> bool {
         let Cause::Failed { run: Some(run), .. } = &watched.cause else {
             return true;
         };
-        let told = self.told.get_mut(clone).and_then(|told| told.get_mut(name));
+        let this = format!("{FETCH_FAILED_ONCE}{}", run.0);
+        let mut before = false;
+        if let Some(told) = self.told.get_mut(clone).and_then(|told| told.get_mut(name)) {
+            before = told
+                .iter()
+                .any(|kind| kind.starts_with(FETCH_FAILED_ONCE) && *kind != this);
+            told.retain(|kind| !kind.starts_with(FETCH_FAILED_ONCE));
+        }
         if run.1 != RunOutcome::FetchFailed {
-            if let Some(told) = told {
-                told.retain(|kind| !kind.starts_with(FETCH_FAILED_ONCE));
-            }
             return true;
         }
-        let this = format!("{FETCH_FAILED_ONCE}{}", run.0);
-        let again = told.is_some_and(|told| {
-            told.iter()
-                .any(|kind| kind.starts_with(FETCH_FAILED_ONCE) && *kind != this)
-        });
         self.tell(clone, name, &this);
-        again
+        before
     }
 
     /// Notes that `kind` was said of `name` on `clone`.
@@ -462,7 +460,9 @@ fn key(env: EnvironmentId, project: ProjectId) -> String {
 /// What names `cause` in what is remembered, with its tracker or the kind of
 /// its hold. It stays the same between releases, so a remembered "can't run"
 /// still matches. Only the causes that stop an automation have one of their
-/// own.
+/// own. A missing clone has one apart from a Machine that is away: it is the
+/// repository's cause, so having been told of the one says nothing of the
+/// other.
 fn cause_id(cause: &Cause) -> String {
     let word = match cause {
         Cause::SignedOut { tracker, .. } => return format!("signed-out:{}", tracker.name()),
@@ -470,6 +470,10 @@ fn cause_id(cause: &Cause) -> String {
         Cause::Changed { .. } => "changed",
         Cause::LinksChanged => "links-changed",
         Cause::RepositoryChanged(_) => "repository-changed",
+        Cause::Away {
+            why: Away::NotCloned,
+            ..
+        } => "not-cloned",
         Cause::Away { .. } => "away",
         Cause::Held(Hold::RepositoryUnreadable { .. }) => "repository-unreadable",
         Cause::Held(Hold::UnknownWork { .. }) => "unknown-work",

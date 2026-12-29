@@ -200,7 +200,7 @@ Linear runs `ensemblr linear open` with the issue's identifier and the folder yo
 The daemon then:
 
 1. Finds the issue by its identifier in every connected Linear account.
-2. Opens the live Workspace that was already created from that issue, or whose batch pickup holds it, if there is one. It makes no second Workspace and adds no new draft.
+2. Opens the live Workspace that was already created from that issue, or whose batch pickup holds it, if there is one. It makes no second Workspace and adds no new draft. A Workspace whose pickup was stopped before a Session started doesn't count while it still has none.
 3. Otherwise picks the Project, creates the Workspace the way dragging the issue out of the Backlog does (same branch, name, check that the repository takes the issue, and link to it), and puts the issue in a draft.
 
 #### How the Project is chosen

@@ -372,6 +372,7 @@ pub(super) fn pickup(name: &str, issues: Vec<TrackerKey>) -> WorkspacePickup {
         automation: AutomationName::new(name).expect("a valid name"),
         issues,
         pages: Vec::new(),
+        released: false,
     }
 }
 

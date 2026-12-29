@@ -188,9 +188,12 @@ pub(crate) fn runs_on(
     }
 }
 
-/// The picker over `machines` for a repository `runner` runs.
+/// The picker over `machines` for a repository `runner` runs. No offer is
+/// chosen while nothing is selected: the runner is then the pane's own
+/// Environment, which nobody picked.
 fn picker(machines: &[Machine], runner: &Runner, repository: Option<&str>) -> Picker {
     let fleet = card(machines);
+    let shown = (runner.off != Some(Off::NoSelection)).then(|| runner.name.clone());
     let offers = fleet
         .members
         .into_iter()
@@ -200,10 +203,9 @@ fn picker(machines: &[Machine], runner: &Runner, repository: Option<&str>) -> Pi
             this: member.this,
             contact: member.contact,
             cloned: find(member.env, machines).is_some_and(|machine| machine.checkout.is_some()),
-            chosen: runner.own && member.env == runner.env,
+            chosen: runner.own && shown.is_some() && member.env == runner.env,
         })
         .collect();
-    let shown = (runner.off != Some(Off::NoSelection)).then(|| runner.name.clone());
     Picker {
         default: fleet.selected,
         follows: !runner.own,

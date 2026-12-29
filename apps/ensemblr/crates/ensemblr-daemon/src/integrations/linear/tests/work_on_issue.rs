@@ -239,6 +239,40 @@ async fn opens_a_linear_workspace_and_reopens_it_without_seeding_again() {
     }
 }
 
+/// A Workspace whose start was interrupted and that has no Session holds no
+/// issue, neither as its own nor in its batch.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_interrupted_workspace_without_a_session_holds_no_issue() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    sign_in(shared, &fake, "org-a").await;
+    takes(&fixture.temp.path().join("repo"), "ENG");
+    let (made, _, _) = opened(&open(shared, "ENG-2", None).await.unwrap());
+    shared.state.note_interrupted(made);
+
+    let (again, created, _) = opened(&open(shared, "ENG-2", None).await.unwrap());
+
+    assert!(created, "the interrupted one is its source's");
+    assert_ne!(again, made);
+    {
+        let mut records = shared.state.records_mut();
+        let source = records.workspaces[&again].workspace.source.clone();
+        let Source::Issue { url, tracker, .. } = source else {
+            panic!("{source:?}");
+        };
+        let archived = records.workspaces.get_mut(&again).unwrap();
+        archived.workspace.lifecycle = ensemblr_core::Lifecycle::Archived;
+        let batch = records.workspaces.get_mut(&fixture.workspace).unwrap();
+        batch.workspace.issues = vec![LinkedIssue { url, tracker }];
+    }
+    shared.state.note_interrupted(fixture.workspace);
+
+    let (third, created, _) = opened(&open(shared, "ENG-2", None).await.unwrap());
+
+    assert!(created, "the interrupted batch doesn't hold it");
+    assert_ne!(third, fixture.workspace);
+}
+
 /// Verifies that a canonicalized folder under either a checkout or a worktree picks its Project.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_work_dir_matches_a_checkout_or_a_live_workspace_worktree() {

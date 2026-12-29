@@ -4,8 +4,8 @@
 use ensemblr_core::{BranchName, SessionId, Source, WorkspaceId};
 use ensemblr_fake_harness::{FakeCall, FakeConfig, FakeJournal};
 use ensemblr_protocol::{
-    AutomationRunView, LeftOutReason, PickedUpState, PickupReport, RunOutcome, SessionState,
-    StartProblem,
+    AutomationRunView, LeftOutReason, NewSession, PickedUpState, PickupReport, Request, RunOutcome,
+    SessionState, StartProblem,
 };
 
 use super::fixture::{Fixture, git, name};
@@ -349,6 +349,53 @@ async fn pickup_name_survives_restart_without_a_session() {
         .expect("persisted pickup without a Session");
     assert_eq!(pickup.automation, name("build"));
     assert_eq!(pickup.issues.len(), 2);
+    assert!(pickup.released, "it holds no issue");
+}
+
+/// Waits until the list the daemon publishes says `released` of the batch in
+/// `workspace`.
+///
+/// # Panics
+///
+/// When it doesn't within [`PATIENCE`].
+async fn published_released(fixture: &Fixture, workspace: WorkspaceId, released: bool) {
+    let said = || {
+        let summaries = fixture.shared.live.hub.summaries();
+        summaries
+            .into_iter()
+            .find(|summary| summary.id == workspace)
+            .and_then(|summary| summary.pickup)
+            .is_some_and(|pickup| pickup.released == released)
+    };
+    tokio::time::timeout(PATIENCE, async {
+        while !said() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the published list says it");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_interrupted_batch_is_published_as_released_until_a_session_opens() {
+    let (fixture, _, report) = turned_off_at(PauseAt::AfterRecord).await;
+    let workspace = report.started[0].workspace;
+    published_released(&fixture, workspace, true).await;
+
+    let opened = Request::StartSession(NewSession {
+        workspace,
+        id: None,
+        model: None,
+        thinking: None,
+        prompt: None,
+        prompt_id: None,
+        modes: None,
+        linked: Vec::new(),
+        worktree: None,
+    });
+    crate::ops::answer(&fixture.shared, opened).await.unwrap();
+
+    published_released(&fixture, workspace, false).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
