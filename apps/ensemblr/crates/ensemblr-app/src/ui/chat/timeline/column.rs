@@ -353,7 +353,7 @@ fn loading_over(cx: &App) -> AnyElement {
         .justify_center()
         .rounded_full()
         .bg(cx.theme().background.opacity(0.75))
-        .child(crate::ui::chat::attachment::loading_mark(
+        .child(ensemblr_ui::timeline::chips::loading_mark(
             px(ensemblr_ui::icon_size::META),
             cx,
         ))

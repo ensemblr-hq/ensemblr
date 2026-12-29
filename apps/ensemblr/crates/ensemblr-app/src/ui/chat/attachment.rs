@@ -23,12 +23,8 @@ use ensemblr_core::terminal::TerminalId;
 use ensemblr_core::worktree::WorktreeState;
 use ensemblr_core::{RepoPath, SessionId, WorkspaceId};
 use ensemblr_ui::markdown::{self, LinkTarget};
-use gpui::{
-    AnyElement, AnyWindowHandle, App, ClickEvent, Entity, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, Pixels, SharedString, Styled as _, Window, div,
-};
-use gpui_component::spinner::Spinner;
-use gpui_component::{ActiveTheme as _, Sizable as _};
+use ensemblr_ui::timeline::chips::loading_mark;
+use gpui::{AnyElement, AnyWindowHandle, App, ClickEvent, Entity, Pixels, SharedString, Window};
 
 use crate::model::issues::IssueTarget;
 use crate::model::issues::forge_open::ForgeRef;
@@ -211,20 +207,6 @@ pub(crate) fn loading_for(
     cx: &App,
 ) -> Option<AnyElement> {
     loading(state, attachment.kind, &attachment.path).then(|| loading_mark(size, cx))
-}
-
-/// The mark a chip shows in its icon's place, `size` wide, while the issue its
-/// click asked for is read.
-pub(crate) fn loading_mark(size: Pixels, cx: &App) -> AnyElement {
-    div()
-        .flex_none()
-        .debug_selector(|| "chip-loading".to_owned())
-        .child(
-            Spinner::new()
-                .with_size(size)
-                .color(cx.theme().muted_foreground),
-        )
-        .into_any_element()
 }
 
 /// Whether `workspace` lives on another computer, whose files this

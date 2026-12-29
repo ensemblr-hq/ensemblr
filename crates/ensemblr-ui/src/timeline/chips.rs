@@ -15,8 +15,8 @@ use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, App, InteractiveElement as _, IntoElement as _, ParentElement as _, Pixels,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use gpui_component::spinner::Spinner;
 use gpui_component::text::{
@@ -333,18 +333,28 @@ pub(crate) struct ChipLook<'a> {
     pub compact: bool,
 }
 
-/// The glyph at the head of `look`'s pill, or the spinner while it is busy,
+/// The spinner a chip shows in its icon's place while it is busy, `size` wide,
 /// drawn with `cx`'s theme.
-fn chip_mark(look: &ChipLook<'_>, cx: &App) -> AnyElement {
-    let (size, ink) = (px(crate::icon_size::INLINE), cx.theme().muted_foreground);
-    if !look.busy {
-        return look.icon.render(size, ink);
-    }
+pub fn loading_mark(size: Pixels, cx: &App) -> AnyElement {
     div()
         .flex_none()
         .debug_selector(|| "chip-loading".to_owned())
-        .child(Spinner::new().with_size(size).color(ink))
+        .child(
+            Spinner::new()
+                .with_size(size)
+                .color(cx.theme().muted_foreground),
+        )
         .into_any_element()
+}
+
+/// The glyph at the head of `look`'s pill, or the spinner while it is busy,
+/// drawn with `cx`'s theme.
+fn chip_mark(look: &ChipLook<'_>, cx: &App) -> AnyElement {
+    let size = px(crate::icon_size::INLINE);
+    if look.busy {
+        return loading_mark(size, cx);
+    }
+    look.icon.render(size, cx.theme().muted_foreground)
 }
 
 /// An inline chip on the text's own line: the pill, its file's icon and
