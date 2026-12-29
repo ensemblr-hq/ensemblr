@@ -202,6 +202,10 @@ struct Spot {
 ///
 /// The ring of `focus` follows a click, so Enter after it means this choice
 /// and not one the arrows left the ring on.
+///
+/// gpui-component's `Radio` makes its text column as wide as the whole radio
+/// beside the indicator, so the right padding holds that column in by the
+/// indicator and the gap (`docs/gpui.md`).
 fn radio_row(
     spot: &Spot,
     entry: Entry,
@@ -219,6 +223,7 @@ fn radio_row(
         cx,
     );
     let radio = radio
+        .pr_6()
         .checked(spot.checked)
         .disabled(!spot.readable)
         .tab_stop(false)

@@ -1396,6 +1396,11 @@ starts from the checked radio each time the list gets the keyboard. Space or
 Enter chooses the focused radio and a click chooses at once, so arrowing
 past Full access or Auto doesn't open its confirmation.
 
+A `Radio` makes the text column beside its indicator as wide as the whole
+radio and doesn't shrink it, so a long line under the label runs past the
+radio by the indicator plus the gap. Give the radio `pr_6()` to keep the text
+inside (gpui-component 0.9.1).
+
 ## Clipboard
 
 On Linux `read_from_clipboard` gives text or a picture, never both and
