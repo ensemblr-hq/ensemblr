@@ -1,6 +1,8 @@
-//! The Changes tab's tools: the grouping toggle, then the source menu while
-//! All changes shows, or a chip naming the source picked that goes back to
-//! All changes.
+//! The Changes tab's tools. On the island: the source, as a picker that names
+//! it, the lines the list adds and removes, and the grouping toggle. In the
+//! tab strip: the toggle, then the source menu while All changes shows, or a
+//! chip naming the source picked that goes back to All changes. The source's
+//! button keeps the keyboard whichever of the three it is.
 
 use ensemblr_client::DiscardScope;
 use ensemblr_core::review::DiffSource;
@@ -34,13 +36,16 @@ pub(crate) fn tools(tab: &Entity<ChangesTab>, floating: bool, cx: &App) -> Optio
     let state = review.read(cx);
     let workspace = state.shown().workspace?;
     let (grouping, source) = (state.view().grouping, state.view().source);
+    let button = Button::new("changes-source")
+        .track_focus(&tab.read(cx).source_focus)
+        .dense();
     if floating {
-        return Some(island(&review, workspace, grouping, cx));
+        return Some(island(button, &review, workspace, grouping, cx));
     }
     let source_tool = if source == DiffSource::AllChanges {
-        source_menu(&review, workspace, cx).into_any_element()
+        source_menu(button, &review, workspace, cx).into_any_element()
     } else {
-        chip(&review, workspace, source, cx)
+        chip(button, &review, workspace, source, cx)
     };
     Some(
         h_flex()
@@ -62,8 +67,9 @@ pub(crate) fn tools(tab: &Entity<ChangesTab>, floating: bool, cx: &App) -> Optio
 /// The tools on the island: the worktree picker while there is one to pick,
 /// the source as a picker that names it, then the lines the list adds and
 /// removes and the grouping toggle. The lines and a commit's subject give way
-/// to the worktree picker.
+/// to the worktree picker. `button` becomes the source picker.
 fn island(
+    button: Button,
     review: &Entity<ReviewState>,
     workspace: ensemblr_core::WorkspaceId,
     grouping: Grouping,
@@ -86,15 +92,16 @@ fn island(
         .gap_1()
         .children(worktree)
         .children(divider)
-        .child(source_picker(review, workspace, alone, cx));
+        .child(source_picker(button, review, workspace, alone, cx));
     let toggle = grouping_toggle(review, workspace, grouping).into_any_element();
     parts::island_row(context, totals.into_iter().chain([toggle]).collect()).into_any_element()
 }
 
-/// The source on the island: a button named for the one shown, a commit by
-/// its id and, while the picker is `alone`, its subject, that opens the source
+/// The source on the island: `button` named for the one shown, a commit by
+/// its id and, while the picker is `alone`, its subject, opening the source
 /// menu.
 fn source_picker(
+    button: Button,
     review: &Entity<ReviewState>,
     workspace: ensemblr_core::WorkspaceId,
     alone: bool,
@@ -102,15 +109,17 @@ fn source_picker(
 ) -> AnyElement {
     let state = review.read(cx);
     let source = state.view().source;
-    let probe = match source {
-        DiffSource::AllChanges => "changes-source",
-        DiffSource::Uncommitted => "changes-source-uncommitted",
-        DiffSource::Commit { .. } => "changes-source-commit",
+    let (probe, label): (&str, SharedString) = match source {
+        DiffSource::AllChanges => ("changes-source", words::ALL_CHANGES.into()),
+        DiffSource::Uncommitted => (
+            "changes-source-uncommitted",
+            words::UNCOMMITTED_SHORT.into(),
+        ),
+        DiffSource::Commit { commit } => ("changes-source-commit", words::commit_id(commit).into()),
     };
     let name = div().min_w_0().truncate().text_left();
     let name = match source {
-        DiffSource::AllChanges => name.child(words::ALL_CHANGES),
-        DiffSource::Uncommitted => name.child(words::UNCOMMITTED_SHORT),
+        DiffSource::AllChanges | DiffSource::Uncommitted => name.child(label.clone()),
         DiffSource::Commit { commit } => {
             let subject = state
                 .shown()
@@ -125,16 +134,16 @@ fn source_picker(
                         .flex_none()
                         .font_family(cx.theme().mono_font_family.clone())
                         .text_color(cx.theme().muted_foreground)
-                        .child(words::commit_id(commit)),
+                        .child(label.clone()),
                 )
                 .children(subject.map(|subject| div().min_w_0().truncate().child(subject)))
         }
     };
-    let button = Button::new("changes-source")
+    let button = button
         .probe(probe)
         .ghost()
-        .dense()
         .max_w_full()
+        .accessibility_label(label)
         .child(name)
         .menu_caret(false)
         .tip(words::CHOOSE_SOURCE);
@@ -195,13 +204,13 @@ fn grouping_toggle(
         })
 }
 
-/// The chip for `source`, the one picked other than All changes for the
-/// `workspace` `review` shows, drawn with `cx`: its short name, a click going
-/// back to All changes. It and the worktree picker are the tools that give
-/// way in a narrow panel, their names cut. Its probe names the source, so a
-/// scene can tell which one it picked. `floating`, the tools' surface has
-/// the one edge.
+/// `button` as the chip for `source`, the one picked other than All changes
+/// for the `workspace` `review` shows, drawn with `cx`: its short name, a click
+/// going back to All changes. It and the worktree picker are the tools that
+/// give way in the tab strip, their names cut. Its probe names the source, so a
+/// scene can tell which one it picked.
 fn chip(
+    button: Button,
     review: &Entity<ReviewState>,
     workspace: ensemblr_core::WorkspaceId,
     source: DiffSource,
@@ -220,10 +229,9 @@ fn chip(
         ),
     };
     let mono_font = cx.theme().mono_font_family.clone();
-    let button = Button::new("changes-source")
+    let button = button
         .probe(probe)
         .outline()
-        .dense()
         .max_w_full()
         .icon(Icon::new(IconName::Close).size_3())
         .when(mono, |chip| {
@@ -245,16 +253,16 @@ fn chip(
         .into_any_element()
 }
 
-/// The source menu behind ⋮, in the tab strip.
+/// `button` as the ⋮ that opens the source menu, in the tab strip.
 fn source_menu(
+    button: Button,
     review: &Entity<ReviewState>,
     workspace: ensemblr_core::WorkspaceId,
     cx: &App,
 ) -> impl IntoElement {
-    let button = Button::new("changes-source")
+    let button = button
         .probe("changes-source")
         .ghost()
-        .dense()
         .icon(IconName::EllipsisVertical)
         .tip(words::CHOOSE_SOURCE);
     with_source_menu(button, Anchor::TopRight, review, workspace, cx)

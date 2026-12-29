@@ -108,6 +108,7 @@ pub(crate) fn tools(tab: &Entity<AgentsTab>, floating: bool, cx: &App) -> Option
         .ghost()
         .dense()
         .icon(icon)
+        .accessibility_label(tip)
         .tip(tip)
         .on_click(move |_, _, cx| {
             review.update(cx, |review, cx| {
@@ -231,7 +232,9 @@ impl AgentsTab {
                 .unwrap_or_default()
         };
         let rows = rows_of(show_closed);
-        let closed = rows_of(true).iter().filter(|row| row.closed).count();
+        let closed = workspace.map_or(0, |workspace| {
+            agents::closed_count(app.store(), app.chat(), workspace)
+        });
         let all_hidden = rows.is_empty() && !show_closed && closed > 0;
         if self.workspace == workspace
             && self.rows == rows

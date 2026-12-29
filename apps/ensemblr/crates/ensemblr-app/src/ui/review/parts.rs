@@ -18,8 +18,9 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_ui::{scrollbars, space};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, Div, Entity, FontFeatures, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, SharedString, Styled as _, Subscription, div, px,
+    AnyElement, App, Bounds, Context, Div, Entity, FontFeatures, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, SharedString, Size,
+    Styled as _, Subscription, div, px, size,
 };
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_component::scroll::ScrollbarHandle;
@@ -354,7 +355,54 @@ pub(crate) fn padded_tools_room(review: &ReviewState) -> Option<Pixels> {
 /// while the pane keeps `room` for it, so its thumb is never behind it.
 #[track_caller]
 pub(crate) fn pane_bar<H: ScrollbarHandle + Clone>(handle: &H, room: Option<Pixels>) -> Div {
-    scrollbars::pane_edge(handle).when_some(room, |bar, room| bar.top(room - px(FLOAT_GAP)))
+    let cut = room.map_or(px(0.), |room| room - px(FLOAT_GAP));
+    scrollbars::pane_edge(&ShortBar {
+        handle: handle.clone(),
+        cut,
+    })
+    .top(cut)
+}
+
+/// A pane's scroll handle for a bar that is `cut` shorter than the pane. The
+/// bar takes how far the pane scrolls from its content's height less the bar's
+/// own, so the content counts as that much shorter too.
+#[derive(Clone)]
+struct ShortBar<H> {
+    handle: H,
+    cut: Pixels,
+}
+
+impl<H: ScrollbarHandle> ScrollbarHandle for ShortBar<H> {
+    /// The pane's own bounds.
+    fn viewport_bounds(&self) -> Bounds<Pixels> {
+        self.handle.viewport_bounds()
+    }
+
+    /// How far the pane is scrolled.
+    fn offset(&self) -> Point<Pixels> {
+        self.handle.offset()
+    }
+
+    /// Scrolls the pane to `offset`.
+    fn set_offset(&self, offset: Point<Pixels>) {
+        self.handle.set_offset(offset);
+    }
+
+    /// The content's size, as much shorter as the bar is.
+    fn content_size(&self) -> Size<Pixels> {
+        let content = self.handle.content_size();
+        size(content.width, content.height - self.cut)
+    }
+
+    /// Tells the pane a drag of the thumb began.
+    fn start_drag(&self) {
+        self.handle.start_drag();
+    }
+
+    /// Tells the pane the drag ended.
+    fn end_drag(&self) {
+        self.handle.end_drag();
+    }
 }
 
 /// The shade a pane scrolled to `offset` lays behind the island: rows fade
@@ -510,5 +558,52 @@ mod menu_key_tests {
         assert!(super::menu_key(&keys("shift-f10")));
         assert!(!super::menu_key(&keys("f10")));
         assert!(!super::menu_key(&keys("ctrl-shift-f10")));
+    }
+}
+
+#[cfg(test)]
+mod short_bar_tests {
+    use gpui::{Bounds, Pixels, Point, Size, point, px, size};
+    use gpui_component::scroll::ScrollbarHandle;
+
+    use super::ShortBar;
+
+    /// How tall the pane is.
+    const PANE: Pixels = px(400.);
+
+    /// A pane whose content is as tall as this.
+    struct Pane(Pixels);
+
+    impl ScrollbarHandle for Pane {
+        /// The pane at the window's corner.
+        fn viewport_bounds(&self) -> Bounds<Pixels> {
+            Bounds::new(point(px(0.), px(0.)), size(px(300.), PANE))
+        }
+
+        /// Never scrolled.
+        fn offset(&self) -> Point<Pixels> {
+            Point::default()
+        }
+
+        /// Stays where it is.
+        fn set_offset(&self, _: Point<Pixels>) {}
+
+        /// The content, as wide as the pane.
+        fn content_size(&self) -> Size<Pixels> {
+            size(px(300.), self.0)
+        }
+    }
+
+    #[test]
+    fn a_bar_below_the_island_scrolls_as_far_as_the_pane_does() {
+        let cut = px(44.);
+        for content in [PANE, px(1000.)] {
+            let bar = ShortBar {
+                handle: Pane(content),
+                cut,
+            };
+            let reach = bar.content_size().height - (PANE - cut);
+            assert_eq!(reach, content - PANE, "{content:?} tall");
+        }
     }
 }

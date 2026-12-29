@@ -500,6 +500,7 @@ pub(crate) fn tools(tab: &Entity<FilesTab>, floating: bool, cx: &App) -> AnyElem
         .ghost()
         .dense()
         .icon(IconName::Search)
+        .accessibility_label(words::GO_TO_FILE)
         .on_click(move |_, window, cx| commands::run(command, &review, window, cx));
     if !floating {
         return h_flex()
@@ -510,29 +511,25 @@ pub(crate) fn tools(tab: &Entity<FilesTab>, floating: bool, cx: &App) -> AnyElem
             .into_any_element();
     }
     let muted = cx.theme().muted_foreground;
-    let field = search
-        .flex_1()
-        .min_w_0()
-        .accessibility_label(words::GO_TO_FILE)
-        .child(
-            h_flex()
-                .flex_grow(1.)
-                .min_w_0()
-                .gap_2()
-                .text_color(muted)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_left()
-                        .child(words::GO_TO_FILE),
-                )
-                .children(
-                    chord_of(CommandId::Review(command))
-                        .map(|keys| ensemblr_ui::parts::keycap(keys, cx)),
-                ),
-        );
+    let field = search.flex_1().min_w_0().child(
+        h_flex()
+            .flex_grow(1.)
+            .min_w_0()
+            .gap_2()
+            .text_color(muted)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_left()
+                    .child(words::GO_TO_FILE),
+            )
+            .children(
+                chord_of(CommandId::Review(command))
+                    .map(|keys| ensemblr_ui::parts::keycap(keys, cx)),
+            ),
+    );
     let divider = picker.is_some().then(|| parts::island_divider(cx));
     h_flex()
         .w_full()

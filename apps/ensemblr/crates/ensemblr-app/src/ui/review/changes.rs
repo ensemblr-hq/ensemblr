@@ -25,9 +25,9 @@ use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::scrollbars;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    KeyDownEvent, ParentElement as _, Pixels, Point, Render, Styled as _, Subscription,
-    UniformListScrollHandle, Window, div, px, uniform_list,
+    AnyElement, App, Context, Entity, FocusHandle, FontWeight, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ParentElement as _, Pixels, Point, Render, Styled as _,
+    Subscription, UniformListScrollHandle, Window, div, px, uniform_list,
 };
 use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
@@ -50,6 +50,9 @@ pub(crate) struct ChangesTab {
     scroll: UniformListScrollHandle,
     /// Where the keyboard is in the list, for ↑ and ↓.
     keys: ListKeys,
+    /// The source's button, which is a picker, ⋮ or a chip as the panel's width
+    /// and the source go.
+    source_focus: FocusHandle,
     menu: Option<OpenMenu>,
     _subscriptions: Vec<Subscription>,
 }
@@ -58,12 +61,14 @@ impl ChangesTab {
     /// The tab for `review`.
     pub(crate) fn new(review: Entity<ReviewState>, cx: &mut Context<'_, Self>) -> Self {
         let keys = ListKeys::new(cx);
+        let source_focus = cx.focus_handle();
         parts::tab(review, Self::relayout, cx, |review, subscriptions| Self {
             review,
             rows: Vec::new(),
             laid: None,
             scroll: UniformListScrollHandle::new(),
             keys,
+            source_focus,
             menu: None,
             _subscriptions: subscriptions,
         })

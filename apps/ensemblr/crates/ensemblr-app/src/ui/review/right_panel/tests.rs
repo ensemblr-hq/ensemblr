@@ -317,6 +317,24 @@ fn a_tool_keeps_the_keyboard_as_it_moves_between_the_strip_and_the_content(
 }
 
 #[gpui::test]
+fn the_source_keeps_the_keyboard_as_the_picker_turns_into_a_chip(cx: &mut TestAppContext) {
+    let (host, review, _, cx) = shown(PanelTab::Changes, cx);
+    let source =
+        |cx: &mut VisualTestContext| review.read_with(cx, |review, _| review.view().source);
+    review.update(cx, |review, cx| {
+        let source = DiffSource::Uncommitted;
+        review.update_view(workspace_id(1), |view| view.source = source, cx);
+    });
+    redraw(cx);
+    click("change-f00.rs", cx);
+    press("shift-tab shift-tab", cx);
+
+    resize(&host, WIDE, cx);
+    enter(cx);
+    assert_eq!(source(cx), DiffSource::AllChanges, "the chip went back");
+}
+
+#[gpui::test]
 fn a_long_worktree_name_is_cut_so_the_tools_stay_inside_the_narrowest_panel(
     cx: &mut TestAppContext,
 ) {
