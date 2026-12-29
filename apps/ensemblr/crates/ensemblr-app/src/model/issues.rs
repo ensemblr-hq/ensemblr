@@ -10,6 +10,7 @@ use ensemblr_client::integrations::{
     AccountFailure, IntegrationsInfo, IssueDetail, IssueMetadata, IssueScope, KeyringState,
     TrackerAccountState, TrackerFilter, TrackerProblem,
 };
+use ensemblr_core::forge::{Forge, parse_issue_url};
 use ensemblr_core::integrations::{
     ContainerId, IssueAccountId, IssueCapabilities, IssueState, TrackerIssue, TrackerKey,
 };
@@ -26,12 +27,43 @@ pub(crate) enum LinkedIssue {
         identifier: String,
         title: String,
     },
+    /// A GitHub or GitLab issue of a Project's repository, which opens in
+    /// the Issues view by its page.
+    Forge {
+        label: String,
+        title: String,
+        url: String,
+    },
     /// Opens in the browser.
     Web {
         label: String,
         title: String,
         url: String,
     },
+}
+
+/// What names the issue to open in the Issues view.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum IssueTarget {
+    /// A Tracker account's, by its account and Linear identifier or Kaneo URL.
+    Tracker {
+        account: Option<IssueAccountId>,
+        reference: String,
+    },
+    /// A GitHub or GitLab issue, by its page.
+    Forge { url: String },
+}
+
+impl IssueTarget {
+    /// The issue `account` and `reference` name: a forge's when no account is
+    /// meant and the reference is an issue's page.
+    pub(crate) fn of(account: Option<IssueAccountId>, reference: String) -> Self {
+        if account.is_none() && parse_issue_url(&reference).is_some() {
+            Self::Forge { url: reference }
+        } else {
+            Self::Tracker { account, reference }
+        }
+    }
 }
 
 /// The Assignee filter remembered for the Issues view alone.
@@ -45,8 +77,9 @@ pub(crate) enum AssigneeFilter {
 }
 
 /// A state the filter picks: its tracker's own name for it, or, for a row
-/// that carries no name (a GitHub issue, one cached before names were kept),
-/// its workflow type, which is drawn in the language on screen.
+/// that carries no name (a forge issue, one cached before names were kept),
+/// its workflow type, which is drawn in the language on screen. A forge's
+/// closed issue, however it was closed, is the one choice Completed.
 #[derive(Debug, Clone, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub(crate) enum StateKey {
@@ -84,9 +117,22 @@ impl StateKey {
     /// The key of `issue`'s state.
     pub(crate) fn of(issue: &TrackerIssue) -> Self {
         if issue.state_name.is_empty() {
-            Self::Kind { kind: issue.state }
+            Self::Kind { kind: issue.state }.folded()
         } else {
             Self::Named(issue.state_name.clone())
+        }
+    }
+
+    /// The choice this key is one of: an unnamed Canceled state is the
+    /// Closed one, which is Completed.
+    pub(crate) fn folded(self) -> Self {
+        match self {
+            Self::Kind {
+                kind: IssueState::Canceled,
+            } => Self::Kind {
+                kind: IssueState::Completed,
+            },
+            other => other,
         }
     }
 
@@ -112,6 +158,11 @@ pub(crate) struct IssuesSaved {
     pub(crate) assignee: AssigneeFilter,
     /// The state filter: one state, or every state.
     pub(crate) state: Option<StateKey>,
+    /// The forge the source menu picks. A field of its own, as
+    /// [`Self::repository`] is, so an older release reads the rest.
+    pub(crate) forge: Option<Forge>,
+    /// The repository the second menu picks, by its container id.
+    pub(crate) repository: Option<ContainerId>,
 }
 
 /// A team this surface can filter by, and the organization it is in.
@@ -134,17 +185,19 @@ pub(crate) struct Found {
 pub(crate) struct OpenIssue {
     /// Its account, when this Machine knows it.
     pub(crate) account: Option<IssueAccountId>,
-    /// A Linear identifier or an organization-scoped Kaneo issue URL.
+    /// A Linear identifier, an organization-scoped Kaneo issue URL or a
+    /// forge issue's page.
     pub(crate) identifier: String,
 }
 
 impl OpenIssue {
-    /// Returns an organization-scoped read reference for `issue`, retaining Linear's identifier form.
+    /// Returns what reads `issue`: a Linear identifier, else its page, since
+    /// `#42` names an issue of every repository.
     pub(crate) fn reference(issue: &TrackerIssue) -> String {
-        if matches!(issue.key, TrackerKey::Kaneo { .. }) {
-            issue.url.clone()
-        } else {
+        if matches!(issue.key, TrackerKey::Linear { .. }) {
             issue.identifier.clone()
+        } else {
+            issue.url.clone()
         }
     }
 
@@ -176,14 +229,32 @@ impl LinkedIssue {
     pub(crate) fn label(&self) -> &str {
         match self {
             Self::Linear { identifier, .. } => identifier,
-            Self::Web { label, .. } => label,
+            Self::Forge { label, .. } | Self::Web { label, .. } => label,
         }
     }
 
     /// Its title.
     pub(crate) fn title(&self) -> &str {
         match self {
-            Self::Linear { title, .. } | Self::Web { title, .. } => title,
+            Self::Linear { title, .. } | Self::Forge { title, .. } | Self::Web { title, .. } => {
+                title
+            }
+        }
+    }
+
+    /// What the Issues view opens, `None` for a page only the browser shows.
+    pub(crate) fn target(&self) -> Option<IssueTarget> {
+        match self {
+            Self::Linear {
+                account,
+                identifier,
+                ..
+            } => Some(IssueTarget::Tracker {
+                account: *account,
+                reference: identifier.clone(),
+            }),
+            Self::Forge { url, .. } => Some(IssueTarget::Forge { url: url.clone() }),
+            Self::Web { .. } => None,
         }
     }
 }
@@ -205,6 +276,14 @@ pub(crate) struct IssuesModel {
     pub(crate) assignee: AssigneeFilter,
     /// This surface's own state filter: one state's name, or every state.
     pub(crate) state: Option<StateKey>,
+    /// The forge the source menu picks; then no account is picked.
+    pub(crate) forge_filter: Option<Forge>,
+    /// The repository the second menu picks; then no team is picked.
+    pub(crate) repository: Option<ContainerId>,
+    /// What each Environment listed and found of its forge issues.
+    pub(crate) forges: forge::ForgeIssues,
+    /// The forge issue [`Self::detail`] holds, if it is one.
+    pub(crate) forge_open: Option<forge_open::ForgeOpen>,
     /// The issue asked for, highlighted in the list.
     pub(crate) open: Option<OpenIssue>,
     /// One more each time the list scrolls to the open issue: a jump from
@@ -239,8 +318,10 @@ pub(crate) struct IssuesModel {
     pub(crate) search: String,
     /// What Linear's search found for the latest query it answered.
     pub(crate) found: Option<Found>,
-    /// Linear's search for `search` is on its way.
+    /// A search for `search` is on its way somewhere.
     pub(crate) searching: bool,
+    /// Linear's part of it is.
+    pub(crate) linear_searching: bool,
     /// Latest search request; older answers are ignored.
     pub(crate) search_request: u64,
     /// A detail request is running.
@@ -516,11 +597,21 @@ impl IssuesModel {
 
     /// Takes what the search box holds; clearing it drops Linear's hits.
     pub(crate) fn set_search(&mut self, text: &str) {
-        text.trim().clone_into(&mut self.search);
+        let text = text.trim();
+        if text != self.search {
+            self.forges.clear_hits();
+        }
+        text.clone_into(&mut self.search);
         if self.search.is_empty() {
             self.found = None;
+            self.linear_searching = false;
             self.searching = false;
         }
+    }
+
+    /// Says whether a search is still on its way somewhere.
+    pub(crate) fn settle_search(&mut self) {
+        self.searching = self.linear_searching || self.forges.searching();
     }
 
     /// Takes Linear's hits for `query`, which show while the box still
@@ -530,7 +621,8 @@ impl IssuesModel {
             query: query.to_owned(),
             issues,
         });
-        self.searching = false;
+        self.linear_searching = false;
+        self.settle_search();
     }
 
     /// Resets the surface's filters without touching its selection.
@@ -542,6 +634,8 @@ impl IssuesModel {
         };
         self.assignee = AssigneeFilter::All;
         self.state = None;
+        self.forge_filter = None;
+        self.repository = None;
         self.drop_search_hits();
     }
 }
@@ -572,10 +666,9 @@ const fn state_rank(state: IssueState) -> u8 {
         IssueState::Started => 0,
         IssueState::Triage => 1,
         IssueState::Backlog => 2,
-        IssueState::Unstarted => 3,
+        IssueState::Unstarted | IssueState::Open => 3,
         IssueState::Completed => 4,
         IssueState::Canceled => 5,
-        IssueState::Open => 6,
     }
 }
 
@@ -589,9 +682,14 @@ pub(crate) struct Saving {
     pub(crate) draft: u64,
 }
 
+pub(crate) mod forge;
+pub(crate) mod forge_open;
+pub(crate) mod origin;
 pub(crate) mod pictures;
 pub(crate) mod reads;
 mod view;
 
+#[cfg(test)]
+pub(crate) mod forge_tests;
 #[cfg(test)]
 pub(crate) mod tests;

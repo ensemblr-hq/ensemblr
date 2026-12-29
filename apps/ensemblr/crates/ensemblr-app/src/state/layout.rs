@@ -499,17 +499,21 @@ mod tests {
     }
 
     #[test]
-    fn a_layout_file_from_before_the_dock_was_dragged_still_reads() {
+    fn a_layout_file_from_an_older_release_still_reads() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("layout.json");
         std::fs::write(
             &file,
-            r#"{ "sidebar_width": 300.0, "right_panel_width": 480.0 }"#,
+            r#"{ "sidebar_width": 300.0, "right_panel_width": 480.0,
+                "issues": { "assignee": "me", "state": "In Review",
+                    "filter": { "account": null, "team": null, "scope": "started" } } }"#,
         )
         .unwrap();
         let saved = Layout::load(file).saved().clone();
         assert_eq!(saved.dock_height, None);
         assert_eq!(saved.right_panel_width, Some(480.));
+        assert_eq!(saved.issues.assignee, AssigneeFilter::Me);
+        assert_eq!((saved.issues.forge, saved.issues.repository), (None, None));
     }
 
     #[gpui::test]
