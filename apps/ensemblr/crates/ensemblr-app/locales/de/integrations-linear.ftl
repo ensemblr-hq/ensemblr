@@ -259,6 +259,14 @@ integrations-issues-repositories = { $count ->
 }
 integrations-issues-saving = Wird gespeichert…
 integrations-issues-stale = Die Verbindung ist abgebrochen. Dieses Issue lässt sich erst ändern, wenn es neu gelesen wurde. Ihre Eingaben bleiben erhalten.
+integrations-issues-replaced = Unter dieser Adresse liegt jetzt ein anderes Issue. Dieses lässt sich hier weder öffnen noch ändern.
+integrations-issues-switched = Seit Sie das Issue geöffnet haben, wurde das Konto gewechselt. Wechseln Sie zurück, um es zu ändern, oder öffnen Sie es erneut.
+integrations-issues-switched-editing = Seit Sie das Issue geöffnet haben, wurde das Konto gewechselt. Wechseln Sie zurück, um Ihren Entwurf zu sichern, oder beginnen Sie mit „Abbrechen“ neu.
+integrations-issues-search-capped-one = In { $repository } gibt es mehr Treffer als angezeigt. Weitere Wörter grenzen die Suche ein.
+integrations-issues-search-capped-many = { $count ->
+    [one] In { $count } Repository gibt es mehr Treffer als angezeigt. Weitere Wörter grenzen die Suche ein.
+   *[other] In { $count } Repositorys gibt es mehr Treffer als angezeigt. Weitere Wörter grenzen die Suche ein.
+}
 integrations-issues-conflict-title = Jemand anderes hat den Titel geändert. Ihr Entwurf bleibt erhalten; erneutes Speichern ersetzt die fremde Fassung.
 integrations-issues-conflict-description = Jemand anderes hat die Beschreibung geändert. Ihr Entwurf bleibt erhalten; erneutes Speichern ersetzt die fremde Fassung.
 integrations-issues-conflict-both = Jemand anderes hat Titel und Beschreibung geändert. Ihr Entwurf bleibt erhalten; erneutes Speichern ersetzt die fremde Fassung.

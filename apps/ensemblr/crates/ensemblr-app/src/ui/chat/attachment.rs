@@ -25,6 +25,8 @@ use ensemblr_core::{RepoPath, SessionId, WorkspaceId};
 use ensemblr_ui::markdown::{self, LinkTarget};
 use gpui::{AnyWindowHandle, App, ClickEvent, Entity, SharedString, Window};
 
+use crate::model::issues::IssueTarget;
+use crate::model::issues::forge_open::ForgeRef;
 use crate::model::worktree_marks;
 use crate::state::app::AppState;
 use crate::state::dock::show_terminal_tab;
@@ -74,20 +76,9 @@ impl ChipClick {
         }
     }
 
-    /// Returns the click action for a chip of `kind` whose target is `path`,
-    /// as `app` can carry it out: a GitHub or GitLab issue whose repository no
-    /// Project has opens in the browser.
-    pub(crate) fn of_chip(kind: AttachmentKind, path: &Path, app: &AppState) -> Self {
-        match Self::of(kind) {
-            Self::ForgeIssue if !app.lists_issue_page(&path.to_string_lossy()) => Self::Browser,
-            click => click,
-        }
-    }
-
-    /// Returns the tooltip of the chip for `attachment`, as `app` can carry
-    /// its click out.
-    pub(crate) fn tip_of(attachment: &Attachment, app: &AppState) -> String {
-        Self::of_chip(attachment.kind, &attachment.path, app).tip_text(&attachment.name)
+    /// Returns the tooltip of the chip for `attachment`.
+    pub(crate) fn tip_of(attachment: &Attachment) -> String {
+        Self::of(attachment.kind).tip_text(&attachment.name)
     }
 
     /// The chip's tooltip: what a click does, naming the file.
@@ -178,7 +169,7 @@ pub(crate) fn click(
     window: AnyWindowHandle,
     cx: &mut App,
 ) {
-    match ChipClick::of_chip(kind, path, app.read(cx)) {
+    match ChipClick::of(kind) {
         ChipClick::Preview => {
             let worktree = session.and_then(|session| worktree_for(app.read(cx), session, path));
             open(workspace, worktree, path, window, cx);
@@ -191,7 +182,9 @@ pub(crate) fn click(
             }
         }
         ChipClick::Linear => open_linear(app, &path.to_string_lossy(), cx),
-        ChipClick::ForgeIssue => open_forge(app, path.to_string_lossy().into_owned(), cx),
+        ChipClick::ForgeIssue => {
+            open_forge(app, workspace, path.to_string_lossy().into_owned(), cx);
+        }
         ChipClick::Kaneo | ChipClick::Browser => browse(&path.to_string_lossy(), cx),
         ChipClick::Chat => show_chat(app, &path.to_string_lossy(), cx),
         ChipClick::Terminal => show_terminal(workspace, &path.to_string_lossy(), window, cx),
@@ -279,12 +272,22 @@ fn open_linear(app: &Entity<AppState>, url: &str, cx: &mut App) {
     });
 }
 
-/// Opens the GitHub or GitLab issue whose page is `url` in the Issues view of
-/// `app`. Deferred past `cx`'s current update, as a Linear chip is.
-fn open_forge(app: &Entity<AppState>, url: String, cx: &mut App) {
+/// Follows the GitHub or GitLab issue chip for `url` in a chat of
+/// `workspace`. The chip holds the page alone, so the forge's id comes from
+/// the Workspace when it was made from that page. Deferred past `cx`'s current
+/// update.
+fn open_forge(app: &Entity<AppState>, workspace: WorkspaceId, url: String, cx: &mut App) {
     let app = app.clone();
     cx.defer(move |cx| {
-        app.update(cx, |app, cx| app.reveal_issue(None, url, cx));
+        app.update(cx, |app, cx| {
+            let id = app
+                .store()
+                .workspace(workspace)
+                .and_then(|held| held.issue_page.as_ref())
+                .filter(|page| page.url == url)
+                .and_then(|page| page.id.clone());
+            app.reveal_target(IssueTarget::Forge(ForgeRef { url, id }), cx);
+        });
     });
 }
 

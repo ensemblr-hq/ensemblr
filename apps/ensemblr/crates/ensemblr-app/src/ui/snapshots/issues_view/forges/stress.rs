@@ -2,9 +2,9 @@
 //! view over long names: paths, titles, people and labels.
 
 use super::{
-    AnyView, App, Chrome, ContainerId, Forge, ForgeIssueField, ForgeIssueOutcome, ForgeRepository,
-    IssueContainerPick, IssuesModel, MAY_ALL, NamedChoice, Person, Window, accountless,
-    all_repositories, editing_after, env, listed, open_first, repository, view,
+    AnyView, App, Chrome, ContainerId, Forge, ForgeIssueField, ForgeIssueList, ForgeIssueOutcome,
+    ForgeRepository, IssueContainerPick, IssuesModel, MAY_ALL, NamedChoice, Person, Window,
+    accountless, all_repositories, editing_after, env, listed, open_first, repository, view,
 };
 
 /// Draws the view while the first list is on its way, in `chrome`, `window` and
@@ -12,7 +12,7 @@ use super::{
 pub(super) fn loading(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let mut model = accountless();
     model.forges.admit(&[env()], env());
-    let _number = model.forges.begin_read(env());
+    let _number = model.forges.begin_read(env(), false);
     view(model, chrome, window, cx)
 }
 
@@ -65,6 +65,33 @@ fn ten_repositories() -> Vec<ForgeRepository> {
 /// Draws the issues of ten repositories, in `chrome`, `window` and `cx`.
 pub(super) fn long_list(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let model = listed(accountless(), ten_repositories(), &[], Vec::new());
+    view(model, chrome, window, cx)
+}
+
+/// Draws a list of 3,000 forge rows, for what a frame of it costs, in
+/// `chrome`, `window` and `cx`.
+pub(super) fn large_list(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let held = super::rows(&ten_repositories());
+    let list = ForgeIssueList {
+        rows: held
+            .iter()
+            .cycle()
+            .zip(0..3_000)
+            .map(|(row, number)| {
+                let mut row = row.clone();
+                row.id = Some(format!("large-{number}"));
+                row.issue.url = format!("{}0{number}", row.issue.url);
+                row
+            })
+            .collect(),
+        repositories: ten_repositories(),
+        ..ForgeIssueList::default()
+    };
+    let mut model = accountless();
+    model.forges.admit(&[env()], env());
+    if let Some(number) = model.forges.begin_read(env(), false) {
+        model.forges.take_list(env(), number, Ok(list));
+    }
     view(model, chrome, window, cx)
 }
 

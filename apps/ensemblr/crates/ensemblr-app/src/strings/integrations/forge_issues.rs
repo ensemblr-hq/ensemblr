@@ -25,6 +25,13 @@ pub(crate) const READ_ONLY: Msg = msg("integrations-issues-read-only");
 pub(crate) const SAVING: Msg = msg("integrations-issues-saving");
 /// Over an issue that can't be written until it is read again.
 pub(crate) const STALE: Msg = msg("integrations-issues-stale");
+/// Over an issue whose address another one answers at, and in place of one
+/// that could not be opened for that.
+pub(crate) const REPLACED: Msg = msg("integrations-issues-replaced");
+/// Over an issue after a switch of sign-in.
+pub(crate) const SWITCHED: Msg = msg("integrations-issues-switched");
+/// [`SWITCHED`] while the issue is edited.
+pub(crate) const SWITCHED_EDITING: Msg = msg("integrations-issues-switched-editing");
 /// The card of a picture that can't be fetched and has no name.
 pub(crate) const PICTURE: Msg = msg("integrations-issues-picture");
 
@@ -47,6 +54,22 @@ pub(crate) fn capped(capped: &[String]) -> Option<String> {
         )),
         many => Some(tr_with(
             "integrations-issues-capped-many",
+            &[("count", many.len().into())],
+        )),
+    }
+}
+
+/// Returns what says that the search found more in the repositories `capped`
+/// than the list shows, or `None` when it did not.
+pub(crate) fn search_capped(capped: &[String]) -> Option<String> {
+    match capped {
+        [] => None,
+        [one] => Some(tr_with(
+            "integrations-issues-search-capped-one",
+            &[("repository", one.as_str().into())],
+        )),
+        many => Some(tr_with(
+            "integrations-issues-search-capped-many",
             &[("count", many.len().into())],
         )),
     }

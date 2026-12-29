@@ -255,6 +255,13 @@ integrations-issues-repositories = { $count ->
 }
 integrations-issues-saving = 저장 중…
 integrations-issues-stale = 연결이 끊겨 이슈를 다시 읽기 전까지는 변경할 수 없어요. 입력한 내용은 남아 있어요.
+integrations-issues-replaced = 이 주소에는 이제 다른 이슈가 있어서 여기서는 이 이슈를 열거나 변경할 수 없어요.
+integrations-issues-switched = 이 이슈를 연 뒤에 계정이 바뀌었어요. 변경하려면 이전 계정으로 돌아가거나 이슈를 다시 여세요.
+integrations-issues-switched-editing = 이 이슈를 연 뒤에 계정이 바뀌었어요. 초안을 저장하려면 이전 계정으로 돌아가고, 처음부터 다시 하려면 취소를 누르세요.
+integrations-issues-search-capped-one = { $repository } 저장소에는 표시한 것보다 일치하는 이슈가 더 있어요. 단어를 더해 검색을 좁히세요.
+integrations-issues-search-capped-many = { $count ->
+   *[other] 저장소 { $count }곳에는 표시한 것보다 일치하는 이슈가 더 있어요. 단어를 더해 검색을 좁히세요.
+}
 integrations-issues-conflict-title = 다른 사람이 제목을 바꿨어요. 초안은 남아 있고, 다시 저장하면 그 내용을 덮어써요.
 integrations-issues-conflict-description = 다른 사람이 설명을 바꿨어요. 초안은 남아 있고, 다시 저장하면 그 내용을 덮어써요.
 integrations-issues-conflict-both = 다른 사람이 제목과 설명을 바꿨어요. 초안은 남아 있고, 다시 저장하면 그 내용을 덮어써요.

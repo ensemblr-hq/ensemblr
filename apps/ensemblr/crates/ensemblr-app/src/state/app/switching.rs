@@ -755,7 +755,7 @@ mod tests {
                     repo: Some("o/r".to_owned()),
                     number: 42,
                     assigned_ok: true,
-                    id: None,
+                    id: Some("node-42".to_owned()),
                 },
                 base: None,
                 name: None,
@@ -768,6 +768,7 @@ mod tests {
         wait_until(cx, |_| !fake.requests("create_workspace").is_empty());
         let asked = &fake.requests("create_workspace")[0];
         assert_eq!(asked["source"]["assigned_ok"], json!(true));
+        assert_eq!(asked["source"]["id"], json!("node-42"));
     }
 
     /// A target that isn't signed in to the issue's account is found before

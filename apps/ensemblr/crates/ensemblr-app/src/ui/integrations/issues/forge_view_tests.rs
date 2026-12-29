@@ -3,7 +3,6 @@
 
 use ensemblr_client::Client;
 use ensemblr_client::integrations::{ForgeIssueDetail, ForgeIssueList, ForgeIssueOutcome};
-use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::integrations::{IssueState, Person};
 use ensemblr_ui::focus::TabStops as _;
 use gpui::{
@@ -15,13 +14,11 @@ use serde_json::{Value, json};
 use super::IssuesView;
 use crate::model::View;
 use crate::model::issues::forge_tests::{detail, env, github, list, row};
-use crate::model::issues::origin::{IssueContainerPick, IssueOrigin};
+use crate::model::issues::origin::IssueContainerPick;
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
 use crate::state::fake_daemon::{FakeDaemon, done, wait_until_window};
 use crate::state::layout::Layout;
-use crate::ui::chat::attachment::ChipClick;
-use crate::ui::snapshots::issues_view::fixture;
 
 /// Returns the edits `fake` was sent.
 fn edits(fake: &FakeDaemon) -> Vec<Value> {
@@ -41,8 +38,6 @@ fn takers(fake: &FakeDaemon) -> usize {
 
 /// The pages of the two `#42` issues.
 const API: &str = "https://github.com/acme/api/issues/42";
-/// The second `#42`.
-const WEB: &str = "https://github.com/acme/web/issues/42";
 
 /// Returns what a daemon answers to a list read.
 fn listed(list: &ForgeIssueList) -> Value {
@@ -79,6 +74,7 @@ impl Render for Host {
 /// the Issues view open in its own window.
 struct Screen<'a> {
     app: Entity<AppState>,
+    view: Entity<IssuesView>,
     cx: &'a mut VisualTestContext,
     fake: FakeDaemon,
     _runtime: tokio::runtime::Runtime,
@@ -118,11 +114,14 @@ fn screen<'a>(held: &ForgeIssueDetail, cx: &'a mut TestAppContext) -> Screen<'a>
     let app = cx.new(|_| state);
     let layout = cx.new(|_| Layout::in_memory());
     let held_app = app.clone();
+    let mut held_view = None;
     let (_, cx) = cx.add_window_view(|window, cx| {
         let view = cx.new(|cx| IssuesView::new(held_app.clone(), layout, cx));
+        held_view = Some(view.clone());
         let host = cx.new(|_| Host(view));
         gpui::base::Root::new(host, window, cx)
     });
+    let view = held_view.expect("the window made it");
     cx.update(|window, _| window.activate_window());
     app.update(cx, |app, cx| {
         app.show(View::Issues, cx);
@@ -133,6 +132,7 @@ fn screen<'a>(held: &ForgeIssueDetail, cx: &'a mut TestAppContext) -> Screen<'a>
     });
     Screen {
         app,
+        view,
         cx,
         fake,
         _runtime: runtime,
@@ -275,6 +275,12 @@ fn the_keyboard_filters_opens_edits_and_makes_a_workspace(cx: &mut TestAppContex
     wait_until_window(screen.cx, |cx| {
         cx.update(gpui_component::WindowExt::has_active_dialog)
     });
+    screen.keys("enter");
+    wait_until_window(screen.cx, |_| {
+        !screen.fake.requests("create_workspace").is_empty()
+    });
+    let asked = &screen.fake.requests("create_workspace")[0];
+    assert_eq!(asked["source"]["id"], "node-api", "the row's own issue");
 }
 
 #[gpui::test]
@@ -343,63 +349,65 @@ fn a_closed_issue_without_a_workspace_offers_none(cx: &mut TestAppContext) {
     assert!(!screen.shows("issues-new-workspace"));
 }
 
-#[gpui::test]
-fn a_chip_opens_in_the_view_only_for_a_repository_a_project_has(cx: &mut TestAppContext) {
-    let screen = screen(&api_issue(), cx);
-    let click = |kind, url: &str, screen: &Screen<'_>| {
-        screen.app.read_with(screen.cx, |app, _| {
-            ChipClick::of_chip(kind, std::path::Path::new(url), app)
+impl Screen<'_> {
+    /// Opens the editor on the open issue and types `title` over its title.
+    fn retitle(&mut self, title: &'static str) {
+        self.app
+            .update(self.cx, |app, cx| app.edit_linear(true, cx));
+        assert!(self.shows("issues-editor-save"));
+        let view = self.view.clone();
+        self.cx.update(|window, cx| {
+            let field = view.read(cx).fields.as_ref().expect("made").title.clone();
+            field.update(cx, |input, cx| input.set_value(title, window, cx));
+        });
+    }
+
+    /// The text of the editor's title field.
+    fn typed(&mut self) -> String {
+        assert!(self.shows("issues-editor-save"));
+        let view = self.view.clone();
+        self.cx.update(|_, cx| {
+            let fields = view.read(cx).fields.as_ref().expect("made");
+            fields.title.read(cx).value().to_string()
         })
-    };
-    assert_eq!(
-        click(AttachmentKind::GithubIssue, WEB, &screen),
-        ChipClick::ForgeIssue
-    );
-    assert_eq!(
-        click(
-            AttachmentKind::GithubIssue,
-            "https://github.com/acme/other/issues/1",
-            &screen
-        ),
-        ChipClick::Browser
-    );
-    assert_eq!(
-        click(
-            AttachmentKind::PullRequest,
-            "https://github.com/acme/api/pull/7",
-            &screen
-        ),
-        ChipClick::Browser
-    );
+    }
+
+    /// Takes `answer` as a later read of the open issue.
+    fn reread(&mut self, answer: &ForgeIssueDetail) {
+        self.app.update(self.cx, |app, cx| {
+            let mut model = app.issues().clone();
+            model.reread_forge_detail(env(1), answer);
+            app.set_issues_fixture(model, cx);
+        });
+    }
 }
 
-#[test]
-fn a_linear_only_strip_reads_as_it_did() {
-    let mut model = fixture(false);
-    model.narrowed.clear();
-    let sources: Vec<_> = model.origin_options();
-    assert_eq!(
-        sources.first().map(|(_, label)| label.as_str()),
-        Some("All organizations")
-    );
-    assert_eq!(sources.len(), 3, "everything and its two accounts");
-    assert!(
-        sources
-            .iter()
-            .all(|(origin, _)| !matches!(origin, IssueOrigin::Forge(_)))
-    );
-    let containers = model.container_menu().expect("Linear has a team menu");
-    let teams: Vec<_> = model
-        .team_options()
-        .into_iter()
-        .map(|(_, label)| label)
-        .collect();
-    assert_eq!(
-        containers
-            .into_iter()
-            .map(|(_, label)| label)
-            .collect::<Vec<_>>(),
-        teams
-    );
-    assert!(model.offers_scope());
+#[gpui::test]
+fn a_replaced_issue_says_so_and_keeps_the_words_typed(cx: &mut TestAppContext) {
+    let mut screen = screen(&api_issue(), cx);
+    screen.open(API);
+    screen.retitle("Mine");
+    let mut replacement = api_issue();
+    replacement.row.id = Some("node-other".to_owned());
+
+    screen.reread(&replacement);
+
+    assert!(screen.shows("issues-replaced"));
+    assert_eq!(screen.typed(), "Mine");
+    screen.click("issues-editor-save");
+    assert_eq!(edits(&screen.fake), [] as [Value; 0]);
+}
+
+#[gpui::test]
+fn a_rename_keeps_the_words_typed(cx: &mut TestAppContext) {
+    let mut screen = screen(&api_issue(), cx);
+    screen.open(API);
+    screen.retitle("Mine");
+    let mut renamed = detail(github("acme/api2", 42, 2), "node-api", "Retry uploads");
+    renamed.may = api_issue().may;
+
+    screen.reread(&renamed);
+
+    assert!(!screen.shows("issues-replaced"));
+    assert_eq!(screen.typed(), "Mine");
 }

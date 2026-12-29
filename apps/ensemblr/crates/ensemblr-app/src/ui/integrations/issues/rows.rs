@@ -14,7 +14,9 @@ use gpui_component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 
 use super::ROW_HEIGHT;
 use crate::model::issue_mark::{of_issue, state_label};
+use crate::model::issues::Listed;
 use crate::model::issues::OpenIssue;
+use crate::model::issues::forge_open::ForgeRef;
 use crate::model::issues::origin::forge_of;
 use crate::state::app::AppState;
 use crate::strings::integrations::linear as words;
@@ -33,7 +35,7 @@ const FORGE_ID_SLOT: f32 = 36.;
 /// Returns the room each number of `issues` takes: one width for the whole
 /// list, so that the places after them start on one edge, and the narrow one
 /// when no number is longer than a forge's.
-pub(super) fn id_slot(issues: &[TrackerIssue]) -> f32 {
+pub(super) fn id_slot(issues: &[Listed]) -> f32 {
     if issues.iter().all(|issue| forge_of(issue).is_some()) {
         FORGE_ID_SLOT
     } else {
@@ -81,12 +83,25 @@ pub(super) fn place(issue: &TrackerIssue) -> String {
 /// `id_slot` of its list; returns its interactive list row. Its element ids come from the issue's page, since `#42` repeats
 /// across repositories.
 pub(super) fn issue_row(
-    issue: &TrackerIssue,
+    listed: &Listed,
     selected: bool,
     id_slot: f32,
     app: &Entity<AppState>,
     cx: &App,
 ) -> AnyElement {
+    let issue: &TrackerIssue = listed;
+    let forge = forge_of(issue).map(|_| ForgeRef {
+        url: issue.url.clone(),
+        id: match listed {
+            Listed::Forge(row) => row.id.clone(),
+            Listed::Copy(_) => app
+                .read(cx)
+                .issues()
+                .held_forge()
+                .filter(|held| held.url == issue.url)
+                .and_then(|held| held.id),
+        },
+    });
     let identifier = issue.identifier.clone();
     let reference = OpenIssue::reference(issue);
     let account = issue.account;
@@ -141,9 +156,10 @@ pub(super) fn issue_row(
                 .child(div().flex_1().min_w_0().truncate().child(place(issue))),
         )
         .on_click(move |_, _, cx| {
-            let reference = reference.clone();
-            app.update(cx, |app, cx| {
-                app.open_linear_issue(account, reference, cx);
+            let (reference, forge) = (reference.clone(), forge.clone());
+            app.update(cx, |app, cx| match forge {
+                Some(issue) => app.open_forge_issue(issue, cx),
+                None => app.open_linear_issue(account, reference, cx),
             });
         })
         .reachable();

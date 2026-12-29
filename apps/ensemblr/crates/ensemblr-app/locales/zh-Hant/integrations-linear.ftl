@@ -254,6 +254,13 @@ integrations-issues-repositories = { $count ->
 }
 integrations-issues-saving = 儲存中…
 integrations-issues-stale = 連線已中斷，重新讀取此議題後才能變更。你輸入的內容會保留。
+integrations-issues-replaced = 這個網址現在是另一個議題，因此無法在此開啟或變更原本的議題。
+integrations-issues-switched = 開啟此議題後，帳號已切換。若要變更，請切換回原帳號，或重新開啟此議題。
+integrations-issues-switched-editing = 開啟此議題後，帳號已切換。若要儲存草稿，請切換回原帳號；若要重新開始，請按「取消」。
+integrations-issues-search-capped-one = { $repository } 的符合結果多於顯示的數量。請加入更多字詞以縮小搜尋範圍。
+integrations-issues-search-capped-many = { $count ->
+   *[other] 有 { $count } 個儲存庫的符合結果多於顯示的數量。請加入更多字詞以縮小搜尋範圍。
+}
 integrations-issues-conflict-title = 其他人修改了標題。你的草稿已保留，再次儲存會覆蓋對方的修改。
 integrations-issues-conflict-description = 其他人修改了說明。你的草稿已保留，再次儲存會覆蓋對方的修改。
 integrations-issues-conflict-both = 其他人修改了標題和說明。你的草稿已保留，再次儲存會覆蓋對方的修改。

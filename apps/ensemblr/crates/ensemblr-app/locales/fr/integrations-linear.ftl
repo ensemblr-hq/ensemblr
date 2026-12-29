@@ -261,6 +261,14 @@ integrations-issues-repositories = { $count ->
 }
 integrations-issues-saving = Enregistrement…
 integrations-issues-stale = La connexion a été interrompue : ce ticket ne peut pas être modifié avant d’avoir été relu. Votre saisie est conservée.
+integrations-issues-replaced = Un autre ticket se trouve désormais à son adresse : celui-ci ne peut être ni ouvert ni modifié ici.
+integrations-issues-switched = Vous avez changé de compte depuis que vous avez ouvert ce ticket. Revenez au précédent pour le modifier, ou rouvrez-le.
+integrations-issues-switched-editing = Vous avez changé de compte depuis que vous avez ouvert ce ticket. Revenez au précédent pour enregistrer votre brouillon, ou cliquez sur Annuler pour recommencer.
+integrations-issues-search-capped-one = { $repository } a plus de résultats que ceux affichés. Ajoutez des mots pour affiner la recherche.
+integrations-issues-search-capped-many = { $count ->
+    [one] { $count } dépôt a plus de résultats que ceux affichés. Ajoutez des mots pour affiner la recherche.
+   *[other] { $count } dépôts ont plus de résultats que ceux affichés. Ajoutez des mots pour affiner la recherche.
+}
 integrations-issues-conflict-title = Quelqu’un d’autre a modifié le titre. Votre brouillon est conservé ; enregistrer à nouveau remplacera sa version.
 integrations-issues-conflict-description = Quelqu’un d’autre a modifié la description. Votre brouillon est conservé ; enregistrer à nouveau remplacera sa version.
 integrations-issues-conflict-both = Quelqu’un d’autre a modifié le titre et la description. Votre brouillon est conservé ; enregistrer à nouveau remplacera sa version.

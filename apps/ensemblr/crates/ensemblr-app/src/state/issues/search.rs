@@ -82,7 +82,7 @@ impl AppState {
                     app.search_trackers(query.clone(), request, cx);
                 }
                 for env in envs {
-                    app.search_forge(env, query.clone(), request, cx);
+                    app.search_forge(env, cx);
                 }
             });
         })
@@ -119,18 +119,30 @@ impl AppState {
         .detach();
     }
 
-    /// Asks `env` to search its repositories for `query`, for search
-    /// `request`.
-    fn search_forge(
-        &mut self,
-        env: EnvironmentId,
-        query: String,
-        request: u64,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let (Some(client), Some(io)) = (self.environments.client(env).cloned(), &self.io) else {
+    /// Searches `env` for the box's words anew, when the filters pick it:
+    /// after it arrived, or after what it found may no longer be shown.
+    pub(super) fn search_forge_again(&mut self, env: EnvironmentId, cx: &mut Context<'_, Self>) {
+        if self.issues.search.is_empty() || !self.forge_search_environments().contains(&env) {
+            return;
+        }
+        self.issues.forges.mark_searching(env);
+        self.issues.settle_search();
+        self.search_forge(env, cx);
+    }
+
+    /// Asks `env` to search its repositories for the box's words. One search
+    /// runs per Environment: while one is on its way, the newest words wait
+    /// for it and replace any that waited.
+    fn search_forge(&mut self, env: EnvironmentId, cx: &mut Context<'_, Self>) {
+        let (Some(client), Some(io)) = (self.environments.client(env).cloned(), self.io.clone())
+        else {
             return;
         };
+        let request = self.issues.search_request;
+        if !self.issues.forges.start_search(env, request) {
+            return;
+        }
+        let query = self.issues.search.clone();
         let forge = self.issues.forge_filter;
         let repository: Option<ContainerId> = self.issues.repository.clone();
         let asked =
@@ -138,6 +150,10 @@ impl AppState {
         cx.spawn(async move |this, cx| {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
             let _gone = this.update(cx, |app, cx| {
+                if app.issues.forges.end_search(env) {
+                    app.search_forge(env, cx);
+                    return;
+                }
                 if app.issues.search_request != request {
                     return;
                 }

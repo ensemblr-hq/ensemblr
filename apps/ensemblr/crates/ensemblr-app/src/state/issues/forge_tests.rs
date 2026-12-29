@@ -10,6 +10,7 @@ use ensemblr_core::integrations::{ContainerId, IssueState};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::{Value, json};
 
+use crate::model::issues::forge_open::ForgeRef;
 use crate::model::issues::forge_tests::{detail, env, github, list, row};
 use crate::model::issues::origin::{IssueContainerPick, IssueOrigin};
 use crate::model::issues::{IssueTarget, IssuesSaved, tests::one_connected_account};
@@ -18,20 +19,20 @@ use crate::state::app::{AppState, Feed};
 use crate::state::environments::Slot;
 use crate::state::fake_daemon::{FakeDaemon, done, gate, wait_until};
 
-const PAGE: &str = "https://github.com/acme/api/issues/1";
+pub(super) const PAGE: &str = "https://github.com/acme/api/issues/1";
 
 /// What a daemon answers to a list or search read.
-fn listed(list: &ForgeIssueList) -> Value {
+pub(super) fn listed(list: &ForgeIssueList) -> Value {
     json!({"ok": {"type": "integrations", "integrations": "forge_issues", "list": list}})
 }
 
 /// What a daemon answers to a read of one issue.
-fn one(detail: &ForgeIssueDetail) -> Value {
+pub(super) fn one(detail: &ForgeIssueDetail) -> Value {
     json!({"ok": {"type": "integrations", "integrations": "forge_issue", "detail": detail}})
 }
 
 /// `acme/api#1`, titled `title`.
-fn api(title: &str) -> ForgeIssueDetail {
+pub(super) fn api(title: &str) -> ForgeIssueDetail {
     let mut issue = github("acme/api", 1, 1);
     issue.title = title.to_owned();
     detail(
@@ -52,7 +53,7 @@ fn daemon(list: ForgeIssueList, held: ForgeIssueDetail, updated: Value) -> FakeD
 }
 
 /// The requests of `integrations` kind `kind` that `fake` has had.
-fn asked(fake: &FakeDaemon, kind: &str) -> Vec<Value> {
+pub(super) fn asked(fake: &FakeDaemon, kind: &str) -> Vec<Value> {
     fake.requests("integrations")
         .into_iter()
         .filter(|request| request["integrations"] == kind)
@@ -60,15 +61,15 @@ fn asked(fake: &FakeDaemon, kind: &str) -> Vec<Value> {
 }
 
 /// An app on this Machine's daemon `own` and the other Machine's `studio`.
-struct Pair {
-    app: Entity<AppState>,
-    own: FakeDaemon,
-    studio: FakeDaemon,
+pub(super) struct Pair {
+    pub(super) app: Entity<AppState>,
+    pub(super) own: FakeDaemon,
+    pub(super) studio: FakeDaemon,
     _runtime: tokio::runtime::Runtime,
 }
 
 /// Connects an app of two Environments to `own` and `studio`, driven by `cx`.
-fn pair(cx: &mut TestAppContext, own: FakeDaemon, studio: FakeDaemon) -> Pair {
+pub(super) fn pair(cx: &mut TestAppContext, own: FakeDaemon, studio: FakeDaemon) -> Pair {
     FakeDaemon::allow(cx);
     let runtime = runtime::start().expect("the runtime starts");
     let io = Io::new(runtime.handle().clone());
@@ -92,7 +93,7 @@ fn pair(cx: &mut TestAppContext, own: FakeDaemon, studio: FakeDaemon) -> Pair {
 
 impl Pair {
     /// Reads the lists and waits for `rows` of them.
-    fn list(&self, rows: usize, cx: &mut TestAppContext) {
+    pub(super) fn list(&self, rows: usize, cx: &mut TestAppContext) {
         self.app.update(cx, AppState::refresh_issues);
         wait_until(cx, |cx| {
             self.app
@@ -101,12 +102,13 @@ impl Pair {
     }
 
     /// Opens `PAGE` and waits for its detail.
-    fn open(&self, cx: &mut TestAppContext) {
+    pub(super) fn open(&self, cx: &mut TestAppContext) {
         self.app.update(cx, |app, cx| {
             app.open_target(
-                IssueTarget::Forge {
+                IssueTarget::Forge(ForgeRef {
                     url: PAGE.to_owned(),
-                },
+                    id: None,
+                }),
                 cx,
             );
         });
@@ -117,7 +119,7 @@ impl Pair {
     }
 
     /// Opens the editor and types a title.
-    fn retitle(&self, title: &str, cx: &mut TestAppContext) {
+    pub(super) fn retitle(&self, title: &str, cx: &mut TestAppContext) {
         self.app.update(cx, |app, cx| {
             app.edit_linear(true, cx);
             app.linear_draft_changed();
@@ -132,14 +134,14 @@ impl Pair {
     }
 
     /// Feeds `event` as the other Machine's connection would.
-    fn studio_says(&self, event: WorkspacesEvent, cx: &mut TestAppContext) {
+    pub(super) fn studio_says(&self, event: WorkspacesEvent, cx: &mut TestAppContext) {
         self.app.update(cx, |app, cx| {
             app.receive_from(Slot::Other(0), Feed::Event(event), cx);
         });
     }
 
     /// Whether the open issue has no edit on its way.
-    fn settled(&self, cx: &mut TestAppContext) {
+    pub(super) fn settled(&self, cx: &mut TestAppContext) {
         wait_until(cx, |cx| {
             self.app.read_with(cx, |app, _| {
                 let open = app.issues.forge_open.as_ref();
@@ -150,7 +152,7 @@ impl Pair {
 }
 
 /// What a daemon answers to an edit that came out as `outcome`, leaving `held`.
-fn saved(outcome: &ForgeIssueOutcome, held: &ForgeIssueDetail) -> Value {
+pub(super) fn saved(outcome: &ForgeIssueOutcome, held: &ForgeIssueDetail) -> Value {
     json!({"ok": {"type": "integrations", "integrations": "forge_issue_updated",
         "outcome": outcome, "detail": held}})
 }
@@ -413,7 +415,6 @@ fn a_project_with_a_forge_needs_no_account(cx: &mut TestAppContext) {
     pair.studio_says(WorkspacesEvent::ProjectChanged(project), cx);
     pair.app.read_with(cx, |app, _| {
         assert!(app.has_issue_sources());
-        assert!(!app.lists_issue_page(PAGE));
     });
     assert_eq!(api("Old").row.issue.state, IssueState::Open);
 }

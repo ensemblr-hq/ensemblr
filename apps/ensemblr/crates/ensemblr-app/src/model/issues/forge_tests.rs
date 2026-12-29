@@ -89,19 +89,19 @@ pub(crate) fn list(rows: Vec<ForgeIssueRow>) -> ForgeIssueList {
 }
 
 /// A model whose Environments `1..` answered with `lists`, this Machine first.
-fn listing(lists: Vec<ForgeIssueList>) -> IssuesModel {
+pub(super) fn listing(lists: Vec<ForgeIssueList>) -> IssuesModel {
     let mut model = IssuesModel::default();
     let envs: Vec<_> = (1..=lists.len() as u128).map(env).collect();
     model.forges.admit(&envs, env(1));
     for (env, list) in envs.into_iter().zip(lists) {
-        let number = model.forges.begin_read(env).expect("it is ready");
+        let number = model.forges.begin_read(env, false).expect("it is ready");
         model.forges.take_list(env, number, Ok(list));
     }
     model
 }
 
 /// The titles of the rows shown, in order.
-fn titles(model: &IssuesModel) -> Vec<String> {
+pub(super) fn titles(model: &IssuesModel) -> Vec<String> {
     model
         .shown()
         .into_iter()
@@ -201,8 +201,8 @@ fn a_renamed_repository_merges_by_id_and_two_ids_never_merge_by_page() {
 #[test]
 fn an_answer_older_than_the_one_held_is_dropped() {
     let mut model = listing(vec![list(Vec::new())]);
-    let older = model.forges.begin_read(env(1)).expect("it is ready");
-    let newer = model.forges.begin_read(env(1)).expect("it is ready");
+    let older = model.forges.begin_read(env(1), false).expect("it is ready");
+    let newer = model.forges.begin_read(env(1), false).expect("it is ready");
     model.forges.take_list(
         env(1),
         newer,
@@ -220,10 +220,10 @@ fn an_answer_older_than_the_one_held_is_dropped() {
 fn a_slow_machine_holds_back_nothing_another_answered() {
     let mut model = IssuesModel::default();
     model.forges.admit(&[env(1), env(2)], env(1));
-    let _slow = model.forges.begin_read(env(1)).expect("it is ready");
+    let _slow = model.forges.begin_read(env(1), false).expect("it is ready");
     assert!(model.forges.loading());
 
-    let quick = model.forges.begin_read(env(2)).expect("it is ready");
+    let quick = model.forges.begin_read(env(2), false).expect("it is ready");
     model.forges.take_list(
         env(2),
         quick,
@@ -247,7 +247,7 @@ fn a_machine_that_left_takes_its_rows_hits_and_late_answers() {
         ["acme/api 2"],
         "a hit the words don't match"
     );
-    let late = model.forges.begin_read(env(1)).expect("it is ready");
+    let late = model.forges.begin_read(env(1), false).expect("it is ready");
 
     model.forges.retain(&[]);
     assert_eq!(titles(&model), [""; 0]);
@@ -278,7 +278,7 @@ fn a_failed_repository_or_machine_hides_nothing() {
     assert_eq!(titles(&model), ["acme/api 1", "acme/db 1"]);
     assert_eq!(model.forges.sources().len(), 1);
 
-    let number = model.forges.begin_read(env(2)).expect("it is ready");
+    let number = model.forges.begin_read(env(2), false).expect("it is ready");
     model
         .forges
         .take_list(env(2), number, Err("the daemon is busy".to_owned()));
@@ -392,12 +392,12 @@ fn a_filter_nothing_has_resets_once_every_machine_listed() {
         ..IssuesSaved::default()
     });
     model.forges.admit(&[env(1), env(2)], env(1));
-    let number = model.forges.begin_read(env(1)).expect("it is ready");
+    let number = model.forges.begin_read(env(1), false).expect("it is ready");
     model.forges.take_list(env(1), number, Ok(list(Vec::new())));
     model.prune_forge_filters();
     assert_eq!(model.forge_filter, Some(Forge::Gitlab), "one hasn't listed");
 
-    let number = model.forges.begin_read(env(2)).expect("it is ready");
+    let number = model.forges.begin_read(env(2), false).expect("it is ready");
     model.forges.take_list(env(2), number, Ok(list(Vec::new())));
     model.prune_forge_filters();
     assert_eq!(model.forge_filter, None);
@@ -536,13 +536,13 @@ fn a_capped_repository_is_named_while_the_filters_show_it() {
     assert!(model.offers_issue(&shown, |capabilities| capabilities.update_state));
     assert!(!model.offers_issue(&shown, |capabilities| capabilities.update_priority));
 
-    model.set_account(Some(
+    model.set_origin(IssueOrigin::Account(
         "00000000-0000-0000-0000-000000000001"
             .parse()
             .expect("an id"),
     ));
     assert_eq!(model.capped_repositories(), Vec::<String>::new());
-    model.set_account(None);
+    model.set_origin(IssueOrigin::All);
     assert_eq!(model.container(), None);
 }
 

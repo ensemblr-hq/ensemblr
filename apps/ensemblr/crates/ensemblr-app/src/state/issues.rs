@@ -194,11 +194,12 @@ impl AppState {
                     title: title.clone(),
                 })
             }
-            Tracker::Github { number, .. } | Tracker::Gitlab { iid: number, .. } => {
+            Tracker::Github { number, id } | Tracker::Gitlab { iid: number, id } => {
                 Some(LinkedIssue::Forge {
                     label: format!("#{number}"),
                     title: title.clone(),
                     url: url.clone(),
+                    id: id.clone(),
                 })
             }
             Tracker::Other => Some(LinkedIssue::Web {
@@ -345,8 +346,11 @@ impl AppState {
         identifier: String,
         cx: &mut Context<'_, Self>,
     ) {
+        if self.issues.forge_save_pending() {
+            return;
+        }
         let identifier = match IssueTarget::of(account, identifier) {
-            IssueTarget::Forge { url } => return self.open_forge_issue(url, cx),
+            IssueTarget::Forge(issue) => return self.open_forge_issue(issue, cx),
             IssueTarget::Tracker { reference, .. } => reference,
         };
         self.issues.open = Some(OpenIssue {
@@ -412,15 +416,24 @@ impl AppState {
         self.reveal_target(IssueTarget::of(account, identifier), cx);
     }
 
-    /// Opens `target` from elsewhere, the title band's linked issue: shows the
-    /// Issues view, loads the list too, and scrolls it to the issue once it's
-    /// there.
+    /// Opens `target` from elsewhere, the title band's linked issue or a
+    /// chip: shows the Issues view, loads the list too, and scrolls it to the
+    /// issue once it's there. A forge's issue is read first, and the view
+    /// shows only when an Environment serves it.
     pub(crate) fn reveal_target(&mut self, target: IssueTarget, cx: &mut Context<'_, Self>) {
+        if let IssueTarget::Forge(issue) = target {
+            return self.follow_forge_link(issue, cx);
+        }
+        self.show_issues(cx);
+        self.open_target(target, cx);
+    }
+
+    /// Shows the Issues view for a jump from elsewhere, and loads its list.
+    fn show_issues(&mut self, cx: &mut Context<'_, Self>) {
         self.show(View::Issues, cx);
         self.issues.reveal = self.issues.reveal.wrapping_add(1);
         self.refresh_issues(cx);
         self.issues.reads.reveal();
-        self.open_target(target, cx);
     }
 
     /// Reads the pictures `detail` shows, for the detail request `request`,
@@ -513,8 +526,12 @@ impl AppState {
         .detach();
     }
 
-    /// Closes the open issue, so a narrow window shows the list again.
+    /// Closes the open issue, so a narrow window shows the list again. A
+    /// forge issue whose text is being saved stays.
     pub(crate) fn close_linear_issue(&mut self, cx: &mut Context<'_, Self>) {
+        if self.issues.forge_save_pending() {
+            return;
+        }
         self.issues.detail_request = self.issues.detail_request.wrapping_add(1);
         self.issues.detail = None;
         self.issues.forge_open = None;
@@ -524,8 +541,12 @@ impl AppState {
         cx.notify();
     }
 
-    /// Shows or hides the editor rail.
+    /// Shows or hides the editor rail. It stays while a forge issue's text
+    /// is being saved, so the answer meets the draft it came from.
     pub(crate) fn edit_linear(&mut self, editing: bool, cx: &mut Context<'_, Self>) {
+        if !editing && self.issues.forge_save_pending() {
+            return;
+        }
         self.issues.editing = editing;
         if editing {
             self.issues.begin_forge_edit();
@@ -709,6 +730,7 @@ fn asset_urls(detail: &IssueDetail) -> Vec<String> {
 
 mod feed;
 mod forge;
+mod forge_write;
 mod refresh;
 mod search;
 
@@ -733,6 +755,10 @@ async fn read_issue(
         .await
 }
 
+#[cfg(test)]
+mod forge_race_tests;
+#[cfg(test)]
+mod forge_search_tests;
 #[cfg(test)]
 mod forge_tests;
 #[cfg(test)]

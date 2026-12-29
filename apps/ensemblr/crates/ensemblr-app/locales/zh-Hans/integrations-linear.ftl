@@ -254,6 +254,13 @@ integrations-issues-repositories = { $count ->
 }
 integrations-issues-saving = 正在保存…
 integrations-issues-stale = 连接已断开，重新读取此事项后才能更改。你输入的内容会保留。
+integrations-issues-replaced = 这个地址现在是另一个事项，因此无法在此打开或更改原来的事项。
+integrations-issues-switched = 打开此事项后，账户已切换。要更改它，请切换回原账户，或重新打开此事项。
+integrations-issues-switched-editing = 打开此事项后，账户已切换。要保存草稿，请切换回原账户；要重新开始，请按“取消”。
+integrations-issues-search-capped-one = { $repository } 的匹配结果多于所显示的数量。请增加词语以缩小搜索范围。
+integrations-issues-search-capped-many = { $count ->
+   *[other] 有 { $count } 个仓库的匹配结果多于所显示的数量。请增加词语以缩小搜索范围。
+}
 integrations-issues-conflict-title = 其他人修改了标题。你的草稿已保留，再次保存会覆盖对方的修改。
 integrations-issues-conflict-description = 其他人修改了描述。你的草稿已保留，再次保存会覆盖对方的修改。
 integrations-issues-conflict-both = 其他人修改了标题和描述。你的草稿已保留，再次保存会覆盖对方的修改。

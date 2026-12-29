@@ -268,8 +268,21 @@ integrations-issues-repositories = { $count ->
 }
 # While an edit of an issue is on its way.
 integrations-issues-saving = Saving…
-# Over an issue whose Machine dropped or whose last answer was lost.
+# Over an issue whose Machine dropped, or whose last edit was lost or refused.
 integrations-issues-stale = The connection dropped, so this issue can’t be changed until it’s read again. What you typed is kept.
+# Over or instead of an issue whose address another issue answers at now.
+integrations-issues-replaced = Another issue has this one’s address now, so it can’t be opened or changed here.
+# Over a GitHub or GitLab issue after its forge sign-in changed.
+integrations-issues-switched = You’ve switched accounts since you opened this issue. Switch back to change it, or open it again.
+# The same while the issue is being edited. Cancel is the editor’s button.
+integrations-issues-switched-editing = You’ve switched accounts since you opened this issue. Switch back to save your draft, or press Cancel to start over.
+# Under the Issues list: a repository’s search found more than it sent.
+integrations-issues-search-capped-one = { $repository } has more matches than are shown. Add words to narrow the search.
+# Under the Issues list: several repositories’ searches found more than they sent.
+integrations-issues-search-capped-many = { $count ->
+    [one] { $count } repository has more matches than are shown. Add words to narrow the search.
+   *[other] { $count } repositories have more matches than are shown. Add words to narrow the search.
+}
 # Over the editor's Save after a save that wrote nothing.
 integrations-issues-conflict-title = Someone else changed the title. Your draft is kept, and saving again replaces theirs.
 # Over the editor's Save after a save that wrote nothing.
