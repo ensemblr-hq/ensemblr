@@ -4997,3 +4997,16 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** no live run with both apps together, no live tracker write, and no run of Pi or on Linux for the Bridge changes.
 - **How to undo:** revert the ticket's commits.
 - **ADR:** 0301 to 0312.
+
+### 2026-12-29 · The last fixes to the seventeen-ticket pull request
+
+- **Decision:** chosen without the user:
+  - The approval card for an agent's Merge Back keeps a short title and says in its body that ignored files are deleted. On this card the body replaces the general reason.
+  - `~/.claude`, and `~/.codex` unless `CODEX_HOME` moved Codex's home, count as homes the Task writes, so a link at either leaves the startup places in them read-only (Concierge, ADR 0301).
+  - A custom Kaneo column whose slug has the word `triage` between dashes is triage (ADR 0254, amended by 0308). As with Linear's triage, its issues are in neither the Backlog's unstarted list nor the started list.
+  - A Concierge Task is told that a turn waits for the user even after the root's tree wrote to it in that turn, and a plan that waits for review counts as waiting (ADR 0306).
+  - Texts name the CLI's merge command `ensemblr pr merge`.
+- **Why:** each ends the fault where it starts, and nobody was there to ask.
+- **Known limits:** a `~/.config` that is itself a link still loses the startup guard.
+- **How to undo:** revert the `fix` commit for the item.
+- **ADR:** 0254, 0301, 0306, 0308.

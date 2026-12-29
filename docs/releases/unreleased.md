@@ -9,7 +9,7 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 ## New in Concierge
 
 - On macOS, you can share files, pages, text and pictures to Concierge from any app with a Share menu. macOS leaves it off, so turn on **Concierge** in **System Settings → General → Login Items & Extensions → Sharing** (on macOS 14, under **Privacy & Security → Extensions**).
-- A Task hears by itself from Ensemblr when a Session it started or steered finishes, fails or is stopped without reporting back, and when it waits for your answer or approval.
+- A Task hears by itself from Ensemblr when a Session it started or steered finishes, fails or is stopped without reporting back, and when it waits for your answer or approval. You hear that it waits even if it already sent the Task a progress note.
 
 ## Changes in Concierge
 
@@ -40,6 +40,7 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 - A Task loses a Project's Linked Ensemblr Projects as soon as it leaves that Project. When Ensemblr doesn't answer, the Task is told which links it can't reach and Concierge asks again on the next turn.
 - A Folder attached to both a Task and its Project no longer shows as missing when either copy has a path on this computer.
 - A Claude Code Task below Full access can no longer change the settings or hooks in a home you moved with `CLAUDE_CONFIG_DIR`, and it can resume there.
+- If `~/.claude` or `~/.codex` is a link to a folder such as `~/.config`, an agent below Full access can no longer change the shell, Git or autostart settings in it. A link at `~/.claude`, `~/.codex` or `~/.pi/agent` that leads into your shell startup or autostart folders no longer lets one write there either.
 - On Linux, programs installed with Homebrew run in a sandboxed Task.
 - On Linux, a new file at the top of a Folder no longer disappears when the agent stops. Where a Folder can't keep one, creating it fails with an error.
 - The Composer's Ensemblr Bridge menu no longer cuts off or overflows its rows in Greek and Russian.
@@ -54,7 +55,7 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 - The **Discard** and **Archive** dialogs say that files git ignores are deleted.
 - A merge that leaves its Linear or Kaneo issue open because no account is connected says so.
 - A pickup's **Choose** menu lists only open statuses, and a pickup set to a closed one starts nothing.
-- **Merge Back** asks before it merges and says that files git ignores in the Child worktree, such as `.env`, are deleted.
+- **Merge Back** asks before it merges and says that files git ignores in the Child worktree, such as `.env`, are deleted. The approval card for an agent's merge says so too.
 - Factory triage cancels or closes an untouched issue that leaves nothing to build or is out of scope, and marks a duplicate with a link to its original. Agents still can't complete an issue. A merge no longer moves a Kaneo issue into a Canceled or Duplicate column.
 - **Run in a terminal** says which Workspace's Dock the sign-in terminal is in.
 
@@ -83,6 +84,7 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 - An agent waiting for a follow-up gets the turn that took that message, and two agents can no longer take the same empty tab.
 - A Workspace Move cut off by a restart now finishes: it copies the files, removes the old archive and runs setup.
 - In Russian, the button that discards a Child worktree says **Удалить**, like its title.
+- A Kaneo column with the word triage in its name, such as **Needs triage**, now counts as triage. Starting work never moves an issue into it, factory triage can close an issue that waits there, and such an issue no longer shows among the started ones.
 
 ## Both apps
 
