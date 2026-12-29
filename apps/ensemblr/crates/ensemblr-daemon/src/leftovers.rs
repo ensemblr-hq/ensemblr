@@ -222,13 +222,32 @@ pub(crate) fn automations_left(shared: &Shared) -> bool {
     }
 }
 
+/// Whether groups of the `projects` in `shared`, or unaccounted groups, remain.
+/// Read errors conservatively hold every scope.
+pub(crate) fn automations_left_for(shared: &Shared, projects: &[ensemblr_core::ProjectId]) -> bool {
+    if unknown_left(shared) {
+        return true;
+    }
+    shared.state.store().read(|sql| {
+        let mut query = sql.prepare("SELECT DISTINCT r.project FROM process_groups JOIN automation_groups USING (grp, started) JOIN automation_runs r ON r.id = automation_groups.run")?;
+        let rows = query.query_map([], |row| row.get::<_, String>(0))?;
+        for row in rows {
+            let text = row?;
+            if projects.iter().any(|project| project.to_string() == text) { return Ok(true); }
+        }
+        Ok(false)
+    }).unwrap_or(true)
+}
+
 /// Whether a process an earlier daemon left may be a run of any Project, since
 /// nothing says what it was, which is also so when the store can't say.
 pub(crate) fn unknown_left(shared: &Shared) -> bool {
     let left = shared.state.store().read(|sql| {
         Ok(sql.query_row(
             "SELECT EXISTS (SELECT 1 FROM automation_groups
-                 JOIN process_groups USING (grp, started) WHERE run = ?1)",
+                 JOIN process_groups USING (grp, started)
+                 LEFT JOIN automation_runs ON automation_runs.id = automation_groups.run
+                 WHERE run = ?1 OR automation_runs.id IS NULL)",
             [UNKNOWN_RUN],
             |row| row.get(0),
         )?)

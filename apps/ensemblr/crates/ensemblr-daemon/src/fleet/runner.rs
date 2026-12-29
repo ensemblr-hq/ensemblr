@@ -18,6 +18,8 @@ mod host;
 mod settle;
 
 #[cfg(test)]
+mod stop_regression_tests;
+#[cfg(test)]
 mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,6 +27,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use ensemblr_core::ProjectId;
 use ensemblr_core::fleet::automations::{Held, may_fire};
 use ensemblr_core::fleet::{FleetMember, MachineKey};
 use ensemblr_protocol::{AutomationFailure, Failure, TunnelFailure};
@@ -67,6 +70,8 @@ const AGAIN: Duration = Duration::from_secs(1);
 pub(super) struct Runner {
     /// How long the Machine had slept when it last asked its Fleet.
     asked: Mutex<Option<Duration>>,
+    /// Last readable origin of each Project; a failed read never changes it.
+    origins: Mutex<BTreeMap<ProjectId, Option<String>>>,
     /// Since when the Machine is up, as far as anyone looked.
     awake: Mutex<Awake>,
     /// Held while it asks, so it does so once. Only others that ask wait for it.
@@ -105,6 +110,7 @@ impl Default for Runner {
         let started = Instant::now();
         Self {
             asked: Mutex::default(),
+            origins: Mutex::default(),
             awake: Mutex::new(Awake {
                 slept: counting_sleep().saturating_sub(started.elapsed()),
                 since: tokio::time::Instant::now(),
@@ -195,14 +201,65 @@ pub(crate) type Turn = OwnedMutexGuard<()>;
 ///
 /// [`Held`] saying why not.
 pub(crate) fn allowed(shared: &Shared) -> Result<(), Held> {
+    allowed_for(shared, None)
+}
+
+/// Checks `repository` against the Fleet in `shared`, without reading records or SQL.
+/// Returns the reason this scope cannot start.
+pub(crate) fn allowed_for(shared: &Shared, repository: Option<&str>) -> Result<(), Held> {
     let runner = &shared.fleet.runner;
     let turned_away = lock(&runner.turned_away).keys().copied().collect();
     may_fire(
         &shared.fleet.list(),
+        repository,
         items::me(shared),
         runner.asked(),
         &turned_away,
     )
+}
+
+/// Resolves `project` in `shared` before any store transaction, retaining its last readable key.
+/// Returns a hold in a Fleet when neither the clone nor an earlier key can be read.
+/// Outside a Fleet an unreadable origin without a cached key returns no repository.
+pub(crate) fn repository(shared: &Shared, project: ProjectId) -> Result<Option<String>, Held> {
+    let root = shared
+        .state
+        .records()
+        .projects
+        .get(&project)
+        .map(|entry| entry.place.path.clone())
+        .ok_or(Held::RepositoryUnreadable)?;
+    match crate::projects::automation_origin_of(&root) {
+        Ok(repository) => {
+            lock(&shared.fleet.runner.origins).insert(project, repository.clone());
+            Ok(repository)
+        }
+        Err(error) => {
+            tracing::warn!(%project, %error, "could not read the automation repository");
+            let cached = lock(&shared.fleet.runner.origins).get(&project).cloned();
+            let list = shared.fleet.list();
+            cached
+                .or_else(|| (list.members.is_empty() && list.removed.is_empty()).then_some(None))
+                .ok_or(Held::RepositoryUnreadable)
+        }
+    }
+}
+
+/// Checks whether `project` in `shared` may start, returning its Fleet hold.
+pub(crate) fn allowed_project(shared: &Shared, project: ProjectId) -> Result<(), Held> {
+    let list = shared.fleet.list();
+    if list.members.is_empty() && list.removed.is_empty() {
+        return Ok(());
+    }
+    allowed_for(shared, repository(shared, project)?.as_deref())
+}
+
+/// Invalidates an older ask in `shared` while holding the Fleet change lock.
+pub(crate) fn sources_grew(shared: &Shared) {
+    let runner = &shared.fleet.runner;
+    runner.admissions.fetch_add(1, Ordering::SeqCst);
+    *lock(&runner.asked) = None;
+    runner.settle.notify_one();
 }
 
 /// What the end of a dial says of whether the member admits this Machine:
@@ -288,15 +345,38 @@ pub(super) async fn note_dial(
     }
 }
 
-/// The Fleet's change lock, once [`allowed`] holds under it. Take the Project's
-/// gate first, and let go of it before anything waits for the network.
+/// Returns `shared`'s Fleet change lock after permission for `project` holds.
+/// `None` checks the default scope. Take the Project's gate first and release
+/// this guard before waiting for a gate or the Fleet network.
 ///
 /// # Errors
-///
-/// [`Held`] saying why this Environment may start nothing.
-pub(crate) async fn turn(shared: &Shared) -> Result<Turn, Held> {
+/// Returns the scope's hold after acquiring the lock.
+pub(crate) async fn turn(shared: &Shared, project: Option<ProjectId>) -> Result<Turn, Held> {
     let turn = Arc::clone(&shared.fleet.change).lock_owned().await;
-    allowed(shared).map(|()| turn)
+    match project {
+        Some(project) => allowed_project(shared, project)?,
+        None => allowed_for(shared, None)?,
+    }
+    Ok(turn)
+}
+
+/// Returns whether the default, an explicit repository scope or the last read
+/// origin of a Project of `shared` is held only because it has not asked its
+/// Fleet since startup, wake or growth.
+///
+/// # Remarks
+/// A repository with no row of its own can be `Unasked` while the default is
+/// held for shared issues, so the cached origins are candidates too.
+fn needs_ask(shared: &Shared) -> bool {
+    let mut scopes: BTreeSet<Option<String>> = lock(&shared.fleet.runner.origins)
+        .values()
+        .cloned()
+        .collect();
+    scopes.insert(None);
+    scopes.extend(shared.fleet.list().repositories.into_keys().map(Some));
+    scopes
+        .iter()
+        .any(|scope| allowed_for(shared, scope.as_deref()) == Err(Held::Unasked))
 }
 
 /// Tries to reach the Fleet if that is all that keeps this Environment from
@@ -306,12 +386,12 @@ pub(crate) async fn turn(shared: &Shared) -> Result<Turn, Held> {
 /// never holding [`turn`]. A deferred job that asks after a wake holds its
 /// queue slot meanwhile.
 pub(crate) async fn ask(shared: &Arc<Shared>) {
-    if allowed(shared) != Err(Held::Unasked) {
+    if !needs_ask(shared) {
         return;
     }
     let _one = shared.fleet.runner.asking.lock().await;
-    while allowed(shared) == Err(Held::Unasked) && hear(shared).await.is_ok() {
-        if allowed(shared) == Err(Held::Unasked) {
+    while needs_ask(shared) && hear(shared).await.is_ok() {
+        if needs_ask(shared) {
             tokio::time::sleep(AGAIN).await;
         }
     }
@@ -413,6 +493,12 @@ pub(crate) fn sleep(shared: &Shared, time: Duration) {
     *lock(&shared.fleet.runner.slept) += time;
 }
 
+/// Has `shared` forget every repository it read, as a restart does.
+#[cfg(test)]
+pub(crate) fn forget_origins(shared: &Shared) {
+    lock(&shared.fleet.runner.origins).clear();
+}
+
 /// Has the Machine of `shared` be up for `time` longer, as a test tells it.
 #[cfg(test)]
 pub(crate) fn up_for(shared: &Shared, time: Duration) {
@@ -456,6 +542,14 @@ impl Known {
 /// since `asked`. Unlike [`turn`] it doesn't ask whether anything may start.
 pub(crate) async fn still(shared: &Shared, asked: Membership) -> Option<Turn> {
     let turn = Arc::clone(&shared.fleet.change).lock_owned().await;
+    (membership(shared) == asked).then_some(turn)
+}
+
+/// Tries the change lock of `shared` without waiting and only for membership `asked`.
+/// Returns no guard when busy or changed, so a Session transaction never waits
+/// for a change that is itself waiting for the store.
+pub(crate) fn try_still(shared: &Shared, asked: Membership) -> Option<Turn> {
+    let turn = Arc::clone(&shared.fleet.change).try_lock_owned().ok()?;
     (membership(shared) == asked).then_some(turn)
 }
 

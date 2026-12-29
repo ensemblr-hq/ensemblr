@@ -15,6 +15,7 @@ mod hold;
 mod pass;
 pub(super) mod report;
 mod taken;
+pub(crate) mod takes;
 
 use std::sync::Arc;
 
@@ -33,7 +34,7 @@ use ensemblr_protocol::{
 };
 
 pub(super) use archive::archive_unmarked;
-pub(crate) use hold::holds_an_issue;
+pub(crate) use hold::{holds_an_issue, working};
 pub(super) use taken::{stopped_elsewhere, stopped_here};
 
 use super::{limit, store};
@@ -62,6 +63,8 @@ pub(super) struct Declared {
     pub(super) links: Links,
     /// The whole settings file at the verified revision.
     pub(super) settings: Arc<RepoSettings>,
+    /// The picks and accounts the run's reading rests on.
+    pub(super) basis: takes::Basis,
 }
 
 /// Starts the pass of `run`, a run of `project` already recorded as running,
@@ -80,6 +83,8 @@ pub(super) fn begin(
         run: run.id,
         declared,
         check_only,
+        repository: None,
+        sources: std::collections::BTreeSet::new(),
     };
     let shared_for_task = Arc::clone(shared);
     let task = tokio::spawn(async move { pass::run(&shared_for_task, pass).await });
@@ -92,6 +97,8 @@ struct PickedSession {
     session: SessionId,
     /// Its Workspace.
     workspace: WorkspaceId,
+    /// The Project that owns its Workspace now, including after a Move.
+    project: ProjectId,
     /// The automation run that started it.
     by: AutomationRef,
 }
@@ -112,6 +119,7 @@ fn sessions_picked(shared: &Shared, keeps: impl Fn(Lifecycle) -> bool) -> Vec<Pi
         .filter(|entry| keeps(entry.workspace.lifecycle))
         .flat_map(|entry| {
             let workspace = entry.workspace.id;
+            let project = entry.workspace.project;
             entry
                 .workspace
                 .sessions
@@ -121,6 +129,7 @@ fn sessions_picked(shared: &Shared, keeps: impl Fn(Lifecycle) -> bool) -> Vec<Pi
                     Some(PickedSession {
                         session: *session,
                         workspace,
+                        project,
                         by,
                     })
                 })
@@ -149,12 +158,11 @@ fn at_work(shared: &Shared, session: SessionId) -> bool {
     })
 }
 
-/// The Sessions a pickup of `project` started that are at work: its active
-/// pickups.
+/// The pickup Sessions at work in `project`'s current Workspaces, including moved ones.
 pub(crate) fn active(shared: &Shared, project: ProjectId) -> Vec<SessionId> {
     picked_sessions(shared)
         .into_iter()
-        .filter(|picked| picked.by.project == project && at_work(shared, picked.session))
+        .filter(|picked| picked.project == project && at_work(shared, picked.session))
         .map(|picked| picked.session)
         .collect()
 }

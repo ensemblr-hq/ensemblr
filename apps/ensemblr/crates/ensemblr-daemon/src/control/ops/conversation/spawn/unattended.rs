@@ -94,16 +94,17 @@ fn unstartable(infos: &[HarnessInfo], wanted: Option<HarnessId>) -> String {
 /// * `shared` - the daemon's state.
 /// * `root` - the Session to start.
 /// * `may` - what the transaction that records it must agree to
-///   ([`sessions::open_if`]).
+///   ([`sessions::open_if`]); its result stays held until the Session record is
+///   installed and drops before its Harness starts.
 ///
 /// # Errors
 ///
 /// A [`Failure`] when the message is one an agent may not send or the open
 /// fails.
-pub(crate) async fn start_unattended(
+pub(crate) async fn start_unattended<G: Send>(
     shared: &Arc<Shared>,
     root: UnattendedRoot,
-    may: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError> + Send,
+    may: impl FnOnce(&Transaction<'_>) -> Result<G, StoreError> + Send,
 ) -> Result<(), Failure> {
     sessions::check_agent_message(&root.message)?;
     let UnattendedRoot {

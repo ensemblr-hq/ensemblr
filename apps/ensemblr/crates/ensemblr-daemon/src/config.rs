@@ -205,10 +205,6 @@ const FORGE_ISSUES_FOLLOW_WAIT: Duration = Duration::from_secs(30);
 /// the hits it has, each source still unfinished named as failed.
 const FORGE_SEARCH_WAIT: Duration = Duration::from_secs(15);
 
-/// How long an Overview waits for repositories to be named: less than the 5 s
-/// after which the app's Machine dialog drops a survey.
-const SURVEY_PATIENCE: Duration = Duration::from_secs(3);
-
 /// The daemon's configuration.
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -290,10 +286,6 @@ pub struct Config {
     /// linked to, before it shows the others
     /// ([`ISSUE_CHOICES_WAIT`] in [`Config::new`], which tests raise).
     pub issue_choices_wait: Duration,
-    /// How long an Overview of the automations waits for the Projects'
-    /// repositories to be named ([`SURVEY_PATIENCE`] in [`Config::new`], which
-    /// tests raise).
-    pub survey_patience: Duration,
     /// How long a list or search of the forges' issues waits for what it reads
     /// before it answers ([`FORGE_ISSUES_WAIT`] in [`Config::new`], which tests
     /// raise).
@@ -433,7 +425,6 @@ impl Config {
             watch_files: true,
             checkpoint_limit: Duration::from_millis(ensemblr_core::checkpoint::CAPTURE_LIMIT_MS),
             issue_choices_wait: ISSUE_CHOICES_WAIT,
-            survey_patience: SURVEY_PATIENCE,
             forge_issues_wait: FORGE_ISSUES_WAIT,
             forge_issues_follow_wait: FORGE_ISSUES_FOLLOW_WAIT,
             forge_search_wait: FORGE_SEARCH_WAIT,

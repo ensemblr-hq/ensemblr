@@ -390,6 +390,7 @@ async fn finish(
         source: resolved.source,
         column: BoardColumn::default(),
         issues: resolved.issues,
+        pickup: resolved.pickup,
     };
     let recorded = {
         let git_lock = shared.state.project_lock(project);

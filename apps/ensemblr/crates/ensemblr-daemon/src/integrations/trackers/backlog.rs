@@ -192,24 +192,10 @@ fn merge(issues: &mut HashMap<TrackerKey, TrackerIssue>, issue: TrackerIssue) {
 
 /// A cached GitHub issue as a Tracker issue: its Project takes it.
 fn github_issue(row: GithubRow) -> TrackerIssue {
-    let GithubRow {
-        project,
-        repo,
-        issue,
-        gitlab,
-    } = row;
+    let key = row.key();
+    let GithubRow { project, issue, .. } = row;
     TrackerIssue {
-        key: if gitlab {
-            TrackerKey::Gitlab {
-                repo,
-                iid: issue.number,
-            }
-        } else {
-            TrackerKey::Github {
-                repo,
-                number: issue.number,
-            }
-        },
+        key,
         identifier: format!("#{}", issue.number),
         title: issue.title,
         url: issue.url,

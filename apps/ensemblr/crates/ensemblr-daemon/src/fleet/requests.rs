@@ -172,6 +172,7 @@ async fn join(shared: &Arc<Shared>) -> Result<FleetMember, Failure> {
     }
     commit(shared, fleet.list()).await?;
     let me = own_key(shared).ok_or_else(not_joined)?;
+    crate::automation::pickup::takes::changed(shared);
     crate::integrations::feed::changed(shared);
     fleet.list().members.remove(&me).ok_or_else(not_joined)
 }
@@ -213,6 +214,18 @@ async fn resume_held(shared: &Arc<Shared>) {
         Ok(Some(secret)) => {
             let me = secret.public();
             *lock(&fleet.secret) = Some(Arc::new(secret));
+            match store::repository_key_matches(&shared.state, me) {
+                Ok(false) => {
+                    let mut list = lock(&fleet.list);
+                    list.repositories.clear();
+                    list.takes.clear();
+                }
+                Ok(true) => {}
+                Err(error) => {
+                    tracing::warn!(%error, "could not validate the repository Fleet key");
+                    return;
+                }
+            }
             listen::rebind(shared).await;
             if let Err(failure) = commit(shared, fleet.list()).await {
                 tracing::warn!(%failure, "couldn't update this Machine's entry in the Fleet");
@@ -404,7 +417,21 @@ fn reconcile(shared: &Shared, list: &mut FleetList, me: MachineKey) {
 /// dies while leaving wakes up with no shared account and finishes. Any other is made
 /// true of this Machine's entry, and when it differs from the list now it is
 /// installed and passed on.
-pub(super) async fn commit(shared: &Arc<Shared>, mut next: FleetList) -> Result<(), Failure> {
+pub(crate) async fn commit(shared: &Arc<Shared>, next: FleetList) -> Result<(), Failure> {
+    commit_if(shared, next, || true).await.map(drop)
+}
+
+/// [`commit`], unless `still` no longer holds once nothing is left to wait for.
+/// Returns whether the list was taken on.
+///
+/// # Errors
+///
+/// As [`commit`].
+pub(crate) async fn commit_if(
+    shared: &Arc<Shared>,
+    mut next: FleetList,
+    still: impl FnOnce() -> bool + Send,
+) -> Result<bool, Failure> {
     let me = own_key(shared).ok_or_else(not_joined)?;
     if next.removed.contains_key(&me) {
         {
@@ -414,11 +441,16 @@ pub(super) async fn commit(shared: &Arc<Shared>, mut next: FleetList) -> Result<
             *lock(&shared.fleet.list) = next;
         }
         leave(shared).await;
-        return Ok(());
+        return Ok(true);
     }
+    crate::automation::pickup::takes::augment(shared, &mut next)
+        .map_err(|error| store_failed(&error))?;
     reconcile(shared, &mut next, me);
     let _items = shared.fleet.items.lock().await;
-    install(shared, &next, me)
+    if !still() {
+        return Ok(false);
+    }
+    install(shared, &next, me).map(|()| true)
 }
 
 /// Now, in seconds since the epoch.
@@ -444,8 +476,31 @@ fn install(shared: &Shared, next: &FleetList, me: MachineKey) -> Result<(), Fail
         })
         .filter_map(|(key, _)| before.members.get(key).cloned())
         .collect();
-    store::write_list(&shared.state, next, &gone, now()).map_err(|error| store_failed(&error))?;
+    store::write_list(&shared.state, next, &gone, now(), me)
+        .map_err(|error| store_failed(&error))?;
+    let acquired = std::iter::once(None)
+        .chain(next.repositories.keys().map(|key| Some(key.as_str())))
+        .filter(|repository| {
+            let scope = automations::for_repository(next, *repository);
+            let was = automations::for_repository(&before, *repository);
+            automations::selected(&scope) == Some(me)
+                && scope.automations.get(me).map(|duty| duty.picked)
+                    != was.automations.get(me).map(|duty| duty.picked)
+        })
+        .collect::<Vec<_>>();
+    let grew = next.takes.get(&me).is_some_and(|(_, sources)| {
+        sources.iter().any(|(repository, found)| {
+            before
+                .takes
+                .get(&me)
+                .and_then(|(_, sources)| sources.get(repository))
+                .is_none_or(|old| !found.is_subset(old))
+        })
+    });
     *lock(&fleet.list) = next.clone();
+    if grew || !acquired.is_empty() {
+        runner::sources_grew(shared);
+    }
     shared.live.hub.fleet_changed();
     runner::changed(shared);
     accept::kick(fleet, |peer| !ensemblr_fleet::admits(next, peer));

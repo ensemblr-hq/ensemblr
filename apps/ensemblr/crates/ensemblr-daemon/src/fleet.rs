@@ -81,7 +81,7 @@ pub(crate) struct Fleet {
     /// Serializes joining, merging, removing and the settings, and the start of
     /// an automation run with each of them (ADR 0276). Whoever holds it waits
     /// for no Project's gate.
-    change: Arc<tokio::sync::Mutex<()>>,
+    pub(crate) change: Arc<tokio::sync::Mutex<()>>,
     /// What listens now, and why something doesn't.
     listeners: Mutex<listen::Listeners>,
     /// The live connections of Fleet members, by id.

@@ -3,15 +3,20 @@
 
 mod engine;
 mod fixture;
+mod follow;
 mod lifecycle;
 mod machine;
 mod moves;
 mod pickup;
 mod pickup_batch;
+mod pickup_domains;
 mod pickup_handover;
 mod pickup_handover_kept;
+mod pickup_interrupted;
 mod pickup_links;
 mod pickup_machine;
+mod pickup_publication_events;
+mod pickup_publications;
 mod pickup_sources;
 mod pickup_starts;
 mod pickup_triaged;

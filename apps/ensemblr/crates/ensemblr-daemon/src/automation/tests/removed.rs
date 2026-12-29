@@ -48,13 +48,19 @@ async fn a_removed_machine_that_a_restarted_member_turns_away_starts_nothing() {
     pair(&a.client, &b.client).await;
     b.keep_port().await;
     let (key_a, key_b) = (a.key().await, b.key().await);
-    b.client.select_automation_machine(key_a).await.unwrap();
+    b.client
+        .select_automation_repositories(Vec::new(), Some(key_a), None)
+        .await
+        .unwrap();
     a.may_start().await;
 
     quiet(&[&a.daemon, &b.daemon]).await;
     asleep(&a).await;
     b.client.fleet_remove(key_a).await.unwrap();
-    b.client.select_automation_machine(key_b).await.unwrap();
+    b.client
+        .select_automation_repositories(Vec::new(), Some(key_b), None)
+        .await
+        .unwrap();
     let b = b.shut_down().await.start().await;
     runner::sleep(a.daemon.shared(), AWAY);
     a.fixture.tick(T0 + MINUTE).await;
@@ -74,13 +80,19 @@ async fn a_turned_away_machine_starts_nothing_while_that_member_is_asleep() {
     pair(&b.client, &c.client).await;
     b.keep_port().await;
     let (key_a, key_b) = (a.key().await, b.key().await);
-    b.client.select_automation_machine(key_a).await.unwrap();
+    b.client
+        .select_automation_repositories(Vec::new(), Some(key_a), None)
+        .await
+        .unwrap();
     a.may_start().await;
 
     quiet(&[&a.daemon, &b.daemon, &c.daemon]).await;
     asleep(&a).await;
     b.client.fleet_remove(key_a).await.unwrap();
-    b.client.select_automation_machine(key_b).await.unwrap();
+    b.client
+        .select_automation_repositories(Vec::new(), Some(key_b), None)
+        .await
+        .unwrap();
     until("c never heard of the removal", async || {
         let list = c.client.fleet_view().await.unwrap().list;
         list.removed.contains_key(&key_a)
@@ -119,7 +131,10 @@ async fn a_selected_machine_that_never_slept_is_held_by_its_next_round() {
     a.client.fleet_set_listen(nowhere).await.unwrap();
     pair(&a.client, &b.client).await;
     let key_a = a.key().await;
-    a.client.select_automation_machine(key_a).await.unwrap();
+    a.client
+        .select_automation_repositories(Vec::new(), Some(key_a), None)
+        .await
+        .unwrap();
     a.may_start().await;
     quiet(&[&a.daemon, &b.daemon]).await;
 

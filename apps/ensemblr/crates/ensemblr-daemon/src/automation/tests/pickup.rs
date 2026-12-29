@@ -354,7 +354,7 @@ pub(super) async fn wait_until_sent(fixture: &Fixture, session: SessionId) {
 }
 
 /// Opens the Session `id` in `workspace` and sends it nothing.
-async fn open_silent(fixture: &Fixture, workspace: WorkspaceId, id: SessionId) {
+pub(super) async fn open_silent(fixture: &Fixture, workspace: WorkspaceId, id: SessionId) {
     let opened = Opened {
         id: Some(id),
         workspace,
@@ -406,7 +406,14 @@ pub(super) fn leave_running(fixture: &Fixture, started: Vec<PickedUp>) -> Automa
             ..pickup::report::empty("Ready")
         }),
     };
-    store::record_run(&mut fixture.shared.state.store(), fixture.project, &run, 1).unwrap();
+    store::record_run(
+        &mut fixture.shared.state.store(),
+        fixture.project,
+        &run,
+        1,
+        None,
+    )
+    .unwrap();
     run.id
 }
 

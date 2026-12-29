@@ -4,6 +4,9 @@
 //! Workspace's worktree, never the Project's own checkout (phase 4, Builder
 //! C).
 
+use ensemblr_core::AutomationName;
+use ensemblr_core::automation::declaration::Automation;
+use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Read as _, Write as _};
@@ -13,7 +16,6 @@ use std::sync::Arc;
 
 use rustix::fs::{AtFlags, Mode, OFlags};
 
-use ensemblr_core::automation::pickup::PickupSettings;
 use ensemblr_core::config::UserConfig;
 use ensemblr_core::layers::{Layers, PersonalSettings};
 use ensemblr_core::settings::{self, EditRefused, Infisical, Parsed, RepoSettings, Scripts};
@@ -143,21 +145,21 @@ pub(crate) async fn write_infisical(
     .await
 }
 
-/// `WritePickup`: writes `next` when the file still holds `was`, checked
+/// `WriteAutomations`: writes `next` when the file still holds `was`, checked
 /// under the same lock as the write.
-pub(crate) async fn write_pickup(
+pub(crate) async fn write_automations(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
-    was: &PickupSettings,
-    next: &PickupSettings,
+    was: &BTreeMap<AutomationName, Automation>,
+    next: &BTreeMap<AutomationName, Automation>,
 ) -> Result<Response, Failure> {
     write(shared, workspace, |original| {
-        edit_pickup(original, was, next)
+        edit_automations(original, was, next)
     })
     .await
 }
 
-/// `original` with its pickup made `next`.
+/// Returns `original` with its automation map changed from `was` to `next`.
 ///
 /// # Errors
 ///
@@ -165,13 +167,13 @@ pub(crate) async fn write_pickup(
 /// [`Failure::SettingsChanged`] when it no longer holds `was`, and
 /// [`Failure::InvalidRequest`] when the result wouldn't read back as `next`,
 /// so nothing the parser refuses is ever saved.
-fn edit_pickup(
+fn edit_automations(
     original: Option<&str>,
-    was: &PickupSettings,
-    next: &PickupSettings,
+    was: &BTreeMap<AutomationName, Automation>,
+    next: &BTreeMap<AutomationName, Automation>,
 ) -> Result<String, Turned> {
-    let holds = |text: &str| PickupSettings::of(&settings::parse(text).settings);
-    let edited = settings::edit_pickup(original, next);
+    let holds = |text: &str| settings::parse(text).settings.automations;
+    let edited = settings::edit_automations(original, next);
     if matches!(edited, Err(EditRefused::Unparseable { .. })) {
         return Err(Turned::Unreadable);
     }

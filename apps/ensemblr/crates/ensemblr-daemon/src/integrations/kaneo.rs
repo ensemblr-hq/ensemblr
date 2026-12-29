@@ -13,7 +13,7 @@ mod implementation;
 mod port;
 mod problem;
 mod reads;
-mod ready;
+pub(super) mod ready;
 mod relations;
 mod relay;
 mod sign_in;
@@ -130,6 +130,7 @@ pub(crate) async fn handle(
 }
 /// Publishes account and cache changes from `shared` to subscribers.
 fn changed(shared: &Arc<Shared>) {
+    crate::automation::pickup::takes::changed(shared);
     super::feed::changed(shared);
     super::feed::linear_changed(shared, None);
     super::trackers::changed(shared);

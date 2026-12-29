@@ -593,6 +593,8 @@ pub(crate) fn shareable(shared: &Shared) -> Result<Vec<(ItemKey, i64)>, StoreErr
 /// Backlog, which Setup's Kaneo check follows, and whoever is shown the
 /// automations.
 pub(crate) fn changed(shared: &Shared) {
+    crate::automation::pickup::takes::changed(shared);
+    shared.automations.wake_engine();
     trackers::changed(shared);
     tell(shared);
 }

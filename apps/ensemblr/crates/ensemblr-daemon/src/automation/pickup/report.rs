@@ -2,7 +2,7 @@
 //! and how the runs a stopped daemon left are settled. A report names an issue
 //! by its identifier and page, never its title.
 
-use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
+use ensemblr_core::{AutomationName, AutomationRunId, ProjectId, WorkspaceId};
 use ensemblr_protocol::{
     AutomationRunView, LeftOut, LeftOutReason, PickedUp, PickedUpState, PickupIssue, PickupReport,
     RunOutcome, StartProblem,
@@ -73,7 +73,8 @@ pub(in crate::automation) fn insert(
 }
 
 /// Replaces the report of `run`. A run whose Project was removed has none any
-/// more, and gets none.
+/// more, and gets none. A Workspace whose start it calls interrupted is marked
+/// so for as long as it is here, since reports are pruned ([`interrupted`]).
 ///
 /// # Errors
 ///
@@ -89,7 +90,32 @@ pub(super) fn save(
             "UPDATE automation_pickup_runs SET report = ?2 WHERE run = ?1",
             params![run.to_string(), text],
         )?;
+        for picked in &report.started {
+            let why = StartProblem::Interrupted;
+            if picked.state == (PickedUpState::NotStarted { why }) {
+                sql.execute(
+                    "INSERT OR IGNORE INTO automation_interrupted (workspace) VALUES (?1)",
+                    params![picked.workspace.to_string()],
+                )?;
+            }
+        }
         Ok(())
+    })
+}
+
+/// The Workspaces whose start was interrupted before their Session was recorded
+/// or sent its first message.
+///
+/// # Errors
+///
+/// A [`StoreError`] when the read fails. An id that doesn't parse is skipped.
+pub(super) fn interrupted(store: &Store) -> Result<Vec<WorkspaceId>, StoreError> {
+    store.read(|connection| {
+        let mut query = connection.prepare("SELECT workspace FROM automation_interrupted")?;
+        let rows = query.query_map([], |row| row.get::<_, String>(0))?;
+        rows.filter_map(|row| row.map(|id| id.parse().ok()).transpose())
+            .map(|row| row.map_err(StoreError::from))
+            .collect()
     })
 }
 

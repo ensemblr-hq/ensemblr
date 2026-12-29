@@ -103,9 +103,9 @@ async fn a_session_that_waits_for_its_limit_keeps_its_place_until_it_has_continu
     assert_eq!(second.started, []);
     assert_eq!(second.left_out.len(), 2);
     assert_eq!(second.left_out[1].reason, LeftOutReason::OverLimit);
-    assert!(holds_an_issue(&fixture.shared).await);
+    assert!(holds_an_issue(&fixture.shared, None).await);
     at_work_until(&fixture, session, |now| now.state == SessionState::Running).await;
-    assert!(holds_an_issue(&fixture.shared).await);
+    assert!(holds_an_issue(&fixture.shared, None).await);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -123,9 +123,12 @@ async fn a_session_that_will_not_continue_lets_its_place_go_and_its_issue_once_t
         .unwrap();
 
     assert_eq!(active(&fixture.shared, fixture.project), []);
-    assert!(holds_an_issue(&fixture.shared).await, "it is still ready");
+    assert!(
+        holds_an_issue(&fixture.shared, None).await,
+        "it is still ready"
+    );
     labelled(&fixture, 1, &["building"]);
-    assert!(!holds_an_issue(&fixture.shared).await);
+    assert!(!holds_an_issue(&fixture.shared, None).await);
     fixture.run_now("build").await.unwrap();
     let (_, second) = ended(&fixture).await;
     assert_eq!(second.started[0].issue.identifier, "#2");

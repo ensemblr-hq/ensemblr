@@ -28,16 +28,17 @@ use ensemblr_core::automation::declaration::Automation;
 use ensemblr_core::integrations::LinkTracker;
 use ensemblr_core::queue::JobId;
 use ensemblr_core::settings::RepoSettings;
-use ensemblr_core::{AutomationName, AutomationRunId, ProjectId, WorkspaceId};
+use ensemblr_core::{AutomationName, AutomationRunId, ProjectId, SessionId, WorkspaceId};
 use ensemblr_protocol::{AutomationFailure, Failure, PickupRepository};
 #[cfg(test)]
 use tokio::sync::oneshot;
-use tokio::sync::{Mutex as AsyncMutex, Notify, OwnedMutexGuard};
+use tokio::sync::{Mutex as AsyncMutex, Notify, OwnedMutexGuard, Semaphore};
 use tokio::task::JoinHandle;
 
 use crate::shared::Shared;
 use crate::state::lock;
 
+pub(crate) mod charge;
 pub(crate) mod checkout;
 pub(crate) mod engine;
 pub(crate) mod fetch;
@@ -74,11 +75,15 @@ impl fmt::Debug for Clock {
     }
 }
 
+/// The most Base branches the daemon follows at once: after an update every
+/// Project may need one.
+pub(crate) const FOLLOWS_AT_ONCE: usize = 4;
+
 /// The declaration the checkout held at its last fetch, and how that fetch
 /// went.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Cached {
-    /// The declared automations; `None` while the Project has no checkout.
+    /// The declared automations; `None` while the Project was never read.
     pub(crate) declared: Option<Arc<BTreeMap<AutomationName, Automation>>>,
     /// The whole settings file at the verified revision: what a run's
     /// environment, its Infisical link and the next Base branch read.
@@ -87,6 +92,8 @@ pub(crate) struct Cached {
     pub(crate) unread_links: Vec<LinkTracker>,
     /// The last fetch's error, when the last fetch failed.
     pub(crate) fetch_error: Option<String>,
+    /// The fetched revision that error is of, when it couldn't be kept.
+    pub(crate) refused: Option<String>,
 }
 
 /// The engine's state, shared through [`Shared`].
@@ -96,6 +103,17 @@ pub(crate) struct Automations {
     gates: Mutex<BTreeMap<ProjectId, Arc<AsyncMutex<()>>>>,
     cache: Mutex<BTreeMap<ProjectId, Cached>>,
     repositories: Mutex<BTreeMap<ProjectId, PickupRepository>>,
+    /// The Projects whose Base branch is waiting to be followed.
+    following: Mutex<BTreeSet<ProjectId>>,
+    /// A place for each Base branch that is followed at once.
+    pub(crate) follows: Semaphore,
+    takes_dirty: Mutex<BTreeSet<ProjectId>>,
+    takes_refreshing: Mutex<BTreeMap<ProjectId, Arc<Notify>>>,
+    takes_candidates: Mutex<Vec<(ProjectId, AutomationName)>>,
+    takes_draining: Mutex<BTreeSet<ProjectId>>,
+    /// Workspaces logged as holding issues nobody can tell.
+    pub(crate) takes_unattributed: Mutex<BTreeSet<WorkspaceId>>,
+    pickup_drained: Mutex<BTreeSet<SessionId>>,
     tasks: Mutex<Vec<JoinHandle<()>>>,
     jobs: Mutex<BTreeMap<AutomationRunId, JobId>>,
     in_flight: Mutex<BTreeSet<ProjectId>>,
@@ -137,6 +155,14 @@ impl Default for Automations {
             gates: Mutex::default(),
             cache: Mutex::default(),
             repositories: Mutex::default(),
+            following: Mutex::default(),
+            follows: Semaphore::new(FOLLOWS_AT_ONCE),
+            takes_dirty: Mutex::default(),
+            takes_refreshing: Mutex::default(),
+            takes_candidates: Mutex::default(),
+            takes_draining: Mutex::default(),
+            takes_unattributed: Mutex::default(),
+            pickup_drained: Mutex::default(),
             tasks: Mutex::default(),
             jobs: Mutex::default(),
             in_flight: Mutex::default(),
@@ -253,14 +279,19 @@ impl Automations {
 
     /// Records that the last fetch of `project`'s checkout failed with
     /// `error`, or succeeded when `None`, leaving the declaration as it was.
+    /// `refused` is the revision that was fetched and couldn't be kept.
     pub(crate) fn put_fetch_error(
         &self,
         shared: &Shared,
         project: ProjectId,
         error: Option<String>,
+        refused: Option<String>,
     ) {
-        let mut current = self.cached(shared, project);
-        current.fetch_error = error;
+        let current = Cached {
+            fetch_error: error,
+            refused,
+            ..self.cached(shared, project)
+        };
         self.put_cached(project, current);
     }
 
@@ -312,6 +343,7 @@ impl Automations {
     /// Forgets everything the engine holds in memory about `project`.
     pub(crate) fn forget_project(&self, project: ProjectId) {
         lock(&self.cache).remove(&project);
+        lock(&self.takes_dirty).remove(&project);
         lock(&self.repositories).remove(&project);
         lock(&self.gates).remove(&project);
         lock(&self.recoveries).remove(&project);
@@ -530,6 +562,7 @@ pub(crate) fn project_removed(
         tracing::warn!(%project, %error, "couldn't delete a removed Project's automation rows");
     }
     shared.automations.forget_project(project);
+    crate::fleet::runner::ended(shared);
     let folder = places::project_dir(&shared.config.places, project);
     if let Err(error) = std::fs::remove_dir_all(&folder)
         && error.kind() != std::io::ErrorKind::NotFound

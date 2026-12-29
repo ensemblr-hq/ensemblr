@@ -173,9 +173,12 @@ async fn one_session_in_one_workspace_takes_every_free_issue() {
     assert!(!sent[0].to_lowercase().contains("leaked"), "{}", sent[0]);
 
     labelled(&fixture, 2, &["building"]);
-    assert!(holds_an_issue(&fixture.shared).await, "#3 is still ready");
+    assert!(
+        holds_an_issue(&fixture.shared, None).await,
+        "#3 is still ready"
+    );
     labelled(&fixture, 3, &["building"]);
-    assert!(!holds_an_issue(&fixture.shared).await);
+    assert!(!holds_an_issue(&fixture.shared, None).await);
 }
 
 /// Runs `block` on one issue, archives its Workspace with its branch deleted and
@@ -310,5 +313,75 @@ async fn a_stopped_daemons_batch_is_settled_issue_by_issue() {
     assert_eq!(
         states(&report(after)),
         [PickedUpState::Started, PickedUpState::Started]
+    );
+}
+
+/// Checks that replay retains pickup provenance when Session startup failed.
+#[tokio::test(flavor = "multi_thread")]
+async fn pickup_name_survives_restart_without_a_session() {
+    let (fixture, _, report) = turned_off_at(PauseAt::AfterRecord).await;
+    let workspace = report.started[0].workspace;
+    assert!(
+        fixture.shared.state.records().workspaces[&workspace]
+            .workspace
+            .sessions
+            .is_empty()
+    );
+    let restarted = crate::shared::Shared::open(
+        Config::new(ensemblr_core::paths::Places::under(
+            &fixture.temp.path().join("dirs"),
+        ))
+        .without_file_watching(),
+    )
+    .unwrap();
+    let ensemblr_protocol::Response::Workspaces { workspaces, .. } =
+        workspaces::list(&restarted, Some(fixture.project), false)
+    else {
+        panic!("workspace list")
+    };
+    let summary = workspaces
+        .iter()
+        .find(|summary| summary.id == workspace)
+        .unwrap();
+    let pickup = summary
+        .pickup
+        .as_ref()
+        .expect("persisted pickup without a Session");
+    assert_eq!(pickup.automation, name("build"));
+    assert_eq!(pickup.issues.len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn batch_history_survives_workspace_removal() {
+    let fixture = picking(BATCH).await;
+    ready(&fixture, &[(1, "One"), (2, "Two")]);
+    let (run, report) = run(&fixture).await;
+    let first = &report.started[0];
+    wait_idle(&fixture, first.session).await;
+    workspaces::archive(&fixture.shared, first.workspace)
+        .await
+        .unwrap();
+    workspaces::delete(&fixture.shared, first.workspace)
+        .await
+        .unwrap();
+    let answer = fixture
+        .request(ensemblr_protocol::AutomationRequest::Runs {
+            project: fixture.project,
+            automation: name("build"),
+            before: None,
+        })
+        .await;
+    let ensemblr_protocol::AutomationResponse::Runs { runs, .. } = answer.unwrap() else {
+        panic!("expected a history page");
+    };
+    let kept = runs.iter().find(|kept| kept.id == run.id).unwrap();
+    assert_eq!(kept.pickup.as_ref(), Some(&report));
+    assert!(
+        !fixture
+            .shared
+            .state
+            .records()
+            .workspaces
+            .contains_key(&first.workspace)
     );
 }

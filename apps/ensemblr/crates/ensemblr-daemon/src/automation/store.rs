@@ -20,7 +20,7 @@ use crate::store::{Store, StoreError};
 
 mod open_runs;
 
-pub(crate) use open_runs::{any_enabled, cancel_stale, disable_all, unfinished};
+pub(crate) use open_runs::{cancel_stale, disable_all, unfinished};
 
 /// The tables, appended to the store's migrations: what is on and approved
 /// (and whether a fetch saw the approved command change), when each
@@ -618,8 +618,10 @@ pub(crate) fn record_run(
     project: ProjectId,
     run: &AutomationRunView,
     fired_at: i64,
+    repository: Option<&str>,
 ) -> Result<Vec<AutomationRunId>, StoreError> {
     store.local(|sql| {
+        super::charge::charge(sql, project, repository)?;
         sql.execute(
             "INSERT INTO automation_runs
                  (id, project, automation, cause, outcome, queued_at, started_at, ended_at,
@@ -808,6 +810,54 @@ pub(crate) fn latest(
         );
         let runs = runs_where(connection, &sql, params![project.to_string()])?;
         Ok(runs.into_iter().map(|run| (run.automation, run)).collect())
+    })
+}
+
+/// One retained run page and its optional continuation cursor.
+pub(crate) type RunsPage = (Vec<AutomationRunView>, Option<AutomationRunId>);
+
+/// Reads up to twenty runs of `project`'s `automation`, strictly before `before` in insertion order. Returns no page for a foreign,
+/// pruned or mismatched cursor, otherwise the records and continuation id.
+///
+/// # Errors
+///
+/// A [`StoreError`] when the read fails or a row is corrupt.
+pub(crate) fn runs_before(
+    store: &Store,
+    project: ProjectId,
+    automation: AutomationName,
+    before: Option<AutomationRunId>,
+) -> Result<Option<RunsPage>, StoreError> {
+    store.read(|connection| {
+        let name = automation.as_str();
+        let cursor: Option<i64> = match before {
+            Some(id) => connection
+                .query_row(
+                    "SELECT rowid FROM automation_runs WHERE project = ?1 AND id = ?2
+                 AND automation = ?3",
+                    params![project.to_string(), id.to_string(), name],
+                    |row| row.get(0),
+                )
+                .optional()?,
+            None => None,
+        };
+        if before.is_some() && cursor.is_none() {
+            return Ok(None);
+        }
+        let sql = format!(
+            "SELECT {RUN_COLUMNS} FROM automation_runs
+            WHERE project = ?1 AND automation = ?2
+            AND (?3 IS NULL OR rowid < ?3) ORDER BY rowid DESC LIMIT 21"
+        );
+        let mut runs = runs_where(connection, &sql, params![project.to_string(), name, cursor])?;
+        let more = runs.len() > 20;
+        runs.truncate(20);
+        let next = if more {
+            runs.last().map(|run| run.id)
+        } else {
+            None
+        };
+        Ok(Some((runs, next)))
     })
 }
 

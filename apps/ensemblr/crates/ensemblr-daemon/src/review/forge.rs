@@ -388,7 +388,8 @@ fn note_push(watched: &mut monitor::Watched, tip: Option<ObjectId>, now: Instant
 /// and +60 s while no pull request shows; to an open pull request, mark the
 /// pushed head as awaited and refresh at [`monitor::AFTER_PUSH_OPEN`]. When
 /// the base branch's remote-tracking ref moved, its open pull requests are
-/// asked about ([`base_moved`]).
+/// asked about ([`base_moved`]) and what it declares now is read; that is also
+/// done the first time the ref is seen here, as it may have moved before.
 pub(crate) fn observe(shared: &Arc<Shared>, workspace: WorkspaceId, batch: &Batch) {
     if !(batch.refs || batch.rescan) {
         return;
@@ -405,8 +406,14 @@ pub(crate) fn observe(shared: &Arc<Shared>, workspace: WorkspaceId, batch: &Batc
         };
         let now = Instant::now();
         let inner = &shared.review.forge.inner;
-        let (poke_now, base_moved_now, awaiting) =
-            inner.with(workspace, |watched| note_refs(watched, tip, base_tip, now));
+        let (base_differs, (poke_now, base_moved_now, awaiting)) =
+            inner.with(workspace, |watched| {
+                let differs = watched.base_ref != monitor::RemoteRef::Read(base_tip);
+                (differs, note_refs(watched, tip, base_tip, now))
+            });
+        if base_differs {
+            crate::automation::fetch::follow_base(&shared, facts.project, false);
+        }
         if awaiting {
             inner.schedule(workspace, now + monitor::AFTER_PUSH_OPEN[0]);
             refresh::put(&shared, workspace, false).await;

@@ -6,19 +6,22 @@ use std::time::Instant;
 use ensemblr_core::automation::pickup::PickupLimit;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::integrations::{IssueLink, LinkTracker};
-use ensemblr_linear::fake::FakeLinear;
+use ensemblr_linear::fake::{FakeLinear, Issue, Team};
 use ensemblr_protocol::{
-    AutomationFailure, AutomationRequest, LeftOutReason, PickedUpState, PickupLinks, RunOutcome,
-    StartProblem,
+    AutomationFailure, AutomationRequest, IntegrationsRequest, LeftOutReason, PickedUpState,
+    PickupLinks, RunOutcome, StartProblem,
 };
 
 use super::fixture::{Fixture, MINUTE, T0, git, name};
 use super::pickup::{
     PICKUP, ended, from_issues, pause_at, picking, picking_with, playing, ready, run,
 };
+use super::pickup_domains::{block_gh, until};
+use super::pickup_interrupted::alone;
+use super::pickup_publication_events::published;
 use super::pickup_sources::{BUSY, linear_with, on_an_alias, script};
 use crate::PATIENCE;
-use crate::automation::pickup::active;
+use crate::automation::pickup::{active, takes};
 use crate::config::Config;
 use crate::integrations::linear::tests::sign_in;
 use crate::integrations::links::tests::{container, damage, pick};
@@ -179,17 +182,89 @@ async fn links_that_change_while_git_is_at_work_leave_no_workspace() {
     }
 }
 
+/// Disconnects the fixture's Linear account and connects another organization's,
+/// whose team goes by `ENG` too and has a ready issue.
+async fn switch_accounts(fixture: &Fixture, fake: &FakeLinear) {
+    let mut other = linear_with(1);
+    other.id = "org-b".to_owned();
+    other.url_key = "other".to_owned();
+    other.teams = vec![Team {
+        id: "team-b".to_owned(),
+        key: "ENG".to_owned(),
+        name: "Engineering".to_owned(),
+    }];
+    other.issues = other
+        .issues
+        .into_iter()
+        .map(|issue| Issue {
+            id: "issue-b".to_owned(),
+            team_id: "team-b".to_owned(),
+            ..issue
+        })
+        .collect();
+    fake.seed(other);
+    let account = crate::integrations::linear::accounts(&fixture.shared)[0].id;
+    let out = IntegrationsRequest::LinearSignOut { account };
+    crate::integrations::handle(&fixture.shared, out)
+        .await
+        .unwrap();
+    sign_in(&fixture.shared, fake, "org-b").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_publishes_nothing_it_read_by_other_issue_links() {
+    let (_fake, fixture) = on_linear().await;
+    alone(&fixture).await;
+    let (started, release) = block_gh(&fixture, "issue list");
+    fixture.run_now("build").await.unwrap();
+    until("the run never searched", || started.exists()).await;
+
+    picks(&fixture, Some(&[container("elsewhere")])).await;
+    takes::refresh(&fixture.shared, fixture.project)
+        .await
+        .unwrap();
+    assert_eq!(published(&fixture), std::collections::BTreeMap::new());
+    std::fs::write(release, "").unwrap();
+    ended(&fixture).await;
+
+    assert_eq!(published(&fixture), std::collections::BTreeMap::new());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_discards_what_it_read_once_the_tracker_account_is_switched() {
+    let (fake, fixture) = on_linear().await;
+    alone(&fixture).await;
+    let (started, release) = block_gh(&fixture, "issue list");
+    fixture.run_now("build").await.unwrap();
+    until("the run never searched", || started.exists()).await;
+
+    switch_accounts(&fixture, &fake).await;
+    std::fs::write(release, "").unwrap();
+    let (run, report) = ended(&fixture).await;
+
+    assert_eq!(run.outcome, RunOutcome::Cancelled, "{:?}", run.reason);
+    assert_eq!(report.started, []);
+}
+
 /// The second pause is past the last check outside the store, where the open has
 /// waited for the Workspace's tab order.
 #[tokio::test(flavor = "multi_thread")]
-async fn links_withdrawn_once_the_workspace_is_recorded_start_no_session() {
-    for at in [PauseAt::AfterRecord, PauseAt::BeforeSession] {
-        let (_fake, fixture) = on_linear().await;
+async fn links_withdrawn_or_accounts_switched_under_a_workspace_start_no_session() {
+    for (at, switched) in [
+        (PauseAt::AfterRecord, false),
+        (PauseAt::BeforeSession, false),
+        (PauseAt::BeforeSession, true),
+    ] {
+        let (fake, fixture) = on_linear().await;
         let held = pause_at(&fixture, at);
         fixture.run_now("build").await.unwrap();
         held.reached.notified().await;
 
-        picks(&fixture, Some(&[])).await;
+        if switched {
+            switch_accounts(&fixture, &fake).await;
+        } else {
+            picks(&fixture, Some(&[])).await;
+        }
         held.resume.notify_one();
         let (run, report) = ended(&fixture).await;
 

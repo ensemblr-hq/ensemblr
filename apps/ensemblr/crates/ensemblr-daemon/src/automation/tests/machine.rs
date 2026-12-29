@@ -15,8 +15,9 @@ use tempfile::TempDir;
 use ensemblr_client::Client;
 use ensemblr_core::ProjectId;
 use ensemblr_core::automation::pickup::PickupLimit;
-use ensemblr_core::fleet::automations::{Held, Pick};
+use ensemblr_core::fleet::automations::Held;
 use ensemblr_core::fleet::{Listen, ListenSetting, MachineKey};
+use ensemblr_protocol::GiveUpScope;
 use ensemblr_protocol::{
     AutomationFailure, AutomationHost, AutomationRequest, AutomationResponse, AutomationUpdate,
     RunOutcome, Update,
@@ -176,13 +177,14 @@ pub(super) async fn until(what: &str, check: impl AsyncFn() -> bool) {
     }
 }
 
-/// The pick `host` says `key` has to stop for.
-fn owed(host: &AutomationHost, key: MachineKey) -> Pick {
-    host.stopping
+/// Returns the exact confirmation scopes `host` displayed for `key`.
+fn owed(host: &AutomationHost, key: MachineKey) -> Vec<GiveUpScope> {
+    host.give_up
         .iter()
-        .find(|stopping| stopping.machine.key == key)
+        .find(|entry| entry.machine.key == key)
         .unwrap()
-        .pick
+        .scopes
+        .clone()
 }
 
 /// A command that runs until `path` exists.
@@ -214,7 +216,11 @@ async fn an_automation_that_was_on_waits_for_a_selection_in_a_fleet_and_fires_ou
     assert_eq!(host.selected, None);
 
     let key = machine.key().await;
-    let host = machine.client.select_automation_machine(key).await.unwrap();
+    let host = machine
+        .client
+        .select_automation_repositories(Vec::new(), Some(key), None)
+        .await
+        .unwrap();
     assert_eq!(host.selected.unwrap().key, key);
     assert!(!host.needs_selection);
     machine.fixture.tick(T0 + 3 * MINUTE).await;
@@ -231,7 +237,10 @@ async fn after_a_move_the_new_machine_waits_until_the_old_ones_command_has_ended
     );
     pair(&a.client, &b.client).await;
     let (key_a, key_b) = (a.key().await, b.key().await);
-    a.client.select_automation_machine(key_a).await.unwrap();
+    a.client
+        .select_automation_repositories(Vec::new(), Some(key_a), None)
+        .await
+        .unwrap();
     a.may_start().await;
     a.fixture.tick(T0 + MINUTE).await;
     until("a's command never started", async || {
@@ -242,7 +251,10 @@ async fn after_a_move_the_new_machine_waits_until_the_old_ones_command_has_ended
     })
     .await;
 
-    b.client.select_automation_machine(key_b).await.unwrap();
+    b.client
+        .select_automation_repositories(Vec::new(), Some(key_b), None)
+        .await
+        .unwrap();
     a.knows_it_isnt_selected().await;
     a.fixture.tick(T0 + 3 * MINUTE).await;
     b.fixture.tick(T0 + 3 * MINUTE).await;
@@ -276,7 +288,7 @@ async fn a_move_cancels_a_run_that_has_no_process_yet() {
     let (a, b) = (Machine::new("touch ran").await, Machine::new("true").await);
     pair(&a.client, &b.client).await;
     a.client
-        .select_automation_machine(a.key().await)
+        .select_automation_repositories(Vec::new(), Some(a.key().await), None)
         .await
         .unwrap();
     a.may_start().await;
@@ -285,7 +297,7 @@ async fn a_move_cancels_a_run_that_has_no_process_yet() {
     assert_eq!(a.runs(), 1);
 
     b.client
-        .select_automation_machine(b.key().await)
+        .select_automation_repositories(Vec::new(), Some(b.key().await), None)
         .await
         .unwrap();
 
@@ -302,19 +314,32 @@ async fn a_given_up_machine_that_returns_asks_first_and_fires_nothing() {
     let (a, b) = (Machine::new("true").await, Machine::new("true").await);
     pair(&a.client, &b.client).await;
     let (key_a, key_b) = (a.key().await, b.key().await);
-    b.client.select_automation_machine(key_a).await.unwrap();
+    b.client
+        .select_automation_repositories(Vec::new(), Some(key_a), None)
+        .await
+        .unwrap();
     a.may_start().await;
     crate::fleet::tests::quiet(&[&a.daemon, &b.daemon]).await;
     crate::fleet::stop(a.daemon.shared(), PATIENCE).await;
 
-    let host = b.client.select_automation_machine(key_b).await.unwrap();
+    let host = b
+        .client
+        .select_automation_repositories(Vec::new(), Some(key_b), None)
+        .await
+        .unwrap();
     b.fixture.tick(T0 + MINUTE).await;
     assert_eq!(b.runs(), 0);
     let pick = owed(&host, key_a);
-    let stale = Pick {
-        revision: pick.revision + 1,
-        ..pick
-    };
+    let stale = pick
+        .iter()
+        .map(|scope| GiveUpScope {
+            newest: ensemblr_core::fleet::automations::Pick {
+                revision: scope.newest.revision + 1,
+                ..scope.newest
+            },
+            ..scope.clone()
+        })
+        .collect();
     b.client
         .give_up_automation_machine(key_a, stale)
         .await
@@ -345,7 +370,10 @@ async fn a_machine_that_learns_it_was_removed_fires_again_only_once_turned_on_th
     let (a, b) = (Machine::new("true").await, Machine::new("true").await);
     pair(&a.client, &b.client).await;
     let key_a = a.key().await;
-    a.client.select_automation_machine(key_a).await.unwrap();
+    a.client
+        .select_automation_repositories(Vec::new(), Some(key_a), None)
+        .await
+        .unwrap();
     a.may_start().await;
 
     b.client.fleet_remove(key_a).await.unwrap();

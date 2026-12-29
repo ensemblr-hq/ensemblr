@@ -87,6 +87,7 @@ pub(crate) fn drop_workspace(
             "comment_positions",
             "pr_snapshots",
             "github_threads",
+            "automation_interrupted",
         ],
     )
 }

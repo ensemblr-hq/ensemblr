@@ -100,6 +100,7 @@ impl Fixture {
             workspace,
             WorkspaceEntry {
                 workspace: Workspace {
+                    pickup: None,
                     id: workspace,
                     project,
                     name: WorkspaceName::new("dune").unwrap(),

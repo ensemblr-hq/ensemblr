@@ -3,6 +3,7 @@
 
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use ensemblr_core::{ProjectId, Source, WorkspaceId};
 use ensemblr_fake_harness::{FakeCall, FakeJournal};
@@ -139,6 +140,61 @@ async fn a_turn_off_after_the_workspace_is_recorded_fails_the_run() {
     assert_eq!(report.started[0].state, PickedUpState::NotStarted { why });
 }
 
+/// A lock lost after Workspace creation is waited for before retrying its Session.
+#[tokio::test]
+async fn a_busy_change_lock_under_the_session_is_waited_for() {
+    let (log, _logging) = super::pickup::logging();
+    let fixture = picking(PICKUP).await;
+    ready(&fixture, &[(1, "One")]);
+    fixture.enable_declared("build").await;
+    let held = pause_at(&fixture, PauseAt::BeforeSession);
+    fixture.run_now("build").await.unwrap();
+    held.reached.notified().await;
+
+    let shared = &fixture.shared;
+    let change = runner::still(shared, runner::membership(shared))
+        .await
+        .unwrap();
+    held.resume.notify_one();
+    let deadline = Instant::now() + PATIENCE;
+    while !log.text().contains("trying again") {
+        assert!(Instant::now() < deadline, "the lock was never found busy");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    drop(change);
+    let (run, report) = ended(&fixture).await;
+
+    assert_eq!(run.outcome, RunOutcome::Succeeded, "{:?}", run.reason);
+    assert_eq!(report.started[0].state, PickedUpState::Started);
+}
+
+/// A pickup retries its own issue when its previous Workspace has no Session.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_left_without_its_session_is_made_again_by_the_next_run() {
+    let fixture = picking(PICKUP).await;
+    ready(&fixture, &[(1, "One")]);
+    fixture.enable_declared("build").await;
+    let held = pause_at(&fixture, PauseAt::AfterRecord);
+    fixture.run_now("build").await.unwrap();
+    held.reached.notified().await;
+    store::disable(
+        &mut fixture.shared.state.store(),
+        fixture.project,
+        name("build"),
+    )
+    .unwrap();
+    held.resume.notify_one();
+    let (_, stranded) = ended(&fixture).await;
+
+    fixture.enable_declared("build").await;
+    fixture.run_now("build").await.unwrap();
+    let (run, report) = ended(&fixture).await;
+
+    assert_eq!(run.outcome, RunOutcome::Succeeded, "{:?}", run.reason);
+    assert_eq!(report.started[0].state, PickedUpState::Started);
+    assert_ne!(report.started[0].workspace, stranded.started[0].workspace);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_holder_that_cannot_be_read_makes_nothing_and_ends_the_run() {
     let fixture = picking(PICKUP).await;
@@ -203,10 +259,10 @@ async fn a_slow_harness_holds_up_its_own_project_only() {
     fixture.run_now("build").await.unwrap();
     held.reached.notified().await;
 
-    let turn = tokio::time::timeout(PATIENCE, runner::turn(&fixture.shared));
+    let turn = tokio::time::timeout(PATIENCE, runner::turn(&fixture.shared, None));
     drop(turn.await.expect("a move can go on").unwrap());
     assert_eq!(active(&fixture.shared, fixture.project).len(), 1);
-    assert!(holds_an_issue(&fixture.shared).await);
+    assert!(holds_an_issue(&fixture.shared, None).await);
     let run_now = AutomationRequest::RunNow {
         project: other,
         automation: name("build"),

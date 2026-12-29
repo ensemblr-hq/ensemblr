@@ -167,7 +167,7 @@ async fn prepare(
             _ => "couldn't check whether it may still start".to_owned(),
         })
     };
-    let turn = runner::turn(&shared)
+    let turn = runner::turn(&shared, Some(pending.project))
         .await
         .map_err(|held| refused(Refused::Held(held)))?;
     permit(
@@ -177,6 +177,18 @@ async fn prepare(
         Some(pending.command),
     )
     .map_err(refused)?;
+    let repository = runner::repository(&shared, pending.project)
+        .map_err(|held| refused(Refused::Held(held)))?;
+    runner::allowed_for(&shared, repository.as_deref())
+        .map_err(|held| refused(Refused::Held(held)))?;
+    shared
+        .state
+        .store()
+        .local(|sql| super::charge::charge(sql, pending.project, repository.as_deref()))
+        .map_err(|error| {
+            tracing::warn!(%error, "could not charge queued automation");
+            refused(Refused::Store)
+        })?;
     Ok(Prepared {
         env,
         redactor,

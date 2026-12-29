@@ -427,7 +427,7 @@ async fn a_project_without_verified_settings_retries_no_oftener_than_every_five_
             .is_some_and(|error| error.contains("couldn't fetch")),
         "the first attempt is made at once"
     );
-    automations.put_fetch_error(&fixture.shared, project, None);
+    automations.put_fetch_error(&fixture.shared, project, None, None);
     fixture.tick(T0 + 2 * MINUTE).await;
     assert_eq!(
         fixture.list().await.fetch_error.as_deref(),
@@ -461,7 +461,7 @@ async fn a_recovery_the_wall_clock_moving_back_cannot_suppress_is_still_paced_by
     fixture
         .shared
         .automations
-        .put_fetch_error(&fixture.shared, fixture.project, None);
+        .put_fetch_error(&fixture.shared, fixture.project, None, None);
     fixture.tick(T0 - 24 * 60 * MINUTE).await;
 
     assert_eq!(

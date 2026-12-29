@@ -135,15 +135,25 @@ pub(crate) async fn start(
     now: i64,
 ) -> Result<AutomationRunView, Refused> {
     let gate = shared.automations.gate(project);
-    let _held = gate.lock().await;
+    let held = gate.lock().await;
+    admitted(shared, project, automation, mode, now)?;
+    let fetched = fetch::refresh(shared, project).await;
+    let _held = if runner::allowed_project(shared, project) == Err(Held::Unasked) {
+        drop(held);
+        runner::ask(shared).await;
+        gate.lock().await
+    } else {
+        held
+    };
     let since = admitted(shared, project, automation, mode, now)?;
     let fired_at = if matches!(mode, Mode::ArchiveCheck { .. }) {
         since
     } else {
         now
     };
-    let fetched = fetch::refresh(shared, project).await;
-    let _turn = runner::turn(shared).await.map_err(Refused::Held)?;
+    let _turn = runner::turn(shared, Some(project))
+        .await
+        .map_err(Refused::Held)?;
     if let Err(error) = fetched {
         return Err(fetch_failed(shared, project, automation, mode, now, &error));
     }
@@ -287,6 +297,14 @@ fn verified(
             batch,
         } => {
             let settings = cached.settings.ok_or(Refused::Unknown)?;
+            let basis = shared
+                .state
+                .store()
+                .read(|sql| pickup::takes::Basis::read(sql, &picked))
+                .map_err(|error| {
+                    tracing::warn!(%project, %error, "couldn't read the tracker accounts");
+                    Refused::Store
+                })?;
             Verified::Pickup(Box::new(Declared {
                 issues,
                 prompt,
@@ -296,6 +314,7 @@ fn verified(
                 fingerprint: fingerprint.ok_or(Refused::Unknown)?,
                 links: Links::over(&picked, &settings, &cached.unread_links),
                 settings,
+                basis,
             }))
         }
     };
@@ -441,7 +460,16 @@ pub(super) fn record(
     run: &AutomationRunView,
     now: i64,
 ) -> Result<(), Refused> {
-    let pruned = store::record_run(&mut shared.state.store(), project, run, now).map_err(logged)?;
+    let repository = runner::repository(shared, project).map_err(Refused::Held)?;
+    runner::allowed_for(shared, repository.as_deref()).map_err(Refused::Held)?;
+    let pruned = store::record_run(
+        &mut shared.state.store(),
+        project,
+        run,
+        now,
+        repository.as_deref(),
+    )
+    .map_err(logged)?;
     for old in pruned {
         let log = places::run_log(&shared.config.places, project, old);
         if let Err(error) = std::fs::remove_file(&log)

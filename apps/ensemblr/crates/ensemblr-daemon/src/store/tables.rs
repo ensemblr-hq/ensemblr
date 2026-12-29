@@ -11,6 +11,9 @@ const TABLES: &str = "
         project TEXT NOT NULL,
         report TEXT NOT NULL
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS automation_interrupted (
+        workspace TEXT PRIMARY KEY
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS automation_approved_links (
         project TEXT NOT NULL,
         automation TEXT NOT NULL,
@@ -24,6 +27,17 @@ const TABLES: &str = "
         moved INTEGER NOT NULL DEFAULT 0,
         found TEXT,
         PRIMARY KEY (project, automation)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS fleet_repositories (
+        repository TEXT NOT NULL,
+        key TEXT NOT NULL,
+        duty TEXT NOT NULL,
+        PRIMARY KEY (repository, key)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS automation_charges (
+        project TEXT NOT NULL,
+        repository TEXT NOT NULL,
+        PRIMARY KEY (project, repository)
     ) STRICT;
     CREATE TABLE IF NOT EXISTS fleet_automations (
         key TEXT PRIMARY KEY,

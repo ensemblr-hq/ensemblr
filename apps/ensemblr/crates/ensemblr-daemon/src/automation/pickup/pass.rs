@@ -6,12 +6,13 @@
 //! either is made, so whatever stops the daemon in between, the next one can
 //! tell what exists ([`super::report::recover`]).
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use ensemblr_core::automation::AutomationRef;
-use ensemblr_core::automation::declaration::{links_fingerprint, repository_fingerprint};
+use ensemblr_core::automation::declaration::repository_fingerprint;
 use ensemblr_core::automation::pickup::{BATCH_MAX, order, page};
+use ensemblr_core::fleet::automations::Held;
 use ensemblr_core::integrations::IssueSource;
 use ensemblr_core::message::{Message, Token};
 use ensemblr_core::review::merge::{LinkedIssue, linked_issue};
@@ -22,18 +23,16 @@ use ensemblr_protocol::{
     ARCHIVE_CHECK_REASON, Failure, LeftOutReason, PickedUp, PickedUpState, PickupIssue,
     PickupNotice, PickupReport, PickupRepository, RunOutcome, StartProblem,
 };
-use rusqlite::Transaction;
+use tokio::sync::OwnedMutexGuard;
 
 use super::super::permit::permit;
 use super::super::run::Refused;
 use super::super::store::{self, Ended};
 use super::super::view;
 use super::{
-    Declared, PickedSession, active, at_work, limit_in_force, picked_sessions, report, taken,
+    Declared, PickedSession, active, at_work, limit_in_force, picked_sessions, report, taken, takes,
 };
-use crate::control::ops::conversation::{
-    Picked, UnattendedRoot, start_unattended, unattended_model,
-};
+use crate::control::ops::conversation::{Picked, UnattendedRoot, unattended_model};
 use crate::fleet::runner;
 use crate::integrations::links;
 use crate::integrations::trackers::ready::{self, ReadyIssue};
@@ -41,6 +40,10 @@ use crate::integrations::trackers::source::{self, Reading};
 use crate::shared::Shared;
 use crate::store::StoreError;
 use crate::workspaces::create::{PickupWorkspace, Unmade, create_for_pickup};
+
+mod open;
+
+use open::{asked_gate, open_session};
 
 /// Why a pass whose store failed it stops.
 const STORE_FAILED: &str = "the automation's store couldn't be read or written";
@@ -54,6 +57,14 @@ const LIMIT_LOWERED: &str = "the limit was lowered, and a Workspace was left wit
 /// Why a run stopped that this Machine may not go on with.
 const HELD: &str = "this Machine starts no automation now";
 
+/// How many times a Workspace, and then its Session, is tried while a publication
+/// clears this Machine's ask or another change holds the Fleet's lock. Then the
+/// run ends and the next one tries the issue again.
+const OPEN_ATTEMPTS: usize = 5;
+
+/// What is logged when such an attempt is lost.
+const TRYING_AGAIN: &str = "lost the Fleet's change lock or the ask; trying again";
+
 /// The run a pass makes.
 pub(super) struct Pass {
     /// Its Project.
@@ -66,6 +77,10 @@ pub(super) struct Pass {
     pub(super) declared: Declared,
     /// Whether this pass may only read for an archive.
     pub(super) check_only: bool,
+    /// The published repository: absent before publication, empty for no remote.
+    pub(super) repository: Option<String>,
+    /// Exact resolved domains retained with each Session this pass opens.
+    pub(super) sources: std::collections::BTreeSet<ensemblr_core::fleet::automations::TakesFrom>,
 }
 
 /// Why a pass ended before it was through its issues.
@@ -82,6 +97,9 @@ enum Barred {
     Stop(Stop),
     /// The Project has no free place left.
     Full,
+    /// This Machine has to ask its Fleet again, or its list is changing just now:
+    /// a wait, not a hold.
+    Unasked,
 }
 
 impl From<Stop> for Barred {
@@ -160,6 +178,7 @@ async fn work(shared: &Arc<Shared>, pass: &mut Pass, done: &mut Done) -> Result<
         Some(startable(shared, pass).await?)
     };
     let root = root_of(shared, pass)?;
+    let repository = runner::repository(shared, pass.project).map_err(|_| cancelled(HELD))?;
     let reading = source::reading(shared, pass.project, &root, &pass.declared.settings).await;
     if let Ok(read) = &reading {
         let name = read.as_ref().map(Reading::name);
@@ -173,6 +192,9 @@ async fn work(shared: &Arc<Shared>, pass: &mut Pass, done: &mut Done) -> Result<
         &pass.declared.issues,
     )
     .await;
+    if !pass.check_only {
+        publish(shared, pass, repository, &found).await?;
+    }
     let unread = found.notices.iter().find_map(|notice| match notice {
         PickupNotice::Unread { tracker, .. } => Some(format!("couldn't read {}", tracker.name())),
         PickupNotice::ForgeUnknown => Some("couldn't identify the repository's forge".to_owned()),
@@ -187,6 +209,46 @@ async fn work(shared: &Arc<Shared>, pass: &mut Pass, done: &mut Done) -> Result<
         return Ok(());
     };
     start(shared, pass, &picked, issues, done).await
+}
+
+/// Publishes the domains `found` under `repository` while the approval `pass`
+/// started under and what it read by are still in force, and keeps both in it
+/// for its starts. The domains of a tracker that couldn't be read are asked for
+/// again, and so are those of a reading that is discarded.
+///
+/// # Errors
+///
+/// [`Stop::Cancelled`] with another approval, other picks or other accounts,
+/// and [`Stop::Failed`] when they can't be published.
+async fn publish(
+    shared: &Arc<Shared>,
+    pass: &mut Pass,
+    repository: Option<String>,
+    found: &ready::Ready,
+) -> Result<(), Stop> {
+    let current = || {
+        let approvals = store::enabled(&shared.state.store(), pass.project)?;
+        let picked = links::picked(shared, pass.project);
+        let store = shared.state.store();
+        let basis = store.read(|sql| takes::Basis::read(sql, &picked))?;
+        Ok(
+            approvals.get(&pass.automation) == Some(&pass.declared.approved)
+                && basis == pass.declared.basis,
+        )
+    };
+    let published = takes::publish(shared, pass.project, repository.clone(), found, current)
+        .await
+        .map_err(store_failed)?;
+    let Some(sources) = published else {
+        takes::schedule(shared, pass.project);
+        return Err(Stop::Cancelled(None));
+    };
+    if takes::unresolved(&found.notices) {
+        takes::schedule(shared, pass.project);
+    }
+    pass.repository = Some(repository.unwrap_or_default());
+    pass.sources = sources;
+    Ok(())
 }
 
 /// The model `pass` starts its Sessions on, once its prompt may be sent for an
@@ -309,21 +371,8 @@ async fn start(
         issues.into_iter().map(|issue| vec![issue]).collect()
     };
     let mut used = active(shared, pass.project).len();
-    let gate = shared.automations.gate(pass.project);
     for issues in starts {
-        let _held = gate.lock().await;
-        match may_create(shared, pass, used) {
-            Ok(()) => {}
-            Err(Barred::Stop(stop)) => return Err(stop),
-            Err(Barred::Full) => {
-                over_limit(&mut done.report, issues.iter().map(named));
-                continue;
-            }
-        }
-        let Some(_admitted) = shared.updates.admit() else {
-            return Err(cancelled("an update is installing"));
-        };
-        if start_one(shared, pass, picked, issues, used, done).await? {
+        if start_when_asked(shared, pass, picked, issues, used, done).await? {
             used += 1;
         }
     }
@@ -331,17 +380,52 @@ async fn start(
     Ok(())
 }
 
+/// [`start_one`], tried again while only a lost ask is in its way.
+///
+/// # Returns
+///
+/// Whether it used up a place.
+///
+/// # Errors
+///
+/// [`Stop`] when the pass can't go on.
+async fn start_when_asked(
+    shared: &Arc<Shared>,
+    pass: &Pass,
+    picked: &Picked,
+    mut issues: Vec<ReadyIssue>,
+    used: usize,
+    done: &mut Done,
+) -> Result<bool, Stop> {
+    for _ in 0..OPEN_ATTEMPTS {
+        let gate = asked_gate(shared, pass).await;
+        match start_one(shared, pass, picked, &mut issues, used, done, gate).await {
+            Ok(took) => return Ok(took),
+            Err(Barred::Stop(stop)) => return Err(stop),
+            Err(Barred::Full) => {
+                over_limit(&mut done.report, issues.iter().map(named));
+                return Ok(false);
+            }
+            Err(Barred::Unasked) => {
+                tracing::debug!(project = %pass.project, "{TRYING_AGAIN}");
+            }
+        }
+    }
+    Err(cancelled(HELD))
+}
+
 /// Makes the Workspace of `issues`, one issue or a batch, and starts its
-/// Session, under the gate and an update's admission the caller holds, with
-/// `used` places taken before it. An issue a Workspace holds by now is left out
-/// first. The Workspace is recorded only where [`may_create`] and the Session
+/// Session, under the Project's `gate` and an update's admission, with `used`
+/// places taken before it. An issue a Workspace holds by now is left out of
+/// `issues` first. The Workspace is recorded only where [`may_create`] and the Session
 /// where [`allowed`] still say yes, so a change made while git or the trackers
 /// were at work counts, and the Session is recorded only in a
 /// transaction that finds this Machine still allowed to start and the approved
 /// picks still in effect ([`still_picked`]).
-/// No lock of the Fleet's is held: a
-/// Machine confirms no stop while one of its runs is open, and this one is until
-/// the Session has its first message (ADR 0276).
+/// Final Session admission tries the Fleet change lock without waiting while
+/// SQL is held, and retains it until the Session record and feed are installed.
+/// This serializes publication with the source snapshot, without holding the
+/// Fleet's lock over Harness startup.
 ///
 /// # Returns
 ///
@@ -349,16 +433,22 @@ async fn start(
 ///
 /// # Errors
 ///
-/// [`Stop`] when the pass can't go on.
+/// [`Barred`] when it may not start; nothing is left of it then, unless its
+/// Workspace is in the report.
 async fn start_one(
     shared: &Arc<Shared>,
     pass: &Pass,
     picked: &Picked,
-    issues: Vec<ReadyIssue>,
+    issues: &mut Vec<ReadyIssue>,
     used: usize,
     done: &mut Done,
-) -> Result<bool, Stop> {
-    let issues = free(shared, pass, issues, &mut done.report)?;
+    gate: OwnedMutexGuard<()>,
+) -> Result<bool, Barred> {
+    may_create(shared, pass, used)?;
+    let Some(_admitted) = shared.updates.admit() else {
+        return Err(Barred::Stop(cancelled("an update is installing")));
+    };
+    *issues = free(shared, pass, std::mem::take(issues), &mut done.report)?;
     let Some(first) = issues.first() else {
         return Ok(false);
     };
@@ -385,6 +475,7 @@ async fn start_one(
     save(shared, pass, done)?;
     let unheld = |shared: &Shared| unheld(shared, pass, &linked);
     let new = PickupWorkspace {
+        automation: pass.automation,
         id: workspace,
         project: pass.project,
         source: if batch {
@@ -407,18 +498,23 @@ async fn start_one(
     let made = Box::pin(create_for_pickup(shared, new, admit)).await;
     if let Some(why) = barred {
         forget(&mut done.report, session);
-        return match why {
-            Barred::Stop(stop) => Err(stop),
-            Barred::Full => {
-                over_limit(&mut done.report, named);
-                Ok(true)
-            }
-        };
+        if matches!(why, Barred::Full) {
+            over_limit(&mut done.report, named);
+            return Ok(true);
+        }
+        return Err(why);
     }
     if let Err(unmade) = made {
-        return not_made(shared, pass, done, named, (workspace, session), unmade);
+        return Ok(not_made(
+            shared,
+            pass,
+            done,
+            named,
+            (workspace, session),
+            unmade,
+        )?);
     }
-    let root = UnattendedRoot {
+    let root = || UnattendedRoot {
         id: session,
         workspace,
         automation: AutomationRef {
@@ -428,15 +524,15 @@ async fn start_one(
             pickup: true,
         },
         picked: picked.clone(),
-        title,
+        title: title.clone(),
         message: first_message(&pass.declared.prompt, &linked),
     };
-    let started = open_session(shared, pass, root, used).await;
+    let started = open_session(shared, pass, root, used, gate).await;
     let (state, stopped) = opened(pass, workspace, started, done);
     set_state(&mut done.report, session, &state);
     save(shared, pass, done)?;
     view::push(shared, pass.project);
-    stopped
+    Ok(stopped?)
 }
 
 /// How the start of the Session in `workspace` stands after [`open_session`]
@@ -460,6 +556,7 @@ fn opened(
             let (reason, stopped) = match barred {
                 Barred::Full => (LIMIT_LOWERED, Ok(true)),
                 Barred::Stop(stop) => (WITHOUT_SESSION, Err(stop)),
+                Barred::Unasked => (WITHOUT_SESSION, Err(cancelled(HELD))),
             };
             done.fail(|| reason.to_owned());
             let why = StartProblem::Interrupted;
@@ -488,40 +585,6 @@ fn unheld(shared: &Shared, pass: &Pass, issues: &[LinkedIssue]) -> Result<(), Un
         return Err(Unmade::Taken(holders));
     }
     Ok(())
-}
-
-/// Starts `root`, the Session of `pass` in the Workspace just made, with `used`
-/// places taken before it. The answer inside is how that start went.
-///
-/// # Errors
-///
-/// [`Barred`] when it may not start, or this Machine's permission or the picks
-/// changed before it was recorded.
-async fn open_session(
-    shared: &Arc<Shared>,
-    pass: &Pass,
-    root: UnattendedRoot,
-    used: usize,
-) -> Result<Result<(), Failure>, Barred> {
-    allowed(shared, pass, used)?;
-    let checkout = root_of(shared, pass)?;
-    let mut stopped = None;
-    let may = |sql: &Transaction<'_>| {
-        stopped = if runner::allowed(shared).is_err() {
-            Some(cancelled(HELD))
-        } else {
-            (!still_picked(sql, pass, &checkout)?).then_some(Stop::Cancelled(None))
-        };
-        match stopped {
-            None => Ok(()),
-            Some(_) => Err(StoreError::Refused("the pickup may not start by now")),
-        }
-    };
-    let started = Box::pin(start_unattended(shared, root, may)).await;
-    match stopped {
-        Some(stop) => Err(Barred::Stop(stop)),
-        None => Ok(started),
-    }
 }
 
 /// Reports why the Workspace of `issues`, one issue or a batch, wasn't made. One
@@ -603,7 +666,7 @@ fn may_create(shared: &Shared, pass: &Pass, used: usize) -> Result<(), Barred> {
     let block = (pass.automation, pass.declared.issues.as_str());
     let kept = report::kept(&shared.state.store(), Some(pass.project)).map_err(store_failed)?;
     let own = |picked: &PickedSession| {
-        picked.by.project == pass.project
+        picked.project == pass.project
             && at_work(shared, picked.session)
             && !taken::of_another_block(shared, picked, block, &kept)
     };
@@ -621,16 +684,23 @@ fn may_create(shared: &Shared, pass: &Pass, used: usize) -> Result<(), Barred> {
 ///
 /// [`Barred::Stop`] when it was turned off, what it does or takes issues from
 /// changed, its Project went, this Environment starts nothing now, or the store
-/// can't say; [`Barred::Full`] when only the place is missing.
+/// can't say; [`Barred::Unasked`] when it only has to ask its Fleet again, and
+/// [`Barred::Full`] when only the place is missing.
 fn allowed(shared: &Shared, pass: &Pass, used: usize) -> Result<(), Barred> {
     let (project, declared) = (pass.project, &pass.declared);
     permit(shared, project, pass.automation, Some(declared.fingerprint)).map_err(|refused| {
-        match refused {
-            Refused::Store => Stop::Failed("the automation's store couldn't be read".to_owned()),
+        Barred::Stop(match refused {
+            Refused::Held(Held::Unasked) => return Barred::Unasked,
             Refused::Held(_) => cancelled(HELD),
+            Refused::Store => Stop::Failed("the automation's store couldn't be read".to_owned()),
             _ => Stop::Cancelled(None),
-        }
+        })
     })?;
+    if let Some(repository) = &pass.repository
+        && !takes::covers(shared, Some(repository), &pass.sources)
+    {
+        return Err(Barred::Stop(cancelled(HELD)));
+    }
     let limit = limit_in_force(shared, declared.max_active).map_err(store_failed)?;
     if active(shared, project).len().max(used) >= usize::from(limit.get()) {
         return Err(Barred::Full);
@@ -645,18 +715,6 @@ fn allowed(shared: &Shared, pass: &Pass, used: usize) -> Result<(), Barred> {
 /// [`Stop::Cancelled`] when the Project went.
 fn root_of(shared: &Shared, pass: &Pass) -> Result<PathBuf, Stop> {
     links::root_of(shared, pass.project).map_err(|_| Stop::Cancelled(None))
-}
-
-/// Whether the Issue links picked for `pass`'s Project, whose checkout is at
-/// `root`, are still the ones its approval covers, as the transaction `sql` that
-/// is about to record a Session reads them.
-///
-/// # Errors
-///
-/// A [`StoreError`] when they can't be read.
-fn still_picked(sql: &Transaction<'_>, pass: &Pass, root: &Path) -> Result<bool, StoreError> {
-    let now = links_fingerprint(&links::picked_in(sql, pass.project, root)?);
-    Ok(pass.declared.fingerprint.links == Some(now))
 }
 
 /// How a pass stops for `reason`, which is no failure.

@@ -1,4 +1,4 @@
-//! What Settings asks for issue pickup: `WritePickup` into a live Workspace's
+//! What Settings asks for issue pickup: `WriteAutomations` into a live Workspace's
 //! file, and the labels of the repository's forge.
 #![expect(
     clippy::unwrap_used,
@@ -10,7 +10,7 @@ use std::fs;
 use crate::support::{Fixture, add_project, create, git, new_workspace};
 use ensemblr_core::automation::declaration::{Action, Automation};
 use ensemblr_core::automation::interval::Span;
-use ensemblr_core::automation::pickup::{PickupLimit, PickupSettings};
+use ensemblr_core::automation::pickup::PickupLimit;
 use ensemblr_core::forge::Forge;
 use ensemblr_core::settings::{FILE, parse};
 use ensemblr_core::{AutomationName, ProjectId};
@@ -20,13 +20,16 @@ use ensemblr_protocol::{
 };
 
 /// What the pane edits of `text`.
-fn read(text: &str) -> PickupSettings {
-    PickupSettings::of(&parse(text).settings)
+fn read(text: &str) -> std::collections::BTreeMap<AutomationName, Automation> {
+    parse(text).settings.automations
 }
 
 /// `was` with a pickup of `issues` named `implement`.
-fn with_pickup(was: &PickupSettings, issues: &str) -> PickupSettings {
-    let mut pickups = was.pickups.clone();
+fn with_pickup(
+    was: &std::collections::BTreeMap<AutomationName, Automation>,
+    issues: &str,
+) -> std::collections::BTreeMap<AutomationName, Automation> {
+    let mut pickups = was.clone();
     pickups.insert(
         AutomationName::new("implement").unwrap(),
         Automation {
@@ -39,14 +42,11 @@ fn with_pickup(was: &PickupSettings, issues: &str) -> PickupSettings {
             },
         },
     );
-    PickupSettings {
-        pickups,
-        scope: was.scope.clone(),
-    }
+    pickups
 }
 
 #[tokio::test]
-async fn write_pickup_writes_the_workspace_and_refuses_a_stale_or_unreadable_value() {
+async fn write_automations_writes_the_workspace_and_refuses_a_stale_or_unreadable_value() {
     let fixture = Fixture::new();
     let daemon = fixture.open();
     let project = add_project(&daemon, &fixture.root).await.id;
@@ -58,19 +58,45 @@ async fn write_pickup_writes_the_workspace_and_refuses_a_stale_or_unreadable_val
     .unwrap();
     let file = fixture.worktree(&workspace).join(FILE);
     let checkout = fs::read_to_string(fixture.root.join(FILE)).unwrap();
-    let was = read(&fs::read_to_string(&file).unwrap());
+    let original = format!(
+        "{}\n[automations.audit]\ncommand = 'echo hello'\nevery = '1h'\n",
+        fs::read_to_string(&file).unwrap()
+    );
+    fs::write(&file, &original).unwrap();
+    let was = read(&original);
     let next = with_pickup(&was, "Ready");
-    let write = |was: &PickupSettings, next: &PickupSettings| {
-        daemon.request(Request::WritePickup {
+    let write = |was: &std::collections::BTreeMap<AutomationName, Automation>,
+                 next: &std::collections::BTreeMap<AutomationName, Automation>| {
+        daemon.request(Request::WriteAutomations {
             workspace: workspace.id,
             was: was.clone(),
             next: next.clone(),
         })
     };
 
+    let external = original.replace(
+        "[automations.audit]",
+        "[linear]\nteams = 42 # preserve\n\n[automations.audit]",
+    );
+    fs::write(&file, &external).unwrap();
     write(&was, &next).await.unwrap();
     let written = fs::read_to_string(&file).unwrap();
     assert_eq!(read(&written), next);
+    assert!(written.contains("teams = 42 # preserve"));
+    let invalid = read(&written.replace("command = 'echo hello'", "command = ''"));
+    let mut invalid_command = next.clone();
+    invalid_command
+        .get_mut(&AutomationName::new("audit").unwrap())
+        .unwrap()
+        .action = Action::Command {
+        command: String::new(),
+        timeout: Span::DEFAULT_TIMEOUT,
+    };
+    assert_ne!(invalid, invalid_command);
+    assert!(matches!(
+        write(&next, &invalid_command).await,
+        Err(Failure::InvalidRequest { .. })
+    ));
 
     assert_eq!(
         write(&was, &with_pickup(&was, "Other")).await,
@@ -87,6 +113,13 @@ async fn write_pickup_writes_the_workspace_and_refuses_a_stale_or_unreadable_val
         fs::read_to_string(fixture.root.join(FILE)).unwrap(),
         checkout
     );
+    fs::write(&file, written.replace("echo hello", "echo changed")).unwrap();
+    assert_eq!(write(&next, &next).await, Err(Failure::SettingsChanged));
+    fs::write(&file, "[broken").unwrap();
+    assert!(matches!(
+        write(&next, &next).await,
+        Err(Failure::SettingsUnparseable { .. })
+    ));
     daemon.close();
 }
 

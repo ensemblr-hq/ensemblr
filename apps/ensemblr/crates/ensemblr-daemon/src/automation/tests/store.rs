@@ -60,9 +60,11 @@ fn the_migration_makes_the_automation_tables_in_a_fresh_store() {
         [
             "automation_approved_links",
             "automation_approved_repository",
+            "automation_charges",
             "automation_checkout",
             "automation_enabled",
             "automation_groups",
+            "automation_interrupted",
             "automation_pickup_runs",
             "automation_runs",
             "automation_state"
@@ -76,13 +78,13 @@ async fn the_last_fired_time_and_the_run_record_commit_together() {
     let fixture = fixture().await;
     let first = a_run(T0, RunOutcome::Succeeded);
     let mut store_guard = fixture.shared.state.store();
-    store::record_run(&mut store_guard, fixture.project, &first, T0).unwrap();
+    store::record_run(&mut store_guard, fixture.project, &first, T0, None).unwrap();
 
     let duplicate = AutomationRunView {
         queued_at: T0 + 10,
         ..first.clone()
     };
-    let refused = store::record_run(&mut store_guard, fixture.project, &duplicate, T0 + 10);
+    let refused = store::record_run(&mut store_guard, fixture.project, &duplicate, T0 + 10, None);
 
     assert!(refused.is_err());
     let fired = store::last_fired(&store_guard, fixture.project).unwrap();
@@ -167,7 +169,14 @@ async fn runs_left_running_by_a_stopped_daemon_are_marked_cancelled() {
     let stale = a_run(T0, RunOutcome::Running);
     let waiting = a_run(T0 + 1, RunOutcome::Queued);
     for run in [&stale, &waiting] {
-        store::record_run(&mut fixture.shared.state.store(), fixture.project, run, T0).unwrap();
+        store::record_run(
+            &mut fixture.shared.state.store(),
+            fixture.project,
+            run,
+            T0,
+            None,
+        )
+        .unwrap();
     }
     assert!(
         store::active(&fixture.shared.state.store(), fixture.project)
@@ -194,11 +203,11 @@ async fn retention_and_latest_follow_the_order_runs_were_recorded_not_the_clock(
     let mut guard = fixture.shared.state.store();
     for index in 0..50 {
         let run = a_run(T0 + 1_000 + index, RunOutcome::Succeeded);
-        store::record_run(&mut guard, fixture.project, &run, run.queued_at).unwrap();
+        store::record_run(&mut guard, fixture.project, &run, run.queued_at, None).unwrap();
     }
     let earlier = a_run(T0, RunOutcome::Queued);
 
-    let pruned = store::record_run(&mut guard, fixture.project, &earlier, T0).unwrap();
+    let pruned = store::record_run(&mut guard, fixture.project, &earlier, T0, None).unwrap();
 
     assert_eq!(pruned.len(), 1);
     assert!(!pruned.contains(&earlier.id), "the new run was pruned");
@@ -217,10 +226,10 @@ async fn retention_never_deletes_a_queued_or_running_run() {
     let fixture = fixture().await;
     let mut guard = fixture.shared.state.store();
     let waiting = a_run(T0, RunOutcome::Queued);
-    store::record_run(&mut guard, fixture.project, &waiting, T0).unwrap();
+    store::record_run(&mut guard, fixture.project, &waiting, T0, None).unwrap();
     for index in 1..=60 {
         let run = a_run(T0 + index, RunOutcome::Succeeded);
-        store::record_run(&mut guard, fixture.project, &run, run.queued_at).unwrap();
+        store::record_run(&mut guard, fixture.project, &run, run.queued_at, None).unwrap();
     }
 
     assert_eq!(
@@ -236,7 +245,7 @@ async fn failing_stays_until_a_run_succeeds_whatever_runs_come_between() {
     let fixture = fixture().await;
     let mut guard = fixture.shared.state.store();
     let failed = a_run(T0, RunOutcome::FetchFailed);
-    store::record_run(&mut guard, fixture.project, &failed, T0).unwrap();
+    store::record_run(&mut guard, fixture.project, &failed, T0, None).unwrap();
     assert!(
         store::failing(&guard, fixture.project)
             .unwrap()
@@ -244,7 +253,7 @@ async fn failing_stays_until_a_run_succeeds_whatever_runs_come_between() {
     );
 
     let retry = a_run(T0 + 1, RunOutcome::Queued);
-    store::record_run(&mut guard, fixture.project, &retry, T0 + 1).unwrap();
+    store::record_run(&mut guard, fixture.project, &retry, T0 + 1, None).unwrap();
     let cancelled = run::ended_of(None, T0 + 2);
     store::finish_run(&mut guard, retry.id, &cancelled).unwrap();
     assert_eq!(cancelled.outcome, RunOutcome::Cancelled);
@@ -256,7 +265,7 @@ async fn failing_stays_until_a_run_succeeds_whatever_runs_come_between() {
     );
 
     let good = a_run(T0 + 3, RunOutcome::Queued);
-    store::record_run(&mut guard, fixture.project, &good, T0 + 3).unwrap();
+    store::record_run(&mut guard, fixture.project, &good, T0 + 3, None).unwrap();
     let ended = store::Ended {
         outcome: RunOutcome::Succeeded,
         started_at: None,
@@ -298,7 +307,7 @@ async fn enabling_again_keeps_failing_until_a_run_succeeds() {
     let approved = ensemblr_core::automation::declaration::command_fingerprint("echo hello");
     store::enable(&mut guard, fixture.project, name("job"), approved, None, T0).unwrap();
     let failed = a_run(T0 + 1, RunOutcome::FetchFailed);
-    store::record_run(&mut guard, fixture.project, &failed, T0 + 1).unwrap();
+    store::record_run(&mut guard, fixture.project, &failed, T0 + 1, None).unwrap();
     assert!(
         store::failing(&guard, fixture.project)
             .unwrap()
@@ -331,7 +340,7 @@ async fn a_failure_that_lands_after_the_state_row_went_still_sets_failing() {
     let approved = ensemblr_core::automation::declaration::command_fingerprint("echo hello");
     store::enable(&mut guard, fixture.project, name("job"), approved, None, T0).unwrap();
     let run = a_run(T0 + 1, RunOutcome::Running);
-    store::record_run(&mut guard, fixture.project, &run, T0 + 1).unwrap();
+    store::record_run(&mut guard, fixture.project, &run, T0 + 1, None).unwrap();
     guard
         .local(|sql| {
             sql.execute("DELETE FROM automation_state", [])?;
@@ -415,4 +424,69 @@ async fn a_commands_approval_needs_no_repository_and_a_pickups_does() {
     let approvals = store::enabled(&guard, fixture.project).unwrap();
     assert!(approvals[&name("job")].approves(command));
     assert!(!approvals[&name("work")].approves(pickup));
+}
+
+#[tokio::test]
+async fn runs_of_one_name_page_by_record_order() {
+    let fixture = fixture().await;
+    let mut guard = fixture.shared.state.store();
+    let runs: Vec<_> = (0..43)
+        .map(|index| AutomationRunView {
+            automation: name(if index % 2 == 0 { "job" } else { "daily" }),
+            ..a_run(T0 - index, RunOutcome::Succeeded)
+        })
+        .collect();
+    for run in &runs {
+        store::record_run(&mut guard, fixture.project, run, T0, None).unwrap();
+    }
+    let (page, next) = store::runs_before(&guard, fixture.project, name("daily"), None)
+        .unwrap()
+        .unwrap();
+    let daily = runs
+        .iter()
+        .rev()
+        .filter(|run| run.automation == name("daily"));
+    assert_eq!(
+        page.iter().map(|run| run.id).collect::<Vec<_>>(),
+        daily.take(20).map(|run| run.id).collect::<Vec<_>>()
+    );
+    let (last, end) = store::runs_before(&guard, fixture.project, name("daily"), next)
+        .unwrap()
+        .unwrap();
+    assert_eq!(last.len(), 1);
+    assert_eq!(end, None);
+}
+
+#[tokio::test]
+async fn runs_reject_foreign_and_pruned_cursors() {
+    let fixture = fixture().await;
+    let mut guard = fixture.shared.state.store();
+    let first = a_run(T0, RunOutcome::Succeeded);
+    store::record_run(&mut guard, fixture.project, &first, T0, None).unwrap();
+    assert!(
+        store::runs_before(&guard, fixture.project, name("other"), Some(first.id))
+            .unwrap()
+            .is_none()
+    );
+    let foreign = ensemblr_core::ProjectId::from_uuid(uuid::Uuid::now_v7());
+    assert!(
+        store::runs_before(&guard, foreign, first.automation, Some(first.id))
+            .unwrap()
+            .is_none()
+    );
+    for index in 0..50 {
+        store::record_run(
+            &mut guard,
+            fixture.project,
+            &a_run(T0 + index, RunOutcome::Succeeded),
+            T0,
+            None,
+        )
+        .unwrap();
+    }
+    assert!(
+        store::runs_before(&guard, fixture.project, first.automation, Some(first.id))
+            .unwrap()
+            .is_none()
+    );
 }

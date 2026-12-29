@@ -16,6 +16,8 @@ use crate::workspaces::base;
 
 /// A Workspace to make for an issue or a batch of them.
 pub(crate) struct PickupWorkspace<'a> {
+    /// The automation creating it.
+    pub(crate) automation: ensemblr_core::AutomationName,
     /// The id the caller picked.
     pub(crate) id: WorkspaceId,
     /// Its Project.
@@ -88,6 +90,7 @@ pub(crate) async fn create_for_pickup(
     admit: impl FnOnce() -> Result<(), Unmade>,
 ) -> Result<(), Unmade> {
     let PickupWorkspace {
+        automation,
         id,
         project,
         source,
@@ -101,7 +104,10 @@ pub(crate) async fn create_for_pickup(
     let configured = layers::remote(&layers.layers());
     let remote = base::remote(&shared.config, &root, configured).await?;
     let batch = !issues.is_empty();
-    let resolved = resolve::found(source, issues, name_from);
+    let resolved = resolve::Resolved {
+        pickup: Some(automation),
+        ..resolve::found(source, issues, name_from)
+    };
     let mut plan = planned(shared, &root, layers, remote, None, (None, None), resolved).await?;
     let made = {
         let git_lock = shared.state.project_lock(project);

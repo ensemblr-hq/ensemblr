@@ -157,7 +157,7 @@ async fn a_machine_that_is_deselected_while_a_session_opens_records_none() {
     ready(&a.fixture, &[(1, "One")]);
     pair(&a.client, &b.client).await;
     a.client
-        .select_automation_machine(a.key().await)
+        .select_automation_repositories(Vec::new(), Some(a.key().await), None)
         .await
         .unwrap();
     a.may_start().await;
@@ -166,7 +166,7 @@ async fn a_machine_that_is_deselected_while_a_session_opens_records_none() {
     held.reached.notified().await;
 
     a.client
-        .select_automation_machine(b.key().await)
+        .select_automation_repositories(Vec::new(), Some(b.key().await), None)
         .await
         .unwrap();
     held.resume.notify_one();
@@ -181,6 +181,33 @@ async fn a_machine_that_is_deselected_while_a_session_opens_records_none() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_publication_after_the_workspace_is_recorded_is_asked_about_again() {
+    let (a, b) = (Member::new(DONE).await, Member::new(DONE).await);
+    ready(&a.fixture, &[(1, "One")]);
+    pair(&a.client, &b.client).await;
+    a.client
+        .select_automation_repositories(Vec::new(), Some(a.key().await), None)
+        .await
+        .unwrap();
+    a.may_start().await;
+    let held = pause_at(&a.fixture, PauseAt::AfterRecord);
+    a.fixture.run_now("build").await.unwrap();
+    held.reached.notified().await;
+
+    let shared = a.daemon.shared();
+    let change = runner::still(shared, runner::membership(shared))
+        .await
+        .unwrap();
+    runner::sources_grew(shared);
+    drop(change);
+    held.resume.notify_one();
+    let (run, report) = ended(&a.fixture).await;
+
+    assert_eq!(run.outcome, RunOutcome::Succeeded, "{:?}", run.reason);
+    assert_eq!(report.started[0].state, PickedUpState::Started);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn only_the_selected_machine_picks_an_issue_up() {
     let (a, b) = (Member::new(DONE).await, Member::new(DONE).await);
     ready(&a.fixture, &[(1, "One")]);
@@ -192,7 +219,10 @@ async fn only_the_selected_machine_picks_an_issue_up() {
     assert_eq!((a.runs().await, b.runs().await), (0, 0));
 
     let key_a = a.key().await;
-    b.client.select_automation_machine(key_a).await.unwrap();
+    b.client
+        .select_automation_repositories(Vec::new(), Some(key_a), None)
+        .await
+        .unwrap();
     a.may_start().await;
     let mut recorded = 0;
     for now in [T0 + 10 * MINUTE, T0 + 11 * MINUTE] {
@@ -221,7 +251,10 @@ async fn only_the_selected_machine_picks_an_issue_up() {
 async fn started_on(a: &Member, b: &Member) -> (MachineKey, MachineKey) {
     pair(&a.client, &b.client).await;
     let (key_a, key_b) = (a.key().await, b.key().await);
-    b.client.select_automation_machine(key_a).await.unwrap();
+    b.client
+        .select_automation_repositories(Vec::new(), Some(key_a), None)
+        .await
+        .unwrap();
     a.may_start().await;
     a.fixture.run_now("build").await.unwrap();
     let run = a.fixture.wait_ended("build").await;
@@ -238,14 +271,17 @@ async fn a_move_waits_while_the_old_machines_session_works_and_then_while_its_is
     let (key_a, key_b) = started_on(&a, &b).await;
     let session = active(a.daemon.shared(), a.fixture.project)[0];
 
-    b.client.select_automation_machine(key_b).await.unwrap();
+    b.client
+        .select_automation_repositories(Vec::new(), Some(key_b), None)
+        .await
+        .unwrap();
     b.fixture.tick(T0 + 30 * MINUTE).await;
 
     let waiting = Some(Held::WaitingFor {
         machines: vec![key_a],
     });
     labelled(&a.fixture, 1, &[]);
-    assert!(holds_an_issue(a.daemon.shared()).await, "it works on");
+    assert!(holds_an_issue(a.daemon.shared(), None).await, "it works on");
     assert_eq!((b.held().await, b.runs().await), (waiting.clone(), 0));
 
     labelled(&a.fixture, 1, &["ready"]);
@@ -254,11 +290,14 @@ async fn a_move_waits_while_the_old_machines_session_works_and_then_while_its_is
         .await
         .unwrap();
     assert_eq!(active(a.daemon.shared(), a.fixture.project), []);
-    assert!(holds_an_issue(a.daemon.shared()).await, "it is still ready");
+    assert!(
+        holds_an_issue(a.daemon.shared(), None).await,
+        "it is still ready"
+    );
     assert_eq!((b.held().await, b.runs().await), (waiting, 0));
 
     labelled(&a.fixture, 1, &[]);
-    assert!(!holds_an_issue(a.daemon.shared()).await);
+    assert!(!holds_an_issue(a.daemon.shared(), None).await);
     runner::ended(a.daemon.shared());
     b.may_start().await;
     b.fixture.tick(T0 + 60 * MINUTE).await;
@@ -295,22 +334,28 @@ async fn a_move_waits_for_an_issue_the_picked_links_no_longer_take_and_for_no_ot
     until_idle(&a.fixture).await;
 
     a.picks(Some(&[container("team-b")])).await;
-    b.client.select_automation_machine(key_b).await.unwrap();
+    b.client
+        .select_automation_repositories(Vec::new(), Some(key_b), None)
+        .await
+        .unwrap();
 
-    assert!(holds_an_issue(a.daemon.shared()).await);
+    assert!(holds_an_issue(a.daemon.shared(), None).await);
     let waiting = Held::WaitingFor {
         machines: vec![key_a],
     };
     assert_eq!(b.held().await, Some(waiting));
     fake.fail("org-a", Failure::Http500);
-    assert!(holds_an_issue(a.daemon.shared()).await, "Linear can't tell");
+    assert!(
+        holds_an_issue(a.daemon.shared(), None).await,
+        "Linear can't tell"
+    );
     fake.heal("org-a");
 
     let mut moved_on = linear_with(2);
     moved_on.issues[0].state_name = Some("Building".to_owned());
     fake.seed(moved_on);
     assert!(
-        !holds_an_issue(a.daemon.shared()).await,
+        !holds_an_issue(a.daemon.shared(), None).await,
         "the other ready issue isn't its own"
     );
     runner::ended(a.daemon.shared());
@@ -323,7 +368,10 @@ async fn a_pick_that_arrives_from_another_machine_stops_the_pickup_until_the_app
     let (_fake, a, b) = on_linear().await;
     pair(&a.client, &b.client).await;
     let key_b = b.key().await;
-    a.client.select_automation_machine(key_b).await.unwrap();
+    a.client
+        .select_automation_repositories(Vec::new(), Some(key_b), None)
+        .await
+        .unwrap();
     b.may_start().await;
 
     let team = [container("team-a")];
@@ -369,15 +417,18 @@ async fn a_move_asks_about_an_issue_whose_marker_nothing_says_any_more() {
         ..shared.automations.cached(shared, a.fixture.project)
     };
     shared.automations.put_cached(a.fixture.project, none);
-    b.client.select_automation_machine(key_b).await.unwrap();
+    b.client
+        .select_automation_repositories(Vec::new(), Some(key_b), None)
+        .await
+        .unwrap();
 
-    assert!(holds_an_issue(shared).await, "it is open");
+    assert!(holds_an_issue(shared, None).await, "it is open");
     let mut done = linear_with(1);
     done.issues[0].state_type = "completed".to_owned();
     fake.seed(done);
-    assert!(!holds_an_issue(shared).await);
+    assert!(!holds_an_issue(shared, None).await);
     fake.seed(linear_with(0));
-    assert!(!holds_an_issue(shared).await, "it is gone");
+    assert!(!holds_an_issue(shared, None).await, "it is gone");
     runner::ended(shared);
     b.may_start().await;
 }
@@ -387,7 +438,10 @@ async fn no_request_of_the_fleet_waits_while_git_hangs_under_a_start() {
     let (_fake, a, b) = on_linear().await;
     pair(&a.client, &b.client).await;
     let (key_a, key_b) = (a.key().await, b.key().await);
-    b.client.select_automation_machine(key_a).await.unwrap();
+    b.client
+        .select_automation_repositories(Vec::new(), Some(key_a), None)
+        .await
+        .unwrap();
     a.may_start().await;
     let held = pause_at(&a.fixture, PauseAt::AfterMake);
     a.fixture.run_now("build").await.unwrap();
@@ -427,7 +481,10 @@ async fn no_request_of_the_fleet_waits_while_git_hangs_under_a_start() {
             .await
             .unwrap();
         a.picks(Some(&[])).await;
-        b.client.select_automation_machine(key_b).await.unwrap();
+        b.client
+            .select_automation_repositories(Vec::new(), Some(key_b), None)
+            .await
+            .unwrap();
         a.client
             .fleet_merge(b.client.fleet_view().await.unwrap().list)
             .await
@@ -457,7 +514,7 @@ async fn a_machine_deselected_while_an_archive_is_decided_archives_nothing() {
     );
     pair(&a.client, &b.client).await;
     a.client
-        .select_automation_machine(a.key().await)
+        .select_automation_repositories(Vec::new(), Some(a.key().await), None)
         .await
         .unwrap();
     a.may_start().await;
@@ -489,7 +546,7 @@ async fn a_machine_deselected_while_an_archive_is_decided_archives_nothing() {
     paused.reached.notified().await;
 
     a.client
-        .select_automation_machine(b.key().await)
+        .select_automation_repositories(Vec::new(), Some(b.key().await), None)
         .await
         .unwrap();
     paused.resume.notify_one();
@@ -498,4 +555,40 @@ async fn a_machine_deselected_while_an_archive_is_decided_archives_nothing() {
     let records = a.daemon.shared().state.records();
     let triage = &records.workspaces[&triaged.started[0].workspace].workspace;
     assert_eq!(triage.lifecycle, Lifecycle::Live);
+}
+
+/// Publication growth during a wait requires a fresh Fleet exchange before Run now.
+#[tokio::test(flavor = "multi_thread")]
+async fn run_now_asks_again_when_sources_grow_while_it_waits_for_the_project() {
+    let (a, b) = (Member::new(DONE).await, Member::new(DONE).await);
+    pair(&a.client, &b.client).await;
+    a.client
+        .select_automation_repositories(Vec::new(), Some(a.key().await), None)
+        .await
+        .unwrap();
+    a.may_start().await;
+    let shared = a.daemon.shared();
+    let gate = shared.automations.gate(a.fixture.project);
+    let held = gate.lock().await;
+    let mut running = std::pin::pin!(a.fixture.run_now("build"));
+    tokio::select! {
+        biased;
+        _ = &mut running => panic!("Run now must wait for the Project gate"),
+        () = std::future::ready(()) => {}
+    }
+    let change = runner::still(shared, runner::membership(shared))
+        .await
+        .unwrap();
+    runner::sources_grew(shared);
+    drop(change);
+    drop(held);
+    let result = tokio::time::timeout(PATIENCE, running)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(matches!(
+        result,
+        ensemblr_protocol::AutomationResponse::Started { .. }
+    ));
+    assert_eq!(a.fixture.runs("build"), 1);
 }

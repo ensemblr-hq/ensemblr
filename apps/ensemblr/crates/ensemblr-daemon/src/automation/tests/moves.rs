@@ -47,7 +47,7 @@ async fn select_beside_another(machine: &Machine) -> MachineKey {
     runner::up_for(machine.daemon.shared(), Duration::from_secs(60));
     machine
         .client
-        .fleet_merge(select(&list, me.key, me.key))
+        .fleet_merge(select(&list, &[], Some(me.key), me.key).unwrap())
         .await
         .unwrap();
     machine.may_start().await;
@@ -59,7 +59,7 @@ async fn move_away(machine: &Machine) {
     let list = machine.client.fleet_view().await.unwrap().list;
     machine
         .client
-        .fleet_merge(select(&list, FAR_AWAY, FAR_AWAY))
+        .fleet_merge(select(&list, &[], Some(FAR_AWAY), FAR_AWAY).unwrap())
         .await
         .unwrap();
 }
@@ -71,7 +71,7 @@ async fn move_back(machine: &Machine, me: MachineKey) {
     let pick = list.automations.get(FAR_AWAY).unwrap().picked;
     machine
         .client
-        .fleet_merge(select(&stopped(&list, FAR_AWAY, pick), me, me))
+        .fleet_merge(select(&stopped(&list, None, FAR_AWAY, pick), &[], Some(me), me).unwrap())
         .await
         .unwrap();
 }
@@ -270,7 +270,10 @@ async fn a_move_waits_for_a_command_of_a_daemon_that_linked_no_groups_to_runs() 
         .store()
         .local(|sql| Ok(crate::leftovers::link_unknown(sql)?))
         .unwrap();
-    a.client.select_automation_machine(key_a).await.unwrap();
+    a.client
+        .select_automation_repositories(Vec::new(), Some(key_a), None)
+        .await
+        .unwrap();
     until("a never might be selected", async || {
         runner::ask(shared).await;
         a.host().await.held.is_none()
@@ -281,7 +284,10 @@ async fn a_move_waits_for_a_command_of_a_daemon_that_linked_no_groups_to_runs() 
         a.fixture.run_now("nightly").await.unwrap_err(),
         AutomationFailure::Busy { .. }
     ));
-    b.client.select_automation_machine(key_b).await.unwrap();
+    b.client
+        .select_automation_repositories(Vec::new(), Some(key_b), None)
+        .await
+        .unwrap();
     a.knows_it_isnt_selected().await;
     runner::ended(shared);
     b.fixture.tick(T0 + MINUTE).await;
@@ -337,7 +343,11 @@ async fn after_the_upgrade_a_fleet_waits_for_a_selection_and_keeps_its_approvals
     assert_eq!(machine.runs(), 0);
 
     let key = machine.key().await;
-    machine.client.select_automation_machine(key).await.unwrap();
+    machine
+        .client
+        .select_automation_repositories(Vec::new(), Some(key), None)
+        .await
+        .unwrap();
     machine.may_start().await;
     machine.fixture.tick(T0 + 2 * MINUTE).await;
     machine.fixture.wait_ended("nightly").await;

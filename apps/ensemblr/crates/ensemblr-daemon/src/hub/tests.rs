@@ -33,6 +33,7 @@ fn project_id() -> ProjectId {
 pub(crate) fn detail(id: WorkspaceId, name: &str) -> WorkspaceDetail {
     WorkspaceDetail {
         summary: WorkspaceSummary {
+            pickup: None,
             id,
             project: project_id(),
             name: WorkspaceName::new(name).unwrap(),

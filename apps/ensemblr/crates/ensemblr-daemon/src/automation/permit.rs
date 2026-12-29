@@ -41,7 +41,7 @@ pub(super) fn permit(
     automation: AutomationName,
     declared: Option<Fingerprint>,
 ) -> Result<Approval, Refused> {
-    runner::allowed(shared).map_err(Refused::Held)?;
+    runner::allowed_project(shared, project).map_err(Refused::Held)?;
     if !shared.state.records().projects.contains_key(&project) {
         return Err(Refused::Unknown);
     }
