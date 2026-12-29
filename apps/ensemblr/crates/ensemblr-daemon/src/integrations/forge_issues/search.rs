@@ -9,7 +9,7 @@ use ensemblr_protocol::{ForgeIssueList, SourceProblem};
 use serde::Deserialize;
 use tokio::task::JoinSet;
 
-use super::call::{self, Ask, Viewer};
+use super::call::{self, Ask, Miss, Viewer};
 use super::index::{self, Index, Repository};
 use super::list::{freshness, newest_first, unread};
 use super::rows::{GhRest, GitlabIssue, Issue};
@@ -137,7 +137,15 @@ fn quoted(term: &str) -> String {
     words.join(" ")
 }
 
-/// One GitHub search over the repositories `asked`, which are of `index`.
+/// The issue number `term` is, written `42` or `#42`; `None` for words.
+fn numbered(term: &str) -> Option<u64> {
+    let term = term.trim();
+    term.strip_prefix('#').unwrap_or(term).parse().ok()
+}
+
+/// One GitHub search over the repositories `asked`, which are of `index`: the
+/// most recently updated hits, or for a number the best matches, which start
+/// with the issues of that number.
 async fn search_github(
     shared: &Arc<Shared>,
     index: &Index,
@@ -166,8 +174,13 @@ async fn search_github(
         .map(|held| format!("repo:{}", super::path_now(shared, held)))
         .collect();
     let query = format!("{words} {} is:issue", repos.join(" "));
+    let order = if numbered(term).is_some() {
+        ""
+    } else {
+        "&sort=updated&order=desc"
+    };
     let path = format!(
-        "search/issues?q={}&sort=updated&order=desc&per_page={HITS}",
+        "search/issues?q={}{order}&per_page={HITS}",
         index::encoded(&query)
     );
     let ask = Ask {
@@ -199,14 +212,44 @@ async fn search_github(
     found
 }
 
+/// The issues of the GitLab project of `held` whose text holds `term`, and
+/// the one whose number it is, which GitLab's search doesn't look at. Beside
+/// them, whether there were more than one answer holds.
+///
+/// # Errors
+///
+/// The [`Miss`] of the call that failed.
+async fn gitlab_hits(
+    ask: Ask<'_>,
+    held: &Repository,
+    term: &str,
+) -> Result<(Vec<GitlabIssue>, bool), Miss> {
+    let host = &held.repo.host;
+    let issues = format!(
+        "projects/{}/issues?state=all&issue_type=issue&order_by=updated_at&sort=desc&per_page={HITS}",
+        index::encoded(&held.repo.path)
+    );
+    let words: String = term.trim().chars().take(WORDS).collect();
+    let words = index::encoded(&words);
+    let mut hits: Vec<GitlabIssue> = ask
+        .gitlab_get(
+            host,
+            &format!("{issues}&in=title,description&search={words}"),
+        )
+        .await?;
+    let cut = hits.len() >= HITS;
+    if let Some(number) = numbered(term) {
+        let named: Vec<GitlabIssue> = ask
+            .gitlab_get(host, &format!("{issues}&iids[]={number}"))
+            .await?;
+        hits.retain(|hit| hit.iid != number);
+        hits.extend(named);
+    }
+    Ok((hits, cut))
+}
+
 /// One search of the GitLab project of `held`.
 async fn search_gitlab(shared: &Arc<Shared>, held: Repository, term: &str) -> Found {
-    let words: String = term.trim().chars().take(WORDS).collect();
-    let path = format!(
-        "projects/{}/issues?search={}&in=title,description&state=all&issue_type=issue&order_by=updated_at&sort=desc&per_page={HITS}",
-        index::encoded(&held.repo.path),
-        index::encoded(&words),
-    );
     let Some(dir) = index::checkout(shared, &held) else {
         return Found {
             asked: vec![held],
@@ -219,10 +262,10 @@ async fn search_gitlab(shared: &Arc<Shared>, held: Repository, term: &str) -> Fo
         dir: &dir,
         waited: true,
     };
-    let read: Result<Vec<GitlabIssue>, _> = ask.gitlab_get(&held.repo.host, &path).await;
-    let cut = read.as_ref().is_ok_and(|hits| hits.len() >= HITS);
+    let read = gitlab_hits(ask, &held, term).await;
+    let cut = read.as_ref().is_ok_and(|(_, cut)| *cut);
     let hits = read
-        .map(|hits| {
+        .map(|(hits, _)| {
             hits.iter()
                 .filter(|hit| hit.is_issue())
                 .map(|hit| (held.clone(), Issue::from(hit)))

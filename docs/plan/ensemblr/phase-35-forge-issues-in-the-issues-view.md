@@ -13,7 +13,7 @@ The Issues view lists the open issues of every Project's GitHub or GitLab reposi
 ## What each part does
 
 - **The contract.** `ForgeIssues`, `SearchForgeIssues`, `ForgeIssue` and `UpdateForgeIssue`. Forge rows have no account. `SourceRequest::Issue.assigned_ok`, the issue's page and id on `WorkspaceSummary`, and `BlobPlace::ForgeAsset` for pictures.
-- **Listing and search.** One source per repository, resolved as Issue pickup resolves it, so two clones are read once. The list holds 100 open issues a repository and 8,000 in all, newest update first. Search covers every state.
+- **Listing and search.** One source per repository, resolved as Issue pickup resolves it, so two clones are read once. The list holds 100 open issues a repository and 8,000 in all, newest update first. Search covers every state, and `42` or `#42` finds the issue with that number.
 - **One issue.** Comments are shown, up to 500. The assignee menu holds the repository's first 100 people, the viewer and the assignees. Pictures come only from uploads of the issue's own repository.
 - **Editing.** The daemon reads the issue fresh, compares, then writes once, and says which fields the forge dropped or changed under the user.
 - **New Workspace.** The view may take an assigned issue. When a live Workspace for the issue exists, the button opens it, also after the repository was renamed.
@@ -44,7 +44,6 @@ Open:
 
 - A change made on GitHub or GitLab shows within about five minutes, or on Refresh.
 - Two people saving in the same second can still overwrite each other.
-- Search does not find an issue by its number.
 - GitHub search lags, finds a renamed repository only after a list has shown its new name, and silently skips a repository the user can't read.
 - The daemon learns of a rename only from what a forge answered since it started.
 - The view's GitLab calls count against the daemon's 75 requests a minute per host, so merge request probes slow down while the view reads many projects.

@@ -474,6 +474,39 @@ async fn search_covers_every_state_and_keeps_what_one_source_found() {
     daemon.shutdown().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_number_finds_the_issue_that_has_it() {
+    let fixture = Fixture::new();
+    let lab = clone(&fixture, "lab", "https://gitlab.com/group/proj.git");
+    let (daemon, client) = daemon(&fixture).await;
+    let none = r#"{"total_count":0,"items":[]}"#;
+    fixture.write_api(Forge::Github, "GET", "search/issues", 200, None, none);
+    let named = json!([gitlab_row(42, "Named", "issue", "closed", 1)]);
+    let mentions = json!([
+        gitlab_row(42, "Named", "issue", "closed", 1),
+        gitlab_row(7, "After 42", "issue", "opened", 2),
+    ]);
+    fixture.gitlab_get("projects/group%2Fproj/issues", &named.to_string());
+    fixture.gitlab_get("projects/group%2Fproj/issues.search", &mentions.to_string());
+    client.add_project(fixture.root.clone()).await.unwrap();
+    client.add_project(lab).await.unwrap();
+
+    for term in ["#42", " 42 "] {
+        let search = client.search_forge_issues(term, None, None);
+        let found = numbers(&search.await.unwrap());
+
+        let project = "gitlab.com/group/proj".to_owned();
+        assert_eq!(found, [(project.clone(), 7), (project, 42)], "{term}");
+    }
+    assert_eq!(calls(&fixture, Forge::Gitlab, "iids[]=42").len(), 2);
+    let asked = calls(&fixture, Forge::Github, "search/issues");
+    assert!(
+        asked.iter().all(|call| !call.contains("sort=")),
+        "GitHub puts the issue of that number first only by best match: {asked:?}"
+    );
+    daemon.shutdown().await;
+}
+
 /// The answer of the detail query for issue `number` of `octocat/demo`,
 /// written where the fake `gh` reads it.
 fn graphql(fixture: &Fixture, name: &str, answer: &Value) {
