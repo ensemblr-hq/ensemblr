@@ -41,6 +41,12 @@ const API: &str = "https://github.com/acme/api/issues/42";
 
 /// Returns what a daemon answers to a list read.
 fn listed(list: &ForgeIssueList) -> Value {
+    json!({"ok": {"type": "integrations", "integrations": "forge_listing",
+        "listing": {"answer": "list", "revision": 1, "list": list}}})
+}
+
+/// Returns what a daemon answers to a search that found `list`.
+fn found(list: &ForgeIssueList) -> Value {
     json!({"ok": {"type": "integrations", "integrations": "forge_issues", "list": list}})
 }
 
@@ -98,7 +104,8 @@ fn screen<'a>(held: &ForgeIssueDetail, cx: &'a mut TestAppContext) -> Screen<'a>
     let updated = json!({"ok": {"type": "integrations", "integrations": "forge_issue_updated",
         "outcome": ForgeIssueOutcome::Saved, "detail": held}});
     let fake = FakeDaemon::start(move |request| match request["integrations"].as_str() {
-        Some("forge_issues" | "search_forge_issues") => listed(&rows),
+        Some("forge_issues") => listed(&rows),
+        Some("search_forge_issues") => found(&rows),
         Some("forge_issue") => read.clone(),
         Some("update_forge_issue") => updated.clone(),
         _ => done(),

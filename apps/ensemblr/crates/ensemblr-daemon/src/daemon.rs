@@ -215,6 +215,7 @@ impl Daemon {
         tracing::info!("shutting down");
         self.shared.updates.stop();
         self.stopping.send_replace(true);
+        self.shared.integrations.forge_issues.release();
         if let Some(updates) = self.updates.take()
             && let Err(error) = updates.await
         {

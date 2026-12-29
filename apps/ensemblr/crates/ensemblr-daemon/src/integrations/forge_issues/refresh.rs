@@ -6,19 +6,14 @@
 //!
 //! A piece runs at most once a round and never twice at a time. A list request
 //! begins a round, and one that arrives while a round's pieces still run joins
-//! it and waits for the next of them to end.
+//! it and waits for the next of them to end. One that follows an answer names
+//! its revision: it joins whatever round is last, and waits for the revision
+//! to move.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-
-use ensemblr_core::ProjectId;
-use ensemblr_core::forge::{Forge, ForgeRepo, ForgeSetting};
-use ensemblr_core::integrations::{ContainerId, IssueSource};
-use ensemblr_protocol::{
-    ForgeIssueList, PickupNotice, SourceFreshness, SourceProblem, TrackerSource,
-};
-use tokio::sync::watch;
+use std::time::Duration;
 
 use super::call::{self, Ask, Viewer};
 use super::index::{self, Index, Mark, Repository};
@@ -27,13 +22,21 @@ use crate::integrations::trackers::{now_ms, source};
 use crate::settings;
 use crate::shared::Shared;
 use crate::state::lock;
+use ensemblr_core::ProjectId;
+use ensemblr_core::forge::{Forge, ForgeRepo, ForgeSetting};
+use ensemblr_core::integrations::{ContainerId, IssueSource};
+use ensemblr_protocol::{
+    ForgeListing, PickupNotice, SourceFreshness, SourceProblem, TrackerSource,
+};
+
+/// How long a follow-up that saw a change waits while pieces still run, so a
+/// burst of them ending is one answer.
+const COALESCE: Duration = Duration::from_millis(100);
 
 /// The rounds, and what every piece found.
 #[derive(Debug, Default)]
 pub(super) struct Work {
     plan: Mutex<Plan>,
-    /// Counts the pieces that ended, for a request that waits for one.
-    ended: watch::Sender<u64>,
 }
 
 /// What runs and what was found.
@@ -148,52 +151,78 @@ pub(super) struct Snapshot {
     pub(super) unnamed: Vec<SourceFreshness>,
 }
 
-/// Every repository's open issues as they are held once everything due has been
-/// read, or once `Config::forge_issues_wait` is over.
+/// Every repository's open issues as they are held. A request that follows none
+/// is answered once everything due has been read, or once
+/// `Config::forge_issues_wait` is over. One that follows the revision `seen` is
+/// answered once the lists differ from it, after
+/// `Config::forge_issues_follow_wait` at the latest.
 ///
 /// # Arguments
 ///
 /// * `shared` - the daemon's state.
 /// * `force` - read everything again, as Refresh does.
+/// * `seen` - the revision of the answer this request follows, which `force`
+///   overrides.
 ///
 /// # Returns
 ///
-/// The answer; a source still being read says `refreshing`.
+/// The list with its revision, where a source still being read says
+/// `refreshing`; or that nothing changed since `seen`.
 ///
 /// # Remarks
 ///
 /// A request without `force` that finds a round's pieces still running joins
 /// that round: it starts nothing that ran in it and answers as soon as the next
-/// piece ends, so asking again at once is a long poll.
-pub(super) async fn list(shared: &Arc<Shared>, force: bool) -> ForgeIssueList {
+/// change. A follow-up joins even a round that has ended, so one that missed
+/// the last piece's end starts no new round.
+pub(super) async fn list(shared: &Arc<Shared>, force: bool, seen: Option<u64>) -> ForgeListing {
     let state = &shared.integrations.forge_issues;
+    let seen = seen.filter(|_| !force);
     let marks = index::marks(shared);
-    let (follow, mut ended, due) = {
+    let (join, mut changes, due) = {
         let mut plan = lock(&state.work.plan);
-        let follow = !force && plan.open;
-        if !follow {
+        let join = !force && (plan.open || seen.is_some());
+        if !join {
             plan.round += 1;
             if force {
                 plan.forced = plan.round;
             }
         }
         plan.listed = plan.round;
-        plan.see(marks);
+        let moved = plan.see(marks);
         let due = plan.due(shared);
         plan.open = plan.pending();
-        (follow, state.work.ended.subscribe(), due)
+        if moved || !due.is_empty() {
+            state.lists.publish();
+        }
+        (join, state.lists.revision(), due)
     };
     start(shared, due);
-    let done = async {
-        while follow || lock(&state.work.plan).pending() {
-            if ended.changed().await.is_err() || follow {
-                break;
-            }
+    if let Some(seen) = seen {
+        let moved = changes.wait_for(|revision| *revision != seen);
+        let wait = shared.config.forge_issues_follow_wait;
+        if tokio::time::timeout(wait, moved).await.is_err() {
+            return ForgeListing::Unchanged;
         }
+        if lock(&state.work.plan).pending() {
+            tokio::time::sleep(COALESCE).await;
+        }
+    } else {
+        let done = async {
+            while join || lock(&state.work.plan).pending() {
+                if changes.changed().await.is_err() || join {
+                    break;
+                }
+            }
+        };
+        let _bounded = tokio::time::timeout(shared.config.forge_issues_wait, done).await;
+    }
+    let (revision, snapshot) = {
+        let plan = lock(&state.work.plan);
+        (*changes.borrow(), plan.snapshot())
     };
-    let _bounded = tokio::time::timeout(shared.config.forge_issues_wait, done).await;
-    let snapshot = lock(&state.work.plan).snapshot();
-    state.lists.compose(&snapshot)
+    let list = state.lists.compose(&snapshot);
+    ForgeListing::List { revision, list }
 }
 
 /// The repositories a request may act on: names what is due, then waits until
@@ -204,18 +233,21 @@ pub(super) async fn list(shared: &Arc<Shared>, force: bool) -> ForgeIssueList {
 /// The index of the repositories named under what decides them now, so one
 /// whose Project, remote or settings changed since authorizes nothing.
 pub(super) async fn named(shared: &Arc<Shared>, found: impl Fn(&Index) -> bool) -> Index {
-    let work = &shared.integrations.forge_issues.work;
+    let state = &shared.integrations.forge_issues;
     let marks = index::marks(shared);
-    let (mut ended, due) = {
-        let mut plan = lock(&work.plan);
-        plan.see(marks);
+    let (mut changes, due) = {
+        let mut plan = lock(&state.work.plan);
+        let moved = plan.see(marks);
         let due = plan.names_due(true);
-        (work.ended.subscribe(), due)
+        if moved || !due.is_empty() {
+            state.lists.publish();
+        }
+        (state.lists.revision(), due)
     };
     start(shared, due);
     loop {
         let (index, naming) = trusted(shared);
-        if found(&index) || !naming || ended.changed().await.is_err() {
+        if found(&index) || !naming || changes.changed().await.is_err() {
             return index;
         }
     }
@@ -315,9 +347,9 @@ impl Flying {
     /// another task took the piece over.
     fn land(mut self, apply: impl FnOnce(&mut Plan)) {
         self.landed = true;
-        let work = &self.shared.integrations.forge_issues.work;
+        let state = &self.shared.integrations.forge_issues;
         let due = {
-            let mut plan = lock(&work.plan);
+            let mut plan = lock(&state.work.plan);
             let due = if plan.release(&self.key, self.ticket) {
                 apply(&mut plan);
                 plan.due(&self.shared)
@@ -325,10 +357,10 @@ impl Flying {
                 Vec::new()
             };
             plan.open &= plan.pending();
+            state.lists.publish();
             due
         };
         start(&self.shared, due);
-        work.ended.send_modify(|ended| *ended += 1);
     }
 }
 
@@ -338,13 +370,11 @@ impl Drop for Flying {
         if self.landed {
             return;
         }
-        let work = &self.shared.integrations.forge_issues.work;
-        {
-            let mut plan = lock(&work.plan);
-            plan.release(&self.key, self.ticket);
-            plan.open &= plan.pending();
-        }
-        work.ended.send_modify(|ended| *ended += 1);
+        let state = &self.shared.integrations.forge_issues;
+        let mut plan = lock(&state.work.plan);
+        plan.release(&self.key, self.ticket);
+        plan.open &= plan.pending();
+        state.lists.publish();
     }
 }
 
@@ -372,12 +402,16 @@ impl Plan {
             .any(|named| named.piece.ticket.is_some())
     }
 
-    /// Takes `marks` as what decides each Project's repository now, and
-    /// forgets a Project that is gone.
-    fn see(&mut self, marks: Vec<Mark>) {
-        self.marks = marks.into_iter().map(|mark| (mark.project, mark)).collect();
+    /// Takes `marks` as what decides each Project's repository now, forgets a
+    /// Project that is gone, and says whether anything differs.
+    fn see(&mut self, marks: Vec<Mark>) -> bool {
+        let marks = marks.into_iter().map(|mark| (mark.project, mark));
+        let marks = marks.collect();
+        let changed = self.marks != marks;
+        self.marks = marks;
         self.projects
             .retain(|project, _| self.marks.contains_key(project));
+        changed
     }
 
     /// Frees the piece `key` if the task holding `ticket` still has it, and

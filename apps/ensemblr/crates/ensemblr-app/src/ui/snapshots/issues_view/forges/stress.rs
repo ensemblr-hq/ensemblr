@@ -3,8 +3,9 @@
 
 use super::{
     AnyView, App, Chrome, ContainerId, Forge, ForgeIssueField, ForgeIssueList, ForgeIssueOutcome,
-    ForgeRepository, IssueContainerPick, IssuesModel, MAY_ALL, NamedChoice, Person, Window,
-    accountless, all_repositories, editing_after, env, listed, open_first, repository, view,
+    ForgeListing, ForgeRepository, IssueContainerPick, IssuesModel, MAY_ALL, NamedChoice, Person,
+    Window, accountless, all_repositories, editing_after, env, listed, open_first, repository,
+    view,
 };
 
 /// Draws the view while the first list is on its way, in `chrome`, `window` and
@@ -90,7 +91,9 @@ pub(super) fn large_list(chrome: Chrome, window: &mut Window, cx: &mut App) -> A
     let mut model = accountless();
     model.forges.admit(&[env()], env());
     if let Some(number) = model.forges.begin_read(env(), false) {
-        model.forges.take_list(env(), number, Ok(list));
+        model
+            .forges
+            .take_list(env(), number, Ok(ForgeListing::List { revision: 1, list }));
     }
     view(model, chrome, window, cx)
 }

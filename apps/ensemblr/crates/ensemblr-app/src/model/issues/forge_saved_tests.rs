@@ -3,11 +3,12 @@
 
 use std::sync::Arc;
 
-use ensemblr_client::integrations::{ForgeIssueList, SourceFreshness, TrackerSource};
+use ensemblr_client::integrations::{ForgeIssueList, ForgeListing, SourceFreshness, TrackerSource};
 use ensemblr_core::integrations::{ContainerId, IssueState, Person, TrackerIssue};
 
+use super::forge::Taken;
 use super::forge_open::ForgeRef;
-use super::forge_tests::{env, github, list, listing, row, titles};
+use super::forge_tests::{at, env, github, list, listing, row, titles};
 use super::{AssigneeFilter, IssuesModel, LinkedIssue};
 
 /// `list` as the signed-in user `viewer` read it.
@@ -24,7 +25,7 @@ fn read_as(viewer: &str, mut held: ForgeIssueList) -> ForgeIssueList {
 /// Answers a new list read of the `n`th Environment with `answer`.
 fn answer(model: &mut IssuesModel, n: u128, answer: ForgeIssueList) {
     let number = model.forges.begin_read(env(n), false).expect("it is ready");
-    model.forges.take_list(env(n), number, Ok(answer));
+    model.forges.take_list(env(n), number, Ok(at(1, answer)));
 }
 
 /// `acme/api#1`, updated on day `day` and titled `title`.
@@ -60,7 +61,7 @@ fn a_saved_title_shows_in_the_list_at_once_and_no_older_reply_brings_the_old_one
         .take_saved(env(1), &row(api(3, "New"), "node-1"));
     assert_eq!(titles(&model), ["New"]);
 
-    model.forges.take_list(env(1), slow, Ok(old.clone()));
+    model.forges.take_list(env(1), slow, Ok(at(1, old.clone())));
     answer(&mut model, 2, old);
     assert_eq!(titles(&model), ["New"]);
 
@@ -80,7 +81,9 @@ fn a_closed_issue_leaves_the_open_list_and_stays_away() {
     model.forges.take_saved(env(1), &row(closed(3), "node-1"));
     assert_eq!(titles(&model), ["acme/api 2"]);
 
-    model.forges.take_list(env(1), slow, Ok(open.clone()));
+    model
+        .forges
+        .take_list(env(1), slow, Ok(at(1, open.clone())));
     answer(&mut model, 2, open);
     assert_eq!(titles(&model), ["acme/api 2"]);
 }
@@ -109,7 +112,9 @@ fn a_reopened_issue_is_listed_until_a_later_read_says_where_it_stands() {
     model
         .forges
         .take_saved(env(1), &row(api(3, "Again"), "node-1"));
-    model.forges.take_list(env(1), slow, Ok(list(Vec::new())));
+    model
+        .forges
+        .take_list(env(1), slow, Ok(at(1, list(Vec::new()))));
     assert_eq!(titles(&model), ["Again"]);
 
     answer(
@@ -171,7 +176,7 @@ fn a_sign_out_retires_what_that_user_found_and_nothing_else() {
     out.repositories = found.repositories.clone();
     out.repositories[0].viewer = None;
     let number = model.forges.begin_read(env(1), false).expect("it is ready");
-    let taken = model.forges.take_list(env(1), number, Ok(out));
+    let taken = model.forges.take_list(env(1), number, Ok(at(1, out)));
 
     assert!(taken.retired);
     let ids: Vec<_> = model.forges.rows().iter().map(|r| r.id.clone()).collect();
@@ -181,12 +186,9 @@ fn a_sign_out_retires_what_that_user_found_and_nothing_else() {
     assert_eq!(model.forges.rows().len(), 1, "a late reply adds nothing");
 }
 
-#[test]
-fn a_repository_still_being_read_retires_nothing() {
-    let mine = read_as("mia", list(vec![row(api(1, "Mine"), "node-1")]));
-    let mut model = listing(vec![mine]);
-    let mut partial = list(Vec::new());
-    partial.sources = vec![SourceFreshness {
+/// `held` with a repository the daemon still reads.
+fn still_read(mut held: ForgeIssueList) -> ForgeIssueList {
+    held.sources = vec![SourceFreshness {
         source: TrackerSource::Github {
             project: crate::model::workspaces::testing::project_id(1),
             repo: Some("acme/api".to_owned()),
@@ -196,14 +198,42 @@ fn a_repository_still_being_read_retires_nothing() {
         failure: None,
         failure_since: None,
     }];
+    held
+}
+
+#[test]
+fn a_repository_still_being_read_retires_nothing() {
+    let mine = read_as("mia", list(vec![row(api(1, "Mine"), "node-1")]));
+    let mut model = listing(vec![mine]);
+    let partial = still_read(list(Vec::new()));
 
     let number = model.forges.begin_read(env(1), false).expect("it is ready");
-    let taken = model.forges.take_list(env(1), number, Ok(partial));
+    let taken = model.forges.take_list(env(1), number, Ok(at(1, partial)));
 
     assert!(!taken.retired);
-    assert!(taken.reread);
+    assert_eq!(taken.reread, Some(1));
     assert!(!model.forges.all_listed());
     assert!(model.forges.loading());
+}
+
+#[test]
+fn an_unchanged_answer_keeps_the_rows_and_is_followed_only_while_a_repository_is_read() {
+    let mine = list(vec![row(api(1, "Mine"), "node-1")]);
+    let mut model = listing(vec![mine.clone()]);
+    let mut answer = |answer: ForgeListing| {
+        let number = model.forges.begin_read(env(1), false).expect("it is ready");
+        let taken = model.forges.take_list(env(1), number, Ok(answer));
+        (taken, model.forges.rows().len())
+    };
+    let follow = |revision| Taken {
+        reread: Some(revision),
+        ..Taken::default()
+    };
+
+    answer(at(7, still_read(mine.clone())));
+    assert_eq!(answer(ForgeListing::Unchanged), (follow(7), 1));
+    answer(at(8, mine));
+    assert_eq!(answer(ForgeListing::Unchanged), (Taken::default(), 1));
 }
 
 #[test]

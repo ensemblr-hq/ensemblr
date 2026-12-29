@@ -21,8 +21,20 @@ use crate::state::fake_daemon::{FakeDaemon, done, gate, wait_until};
 
 pub(super) const PAGE: &str = "https://github.com/acme/api/issues/1";
 
-/// What a daemon answers to a list or search read.
+/// What a daemon answers to a list read: `list` at the revision 1.
 pub(super) fn listed(list: &ForgeIssueList) -> Value {
+    json!({"ok": {"type": "integrations", "integrations": "forge_listing",
+        "listing": {"answer": "list", "revision": 1, "list": list}}})
+}
+
+/// What a daemon answers to a follow-up that saw no change.
+pub(super) fn unchanged() -> Value {
+    json!({"ok": {"type": "integrations", "integrations": "forge_listing",
+        "listing": {"answer": "unchanged"}}})
+}
+
+/// What a daemon answers to a search.
+pub(super) fn found(list: &ForgeIssueList) -> Value {
     json!({"ok": {"type": "integrations", "integrations": "forge_issues", "list": list}})
 }
 
@@ -45,7 +57,8 @@ pub(super) fn api(title: &str) -> ForgeIssueDetail {
 /// A daemon that lists `list`, reads `held` and answers `updated` to an edit.
 fn daemon(list: ForgeIssueList, held: ForgeIssueDetail, updated: Value) -> FakeDaemon {
     FakeDaemon::start(move |request| match request["integrations"].as_str() {
-        Some("forge_issues" | "search_forge_issues") => listed(&list),
+        Some("forge_issues") => listed(&list),
+        Some("search_forge_issues") => found(&list),
         Some("forge_issue") => one(&held),
         Some("update_forge_issue") => updated.clone(),
         _ => done(),

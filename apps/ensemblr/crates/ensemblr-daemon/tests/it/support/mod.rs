@@ -343,6 +343,7 @@ impl Fixture {
             harnesses: false,
             checkpoint_limit: PATIENCE,
             forge_issues_wait: PATIENCE,
+            forge_issues_follow_wait: PATIENCE,
             ..Config::new(self.places.clone()).without_file_watching()
         }
     }

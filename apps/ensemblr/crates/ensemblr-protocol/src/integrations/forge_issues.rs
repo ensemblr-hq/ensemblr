@@ -62,6 +62,22 @@ pub struct ForgeIssueList {
     pub cut: Vec<ContainerId>,
 }
 
+/// What a request for the listed issues answers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "answer", rename_all = "snake_case")]
+pub enum ForgeListing {
+    /// The list as it stands.
+    List {
+        /// Which state of the lists it is, to send with the request that
+        /// follows it. It moves with every published change.
+        revision: u64,
+        /// The list.
+        list: ForgeIssueList,
+    },
+    /// Nothing changed since the revision the request sent.
+    Unchanged,
+}
+
 /// What the signed-in user may change on an issue.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForgeIssueRights {

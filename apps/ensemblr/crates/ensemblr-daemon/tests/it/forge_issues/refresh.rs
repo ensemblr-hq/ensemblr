@@ -3,8 +3,9 @@
 
 use std::time::Duration;
 
-use ensemblr_client::integrations::ForgeIssueList;
+use ensemblr_client::integrations::{ForgeIssueList, ForgeListing};
 
+use super::edit::{patched, retitled};
 use super::*;
 use crate::support::Gate;
 
@@ -30,7 +31,7 @@ fn still(mut held: &fs::File) {
 async fn until(client: &Client, holds: impl Fn(&ForgeIssueList) -> bool) -> ForgeIssueList {
     let asked = async {
         loop {
-            let list = client.forge_issues(false).await.unwrap();
+            let list = listed_by(client, false).await;
             if holds(&list) {
                 return list;
             }
@@ -109,7 +110,7 @@ async fn a_held_list_hides_no_other_repository_and_a_long_poll_asks_nothing_anew
     let held = until(&client, |list| shows(list, &[DEMO])).await;
     let waiting = gate.reached().await;
     for _ in 0..3 {
-        client.forge_issues(false).await.unwrap();
+        listed_by(&client, false).await;
     }
 
     assert!(source_of(&held.sources, slow).refreshing);
@@ -206,17 +207,16 @@ async fn a_sign_out_clears_a_list_that_is_still_being_read() {
     demo_issue(&fixture);
     let (daemon, client) = daemon(&fixture).await;
     client.add_project(fixture.root.clone()).await.unwrap();
-    client.forge_issues(false).await.unwrap();
+    listed_by(&client, false).await;
     let gate = Gate::new(fixture.gh.join("issues-octocat-demo.hold"));
     let other = client.clone();
-    let reading = tokio::spawn(async move { other.forge_issues(true).await.unwrap() });
+    let reading = tokio::spawn(async move { listed_by(&other, true).await });
     let waiting = gate.reached().await;
 
     let failing = fixture.gh.join("login.fail");
     fs::write(failing, "please run:  gh auth login\n").unwrap();
-    let asked = client.forge_issues(true);
-    let out = tokio::time::timeout(PATIENCE, asked).await;
-    let out = out.unwrap().unwrap();
+    let asked = listed_by(&client, true);
+    let out = tokio::time::timeout(PATIENCE, asked).await.unwrap();
 
     assert!(out.rows.is_empty(), "{:?}", numbers(&out));
     assert!(read(&out), "{:?}", out.sources);
@@ -240,11 +240,11 @@ async fn a_failed_parent_lookup_keeps_the_rows_until_it_recovers_or_the_remote_c
         };
         client.issue_takers(key, no_container())
     };
-    let first = client.forge_issues(false).await.unwrap();
+    let first = listed_by(&client, false).await;
     assert!(shows(&first, &[UPSTREAM]), "{:?}", numbers(&first));
 
     fs::write(&failing, "500").unwrap();
-    let kept = client.forge_issues(true).await.unwrap();
+    let kept = listed_by(&client, true).await;
 
     assert!(shows(&kept, &[UPSTREAM]), "{:?}", numbers(&kept));
     let failed = source_of(&kept.sources, lab);
@@ -252,7 +252,7 @@ async fn a_failed_parent_lookup_keeps_the_rows_until_it_recovers_or_the_remote_c
     assert_eq!(takers().await.unwrap(), [lab], "nothing of it changed");
 
     fs::remove_file(&failing).unwrap();
-    let recovered = client.forge_issues(false).await.unwrap();
+    let recovered = listed_by(&client, false).await;
     assert_eq!(source_of(&recovered.sources, lab).failure, None);
 
     fs::write(&failing, "500").unwrap();
@@ -262,7 +262,7 @@ async fn a_failed_parent_lookup_keeps_the_rows_until_it_recovers_or_the_remote_c
         [],
         "a changed remote trusts nothing"
     );
-    let dropped = client.forge_issues(false).await.unwrap();
+    let dropped = listed_by(&client, false).await;
     assert!(dropped.rows.is_empty(), "{:?}", numbers(&dropped));
     assert_eq!(
         source_of(&dropped.sources, lab).failure,
@@ -270,10 +270,10 @@ async fn a_failed_parent_lookup_keeps_the_rows_until_it_recovers_or_the_remote_c
     );
 
     fs::remove_file(&failing).unwrap();
-    let back = client.forge_issues(false).await.unwrap();
+    let back = listed_by(&client, false).await;
     assert!(shows(&back, &[UPSTREAM]), "{:?}", numbers(&back));
     client.remove_project(lab).await.unwrap();
-    let removed = client.forge_issues(false).await.unwrap();
+    let removed = listed_by(&client, false).await;
     assert!(removed.rows.is_empty() && removed.repositories.is_empty());
     daemon.shutdown().await;
 }
@@ -291,7 +291,7 @@ async fn a_switched_user_s_first_answer_holds_no_row_of_the_last() {
     client.add_project(fixture.root.clone()).await.unwrap();
     let gate = Gate::new(fixture.gh.join("issues-octocat-demo.hold"));
     let other = client.clone();
-    let monas = tokio::spawn(async move { other.forge_issues(false).await.unwrap() });
+    let monas = tokio::spawn(async move { listed_by(&other, false).await });
     let waiting = gate.reached().await;
 
     fs::write(fixture.gh.join("login"), "hubot\n").unwrap();
@@ -300,14 +300,14 @@ async fn a_switched_user_s_first_answer_holds_no_row_of_the_last() {
         "octocat/demo",
         &[row("octocat/demo", 2, "Hubot's", &["hubot"], 3)],
     );
-    let hubots = client.forge_issues(true).await.unwrap();
+    let hubots = listed_by(&client, true).await;
 
     let hubot = [("github.com/octocat/demo", 2)];
     assert!(shows(&hubots, &hubot), "{:?}", numbers(&hubots));
     assert_eq!(viewers(&hubots), [Some("hubot")]);
     still(&waiting);
     assert!(shows(&monas.await.unwrap(), &hubot));
-    let after = client.forge_issues(false).await.unwrap();
+    let after = listed_by(&client, false).await;
     assert!(
         shows(&after, &hubot),
         "the read that was replaced adds none"
@@ -338,11 +338,11 @@ async fn a_passing_sign_in_failure_keeps_rows_in_the_list_and_the_search() {
         None,
         &found.to_string(),
     );
-    client.forge_issues(false).await.unwrap();
+    listed_by(&client, false).await;
     let failing = fixture.gh.join("login.fail");
 
     fs::write(&failing, "error connecting to api.github.com\n").unwrap();
-    let list = client.forge_issues(false).await.unwrap();
+    let list = listed_by(&client, false).await;
     let search = client.search_forge_issues("closed", None, None);
     let search = search.await.unwrap();
 
@@ -356,7 +356,7 @@ async fn a_passing_sign_in_failure_keeps_rows_in_the_list_and_the_search() {
     fs::write(&failing, "please run:  gh auth login\n").unwrap();
     let search = client.search_forge_issues("closed", None, None);
     let search = search.await.unwrap();
-    let list = client.forge_issues(false).await.unwrap();
+    let list = listed_by(&client, false).await;
 
     for answer in [&list, &search] {
         assert!(answer.rows.is_empty(), "{:?}", numbers(answer));
@@ -385,7 +385,7 @@ async fn a_search_names_a_repository_by_the_name_it_goes_by_now() {
         listed(&fixture, "octocat/demo", &rows);
     };
     let asked = async || {
-        client.forge_issues(true).await.unwrap();
+        listed_by(&client, true).await;
         let demo = Some("github.com/octocat/demo".to_owned());
         let search = client.search_forge_issues("moved", None, demo);
         search.await.unwrap();
@@ -475,4 +475,192 @@ async fn a_queued_search_leaves_a_lane_for_a_detail_and_a_save() {
         search.await.unwrap().unwrap();
     }
     daemon.shutdown().await;
+}
+
+/// The revision and list of `listing`, or nothing when it says nothing
+/// changed.
+fn told(listing: ForgeListing) -> Option<(u64, ForgeIssueList)> {
+    match listing {
+        ForgeListing::List { revision, list } => Some((revision, list)),
+        ForgeListing::Unchanged => None,
+    }
+}
+
+/// Follows the list from `answer`, as the app does, until `holds` of it.
+async fn followed(
+    client: &Client,
+    answer: (u64, ForgeIssueList),
+    holds: impl Fn(&ForgeIssueList) -> bool,
+) -> (u64, ForgeIssueList) {
+    let asked = async {
+        let (mut seen, mut list) = answer;
+        while !holds(&list) {
+            if let Some(next) = told(client.forge_issues_since(seen).await.unwrap()) {
+                (seen, list) = next;
+            }
+        }
+        (seen, list)
+    };
+    tokio::time::timeout(PATIENCE, asked).await.unwrap()
+}
+
+/// The demo repository and `octocat/slow`, whose list is held, under one
+/// daemon.
+struct Slowed {
+    daemon: Daemon,
+    client: Client,
+    demo: ProjectId,
+    slow: ProjectId,
+    held: fs::File,
+    /// An answer in which only the held list is still being read.
+    answer: (u64, ForgeIssueList),
+}
+
+/// Starts [`Slowed`] under a daemon of `config`.
+async fn slowed(fixture: &Fixture, config: Config) -> Slowed {
+    demo_issue(fixture);
+    let checkout = clone(fixture, "slow", "https://github.com/octocat/slow.git");
+    let rows = [row("octocat/slow", 2, "Late", &[], 1)];
+    listed(fixture, "octocat/slow", &rows);
+    let (daemon, client) = started(fixture, config).await;
+    let demo = client.add_project(fixture.root.clone()).await.unwrap().id;
+    let slow = client.add_project(checkout).await.unwrap().id;
+    let gate = Gate::new(fixture.gh.join("issues-octocat-slow.hold"));
+    let first = told(client.forge_issues(false).await.unwrap()).unwrap();
+    let held = gate.reached().await;
+    let answer = followed(&client, first, |list| {
+        shows(list, &[DEMO]) && !source_of(&list.sources, demo).refreshing
+    })
+    .await;
+    Slowed {
+        daemon,
+        client,
+        demo,
+        slow,
+        held,
+        answer,
+    }
+}
+
+/// A daemon whose first answer and follow-ups both give up almost at once.
+fn brisk(fixture: &Fixture) -> Config {
+    Config {
+        forge_issues_follow_wait: Duration::from_millis(100),
+        ..patient(fixture)
+    }
+}
+
+/// A daemon whose first answer gives up almost at once, while a follow-up
+/// waits for a change.
+fn patient(fixture: &Fixture) -> Config {
+    Config {
+        forge_issues_wait: Duration::from_millis(100),
+        ..fixture.config()
+    }
+}
+
+const LATE: (&str, u64) = ("github.com/octocat/slow", 2);
+
+/// How often the view read the list of `octocat/{name}`.
+fn list_reads(fixture: &Fixture, name: &str) -> usize {
+    let repository = format!("github.com/octocat/{name} ");
+    calls(fixture, Forge::Github, "sort:updated-desc --limit")
+        .iter()
+        .filter(|line| !line.contains("no:assignee") && line.contains(&repository))
+        .count()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_follow_up_sends_the_rows_only_when_they_changed_and_starts_no_round() {
+    let fixture = Fixture::new();
+    let slowed = slowed(&fixture, brisk(&fixture)).await;
+    let (client, seen) = (&slowed.client, slowed.answer.0);
+
+    for _ in 0..3 {
+        let answer = client.forge_issues_since(seen).await.unwrap();
+        assert_eq!(answer, ForgeListing::Unchanged);
+    }
+
+    drop(slowed.held);
+    let late = |list: &ForgeIssueList| {
+        shows(list, &[DEMO, LATE]) && !source_of(&list.sources, slowed.slow).refreshing
+    };
+    let (last, _) = followed(client, slowed.answer, late).await;
+    let missed = told(client.forge_issues_since(seen).await.unwrap()).unwrap();
+    assert!(late(&missed.1), "{:?}", numbers(&missed.1));
+    let quiet = client.forge_issues_since(last).await.unwrap();
+    assert_eq!(quiet, ForgeListing::Unchanged);
+    assert_eq!(calls(&fixture, Forge::Github, "api user").len(), 1);
+    assert_eq!(list_reads(&fixture, "demo"), 1);
+    assert_eq!(list_reads(&fixture, "slow"), 1);
+
+    client.remove_project(slowed.slow).await.unwrap();
+    let removed = told(client.forge_issues_since(last).await.unwrap()).unwrap();
+    assert!(shows(&removed.1, &[DEMO]), "{:?}", numbers(&removed.1));
+    slowed.daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_waiting_follow_up_is_told_of_a_save_while_a_list_is_held() {
+    let fixture = Fixture::new();
+    let slowed = slowed(&fixture, patient(&fixture)).await;
+    patched(&fixture, 1, "Renamed", "Text", "open", &[]);
+    let other = slowed.client.clone();
+    let answer = slowed.answer.clone();
+    let following = tokio::spawn(async move {
+        let renamed = |list: &ForgeIssueList| list.rows.iter().any(|r| r.issue.title == "Renamed");
+        followed(&other, answer, renamed).await
+    });
+
+    let patch = retitled("Retry uploads", "Renamed");
+    let saved = slowed
+        .client
+        .update_forge_issue(&page(1), None, None, patch)
+        .await;
+
+    assert_eq!(saved.unwrap().outcome, ForgeIssueOutcome::Saved);
+    let (_, list) = following.await.unwrap();
+    assert!(source_of(&list.sources, slowed.slow).refreshing);
+    still(&slowed.held);
+    slowed.daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_forced_read_while_a_follow_up_waits_reads_again_and_reaches_it() {
+    let fixture = Fixture::new();
+    let slowed = slowed(&fixture, patient(&fixture)).await;
+    let rows = [row("octocat/demo", 1, "Renamed", &[], 4)];
+    listed(&fixture, "octocat/demo", &rows);
+    let renamed = |list: &ForgeIssueList| {
+        list.rows.iter().any(|row| row.issue.title == "Renamed")
+            && !source_of(&list.sources, slowed.demo).refreshing
+    };
+    let other = slowed.client.clone();
+    let seen = slowed.answer.0;
+    let following = tokio::spawn(async move { other.forge_issues_since(seen).await });
+
+    let forced = told(slowed.client.forge_issues(true).await.unwrap()).unwrap();
+
+    let first = following.await.unwrap().unwrap();
+    assert!(told(first).is_some());
+    followed(&slowed.client, forced, renamed).await;
+    assert_eq!(list_reads(&fixture, "demo"), 2);
+    assert_eq!(list_reads(&fixture, "slow"), 1);
+    still(&slowed.held);
+    slowed.daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopping_daemon_answers_a_waiting_follow_up() {
+    let fixture = Fixture::new();
+    let slowed = slowed(&fixture, patient(&fixture)).await;
+    let mut following = std::pin::pin!(slowed.client.forge_issues_since(slowed.answer.0));
+    let sent = tokio::time::timeout(Duration::ZERO, &mut following).await;
+    assert!(sent.is_err());
+    slowed.client.forge_issue(&page(1)).await.unwrap();
+
+    slowed.daemon.shutdown().await;
+
+    assert!(told(following.await.unwrap()).is_some());
+    drop(slowed.held);
 }

@@ -15,6 +15,8 @@ use ensemblr_protocol::{
     ForgeIssueList, ForgeIssueRow, SourceFreshness, SourceProblem, TrackerSource,
 };
 
+use tokio::sync::watch;
+
 use super::call::{self, Ask, Miss};
 use super::index::{self, Index, Repository};
 use super::refresh::Snapshot;
@@ -47,6 +49,8 @@ pub(super) struct Lists {
     /// Counts the edits saved, so a read knows which of them came after it
     /// started.
     writes: AtomicU64,
+    /// Counts the published changes: it moves when what an answer says does.
+    revision: watch::Sender<u64>,
 }
 
 /// What a list holds.
@@ -66,22 +70,27 @@ struct Held {
 }
 
 impl Held {
-    /// Keeps `problem` since the first time it was the failure.
-    fn fail(&mut self, problem: SourceProblem) {
-        if self.failure.as_ref() != Some(&problem) {
+    /// Keeps `problem` since the first time it was the failure, and says
+    /// whether it is another one.
+    fn fail(&mut self, problem: SourceProblem) -> bool {
+        let another = self.failure.as_ref() != Some(&problem);
+        if another {
             self.failure_since = Some(now_ms());
             self.failure = Some(problem);
         }
+        another
     }
 
-    /// Drops everything but `problem`: these rows may not be shown.
-    fn forget(&mut self, problem: SourceProblem) {
+    /// Drops everything but `problem`: these rows may not be shown. Says
+    /// whether that changed anything an answer says.
+    fn forget(&mut self, problem: SourceProblem) -> bool {
+        let had = self.viewer.is_some() || self.fetched_at.is_some() || !self.rows.is_empty();
         *self = Self {
             failure_since: self.failure_since,
             failure: self.failure.take(),
             ..Self::default()
         };
-        self.fail(problem);
+        self.fail(problem) || had
     }
 }
 
@@ -241,16 +250,31 @@ async fn issues_off(ask: Ask<'_>, host: &str, project: &str) -> bool {
 }
 
 impl Lists {
+    /// Moves the revision: something an answer says has changed.
+    pub(super) fn publish(&self) {
+        self.revision.send_modify(|revision| *revision += 1);
+    }
+
+    /// The revision, to wait on for its next change.
+    pub(super) fn revision(&self) -> watch::Receiver<u64> {
+        self.revision.subscribe()
+    }
+
     /// Drops the list of every repository `index` no longer has.
     pub(super) fn keep(&self, index: &Index) {
-        lock(&self.listings).retain(|id, _| index.repository(id).is_some());
+        let mut listings = lock(&self.listings);
+        let held = listings.len();
+        listings.retain(|id, _| index.repository(id).is_some());
+        if listings.len() != held {
+            self.publish();
+        }
     }
 
     /// Takes in who the host of the repository `id` says is signed in.
     pub(super) fn checked(&self, id: &str, viewer: &Result<String, SourceProblem>) {
         let mut listings = lock(&self.listings);
         let held = listings.entry(id.to_owned()).or_default();
-        match viewer {
+        let changed = match viewer {
             Err(problem) if signs_out(problem) => held.forget(problem.clone()),
             Err(problem) => held.fail(problem.clone()),
             Ok(login) if held.viewer.as_ref() != Some(login) => {
@@ -258,8 +282,12 @@ impl Lists {
                     viewer: Some(login.clone()),
                     ..Held::default()
                 };
+                true
             }
-            Ok(_) => {}
+            Ok(_) => false,
+        };
+        if changed {
+            self.publish();
         }
     }
 
@@ -300,8 +328,12 @@ impl Lists {
                 held.failure = None;
                 held.failure_since = None;
             }
-            Err(problem) if signs_out(&problem) => held.forget(problem),
-            Err(problem) => held.fail(problem),
+            Err(problem) if signs_out(&problem) => {
+                held.forget(problem);
+            }
+            Err(problem) => {
+                held.fail(problem);
+            }
         }
     }
 
@@ -320,6 +352,7 @@ impl Lists {
         }
         held.written.insert(rows::number(row), (count, row.clone()));
         put(&mut held.rows, row.clone());
+        self.publish();
     }
 
     /// `found`, a search's row of the repository `id` asked after `mark`

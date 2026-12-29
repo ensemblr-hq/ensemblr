@@ -2,8 +2,8 @@
 
 use ensemblr_client::integrations::{
     ForgeIssueDetail, ForgeIssueField, ForgeIssueList, ForgeIssueOutcome, ForgeIssueRights,
-    ForgeIssueRow, ForgeRepository, IssueDetail, IssuePatch, IssueScope, SourceFreshness,
-    SourceProblem, TrackerSource,
+    ForgeIssueRow, ForgeListing, ForgeRepository, IssueDetail, IssuePatch, IssueScope,
+    SourceFreshness, SourceProblem, TrackerSource,
 };
 use ensemblr_core::EnvironmentId;
 use ensemblr_core::forge::Forge;
@@ -88,6 +88,11 @@ pub(crate) fn list(rows: Vec<ForgeIssueRow>) -> ForgeIssueList {
     }
 }
 
+/// The answer that carries `list` at the revision `revision`.
+pub(super) fn at(revision: u64, list: ForgeIssueList) -> ForgeListing {
+    ForgeListing::List { revision, list }
+}
+
 /// A model whose Environments `1..` answered with `lists`, this Machine first.
 pub(super) fn listing(lists: Vec<ForgeIssueList>) -> IssuesModel {
     let mut model = IssuesModel::default();
@@ -95,7 +100,7 @@ pub(super) fn listing(lists: Vec<ForgeIssueList>) -> IssuesModel {
     model.forges.admit(&envs, env(1));
     for (env, list) in envs.into_iter().zip(lists) {
         let number = model.forges.begin_read(env, false).expect("it is ready");
-        model.forges.take_list(env, number, Ok(list));
+        model.forges.take_list(env, number, Ok(at(1, list)));
     }
     model
 }
@@ -206,12 +211,12 @@ fn an_answer_older_than_the_one_held_is_dropped() {
     model.forges.take_list(
         env(1),
         newer,
-        Ok(list(vec![row(github("acme/api", 2, 2), "b")])),
+        Ok(at(1, list(vec![row(github("acme/api", 2, 2), "b")]))),
     );
     model.forges.take_list(
         env(1),
         older,
-        Ok(list(vec![row(github("acme/api", 1, 1), "a")])),
+        Ok(at(1, list(vec![row(github("acme/api", 1, 1), "a")]))),
     );
     assert_eq!(titles(&model), ["acme/api 2"]);
 }
@@ -227,7 +232,7 @@ fn a_slow_machine_holds_back_nothing_another_answered() {
     model.forges.take_list(
         env(2),
         quick,
-        Ok(list(vec![row(github("acme/api", 1, 1), "a")])),
+        Ok(at(1, list(vec![row(github("acme/api", 1, 1), "a")]))),
     );
     assert_eq!(titles(&model), ["acme/api 1"]);
     assert!(!model.forges.loading());
@@ -256,7 +261,7 @@ fn a_machine_that_left_takes_its_rows_hits_and_late_answers() {
     model.forges.take_list(
         env(1),
         late,
-        Ok(list(vec![row(github("acme/api", 1, 1), "a")])),
+        Ok(at(1, list(vec![row(github("acme/api", 1, 1), "a")]))),
     );
     assert_eq!(titles(&model), [""; 0], "asked before it left");
 }
@@ -393,12 +398,16 @@ fn a_filter_nothing_has_resets_once_every_machine_listed() {
     });
     model.forges.admit(&[env(1), env(2)], env(1));
     let number = model.forges.begin_read(env(1), false).expect("it is ready");
-    model.forges.take_list(env(1), number, Ok(list(Vec::new())));
+    model
+        .forges
+        .take_list(env(1), number, Ok(at(1, list(Vec::new()))));
     model.prune_forge_filters();
     assert_eq!(model.forge_filter, Some(Forge::Gitlab), "one hasn't listed");
 
     let number = model.forges.begin_read(env(2), false).expect("it is ready");
-    model.forges.take_list(env(2), number, Ok(list(Vec::new())));
+    model
+        .forges
+        .take_list(env(2), number, Ok(at(1, list(Vec::new()))));
     model.prune_forge_filters();
     assert_eq!(model.forge_filter, None);
 }

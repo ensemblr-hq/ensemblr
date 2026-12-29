@@ -5,8 +5,8 @@ mod stress;
 
 use ensemblr_client::integrations::{
     ForgeIssueDetail, ForgeIssueField, ForgeIssueList, ForgeIssueOutcome, ForgeIssueRights,
-    ForgeIssueRow, ForgeRepository, IssueComment, IssueDetail, NamedChoice, SourceFreshness,
-    SourceProblem, TrackerSource,
+    ForgeIssueRow, ForgeListing, ForgeRepository, IssueComment, IssueDetail, NamedChoice,
+    SourceFreshness, SourceProblem, TrackerSource,
 };
 use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{
@@ -202,7 +202,9 @@ fn listed(
     };
     model.forges.admit(&[env()], env());
     if let Some(number) = model.forges.begin_read(env(), false) {
-        model.forges.take_list(env(), number, Ok(list));
+        model
+            .forges
+            .take_list(env(), number, Ok(ForgeListing::List { revision: 1, list }));
     }
     model
 }

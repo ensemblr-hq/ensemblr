@@ -19,8 +19,8 @@ use std::process::Command;
 
 use ensemblr_client::integrations::{
     ForgeIssueField, ForgeIssueList, ForgeIssueOutcome, ForgeIssuePatch, ForgeIssueRefusal,
-    ForgeIssueRights, IntegrationsFailure, SourceFreshness, SourceProblem, TrackerSource,
-    TrackersEvent,
+    ForgeIssueRights, ForgeListing, IntegrationsFailure, SourceFreshness, SourceProblem,
+    TrackerSource, TrackersEvent,
 };
 use ensemblr_client::{Client, ClientError};
 use ensemblr_core::ProjectId;
@@ -100,6 +100,20 @@ fn gitlab_row(iid: u64, title: &str, kind: &str, state: &str, day: u8) -> Value 
         "issue_type": kind,
         "assignees": [{"id": 7, "username": "tanuki", "name": "Tanuki"}],
     })
+}
+
+/// The list `listing` carries.
+fn carried(listing: ForgeListing) -> ForgeIssueList {
+    match listing {
+        ForgeListing::List { list, .. } => list,
+        ForgeListing::Unchanged => panic!("a request that follows none was told of no change"),
+    }
+}
+
+/// The list a request that follows none is answered with, forced when
+/// `force`.
+async fn listed_by(client: &Client, force: bool) -> ForgeIssueList {
+    carried(client.forge_issues(force).await.unwrap())
 }
 
 /// The container id and number of every row, in the list's order.
@@ -208,7 +222,7 @@ async fn each_repository_is_listed_once_with_every_project_that_reads_it() {
     let other = client.add_project(other).await.unwrap().id;
     let lab = client.add_project(lab).await.unwrap().id;
 
-    let list = client.forge_issues(false).await.unwrap();
+    let list = listed_by(&client, false).await;
 
     assert_eq!(
         numbers(&list),
@@ -242,9 +256,9 @@ async fn each_repository_is_listed_once_with_every_project_that_reads_it() {
 
     let asked = view_lists(&fixture);
     assert_eq!(asked, 2, "one list per GitHub repository");
-    client.forge_issues(false).await.unwrap();
+    listed_by(&client, false).await;
     assert_eq!(view_lists(&fixture), asked, "kept for five minutes");
-    client.forge_issues(true).await.unwrap();
+    listed_by(&client, true).await;
     assert_eq!(view_lists(&fixture), asked + 2);
 
     client.refresh_trackers(true).await.unwrap();
@@ -275,7 +289,7 @@ async fn a_failing_repository_keeps_its_rows_and_hides_no_other() {
     let demo = client.add_project(fixture.root.clone()).await.unwrap().id;
     let broken = client.add_project(broken).await.unwrap().id;
     let quiet = client.add_project(quiet).await.unwrap().id;
-    let first = client.forge_issues(false).await.unwrap();
+    let first = listed_by(&client, false).await;
     assert_eq!(first.rows.len(), 2);
     assert_eq!(source_of(&first.sources, quiet).failure, None);
     assert_eq!(first.repositories.len(), 3);
@@ -285,7 +299,7 @@ async fn a_failing_repository_keeps_its_rows_and_hides_no_other() {
         "GraphQL: something broke\n",
     )
     .unwrap();
-    let after = client.forge_issues(true).await.unwrap();
+    let after = listed_by(&client, true).await;
     assert_eq!(after.rows.len(), 2, "the last rows stay");
     let failed = source_of(&after.sources, broken);
     assert_eq!(failed.failure, Some(SourceProblem::GhFailed));
@@ -294,7 +308,7 @@ async fn a_failing_repository_keeps_its_rows_and_hides_no_other() {
 
     let listed_before = view_lists(&fixture);
     fs::write(fixture.gh.join("login"), "hubot\n").unwrap();
-    let other_user = client.forge_issues(false).await.unwrap();
+    let other_user = listed_by(&client, false).await;
     assert!(
         view_lists(&fixture) > listed_before,
         "another user reads anew"
@@ -308,7 +322,7 @@ async fn a_failing_repository_keeps_its_rows_and_hides_no_other() {
         "To get started with GitHub CLI, please run:  gh auth login\n",
     )
     .unwrap();
-    let signed_out = client.forge_issues(false).await.unwrap();
+    let signed_out = listed_by(&client, false).await;
     assert!(signed_out.rows.is_empty(), "{:?}", signed_out.rows);
     assert_eq!(viewers(&signed_out), [None; 3]);
     assert_eq!(
@@ -317,10 +331,10 @@ async fn a_failing_repository_keeps_its_rows_and_hides_no_other() {
     );
 
     fs::remove_file(fixture.gh.join("login.fail")).unwrap();
-    let back = client.forge_issues(false).await.unwrap();
+    let back = listed_by(&client, false).await;
     assert!(!back.rows.is_empty(), "{back:?}");
     fs::remove_file(fixture.temp.path().join("bin/gh")).unwrap();
-    let missing = client.forge_issues(false).await.unwrap();
+    let missing = listed_by(&client, false).await;
     assert!(missing.rows.is_empty(), "{:?}", missing.rows);
     assert_eq!(
         source_of(&missing.sources, demo).failure,
@@ -340,7 +354,7 @@ async fn a_renamed_repository_keeps_working_until_another_takes_its_name() {
     let (daemon, client) = daemon(&fixture).await;
     let demo = client.add_project(fixture.root.clone()).await.unwrap().id;
 
-    let list = client.forge_issues(false).await.unwrap();
+    let list = listed_by(&client, false).await;
 
     let moved = &list.rows[0].issue;
     assert_eq!(moved.url, "https://github.com/octocat/renamed/issues/1");
@@ -359,13 +373,13 @@ async fn a_renamed_repository_keeps_working_until_another_takes_its_name() {
         &[row("octocat/renamed", 2, "New one", &[], 2)],
     );
     let new = client.add_project(new).await.unwrap().id;
-    let both = client.forge_issues(false).await.unwrap();
+    let both = listed_by(&client, false).await;
     assert_eq!(both.repositories.len(), 2);
     let takers = client.issue_takers(github("octocat/renamed", 1), no_container());
     assert_eq!(takers.await.unwrap(), [new], "a name's own repository wins");
 
     client.remove_project(new).await.unwrap();
-    let after = client.forge_issues(false).await.unwrap();
+    let after = listed_by(&client, false).await;
     assert_eq!(numbers(&after), [("github.com/octocat/demo".to_owned(), 1)]);
     daemon.shutdown().await;
 }

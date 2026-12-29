@@ -43,7 +43,7 @@ use serde::{Deserialize, Serialize};
 pub use codes::{ForgeIssueRefusal, IntegrationsFailure, IntegrationsNotice, SecretValue};
 pub use forge_issues::{
     AssigneeTick, Edit, ForgeIssueDetail, ForgeIssueField, ForgeIssueList, ForgeIssueOutcome,
-    ForgeIssuePatch, ForgeIssueRights, ForgeIssueRow, ForgeRepository,
+    ForgeIssuePatch, ForgeIssueRights, ForgeIssueRow, ForgeListing, ForgeRepository,
 };
 pub use info::{
     AccountFailure, AccountMatch, Assignee, ContainerChoice, FleetSharing, InfisicalAccountInfo,
@@ -458,12 +458,18 @@ pub enum IntegrationsRequest {
     },
     /// The open issues of every repository of this Environment's Projects,
     /// assigned or not, for the Issues view (ADR 0314) →
-    /// `Integrations(ForgeIssues)`. A repository is read again once its rows
+    /// `Integrations(ForgeListing)`. A repository is read again once its rows
     /// are five minutes old.
     ForgeIssues {
         /// Read every repository now.
         #[serde(default)]
         force: bool,
+        /// The revision of the answer this request follows: it is answered
+        /// once the lists differ from that revision, and
+        /// [`ForgeListing::Unchanged`] when they stay so for long. A forced
+        /// request ignores it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seen: Option<u64>,
     },
     /// Search the issues of those repositories, closed ones included →
     /// `Integrations(ForgeIssues)`.
@@ -764,10 +770,15 @@ pub enum IntegrationsResponse {
         /// Them.
         projects: Vec<ProjectId>,
     },
-    /// GitHub and GitLab issues, listed or found.
+    /// GitHub and GitLab issues the search box's words found.
     ForgeIssues {
         /// Them, with where each source stands.
         list: ForgeIssueList,
+    },
+    /// GitHub and GitLab issues listed.
+    ForgeListing {
+        /// The list, or that it is as the request last saw it.
+        listing: ForgeListing,
     },
     /// One GitHub or GitLab issue.
     ForgeIssue {

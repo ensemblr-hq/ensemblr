@@ -8,7 +8,7 @@ use gpui::TestAppContext;
 use serde_json::{Value, json};
 
 use super::forge_race_tests::{had, listed_as, of, own_only, read_as, scripted, until};
-use super::forge_tests::{Pair, api, asked, listed, pair};
+use super::forge_tests::{Pair, api, asked, found, listed, pair, unchanged};
 use crate::model::View;
 use crate::model::issues::forge_tests::{github, list, row};
 use crate::state::app::AppState;
@@ -58,7 +58,7 @@ fn a_machine_arriving_under_search_words_is_searched(cx: &mut TestAppContext) {
     done_issue.state = IssueState::Completed;
     let (own, _mine) = scripted(&ForgeIssueList::default(), &held);
     let (studio, theirs) = scripted(&ForgeIssueList::default(), &held);
-    theirs.now(|says| says.found = listed(&list(vec![row(done_issue, "node-7")])));
+    theirs.now(|says| says.found = found(&list(vec![row(done_issue, "node-7")])));
     let pair = pair(cx, own, studio);
     pair.studio_says(WorkspacesEvent::Disconnected, cx);
     pair.app.update(cx, |app, cx| {
@@ -87,7 +87,7 @@ fn a_sign_out_drops_the_hits_and_the_reply_still_on_its_way(cx: &mut TestAppCont
     let (pair, own) = own_only(cx, &mine.clone(), &held);
     pair.list(1, cx);
     own.now(|says| {
-        says.found = listed(&mine);
+        says.found = found(&mine);
         says.held = Some("search_forge_issues");
     });
     search(&pair, "secret", cx);
@@ -98,7 +98,7 @@ fn a_sign_out_drops_the_hits_and_the_reply_still_on_its_way(cx: &mut TestAppCont
     signed_out.repositories[0].viewer = None;
     own.now(|says| {
         says.list = listed(&signed_out);
-        says.found = listed(&ForgeIssueList::default());
+        says.found = found(&ForgeIssueList::default());
         says.held = None;
     });
     pair.list(0, cx);
@@ -183,4 +183,39 @@ fn only_a_read_the_user_asked_for_turns_refresh_and_it_stops_unchanged(cx: &mut 
     own.release();
 
     wait_until(cx, |_| notified.get());
+}
+
+#[gpui::test]
+fn a_follow_up_names_the_revision_it_saw_and_no_change_keeps_the_rows(cx: &mut TestAppContext) {
+    let held = api("Old");
+    let (pair, own) = own_only(cx, &still_reading(of(&held)), &held);
+    own.now(|says| says.held = Some("forge_issues"));
+    pair.app.update(cx, |app, cx| {
+        app.show(View::Issues, cx);
+        app.refresh_issues(cx);
+    });
+    had(&pair.own, "forge_issues", 1, cx);
+    own.release();
+    had(&pair.own, "forge_issues", 2, cx);
+    own.now(|says| says.list = unchanged());
+    own.release();
+    had(&pair.own, "forge_issues", 3, cx);
+    own.release();
+    had(&pair.own, "forge_issues", 4, cx);
+
+    pair.app.read_with(cx, |app, _| {
+        assert_eq!(app.issues.forges.rows().len(), 1, "what it holds stays");
+        assert!(app.issues.forges.shown_reading(), "Refresh still turns");
+    });
+    let seen: Vec<_> = asked(&pair.own, "forge_issues")
+        .iter()
+        .map(|request| request["seen"].as_u64())
+        .collect();
+    assert_eq!(seen, [None, Some(1), Some(1), Some(1)]);
+    own.now(|says| {
+        says.list = listed(&of(&held));
+        says.held = None;
+    });
+    own.release();
+    until(&pair, cx, |app| !app.issues.forges.shown_reading());
 }

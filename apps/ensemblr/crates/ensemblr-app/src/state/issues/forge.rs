@@ -25,6 +25,17 @@ pub(super) fn refusal(error: &ClientError) -> Option<&ForgeIssueRefusal> {
     }
 }
 
+/// How an Environment's list is asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ForgeRead {
+    /// What is held, with what is due read.
+    Fresh,
+    /// Every repository read now.
+    Forced,
+    /// What differs from this revision, while a repository is being read.
+    After(u64),
+}
+
 /// An issue being read to show in the pane.
 struct Opening {
     /// What was asked for.
@@ -97,7 +108,7 @@ impl AppState {
             return;
         }
         if self.view() == View::Issues {
-            self.read_forge_envs(&arrived, (false, false), cx);
+            self.read_forge_envs(&arrived, (ForgeRead::Fresh, false), cx);
             for &env in &arrived {
                 self.search_forge_again(env, cx);
             }
@@ -122,16 +133,21 @@ impl AppState {
     ) {
         self.take_forge_environments();
         let envs: Vec<_> = self.environments.ready_clients().map(|(e, _)| e).collect();
-        self.read_forge_envs(&envs, (force, shown), cx);
+        let read = if force {
+            ForgeRead::Forced
+        } else {
+            ForgeRead::Fresh
+        };
+        self.read_forge_envs(&envs, (read, shown), cx);
     }
 
-    /// [`Self::read_forge_lists`] for `envs`. An answer that says a
-    /// repository is still being read is followed by the next request at
-    /// once, while the Issues view shows.
+    /// [`Self::read_forge_lists`] for `envs`, asking as `read` says. An
+    /// answer that says a repository is still being read is followed at once,
+    /// naming its revision, while the Issues view shows.
     fn read_forge_envs(
         &mut self,
         envs: &[EnvironmentId],
-        (force, shown): (bool, bool),
+        (read, shown): (ForgeRead, bool),
         cx: &mut Context<'_, Self>,
     ) {
         let Some(io) = self.io.clone() else {
@@ -144,7 +160,13 @@ impl AppState {
             let Some(number) = self.issues.forges.begin_read(env, shown) else {
                 continue;
             };
-            let asked = io.run(async move { client.forge_issues(force).await });
+            let asked = io.run(async move {
+                match read {
+                    ForgeRead::Fresh => client.forge_issues(false).await,
+                    ForgeRead::Forced => client.forge_issues(true).await,
+                    ForgeRead::After(seen) => client.forge_issues_since(seen).await,
+                }
+            });
             cx.spawn(async move |this, cx| {
                 let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
                 let _gone = this.update(cx, |app, cx| {
@@ -159,8 +181,10 @@ impl AppState {
                     if taken.retired {
                         app.search_forge_again(env, cx);
                     }
-                    if taken.reread && app.view() == View::Issues {
-                        app.read_forge_envs(&[env], (false, false), cx);
+                    if let Some(seen) = taken.reread
+                        && app.view() == View::Issues
+                    {
+                        app.read_forge_envs(&[env], (ForgeRead::After(seen), false), cx);
                     }
                     if taken.changed {
                         cx.notify();

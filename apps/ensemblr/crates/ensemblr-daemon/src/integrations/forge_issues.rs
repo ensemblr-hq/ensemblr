@@ -54,6 +54,14 @@ pub(crate) struct State {
     edits: Mutex<Edits>,
 }
 
+impl State {
+    /// Answers the requests that wait for the lists to change, so a stopping
+    /// daemon doesn't wait out their connections' grace.
+    pub(crate) fn release(&self) {
+        self.lists.publish();
+    }
+}
+
 /// Answers one of the forge issue requests.
 ///
 /// # Errors
@@ -66,10 +74,10 @@ pub(crate) async fn handle(
     request: IntegrationsRequest,
 ) -> Result<Response, Failure> {
     match request {
-        IntegrationsRequest::ForgeIssues { force } => {
-            let list = refresh::list(shared, force).await;
-            Ok(Response::Integrations(IntegrationsResponse::ForgeIssues {
-                list,
+        IntegrationsRequest::ForgeIssues { force, seen } => {
+            let listing = refresh::list(shared, force, seen).await;
+            Ok(Response::Integrations(IntegrationsResponse::ForgeListing {
+                listing,
             }))
         }
         IntegrationsRequest::SearchForgeIssues {

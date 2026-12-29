@@ -14,7 +14,7 @@ use ensemblr_core::integrations::IssueState;
 use gpui::TestAppContext;
 use serde_json::{Value, json};
 
-use super::forge_tests::{PAGE, Pair, api, asked, listed, one, pair, saved};
+use super::forge_tests::{PAGE, Pair, api, asked, found, listed, one, pair, saved};
 use crate::model::View;
 use crate::model::issues::IssueTarget;
 use crate::model::issues::forge_open::{Block, ForgeRef};
@@ -57,7 +57,7 @@ impl Machine {
 pub(super) fn scripted(rows: &ForgeIssueList, held: &ForgeIssueDetail) -> (FakeDaemon, Machine) {
     let says = Arc::new(Mutex::new(Says {
         list: listed(rows),
-        found: listed(&ForgeIssueList::default()),
+        found: found(&ForgeIssueList::default()),
         one: one(held),
         updated: saved(&ForgeIssueOutcome::Saved, held),
         held: None,

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use ensemblr_client::integrations::{
-    ForgeIssueList, ForgeIssueRow, ForgeRepository, SourceFreshness,
+    ForgeIssueList, ForgeIssueRow, ForgeListing, ForgeRepository, SourceFreshness,
 };
 use ensemblr_core::EnvironmentId;
 use ensemblr_core::forge::{ForgeIssue, parse_issue_url};
@@ -40,6 +40,8 @@ struct Held {
     /// with a complete answer to it or to a later one.
     shown: Option<u64>,
     list: Option<Arc<ForgeIssueList>>,
+    /// The revision `list` came with, which a follow-up names.
+    revision: u64,
     /// Why the latest list read failed; the rows of the one before stay.
     failure: Option<String>,
     /// What the search box's words found.
@@ -72,8 +74,9 @@ pub(crate) struct Taken {
     /// A repository is signed out or read as somebody else, so what was
     /// found there is gone and has to be searched again.
     pub(crate) retired: bool,
-    /// The daemon still reads a repository, so it is asked again at once.
-    pub(crate) reread: bool,
+    /// The daemon still reads a repository, so it is asked again at once,
+    /// for what differs from this revision.
+    pub(crate) reread: Option<u64>,
 }
 
 /// The forge issues of every Environment that may be asked.
@@ -215,24 +218,32 @@ impl ForgeIssues {
     }
 
     /// Takes the answer of list read `number` of `env`, unless a later read
-    /// answered first or the Environment left since.
+    /// answered first or the Environment left since. An answer that nothing
+    /// changed keeps what is held.
     pub(crate) fn take_list(
         &mut self,
         env: EnvironmentId,
         number: u64,
-        answer: Result<ForgeIssueList, String>,
+        answer: Result<ForgeListing, String>,
     ) -> Taken {
         let Some(held) = self.held.get_mut(&env) else {
             return Taken::default();
         };
-        let partial = answer.as_ref().is_ok_and(refreshing);
-        let ended = !partial && held.shown.is_some_and(|shown| number >= shown);
+        let reading = match &answer {
+            Ok(ForgeListing::List { revision, list }) => refreshing(list).then_some(*revision),
+            Ok(ForgeListing::Unchanged) => {
+                let read = held.list.as_deref().is_some_and(refreshing);
+                read.then_some(held.revision)
+            }
+            Err(_) => None,
+        };
+        let ended = reading.is_none() && held.shown.is_some_and(|shown| number >= shown);
         if ended {
             held.shown = None;
         }
         let mut taken = Taken {
             changed: ended,
-            reread: partial && number == held.asked,
+            reread: reading.filter(|_| number == held.asked),
             ..Taken::default()
         };
         if number <= held.taken {
@@ -240,8 +251,10 @@ impl ForgeIssues {
         }
         held.taken = number;
         match answer {
-            Ok(list) => {
+            Ok(ForgeListing::Unchanged) => taken.changed |= held.failure.take().is_some(),
+            Ok(ForgeListing::List { revision, list }) => {
                 taken.changed |= held.failure.take().is_some();
+                held.revision = revision;
                 if held.list.as_deref() != Some(&list) {
                     taken.changed = true;
                     taken.retired = held.retire(&list);

@@ -118,9 +118,9 @@ pub use info::{
 pub use integrations::{
     AccountFailure, AccountMatch, Assignee, AssigneeTick, ContainerChoice, Edit, FleetSharing,
     ForgeIssueDetail, ForgeIssueField, ForgeIssueList, ForgeIssueOutcome, ForgeIssuePatch,
-    ForgeIssueRefusal, ForgeIssueRights, ForgeIssueRow, ForgeRepository, InfisicalAccountInfo,
-    InfisicalEnvironment, InfisicalLinkStatus, InfisicalNarrowed, InfisicalProblem,
-    InfisicalProject, IntegrationsFailure, IntegrationsInfo, IntegrationsNotice,
+    ForgeIssueRefusal, ForgeIssueRights, ForgeIssueRow, ForgeListing, ForgeRepository,
+    InfisicalAccountInfo, InfisicalEnvironment, InfisicalLinkStatus, InfisicalNarrowed,
+    InfisicalProblem, InfisicalProject, IntegrationsFailure, IntegrationsInfo, IntegrationsNotice,
     IntegrationsRequest, IntegrationsResponse, IntegrationsUpdate, IssueComment, IssueDetail,
     IssueLinksInfo, IssueMetadata, IssuePatch, IssueScope, KaneoAccountInfo, KaneoAccountState,
     KaneoCredentialKind, KaneoOrganization, KaneoRelay, KeyringProblem, KeyringState,

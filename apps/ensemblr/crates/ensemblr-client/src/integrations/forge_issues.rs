@@ -5,8 +5,8 @@
 use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::ContainerId;
 use ensemblr_protocol::{
-    ForgeIssueDetail, ForgeIssueList, ForgeIssueOutcome, ForgeIssuePatch, IntegrationsRequest,
-    IntegrationsResponse,
+    ForgeIssueDetail, ForgeIssueList, ForgeIssueOutcome, ForgeIssuePatch, ForgeListing,
+    IntegrationsRequest, IntegrationsResponse,
 };
 
 use crate::client::Client;
@@ -33,18 +33,44 @@ fn list(response: IntegrationsResponse) -> Result<ForgeIssueList, ClientError> {
     }
 }
 
+/// Unwraps the listing from `response`.
+///
+/// # Errors
+///
+/// Unexpected when the daemon answers with another response variant.
+fn listing(response: IntegrationsResponse) -> Result<ForgeListing, ClientError> {
+    match response {
+        IntegrationsResponse::ForgeListing { listing } => Ok(listing),
+        _ => Err(ClientError::Unexpected),
+    }
+}
+
 impl Client {
     /// Lists the open issues of every repository of the Environment's
-    /// Projects. With `force` every repository is read now.
+    /// Projects, waiting briefly for what is still being read. With `force`
+    /// every repository is read now.
     ///
     /// # Errors
     ///
     /// The request's; a repository that fails is in the list's `sources`.
-    pub async fn forge_issues(&self, force: bool) -> Result<ForgeIssueList, ClientError> {
-        list(
-            self.integrations(IntegrationsRequest::ForgeIssues { force })
-                .await?,
-        )
+    pub async fn forge_issues(&self, force: bool) -> Result<ForgeListing, ClientError> {
+        let request = IntegrationsRequest::ForgeIssues { force, seen: None };
+        listing(self.integrations(request).await?)
+    }
+
+    /// Follows the list that carried the revision `seen`: answers once the
+    /// lists differ from it, or says they are unchanged after the daemon's
+    /// longer wait. Nothing is read anew.
+    ///
+    /// # Errors
+    ///
+    /// The request's; a repository that fails is in the list's `sources`.
+    pub async fn forge_issues_since(&self, seen: u64) -> Result<ForgeListing, ClientError> {
+        let request = IntegrationsRequest::ForgeIssues {
+            force: false,
+            seen: Some(seen),
+        };
+        listing(self.integrations(request).await?)
     }
 
     /// Searches those repositories for `term`, closed issues included: one

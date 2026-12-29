@@ -13,8 +13,8 @@ use ensemblr_core::{ProjectId, Source, Tracker};
 use ensemblr_protocol::{
     AssigneeTick, BlobPlace, Edit, Failure, ForgeIssueDetail, ForgeIssueField, ForgeIssueList,
     ForgeIssueOutcome, ForgeIssuePatch, ForgeIssueRefusal, ForgeIssueRights, ForgeIssueRow,
-    ForgeRepository, IntegrationsFailure, IntegrationsRequest, IntegrationsResponse, IssueDetail,
-    IssuePage, SourceFreshness, SourceProblem, SourceRequest, TrackerSource,
+    ForgeListing, ForgeRepository, IntegrationsFailure, IntegrationsRequest, IntegrationsResponse,
+    IssueDetail, IssuePage, SourceFreshness, SourceProblem, SourceRequest, TrackerSource,
 };
 use serde_json::{Value, json};
 
@@ -101,9 +101,21 @@ fn detail() -> ForgeIssueDetail {
 
 #[test]
 fn each_request_has_its_name_and_leaves_out_what_it_does_not_say() {
+    let forced = IntegrationsRequest::ForgeIssues {
+        force: true,
+        seen: None,
+    };
     assert_eq!(
-        sent(&IntegrationsRequest::ForgeIssues { force: true }),
+        sent(&forced),
         json!({"integrations": "forge_issues", "force": true})
+    );
+    let following = IntegrationsRequest::ForgeIssues {
+        force: false,
+        seen: Some(7),
+    };
+    assert_eq!(
+        sent(&following),
+        json!({"integrations": "forge_issues", "force": false, "seen": 7})
     );
     assert_eq!(
         sent(&IntegrationsRequest::SearchForgeIssues {
@@ -190,6 +202,25 @@ fn a_list_keeps_an_empty_failed_and_capped_repository() {
     assert_eq!(json["list"]["repositories"][0]["forge"], json!("github"));
     assert_eq!(json["list"]["repositories"][0]["viewer"], json!("jo"));
     assert_eq!(json["list"]["cut"], json!(["github.com/acme/widgets"]));
+}
+
+#[test]
+fn a_listing_says_in_its_type_whether_it_carries_the_list() {
+    let list = ForgeIssueList {
+        rows: vec![row()],
+        ..ForgeIssueList::default()
+    };
+    let listing = ForgeListing::List { revision: 7, list };
+
+    let json = round_trip(&IntegrationsResponse::ForgeListing { listing });
+
+    assert_eq!(json["integrations"], json!("forge_listing"));
+    assert_eq!(json["listing"]["answer"], json!("list"));
+    assert_eq!(json["listing"]["revision"], json!(7));
+    assert_eq!(json["listing"]["list"]["rows"][0]["id"], json!("I_42"));
+    let listing = ForgeListing::Unchanged;
+    let json = round_trip(&IntegrationsResponse::ForgeListing { listing });
+    assert_eq!(json["listing"], json!({"answer": "unchanged"}));
 }
 
 #[test]

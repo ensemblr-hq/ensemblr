@@ -3,7 +3,14 @@
 use super::*;
 
 /// What the fake `gh` answers a write of issue `number` with.
-fn patched(fixture: &Fixture, number: u64, title: &str, body: &str, state: &str, who: &[&str]) {
+pub(super) fn patched(
+    fixture: &Fixture,
+    number: u64,
+    title: &str,
+    body: &str,
+    state: &str,
+    who: &[&str],
+) {
     let assignees: Vec<Value> = who.iter().map(|login| json!({"login": login})).collect();
     let answer = json!({
         "number": number,
@@ -28,7 +35,7 @@ fn patched(fixture: &Fixture, number: u64, title: &str, body: &str, state: &str,
 }
 
 /// An edit of the title from `from` to `to`.
-fn retitled(from: &str, to: &str) -> ForgeIssuePatch {
+pub(super) fn retitled(from: &str, to: &str) -> ForgeIssuePatch {
     ForgeIssuePatch {
         title: Some(Edit {
             from: from.to_owned(),
@@ -73,7 +80,7 @@ async fn a_save_sends_the_text_on_standard_input_and_shows_at_once() {
     );
     let (daemon, client) = daemon(&fixture).await;
     client.add_project(fixture.root.clone()).await.unwrap();
-    client.forge_issues(false).await.unwrap();
+    listed_by(&client, false).await;
     graphql(
         &fixture,
         "octocat_demo_42",
@@ -114,7 +121,7 @@ async fn a_save_sends_the_text_on_standard_input_and_shows_at_once() {
         "no other host, whatever GH_HOST says: {api:?}"
     );
     let lists = view_lists(&fixture);
-    let kept = client.forge_issues(false).await.unwrap();
+    let kept = listed_by(&client, false).await;
     assert_eq!(kept.rows[0].issue.title, "Retry all uploads");
     assert_eq!(view_lists(&fixture), lists);
     daemon.shutdown().await;
@@ -130,7 +137,7 @@ async fn a_closed_issue_leaves_the_list_and_the_backlog() {
     );
     let (daemon, client) = daemon(&fixture).await;
     client.add_project(fixture.root.clone()).await.unwrap();
-    client.forge_issues(false).await.unwrap();
+    listed_by(&client, false).await;
     client.refresh_trackers(true).await.unwrap();
     let mut backlog = client.subscribe_trackers().await.unwrap();
     let key = github("octocat/demo", 7);
@@ -154,7 +161,7 @@ async fn a_closed_issue_leaves_the_list_and_the_backlog() {
         sent(&fixture, Forge::Github),
         [json!({"state": "closed", "state_reason": "completed"})]
     );
-    let open = client.forge_issues(false).await.unwrap().rows;
+    let open = listed_by(&client, false).await.rows;
     assert!(open.is_empty(), "{open:?}");
     loop {
         let event = tokio::time::timeout(PATIENCE, backlog.next()).await;
@@ -380,7 +387,7 @@ async fn a_list_read_before_a_save_does_not_undo_it() {
     );
     let (daemon, client) = daemon(&fixture).await;
     client.add_project(fixture.root.clone()).await.unwrap();
-    client.forge_issues(false).await.unwrap();
+    listed_by(&client, false).await;
     graphql(
         &fixture,
         "octocat_demo_42",
@@ -398,7 +405,7 @@ async fn a_list_read_before_a_save_does_not_undo_it() {
     let second = Client::connect(daemon.socket(), "forge issue tests")
         .await
         .unwrap();
-    let reading = tokio::spawn(async move { second.forge_issues(true).await });
+    let reading = tokio::spawn(async move { listed_by(&second, true).await });
     let open = gate.clone();
     let mut held = tokio::task::spawn_blocking(move || fs::File::options().write(true).open(open))
         .await
@@ -416,7 +423,6 @@ async fn a_list_read_before_a_save_does_not_undo_it() {
 
     let list = tokio::time::timeout(PATIENCE, reading)
         .await
-        .unwrap()
         .unwrap()
         .unwrap();
     assert_eq!(list.rows[0].issue.title, "Retry all uploads");
