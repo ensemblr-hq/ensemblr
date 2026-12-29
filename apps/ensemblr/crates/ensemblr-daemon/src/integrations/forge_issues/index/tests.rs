@@ -60,6 +60,17 @@ fn clones_of_one_repository_are_one_with_all_their_projects() {
 }
 
 #[test]
+fn a_github_repository_off_github_com_is_left_out() {
+    let enterprise = ForgeRepo::new(Forge::Github, "github.example.test", "acme/widgets");
+
+    let index = Index::new([(project(1), enterprise)], Vec::new());
+
+    assert_eq!(index.repositories(), []);
+    let page = "https://github.example.test/acme/widgets/issues/1";
+    assert!(index.issue(page).is_none());
+}
+
+#[test]
 fn an_issue_key_finds_the_projects_on_its_repository() {
     let index = index();
     let github = |repo: &str| TrackerKey::Github {

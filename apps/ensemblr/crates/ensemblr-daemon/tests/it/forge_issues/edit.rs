@@ -107,6 +107,12 @@ async fn a_save_sends_the_text_on_standard_input_and_shows_at_once() {
         !arguments.contains("A long line"),
         "no text in the arguments"
     );
+    let api = calls(&fixture, Forge::Github, "--method");
+    assert!(
+        api.iter()
+            .all(|call| call.contains("--hostname github.com")),
+        "no other host, whatever GH_HOST says: {api:?}"
+    );
     let lists = view_lists(&fixture);
     let kept = client.forge_issues(false).await.unwrap();
     assert_eq!(kept.rows[0].issue.title, "Retry all uploads");

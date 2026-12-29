@@ -69,7 +69,7 @@ pub(super) struct Ask<'a> {
 impl Ask<'_> {
     /// Calls GitHub's API at `path` with `method`, `body` on standard input.
     /// A `PATCH` gets a write's deadline; a GraphQL query is a `POST` that
-    /// reads.
+    /// reads. The host is always github.com, whatever `GH_HOST` says.
     ///
     /// # Errors
     ///
@@ -87,8 +87,16 @@ impl Ask<'_> {
             .permit(Forge::Github, GITHUB_HOST, self.waited)
             .await;
         let config = &self.shared.config;
+        let mut args = vec![
+            "api",
+            "--include",
+            "--hostname",
+            GITHUB_HOST,
+            "--method",
+            method,
+        ];
         let ran = if let Some(body) = body {
-            let args = ["api", "--include", "--method", method, "--input", "-", path];
+            args.extend(["--input", "-", path]);
             let input = body.to_string().into_bytes();
             let patience = if method == "PATCH" {
                 GH_PATIENCE
@@ -97,7 +105,7 @@ impl Ask<'_> {
             };
             gh_fed(config, self.dir, &args, input, patience).await
         } else {
-            let args = ["api", "--include", "--method", method, path];
+            args.push(path);
             gh_ran_within(config, Some(self.dir), args, READ_PATIENCE).await
         };
         drop(permit);

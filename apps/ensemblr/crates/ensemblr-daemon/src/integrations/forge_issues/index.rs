@@ -207,7 +207,9 @@ pub(super) fn alias_of(repository: &Repository, url: &str, number: u64) -> Optio
 }
 
 /// Whether `repo`'s path can go into a request as it is: plain segments, and
-/// on GitHub an owner and a name.
+/// on GitHub an owner and a name. A GitHub repository off github.com is not
+/// read: GitHub Enterprise isn't supported, and its issues must never be
+/// looked for on github.com.
 fn safe(repo: &ForgeRepo) -> bool {
     let segments: Vec<&str> = repo.path.split('/').collect();
     let plain = segments.iter().all(|segment| {
@@ -217,7 +219,7 @@ fn safe(repo: &ForgeRepo) -> bool {
                 .all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '-'))
     });
     let counted = match repo.forge {
-        Forge::Github => segments.len() == 2,
+        Forge::Github => repo.host == GITHUB_HOST && segments.len() == 2,
         Forge::Gitlab => segments.len() >= 2,
     };
     plain && counted

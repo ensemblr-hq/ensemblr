@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use ensemblr_core::forge::{Forge, GITHUB_HOST};
+use ensemblr_core::forge::Forge;
 use ensemblr_protocol::{ForgeIssueList, SourceProblem};
 use serde::Deserialize;
 use tokio::task::JoinSet;
@@ -190,7 +190,7 @@ async fn search_github(
             found.hits = Ok(issues
                 .filter_map(|issue| {
                     let (held, _) = index.issue(&issue.url)?;
-                    (held.repo.host == GITHUB_HOST).then(|| (held.clone(), issue))
+                    (held.repo.forge == Forge::Github).then(|| (held.clone(), issue))
                 })
                 .collect());
         }
