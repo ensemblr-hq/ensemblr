@@ -6,8 +6,10 @@
 //! issues are asked each time.
 
 mod call;
+mod detail;
 pub(crate) mod index;
 mod list;
+pub(crate) mod pictures;
 mod rows;
 mod search;
 
@@ -37,6 +39,8 @@ pub(crate) struct State {
     aliases: Mutex<Aliases>,
     /// Each repository's open issues.
     lists: list::Lists,
+    /// Who was last seen signed in to each host.
+    viewers: Mutex<HashMap<String, String>>,
 }
 
 /// Answers one of the forge issue requests.
@@ -66,12 +70,15 @@ pub(crate) async fn handle(
                 list,
             }))
         }
-        IntegrationsRequest::ForgeIssue { url }
-        | IntegrationsRequest::UpdateForgeIssue { url, .. } => {
-            index::current(shared, false)
-                .await
-                .issue(&url)
-                .ok_or_else(|| refused(ForgeIssueRefusal::UnknownRepository))?;
+        IntegrationsRequest::ForgeIssue { url } => {
+            let target = detail::target(shared, &url).await?;
+            let read = detail::read(shared, &target).await.map_err(refused)?;
+            Ok(Response::Integrations(IntegrationsResponse::ForgeIssue {
+                detail: Box::new(read.detail),
+            }))
+        }
+        IntegrationsRequest::UpdateForgeIssue { url, .. } => {
+            detail::target(shared, &url).await?;
             Err(Failure::Unsupported)
         }
         _ => Err(Failure::Unsupported),
@@ -86,6 +93,19 @@ fn refused(refusal: ForgeIssueRefusal) -> Failure {
 /// The Projects that hold the repository of the GitHub or GitLab issue `key`.
 pub(crate) async fn takers(shared: &Arc<Shared>, key: &TrackerKey) -> Vec<ProjectId> {
     index::current(shared, false).await.takers(key).to_vec()
+}
+
+/// Notes that `login` is signed in to `host`.
+fn signed_in(shared: &Shared, host: &str, login: &str) {
+    let mut viewers = lock(&shared.integrations.forge_issues.viewers);
+    viewers.insert(host.to_owned(), login.to_owned());
+}
+
+/// Who was last seen signed in to `host`.
+fn known_viewer(shared: &Shared, host: &str) -> Option<String> {
+    lock(&shared.integrations.forge_issues.viewers)
+        .get(host)
+        .cloned()
 }
 
 /// Keeps `url`, the page a forge gave for issue `number` of `repository`, as
@@ -136,6 +156,12 @@ async fn viewers(
     }
     let mut viewers = HashMap::new();
     while let Some(Ok((host, viewer))) = runs.join_next().await {
+        match &viewer {
+            Ok(viewer) => signed_in(shared, &host, &viewer.login),
+            Err(_) => {
+                lock(&shared.integrations.forge_issues.viewers).remove(&host);
+            }
+        }
         viewers.insert(host, viewer);
     }
     viewers

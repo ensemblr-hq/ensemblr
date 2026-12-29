@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use ensemblr_core::forge::{Forge, GITHUB_HOST};
-use ensemblr_protocol::{Failure, SourceProblem};
+use ensemblr_protocol::{Failure, ForgeIssueRefusal, SourceProblem};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
@@ -31,6 +31,18 @@ impl Miss {
         match self {
             Self::Unread(problem) => problem,
             Self::NotFound | Self::Denied => failed(forge),
+        }
+    }
+}
+
+impl From<Miss> for ForgeIssueRefusal {
+    /// What one issue's request is refused with. A [`Miss`] that isn't about
+    /// the issue says the forge couldn't be asked.
+    fn from(miss: Miss) -> Self {
+        match miss {
+            Miss::NotFound => Self::NotFound,
+            Miss::Denied => Self::Denied,
+            Miss::Unread(problem) => Self::Unread { problem },
         }
     }
 }
