@@ -50,7 +50,7 @@ review-checks-updated = Обновлено { $ago }
 # The same place while the forge is being asked.
 review-checks-updating = Обновление…
 
-# The same place for a repository on neither GitHub nor GitLab.
+# The same place on neither GitHub nor GitLab, or when neither ever answered.
 review-checks-nothing = Здесь нет проверок
 
 review-checks-edit-pr = Изменить название и описание

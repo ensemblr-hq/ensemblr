@@ -121,10 +121,10 @@ fn refresh_failed(checks: &ChecksView, cx: &App) -> Option<AnyElement> {
 }
 
 /// The tool while Checks shows on a forge, or after a refresh that failed:
-/// Refresh. `floating`, it comes after when the forge last answered, and the
-/// island stays without it, before the forge answered and on none, so the
-/// tab's content starts where every other's does. The band's chip opens the
-/// pull request on GitHub.
+/// Refresh. `floating`, it comes after when the forge last answered, or that
+/// there are no checks when it never could. The island stays without Refresh
+/// before the Checks view comes and on no forge, so the tab's content starts
+/// where every other's does. The band's chip opens the pull request on GitHub.
 pub(crate) fn tools(review: &Entity<ReviewState>, floating: bool, cx: &App) -> Option<AnyElement> {
     let note = |text: SharedString| {
         floating.then(|| parts::island_row(parts::island_note(text, cx), vec![]).into_any_element())
@@ -155,7 +155,7 @@ pub(crate) fn tools(review: &Entity<ReviewState>, floating: bool, cx: &App) -> O
     let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
     let updated: SharedString = match checks.fetched_at {
         Some(then) if !refreshing => words::updated(&review_words::ago(then, now)).into(),
-        None if !refreshing => SharedString::default(),
+        None if !refreshing && checks.failure.is_some() => words::NOTHING_TO_CHECK.into(),
         _ => words::UPDATING.into(),
     };
     Some(parts::island_row(parts::island_note(updated, cx), vec![refresh]).into_any_element())

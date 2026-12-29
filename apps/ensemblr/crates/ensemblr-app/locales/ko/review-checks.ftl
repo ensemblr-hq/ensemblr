@@ -46,7 +46,7 @@ review-checks-updated = { $ago } 업데이트됨
 # The same place while the forge is being asked.
 review-checks-updating = 업데이트 중…
 
-# The same place for a repository on neither GitHub nor GitLab.
+# The same place on neither GitHub nor GitLab, or when neither ever answered.
 review-checks-nothing = 검사 없음
 
 review-checks-edit-pr = 제목 및 설명 편집

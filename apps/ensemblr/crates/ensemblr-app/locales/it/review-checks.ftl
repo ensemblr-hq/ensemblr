@@ -48,7 +48,7 @@ review-checks-updated = Aggiornato { $ago }
 # The same place while the forge is being asked.
 review-checks-updating = Aggiornamento…
 
-# The same place for a repository on neither GitHub nor GitLab.
+# The same place on neither GitHub nor GitLab, or when neither ever answered.
 review-checks-nothing = Nessun controllo qui
 
 review-checks-edit-pr = Modifica titolo e descrizione

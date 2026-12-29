@@ -89,6 +89,10 @@ struct Row {
     verified: Option<Verified>,
 }
 
+/// The stored time of a forge that never answered: a refresh that failed is
+/// kept too, and the column takes no null.
+const NEVER: i64 = 0;
+
 /// A Workspace's stored pull request.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(in crate::review) struct Stored {
@@ -174,7 +178,7 @@ fn stored(connection: &Connection, workspace: WorkspaceId) -> Result<Stored, Sto
         if let Some(row) = decode::<Option<Row>>(Some(&snapshot)) {
             (stored.snapshot, stored.verified) = (Some(row.snapshot), row.verified);
         }
-        stored.fetched_at = Some(fetched_at);
+        stored.fetched_at = Some(fetched_at).filter(|at| *at != NEVER);
         stored.checks_seen_at = checks_seen_at;
         stored.failure = decode(failure.as_deref());
     }
@@ -223,7 +227,7 @@ fn put(sql: &Transaction<'_>, workspace: WorkspaceId, stored: &Stored) -> Result
         params![
             id,
             encode(&row)?,
-            stored.fetched_at.unwrap_or_default(),
+            stored.fetched_at.unwrap_or(NEVER),
             stored.checks_seen_at,
             failure
         ],
@@ -324,8 +328,9 @@ pub(in crate::review) fn put_repo(shared: &Shared, project: ProjectId, repo: &Re
 #[cfg(test)]
 mod tests {
     use ensemblr_core::forge::{Forge, ForgeCapabilities, ForgeRepo};
+    use ensemblr_protocol::RefreshProblem;
 
-    use super::{Repo, put_repo, repo};
+    use super::{RefreshFailure, Repo, Stored, load, put_repo, repo, save};
     use crate::review::forge::fixture::World;
 
     #[tokio::test]
@@ -348,5 +353,20 @@ mod tests {
         put_repo(&world.shared, project, &kept, 1);
 
         assert_eq!(repo(&world.shared, project), Some(kept));
+    }
+    #[tokio::test]
+    async fn a_forge_that_never_answered_has_no_time_when_read_back() {
+        let world = World::new().await;
+        let refused = Stored {
+            failure: Some(RefreshFailure {
+                problem: RefreshProblem::GhNotAuthenticated,
+                since: 1,
+            }),
+            ..Stored::default()
+        };
+
+        save(&world.shared, world.workspace, &refused);
+
+        assert_eq!(load(&world.shared, world.workspace), refused);
     }
 }
