@@ -20,7 +20,7 @@ use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaSta
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
 
 use super::{EditorFields, IssuesView, labelled, pickers};
-use crate::model::issues::forge_open::ForgeOpen;
+use crate::model::issues::forge_open::{Block, ForgeOpen};
 use crate::strings::integrations::forge_issues as forge_words;
 use crate::strings::integrations::linear as words;
 use crate::strings::integrations::trackers;
@@ -60,7 +60,7 @@ impl IssuesView {
         if !(state || assignee || priority) {
             return div().into_any_element();
         }
-        let held = forge.is_some_and(|open| open.stale || open.writing.is_some());
+        let held = forge.is_some_and(|open| open.block.is_some() || open.writing.is_some());
         let state_picker = state.then(|| match forge {
             Some(_) => pickers::forge_state(&self.app, detail, held).into_any_element(),
             None => pickers::state(&self.app, detail, metadata).into_any_element(),
@@ -134,7 +134,8 @@ impl IssuesView {
         cx: &App,
     ) -> AnyElement {
         let writing = open.is_some_and(|open| open.writing.is_some());
-        let held = writing || open.is_some_and(|open| open.stale);
+        let held = writing || open.is_some_and(|open| open.block.is_some());
+        let saving = self.app.read(cx).issues().forge_save_pending();
         let cancel_app = self.app.clone();
         let failure = self.app.read(cx).issues().failure.clone().map(|why| {
             h_flex()
@@ -162,6 +163,7 @@ impl IssuesView {
                     .ghost()
                     .dense()
                     .label(words::CANCEL)
+                    .disabled(saving)
                     .on_click(move |_, _, cx| {
                         cancel_app.update(cx, |app, cx| app.edit_linear(false, cx));
                     }),
@@ -206,11 +208,18 @@ impl IssuesView {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> &EditorFields {
-        if self
-            .fields
-            .as_ref()
-            .is_some_and(|fields| fields.key != detail.issue.key)
-        {
+        let forge = self
+            .app
+            .read(cx)
+            .issues()
+            .held_forge()
+            .and_then(|held| held.key());
+        if self.fields.as_ref().is_some_and(|fields| {
+            match fields.forge.as_ref().zip(forge.as_ref()) {
+                Some((held, now)) => !held.is(now),
+                None => fields.key != detail.issue.key,
+            }
+        }) {
             self.fields = None;
         }
         let app = self.app.clone();
@@ -243,6 +252,7 @@ impl IssuesView {
             ];
             EditorFields {
                 key: detail.issue.key.clone(),
+                forge,
                 title,
                 description,
                 theirs: None,
@@ -356,8 +366,24 @@ pub(super) fn forge_notes(open: &ForgeOpen, editing: bool, cx: &App) -> Option<A
             cx,
         ));
     }
-    if open.stale {
-        notes.push(note_line("issues-stale", forge_words::STALE.get(), cx));
+    match &open.block {
+        Some(Block::Stale) => {
+            notes.push(note_line("issues-stale", forge_words::STALE.get(), cx));
+        }
+        Some(Block::Replaced) => notes.push(warning(
+            "issues-replaced",
+            forge_words::REPLACED.get().to_owned(),
+            cx,
+        )),
+        Some(Block::SignIn(_)) => {
+            let said = if editing {
+                forge_words::SWITCHED_EDITING
+            } else {
+                forge_words::SWITCHED
+            };
+            notes.push(warning("issues-switched", said.get().to_owned(), cx));
+        }
+        None => {}
     }
     if open.writing.is_some() && !editing {
         notes.push(note_line("issues-saving", forge_words::SAVING.get(), cx));

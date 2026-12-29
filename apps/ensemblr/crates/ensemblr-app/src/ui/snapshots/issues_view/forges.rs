@@ -19,6 +19,7 @@ use gpui::{AnyView, App, Window};
 use super::{fixture, main_saved, main_with};
 use crate::model::View;
 use crate::model::issues::IssuesModel;
+use crate::model::issues::forge_open::Block;
 use crate::model::issues::origin::{IssueContainerPick, IssueOrigin};
 use crate::ui::snapshots::{Scene, scene};
 
@@ -35,6 +36,9 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("issues-view-forges-dropped", stress::dropped),
         scene("issues-view-forges-picked", stress::picked),
         scene("issues-view-forges-long-list", stress::long_list),
+        scene("issues-view-forges-large-list", stress::large_list),
+        scene("issues-view-forges-switched", switched),
+        scene("issues-view-forges-replaced", replaced),
         scene("issues-view-forges-long-detail", stress::long_detail),
         scene("issues-view-forges-long-editor", stress::long_editor),
         scene("issues-view-forges-conflict", conflict),
@@ -197,7 +201,7 @@ fn listed(
             .collect(),
     };
     model.forges.admit(&[env()], env());
-    if let Some(number) = model.forges.begin_read(env()) {
+    if let Some(number) = model.forges.begin_read(env(), false) {
         model.forges.take_list(env(), number, Ok(list));
     }
     model
@@ -342,6 +346,24 @@ fn editing_after(happened: impl FnOnce(&mut IssuesModel)) -> IssuesModel {
     let mut model = open_first(MAY_ALL, true);
     happened(&mut model);
     model
+}
+
+/// Draws a draft blocked by a switch of sign-in, in `chrome`, `window` and
+/// `cx`.
+fn switched(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let model = editing_after(|model| {
+        if let Some(open) = &mut model.forge_open {
+            open.block = Some(Block::SignIn(None));
+        }
+    });
+    view(model, chrome, window, cx)
+}
+
+/// Draws a draft blocked because another issue took its address, in `chrome`,
+/// `window` and `cx`.
+fn replaced(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let model = editing_after(IssuesModel::replace_forge_open);
+    view(model, chrome, window, cx)
 }
 
 /// Draws the editor after somebody else changed both texts, in `chrome`,

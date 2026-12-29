@@ -33,6 +33,8 @@ pub(crate) enum LinkedIssue {
         label: String,
         title: String,
         url: String,
+        /// The forge's own id of the issue the Workspace was made from.
+        id: Option<String>,
     },
     /// Opens in the browser.
     Web {
@@ -50,8 +52,8 @@ pub(crate) enum IssueTarget {
         account: Option<IssueAccountId>,
         reference: String,
     },
-    /// A GitHub or GitLab issue, by its page.
-    Forge { url: String },
+    /// A GitHub or GitLab issue.
+    Forge(forge_open::ForgeRef),
 }
 
 impl IssueTarget {
@@ -59,7 +61,10 @@ impl IssueTarget {
     /// meant and the reference is an issue's page.
     pub(crate) fn of(account: Option<IssueAccountId>, reference: String) -> Self {
         if account.is_none() && parse_issue_url(&reference).is_some() {
-            Self::Forge { url: reference }
+            Self::Forge(forge_open::ForgeRef {
+                url: reference,
+                id: None,
+            })
         } else {
             Self::Tracker { account, reference }
         }
@@ -256,7 +261,10 @@ impl LinkedIssue {
                 account: *account,
                 reference: identifier.clone(),
             }),
-            Self::Forge { url, .. } => Some(IssueTarget::Forge { url: url.clone() }),
+            Self::Forge { url, id, .. } => Some(IssueTarget::Forge(forge_open::ForgeRef {
+                url: url.clone(),
+                id: id.clone(),
+            })),
             Self::Web { .. } => None,
         }
     }
@@ -691,7 +699,10 @@ pub(crate) mod origin;
 pub(crate) mod pictures;
 pub(crate) mod reads;
 mod view;
+pub(crate) use view::Listed;
 
+#[cfg(test)]
+mod forge_saved_tests;
 #[cfg(test)]
 pub(crate) mod forge_tests;
 #[cfg(test)]

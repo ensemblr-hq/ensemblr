@@ -1,15 +1,18 @@
-//! The GitHub and GitLab issues each Environment listed and found of its
-//! Projects' repositories (ADR 0314), and the one list the view draws them
-//! from. Account issues are stored apart, in [`IssuesModel`](super::IssuesModel).
+//! The GitHub and GitLab issues the Issues view lists (ADR 0314): what each
+//! ready Environment answered for its Projects' repositories, what it found
+//! for the search box's words and what was saved since, merged into one list.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
-use ensemblr_client::integrations::{ForgeIssueList, ForgeRepository, SourceFreshness};
+use ensemblr_client::integrations::{
+    ForgeIssueList, ForgeIssueRow, ForgeRepository, SourceFreshness,
+};
 use ensemblr_core::EnvironmentId;
-use ensemblr_core::forge::{ForgeLink, parse_issue_url};
+use ensemblr_core::forge::{ForgeIssue, parse_issue_url};
 use ensemblr_core::integrations::{ContainerId, TrackerIssue};
 
-use super::order;
+use super::forge_open::ForgeRef;
 
 /// One issue of the merged list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,6 +25,8 @@ pub(crate) struct ForgeRow {
     pub(crate) issue: TrackerIssue,
     /// Whether the search box's words found it.
     pub(crate) hit: bool,
+    /// Which issue it is, parsed once so a draw compares no addresses.
+    pub(crate) key: Option<ForgeIssue>,
 }
 
 /// What one Environment that may be asked has answered.
@@ -31,13 +36,44 @@ struct Held {
     asked: u64,
     /// The number of the read whose answer is held: one as old is dropped.
     taken: u64,
-    list: Option<ForgeIssueList>,
+    /// The number of the read the user asked for that has not ended: it ends
+    /// with a complete answer to it or to a later one.
+    shown: Option<u64>,
+    list: Option<Arc<ForgeIssueList>>,
     /// Why the latest list read failed; the rows of the one before stay.
     failure: Option<String>,
     /// What the search box's words found.
-    hits: Option<ForgeIssueList>,
+    hits: Option<Arc<ForgeIssueList>>,
     search_failure: Option<String>,
     searching: bool,
+    /// The search request on its way to the Environment; one runs at a time.
+    sent: Option<u64>,
+    /// The search on its way is out of date, so the newest one follows it.
+    again: bool,
+}
+
+/// An issue as a write of this run left it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Written {
+    /// The Environment that wrote it.
+    env: EnvironmentId,
+    row: ForgeIssueRow,
+    key: ForgeIssue,
+    /// The number of the latest list read sent before the answer: that
+    /// read's rows and older ones do not know of the write.
+    since: u64,
+}
+
+/// What a list answer changed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Taken {
+    /// Something shown changed, a turning Refresh included.
+    pub(crate) changed: bool,
+    /// A repository is signed out or read as somebody else, so what was
+    /// found there is gone and has to be searched again.
+    pub(crate) retired: bool,
+    /// The daemon still reads a repository, so it is asked again at once.
+    pub(crate) reread: bool,
 }
 
 /// The forge issues of every Environment that may be asked.
@@ -49,46 +85,65 @@ pub(crate) struct ForgeIssues {
     /// The number of the latest read of any Environment.
     last: u64,
     /// Every Environment's rows and hits, one per issue, in the list's order.
-    rows: Vec<ForgeRow>,
+    rows: Arc<[Arc<ForgeRow>]>,
+    /// What was saved, so no older copy brings the issue back as it was.
+    written: Vec<Written>,
 }
 
-/// Where each issue already merged stands, by the two things
-/// [`ForgeIssue::is`](ensemblr_core::forge::ForgeIssue::is) matches.
-#[derive(Default)]
-struct Index {
-    ids: HashMap<(String, String), usize>,
-    pages: HashMap<ForgeLink, Vec<usize>>,
+/// Returns whether the daemon still reads a repository of `list`.
+fn refreshing(list: &ForgeIssueList) -> bool {
+    list.sources.iter().any(|source| source.refreshing)
 }
 
-impl Index {
-    /// Where the issue of `page` and `id` is among `rows`: the same id on
-    /// its host, or the same page while one of the two ids is unknown. Two
-    /// known ids are never one issue by page.
-    fn find(&self, rows: &[ForgeRow], page: &ForgeLink, id: Option<&String>) -> Option<usize> {
-        let same_page = self.pages.get(page).into_iter().flatten().copied();
-        match id {
-            Some(id) => self
-                .ids
-                .get(&(page.host.clone(), id.clone()))
-                .copied()
-                .or_else(|| {
-                    same_page
-                        .into_iter()
-                        .find(|&at| rows.get(at).is_some_and(|row| row.id.is_none()))
-                }),
-            None => same_page.into_iter().next(),
-        }
+/// Returns whether `list` says that what `viewer` read in the repository
+/// `repository` may no longer be shown: somebody else reads it now, nobody is
+/// signed in or it is gone. A repository still being read says nothing.
+fn contradicts(list: &ForgeIssueList, repository: &str, viewer: Option<&str>) -> bool {
+    let held = list
+        .repositories
+        .iter()
+        .find(|held| held.container.id == repository);
+    match held.and_then(|held| held.viewer.as_deref()) {
+        Some(now) => Some(now) != viewer,
+        None => !refreshing(list),
     }
+}
 
-    /// Records that the row at `at` is known by `page` and `id`.
-    fn add(&mut self, at: usize, page: ForgeLink, id: Option<&String>) {
-        if let Some(id) = id {
-            self.ids.insert((page.host.clone(), id.clone()), at);
+/// Returns whether `list` contradicts who `issue` was read as.
+fn contradicts_row(list: &ForgeIssueList, issue: &TrackerIssue) -> bool {
+    issue.viewer.as_deref().is_some_and(|viewer| {
+        issue
+            .container
+            .as_ref()
+            .is_some_and(|held| contradicts(list, held.id.as_str(), Some(viewer)))
+    })
+}
+
+impl Held {
+    /// Drops what `list`, the Environment's next answer, no longer lets it
+    /// show of what was found.
+    ///
+    /// # Returns
+    ///
+    /// Whether a sign-in changed or ended somewhere.
+    fn retire(&mut self, list: &ForgeIssueList) -> bool {
+        let repository_changed = self.list.as_ref().is_some_and(|held| {
+            held.repositories.iter().any(|repository| {
+                repository.viewer.is_some()
+                    && contradicts(list, &repository.container.id, repository.viewer.as_deref())
+            })
+        });
+        let hit_changed = self.hits.as_ref().is_some_and(|hits| {
+            hits.rows
+                .iter()
+                .any(|row| contradicts_row(list, &row.issue))
+        });
+        if let Some(hits) = self.hits.as_mut().filter(|_| hit_changed) {
+            Arc::make_mut(hits)
+                .rows
+                .retain(|row| !contradicts_row(list, &row.issue));
         }
-        let held = self.pages.entry(page).or_default();
-        if !held.contains(&at) {
-            held.push(at);
-        }
+        repository_changed || hit_changed
     }
 }
 
@@ -111,6 +166,7 @@ impl ForgeIssues {
             self.held.remove(env);
         }
         if !left.is_empty() {
+            self.written.retain(|written| !left.contains(&written.env));
             self.rebuild();
         }
         left
@@ -146,47 +202,81 @@ impl ForgeIssues {
         arrived
     }
 
-    /// Numbers a list read of `env`, or `None` when it may not be asked.
-    pub(crate) fn begin_read(&mut self, env: EnvironmentId) -> Option<u64> {
+    /// Numbers a list read of `env`, one the user waits for when `shown`, or
+    /// `None` when it may not be asked.
+    pub(crate) fn begin_read(&mut self, env: EnvironmentId, shown: bool) -> Option<u64> {
         let held = self.held.get_mut(&env)?;
         self.last += 1;
         held.asked = self.last;
+        if shown {
+            held.shown = Some(self.last);
+        }
         Some(self.last)
     }
 
     /// Takes the answer of list read `number` of `env`, unless a later read
     /// answered first or the Environment left since.
-    ///
-    /// # Returns
-    ///
-    /// Whether anything shown changed.
     pub(crate) fn take_list(
         &mut self,
         env: EnvironmentId,
         number: u64,
         answer: Result<ForgeIssueList, String>,
-    ) -> bool {
+    ) -> Taken {
         let Some(held) = self.held.get_mut(&env) else {
-            return false;
+            return Taken::default();
+        };
+        let partial = answer.as_ref().is_ok_and(refreshing);
+        let ended = !partial && held.shown.is_some_and(|shown| number >= shown);
+        if ended {
+            held.shown = None;
+        }
+        let mut taken = Taken {
+            changed: ended,
+            reread: partial && number == held.asked,
+            ..Taken::default()
         };
         if number <= held.taken {
-            return false;
+            return taken;
         }
         held.taken = number;
         match answer {
             Ok(list) => {
-                let changed = held.failure.take().is_some() || held.list.as_ref() != Some(&list);
-                if held.list.as_ref() != Some(&list) {
-                    held.list = Some(list);
+                taken.changed |= held.failure.take().is_some();
+                if held.list.as_deref() != Some(&list) {
+                    taken.changed = true;
+                    taken.retired = held.retire(&list);
+                    self.written.retain(|written| {
+                        written.env != env || !contradicts_row(&list, &written.row.issue)
+                    });
+                    held.list = Some(Arc::new(list));
                     self.rebuild();
                 }
-                changed
             }
             Err(failure) => {
                 held.failure = Some(failure);
-                true
+                taken.changed = true;
             }
         }
+        taken
+    }
+
+    /// Takes `row`, the issue as a write through `env` left it: every older
+    /// copy gives way to it at once, and a closed one leaves the open list.
+    pub(crate) fn take_saved(&mut self, env: EnvironmentId, row: &ForgeIssueRow) {
+        let Some(key) = ForgeIssue::new(&row.issue.url, row.id.clone()) else {
+            return;
+        };
+        if !self.held.contains_key(&env) {
+            return;
+        }
+        self.written.retain(|written| !written.key.is(&key));
+        self.written.push(Written {
+            env,
+            row: row.clone(),
+            key,
+            since: self.last,
+        });
+        self.rebuild();
     }
 
     /// Marks `envs` as being searched, and no other.
@@ -199,15 +289,57 @@ impl ForgeIssues {
         }
     }
 
-    /// Takes what `env` found. The caller drops a stale search's answer.
+    /// Says that `env` is to be searched, beside the others.
+    pub(crate) fn mark_searching(&mut self, env: EnvironmentId) {
+        if let Some(held) = self.held.get_mut(&env) {
+            held.searching = true;
+            held.search_failure = None;
+        }
+    }
+
+    /// Takes search `request` for `env`, where one runs at a time: while one
+    /// is on its way, the newest waits for it.
+    ///
+    /// # Returns
+    ///
+    /// Whether to send it now.
+    pub(crate) fn start_search(&mut self, env: EnvironmentId, request: u64) -> bool {
+        let Some(held) = self.held.get_mut(&env) else {
+            return false;
+        };
+        if held.sent.is_some() {
+            held.again = true;
+            return false;
+        }
+        held.sent = Some(request);
+        true
+    }
+
+    /// The search on its way to `env` answered.
+    ///
+    /// # Returns
+    ///
+    /// Whether it is out of date and the newest one is to be sent.
+    pub(crate) fn end_search(&mut self, env: EnvironmentId) -> bool {
+        self.held.get_mut(&env).is_some_and(|held| {
+            held.sent = None;
+            std::mem::take(&mut held.again)
+        })
+    }
+
+    /// Takes what `env` found, less what its list no longer lets it show. The
+    /// caller drops a stale search's answer.
     pub(crate) fn take_hits(&mut self, env: EnvironmentId, answer: Result<ForgeIssueList, String>) {
         let Some(held) = self.held.get_mut(&env) else {
             return;
         };
         held.searching = false;
         match answer {
-            Ok(list) => {
-                held.hits = Some(list);
+            Ok(mut hits) => {
+                if let Some(list) = &held.list {
+                    hits.rows.retain(|row| !contradicts_row(list, &row.issue));
+                }
+                held.hits = Some(Arc::new(hits));
                 self.rebuild();
             }
             Err(failure) => held.search_failure = Some(failure),
@@ -221,6 +353,7 @@ impl ForgeIssues {
             had |= held.hits.take().is_some();
             held.search_failure = None;
             held.searching = false;
+            held.again = false;
         }
         if had {
             self.rebuild();
@@ -233,8 +366,17 @@ impl ForgeIssues {
     }
 
     /// Every issue listed or found, one per issue, in the list's order.
-    pub(crate) fn rows(&self) -> &[ForgeRow] {
+    pub(crate) fn rows(&self) -> &[Arc<ForgeRow>] {
         &self.rows
+    }
+
+    /// The row that is `issue`: by the forge's id where both have one.
+    pub(crate) fn row_of(&self, issue: &ForgeRef) -> Option<&ForgeRow> {
+        let key = issue.key()?;
+        self.rows
+            .iter()
+            .find(|row| row.key.as_ref().is_some_and(|row| row.is(&key)))
+            .map(Arc::as_ref)
     }
 
     /// Every repository listed, one each, an empty or failed one included.
@@ -261,12 +403,19 @@ impl ForgeIssues {
             .collect()
     }
 
-    /// The repositories with more open issues than are listed.
-    pub(crate) fn cut(&self) -> Vec<&ContainerId> {
+    /// The repositories with more open issues than are listed, or with more
+    /// matches than were found while `searching`.
+    pub(crate) fn cut(&self, searching: bool) -> Vec<&ContainerId> {
         let mut cut: Vec<_> = self
             .held
             .values()
-            .filter_map(|held| held.list.as_ref())
+            .filter_map(|held| {
+                if searching {
+                    held.hits.as_ref()
+                } else {
+                    held.list.as_ref()
+                }
+            })
             .flat_map(|list| &list.cut)
             .collect();
         cut.sort();
@@ -292,15 +441,33 @@ impl ForgeIssues {
         self.held.values().any(|held| held.asked > held.taken)
     }
 
-    /// Whether no Environment has listed anything yet and one is being asked.
-    pub(crate) fn loading(&self) -> bool {
-        self.reading() && self.held.values().all(|held| held.list.is_none())
+    /// Whether a read the user asked for has not ended.
+    pub(crate) fn shown_reading(&self) -> bool {
+        self.held.values().any(|held| held.shown.is_some())
     }
 
-    /// Whether every Environment that may be asked has listed its
+    /// Whether no Environment has an issue to show yet and one is being read.
+    pub(crate) fn loading(&self) -> bool {
+        let still = self
+            .held
+            .values()
+            .any(|held| held.list.as_deref().is_some_and(refreshing));
+        (self.reading() || still)
+            && self.held.values().all(|held| {
+                held.list
+                    .as_deref()
+                    .is_none_or(|list| list.rows.is_empty() && refreshing(list))
+            })
+    }
+
+    /// Whether every Environment that may be asked has listed all its
     /// repositories, so one none of them names exists no more.
     pub(crate) fn all_listed(&self) -> bool {
-        !self.held.is_empty() && self.held.values().all(|held| held.list.is_some())
+        !self.held.is_empty()
+            && self
+                .held
+                .values()
+                .all(|held| held.list.as_deref().is_some_and(|list| !refreshing(list)))
     }
 
     /// The Environments to search for a repository of `fits`: those that list
@@ -317,21 +484,13 @@ impl ForgeIssues {
             .collect()
     }
 
-    /// The row whose page is `url`.
-    pub(crate) fn row_at(&self, url: &str) -> Option<&ForgeRow> {
-        let page = parse_issue_url(url)?;
-        self.rows
-            .iter()
-            .find(|row| parse_issue_url(&row.issue.url).as_ref() == Some(&page))
-    }
-
-    /// The Environments to ask for the issue whose page is `url`, the
-    /// likeliest first: the one whose row it is, those with its repository,
-    /// then the rest, this Machine first among equals.
-    pub(crate) fn candidates(&self, url: &str) -> Vec<EnvironmentId> {
-        let repository =
-            parse_issue_url(url).map(|page| format!("{}/{}", page.host, page.path).to_lowercase());
-        let listed = self.row_at(url).map(|row| row.env);
+    /// The Environments to ask for `issue`, the likeliest first: the one
+    /// whose row it is, those with its repository, then the rest, this
+    /// Machine first among equals.
+    pub(crate) fn candidates(&self, issue: &ForgeRef) -> Vec<EnvironmentId> {
+        let repository = parse_issue_url(&issue.url)
+            .map(|page| format!("{}/{}", page.host, page.path).to_lowercase());
+        let listed = self.row_of(issue).map(|row| row.env);
         let mut envs: Vec<_> = self.held.iter().collect();
         envs.sort_by_key(|(env, held)| {
             let has = held.list.as_ref().is_some_and(|list| {
@@ -344,64 +503,147 @@ impl ForgeIssues {
         envs.into_iter().map(|(env, _)| *env).collect()
     }
 
-    /// Merges every Environment's rows and hits into one list. Of two copies
-    /// the one updated last stays, then the assignee's own listing, then this
-    /// Machine's (ADR 0263).
+    /// Merges every Environment's copies, and what was saved, into one list.
     fn rebuild(&mut self) {
-        let mut rows: Vec<ForgeRow> = Vec::new();
-        let mut index = Index::default();
+        let mut merged = Merge::default();
         for (&env, held) in &self.held {
-            let listed = held.list.iter().flat_map(|list| &list.rows);
-            let found = held.hits.iter().flat_map(|list| &list.rows);
-            for (row, hit) in listed
-                .map(|row| (row, false))
-                .chain(found.map(|row| (row, true)))
+            merged.take_from(&self.copies_of(env, held), self.own);
+        }
+        let mut rows = merged.rows;
+        rows.sort_by(|left, right| super::order(&left.issue, &right.issue));
+        self.rows = rows.into_iter().map(Arc::new).collect();
+    }
+
+    /// Returns one copy per issue of what `env` listed and found, the latest
+    /// one. A copy older than a saved one reads as saved. A closed issue
+    /// leaves the listed rows unless the search box has words, and one
+    /// reopened here is listed until a later read says where it stands.
+    fn copies_of(&self, env: EnvironmentId, held: &Held) -> Vec<ForgeRow> {
+        let searching = held.searching || held.hits.is_some();
+        let listed = held.list.iter().flat_map(|list| &list.rows);
+        let found = held.hits.iter().flat_map(|list| &list.rows);
+        let mut copies = Merge::default();
+        for (row, hit) in listed
+            .map(|row| (row, false))
+            .chain(found.map(|row| (row, true)))
+        {
+            let (row, saved) = self.as_saved(row);
+            if saved && !hit && !searching && row.issue.state.is_terminal() {
+                continue;
+            }
+            copies.add(ForgeRow::of(env, row, hit), |held, next| {
+                next.issue.updated_at > held.issue.updated_at
+            });
+        }
+        for written in &self.written {
+            if written.env == env
+                && held.taken <= written.since
+                && !written.row.issue.state.is_terminal()
+                && copies.find(&written.key).is_none()
             {
-                let next = ForgeRow {
-                    env,
-                    id: row.id.clone(),
-                    issue: row.issue.clone(),
-                    hit,
-                };
-                let Some(page) = parse_issue_url(&next.issue.url) else {
-                    rows.push(next);
-                    continue;
-                };
-                let at = index.find(&rows, &page, next.id.as_ref());
-                let at = if let Some(at) = at {
-                    if let Some(held) = rows.get_mut(at) {
-                        merge(held, next, self.own);
-                    }
-                    at
-                } else {
-                    rows.push(next);
-                    rows.len() - 1
-                };
-                index.add(at, page, row.id.as_ref());
+                copies.add(ForgeRow::of(env, written.row.clone(), false), |_, _| false);
             }
         }
-        rows.sort_by(|left, right| order(&left.issue, &right.issue));
-        self.rows = rows;
+        copies.rows
+    }
+
+    /// Returns `row`, or what a write left of it when `row` is no newer, and
+    /// whether that is so.
+    fn as_saved(&self, row: &ForgeIssueRow) -> (ForgeIssueRow, bool) {
+        let saved = ForgeIssue::new(&row.issue.url, row.id.clone()).and_then(|key| {
+            self.written.iter().find(|written| {
+                written.key.is(&key) && row.issue.updated_at <= written.row.issue.updated_at
+            })
+        });
+        let Some(written) = saved else {
+            return (row.clone(), false);
+        };
+        let mut next = written.row.clone();
+        if next.issue.takers.is_empty() {
+            next.issue.takers.clone_from(&row.issue.takers);
+        }
+        (next, true)
     }
 }
 
-/// Folds `next`, another copy of the issue `held` is, into it; `own` is this
-/// Machine's Environment.
-fn merge(held: &mut ForgeRow, next: ForgeRow, own: Option<EnvironmentId>) {
-    let hit = held.hit || next.hit;
-    let id = next.id.clone().or_else(|| held.id.clone());
-    if rank(&next, own) > rank(held, own) {
-        *held = next;
+impl ForgeRow {
+    /// Returns `row` as `env` has it, a search's when `hit`.
+    fn of(env: EnvironmentId, row: ForgeIssueRow, hit: bool) -> Self {
+        Self {
+            env,
+            key: ForgeIssue::new(&row.issue.url, row.id.clone()),
+            id: row.id,
+            issue: row.issue,
+            hit,
+        }
     }
-    held.hit = hit;
-    held.id = id;
 }
 
-/// What makes `row`'s copy of an issue win over another one.
-fn rank(row: &ForgeRow, own: Option<EnvironmentId>) -> (&str, bool, bool) {
+/// Rows being merged, one per issue.
+#[derive(Default)]
+struct Merge {
+    rows: Vec<ForgeRow>,
+    /// Where each issue stands by its number, which a rename keeps.
+    numbers: std::collections::HashMap<u64, Vec<usize>>,
+}
+
+impl Merge {
+    /// Where the issue `key` is.
+    fn find(&self, key: &ForgeIssue) -> Option<usize> {
+        self.numbers
+            .get(&key.number())?
+            .iter()
+            .copied()
+            .find(|&at| {
+                self.rows
+                    .get(at)
+                    .and_then(|row| row.key.as_ref())
+                    .is_some_and(|held| held.is(key))
+            })
+    }
+
+    /// Adds `next`, taking the place of the copy held when `wins` says so.
+    /// Either way the issue stays a hit, and no id it had is lost.
+    fn add(&mut self, next: ForgeRow, wins: impl Fn(&ForgeRow, &ForgeRow) -> bool) {
+        let number = next.key.as_ref().map(ForgeIssue::number);
+        let at = next.key.as_ref().and_then(|key| self.find(key));
+        let Some(held) = at.and_then(|at| self.rows.get_mut(at)) else {
+            if let Some(number) = number {
+                self.numbers
+                    .entry(number)
+                    .or_default()
+                    .push(self.rows.len());
+            }
+            self.rows.push(next);
+            return;
+        };
+        let hit = held.hit || next.hit;
+        let id = next.id.clone().or_else(|| held.id.clone());
+        if wins(held, &next) {
+            *held = next;
+        }
+        held.hit = hit;
+        if held.id != id {
+            held.key = ForgeIssue::new(&held.issue.url, id.clone());
+            held.id = id;
+        }
+    }
+
+    /// Adds one Environment's `copies` to the others'. Of two copies of an
+    /// issue the assignee's own listing stays, then the one updated last, then
+    /// this Machine's, `own` (ADR 0314).
+    fn take_from(&mut self, copies: &[ForgeRow], own: Option<EnvironmentId>) {
+        for copy in copies {
+            self.add(copy.clone(), |held, next| rank(next, own) > rank(held, own));
+        }
+    }
+}
+
+/// What makes `row`'s copy of an issue win over another Environment's.
+fn rank(row: &ForgeRow, own: Option<EnvironmentId>) -> (bool, &str, bool) {
     (
-        &row.issue.updated_at,
         row.issue.is_mine(),
+        &row.issue.updated_at,
         own == Some(row.env),
     )
 }

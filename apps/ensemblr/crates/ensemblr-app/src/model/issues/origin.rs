@@ -256,7 +256,7 @@ impl IssuesModel {
         if self.filter.account.is_some() || self.filter.team.is_some() {
             return Vec::new();
         }
-        let cut = self.forges.cut();
+        let cut = self.forges.cut(!self.search_text().is_empty());
         self.forges
             .repositories()
             .into_iter()

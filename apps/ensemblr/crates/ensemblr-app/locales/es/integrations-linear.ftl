@@ -257,6 +257,14 @@ integrations-issues-repositories = { $count ->
 }
 integrations-issues-saving = Guardando…
 integrations-issues-stale = Se perdió la conexión, así que esta incidencia no se puede cambiar hasta que se vuelva a leer. Lo que has escrito se conserva.
+integrations-issues-replaced = Ahora hay otra incidencia en su dirección, así que esta no se puede abrir ni cambiar aquí.
+integrations-issues-switched = Has cambiado de cuenta desde que abriste esta incidencia. Vuelve a la anterior para cambiarla, o ábrela de nuevo.
+integrations-issues-switched-editing = Has cambiado de cuenta desde que abriste esta incidencia. Vuelve a la anterior para guardar el borrador, o pulsa Cancelar para empezar de nuevo.
+integrations-issues-search-capped-one = { $repository } tiene más resultados de los que se muestran. Añade palabras para acotar la búsqueda.
+integrations-issues-search-capped-many = { $count ->
+    [one] { $count } repositorio tiene más resultados de los que se muestran. Añade palabras para acotar la búsqueda.
+   *[other] { $count } repositorios tienen más resultados de los que se muestran. Añade palabras para acotar la búsqueda.
+}
 integrations-issues-conflict-title = Otra persona cambió el título. Tu borrador se conserva y, si vuelves a guardar, reemplaza el suyo.
 integrations-issues-conflict-description = Otra persona cambió la descripción. Tu borrador se conserva y, si vuelves a guardar, reemplaza la suya.
 integrations-issues-conflict-both = Otra persona cambió el título y la descripción. Tu borrador se conserva y, si vuelves a guardar, reemplaza sus cambios.

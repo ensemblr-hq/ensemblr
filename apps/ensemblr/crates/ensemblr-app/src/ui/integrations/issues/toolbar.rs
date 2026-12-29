@@ -113,10 +113,10 @@ impl IssuesView {
                 )
             })
             .child(
-                Refresh::new(
-                    "linear-refresh",
-                    model.reads.is_shown() || model.forges.reading(),
-                )
+                Refresh::new("linear-refresh", {
+                    let forges = self.app.read(cx).has_forge_projects();
+                    model.reads.is_shown() || (forges && model.forges.shown_reading())
+                })
                 .map(|button| button.ghost().dense().tip(words::REFRESH))
                 .on_click(move |_, _, cx| {
                     reload.update(cx, AppState::reload_issues);

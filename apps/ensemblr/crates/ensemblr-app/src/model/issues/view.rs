@@ -1,5 +1,10 @@
 //! What the Issues list shows of the model under its filters and search.
 
+use std::sync::Arc;
+
+use ensemblr_core::forge::ForgeIssue;
+
+use super::forge::ForgeRow;
 use super::origin::{IssueOrigin, forge_of};
 use super::{
     AssigneeFilter, ContainerId, HashMap, HashSet, IssueAccountId, IssueCapabilities, IssuesModel,
@@ -163,12 +168,6 @@ impl IssuesModel {
         }
     }
 
-    /// Picks the organization filter; the team filter starts again.
-    #[cfg(any(test, feature = "ui-snapshots"))]
-    pub(crate) fn set_account(&mut self, account: Option<IssueAccountId>) {
-        self.set_origin(account.map_or(IssueOrigin::All, IssueOrigin::Account));
-    }
-
     /// A filter change leaves the hits, and any answer on its way, stale.
     pub(super) fn drop_search_hits(&mut self) {
         self.found = None;
@@ -226,18 +225,6 @@ impl IssuesModel {
         self.drop_search_hits();
     }
 
-    /// Returns the selected team filter's label, as shown in its menu.
-    #[cfg(any(test, feature = "ui-snapshots"))]
-    pub(crate) fn team_label(&self) -> String {
-        if self.filter.team.is_none() {
-            return words::ALL_TEAMS.to_string();
-        }
-        self.team_options()
-            .into_iter()
-            .find(|(id, _)| id == &self.filter.team)
-            .map_or_else(|| words::TEAM.to_string(), |(_, label)| label)
-    }
-
     /// The issue window's compact label.
     pub(crate) fn scope_label(&self) -> &'static str {
         words::scope(self.filter.scope)
@@ -259,6 +246,26 @@ impl IssuesModel {
         shown
     }
 
+    /// [`Self::shown`] owned, for a list that draws later: a forge row is
+    /// shared, so drawing copies none of them.
+    pub(crate) fn shown_listed(&self) -> Vec<Listed> {
+        let forges: HashMap<*const TrackerIssue, &Arc<ForgeRow>> = self
+            .forges
+            .rows()
+            .iter()
+            .map(|row| (std::ptr::from_ref(&row.issue), row))
+            .collect();
+        self.shown()
+            .into_iter()
+            .map(|issue| {
+                forges.get(&std::ptr::from_ref(issue)).map_or_else(
+                    || Listed::Copy(Box::new(issue.clone())),
+                    |row| Listed::Forge(Arc::clone(row)),
+                )
+            })
+            .collect()
+    }
+
     /// The row that stands for the open issue: the freshest copy, among
     /// `merged` for an account's, and by the forge's id for a forge's.
     fn open_row<'a>(&'a self, merged: &[&'a TrackerIssue]) -> Option<&'a TrackerIssue> {
@@ -270,13 +277,16 @@ impl IssuesModel {
                 .copied()
                 .or(Some(open));
         }
-        self.forges
-            .rows()
-            .iter()
-            .find(|row| self.is_open_forge(&row.issue, row.id.as_ref()))
-            .filter(|row| open.updated_at <= row.issue.updated_at)
-            .map(|row| &row.issue)
-            .or(Some(open))
+        let key = self.held_forge().and_then(|held| held.key());
+        key.and_then(|key| {
+            self.forges
+                .rows()
+                .iter()
+                .find(|row| is_open_forge(&key, row))
+        })
+        .filter(|row| open.updated_at <= row.issue.updated_at)
+        .map(|row| &row.issue)
+        .or(Some(open))
     }
 
     /// The open detail's issue, while it is the one asked for.
@@ -324,11 +334,12 @@ impl IssuesModel {
         }
         let open = self.open_issue().filter(|open| forge_of(open).is_some());
         let stands = open.and_then(|_| self.open_row(&[]));
+        let key = open.and_then(|_| self.held_forge().and_then(|held| held.key()));
         rows.extend(
             self.forges
                 .rows()
                 .iter()
-                .filter(|row| open.is_none() || !self.is_open_forge(&row.issue, row.id.as_ref()))
+                .filter(|row| key.as_ref().is_none_or(|key| !is_open_forge(key, row)))
                 .map(|row| &row.issue),
         );
         rows.extend(stands);
@@ -430,6 +441,32 @@ mod tests {
             model.filter.account = a.account;
             let merged = model.merged_rows();
             assert_eq!(merged[0].account, a.account, "within the account picked");
+        }
+    }
+}
+
+/// Whether `row` is the open forge issue `open`, by the forge's id first.
+fn is_open_forge(open: &ForgeIssue, row: &ForgeRow) -> bool {
+    row.key.as_ref().is_some_and(|row| open.is(row))
+}
+
+/// One row of the list as a draw keeps it.
+#[derive(Debug, Clone)]
+pub(crate) enum Listed {
+    /// A GitHub or GitLab row, shared with the model.
+    Forge(Arc<ForgeRow>),
+    /// A Tracker account's row, or the open issue's detail.
+    Copy(Box<TrackerIssue>),
+}
+
+impl std::ops::Deref for Listed {
+    type Target = TrackerIssue;
+
+    /// The issue the row shows.
+    fn deref(&self) -> &TrackerIssue {
+        match self {
+            Self::Forge(row) => &row.issue,
+            Self::Copy(issue) => issue,
         }
     }
 }

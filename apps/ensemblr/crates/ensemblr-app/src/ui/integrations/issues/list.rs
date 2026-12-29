@@ -87,8 +87,11 @@ impl IssuesView {
         search: &Entity<InputState>,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
-        let capped = forge_words::capped(&model.capped_repositories())
-            .filter(|_| model.search_text().is_empty());
+        let capped = if model.search_text().is_empty() {
+            forge_words::capped(&model.capped_repositories())
+        } else {
+            forge_words::search_capped(&model.capped_repositories())
+        };
         div()
             .w(px(LIST_WIDTH))
             .h_full()
@@ -124,10 +127,12 @@ impl IssuesView {
 
     /// Renders `model`'s visible issues using `cx` and returns the list element.
     fn list(&self, model: &IssuesModel, cx: &mut Context<'_, Self>) -> AnyElement {
-        let issues: Vec<_> = model.shown().into_iter().cloned().collect();
+        let issues = model.shown_listed();
         let app = self.app.clone();
         let open = model.open.clone();
-        if (model.loading || model.reads.is_shown() || model.forges.loading()) && issues.is_empty()
+        let forges = self.app.read(cx).has_forge_projects();
+        if (model.loading || model.reads.is_shown() || (forges && model.forges.loading()))
+            && issues.is_empty()
         {
             return quiet(words::LOADING.get(), cx);
         }
@@ -169,7 +174,11 @@ impl IssuesView {
             .narrowed
             .iter()
             .any(|failure| failure.problem != TrackerProblem::ReconnectRequired);
-        let forges = forge_failures(model);
+        let forges = if self.app.read(cx).has_forge_projects() {
+            forge_failures(model)
+        } else {
+            Vec::new()
+        };
         let account = notice_text(model).map(|notice| {
             h_flex()
                 .gap_3()

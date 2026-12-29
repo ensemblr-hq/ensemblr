@@ -26,7 +26,9 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Escape, Input, InputEvent, InputState, TextareaState};
 use gpui_component::text::TextViewState;
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
+};
 
 use crate::command::integrations::{ISSUES_CONTEXT, IntegrationsCommand};
 use crate::model::View;
@@ -108,6 +110,8 @@ struct SearchField {
 
 struct EditorFields {
     key: TrackerKey,
+    /// The forge issue they were filled from, which a rename keeps.
+    forge: Option<ensemblr_core::forge::ForgeIssue>,
     title: Entity<InputState>,
     description: Entity<TextareaState>,
     /// The description somebody else saved since, and the field that shows
@@ -323,12 +327,14 @@ impl Render for IssuesView {
         let shows_list = list_shown(width, model.detail.is_some());
         let back = (model.detail.is_some() && width < SIDE_BY_SIDE).then(|| {
             let app = self.app.clone();
+            let saving = model.forge_save_pending();
             let row = h_flex().px_3().pt_2().child(
                 Button::new("linear-back")
                     .ghost()
                     .dense()
                     .icon(IconName::ChevronLeft)
                     .label(words::BACK)
+                    .disabled(saving)
                     .on_click(move |_, _, cx| app.update(cx, AppState::close_linear_issue)),
             );
             self.back_top.measure(row, cx)

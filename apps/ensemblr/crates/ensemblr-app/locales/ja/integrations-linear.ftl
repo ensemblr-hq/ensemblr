@@ -254,6 +254,13 @@ integrations-issues-repositories = { $count ->
 }
 integrations-issues-saving = 保存中…
 integrations-issues-stale = 接続が切れたため、この課題は読み込み直すまで変更できません。入力した内容は残っています。
+integrations-issues-replaced = このアドレスには今は別の課題があるため、この課題はここで開くことも変更することもできません。
+integrations-issues-switched = この課題を開いたあとで、アカウントが切り替わりました。変更するには元のアカウントに戻すか、課題を開き直してください。
+integrations-issues-switched-editing = この課題を開いたあとで、アカウントが切り替わりました。下書きを保存するには元のアカウントに戻してください。最初からやり直すには「キャンセル」を押してください。
+integrations-issues-search-capped-one = { $repository } には、表示している以外にも一致する課題があります。語を追加して絞り込んでください。
+integrations-issues-search-capped-many = { $count ->
+   *[other] { $count } 個のリポジトリには、表示している以外にも一致する課題があります。語を追加して絞り込んでください。
+}
 integrations-issues-conflict-title = ほかの人がタイトルを変更しました。下書きは残っています。もう一度保存すると相手の変更を置き換えます。
 integrations-issues-conflict-description = ほかの人が説明を変更しました。下書きは残っています。もう一度保存すると相手の変更を置き換えます。
 integrations-issues-conflict-both = ほかの人がタイトルと説明を変更しました。下書きは残っています。もう一度保存すると相手の変更を置き換えます。

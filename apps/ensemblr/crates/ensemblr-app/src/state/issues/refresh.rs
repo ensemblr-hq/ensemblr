@@ -30,7 +30,8 @@ impl AppState {
     /// issues, which only a forced shown read syncs; `cx` applies the answers.
     pub(super) fn read_lists(&mut self, read: ListRead, cx: &mut Context<'_, Self>) {
         self.read_list(read, cx);
-        self.read_forge_lists(read == (ListRead::Shown { force: true }), cx);
+        let force = read == (ListRead::Shown { force: true });
+        self.read_forge_lists((force, matches!(read, ListRead::Shown { .. })), cx);
     }
 
     /// Takes the daemon's push that Linear's cache changed: while the
