@@ -40,7 +40,7 @@ fn a_line_continued_with_a_backslash_is_read_as_one() {
     let one = |line: &str| (vec![line.to_owned()], String::new());
     assert_eq!(lines("", "git push \\\r--force\r"), one("git push --force"));
     let (submitted, rest) = lines("", "git push \\\r");
-    assert!(submitted.is_empty());
+    assert_eq!(submitted, Vec::<String>::new());
     assert_eq!(lines(&rest, "--force\r"), one("git push --force"));
     let (_, rest) = lines("", "git push \\");
     assert_eq!(lines(&rest, "\r--force\r"), one("git push --force"));
