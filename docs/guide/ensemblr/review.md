@@ -203,7 +203,7 @@ A repository can add its own steering text to the brief; see the **Code review**
 
 The **Checks** tab is the pull request's page. All of it comes from the `gh` or `glab` CLI, and Ensemblr stores no token of its own for either. If the repository has neither a GitHub nor a GitLab remote, the tab says **No GitHub or GitLab remote: nothing to follow**. If the CLI is missing or signed out, the tab says it can't ask GitHub or GitLab, shows the sign-in command to copy when that is the fix (`gh auth login`, or `glab auth login --hostname <host>`), and keeps showing the last list.
 
-In a narrow panel, the bar at the top says when the forge last answered, such as **Updated 1 min ago**, with **Refresh** at its end. Before the forge has answered, the bar holds only **Refresh**. A wide panel has just the **Refresh** button beside the tabs.
+In a narrow panel, the bar at the top says when the forge last answered, such as **Updated 1 min ago**, with **Refresh** at its end. While Ensemblr asks, it says **Updating…**. It says **No checks here** when the repository is on neither GitHub nor GitLab, or when neither has ever answered. A wide panel has just the **Refresh** button beside the tabs.
 
 ![The Checks tab saying gh isn't signed in, with the command to copy](images/review-checks-signed-out.png)
 

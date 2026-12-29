@@ -15,7 +15,7 @@ One tab had one button, another two, so the surface was 36 px wide on Checks and
 | Agents | how many agents are closed | Hide or Show, when any are |
 | All files | Go to file, as a field with its keys | |
 | Changes | the source, by name, opening the source menu | the lines added and removed, the grouping toggle |
-| Checks | when the forge last answered | Refresh |
+| Checks | when the forge last answered, or that there are no checks | Refresh, on a forge |
 
 While the Workspace has a Child worktree, its picker comes first on All files and Changes. On Changes the line totals and a commit's subject then give way to it.
 
