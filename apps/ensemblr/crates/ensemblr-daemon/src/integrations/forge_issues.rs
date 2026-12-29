@@ -3,10 +3,13 @@
 //!
 //! The daemon reads and writes only the repositories of its own Projects
 //! ([`index`]). Lists are kept in memory ([`list`]); searches and single
-//! issues are asked each time.
+//! issues are asked each time. An edit is read, compared and then written
+//! ([`edit`]), and a picture is fetched from the issue's own forge alone
+//! ([`pictures`]).
 
 mod call;
 mod detail;
+mod edit;
 pub(crate) mod index;
 mod list;
 pub(crate) mod pictures;
@@ -41,14 +44,17 @@ pub(crate) struct State {
     lists: list::Lists,
     /// Who was last seen signed in to each host.
     viewers: Mutex<HashMap<String, String>>,
+    /// One lock for each issue edited, so its edits run one at a time.
+    edits: Mutex<HashMap<(ContainerId, u64), Arc<AsyncMutex<()>>>>,
 }
 
 /// Answers one of the forge issue requests.
 ///
 /// # Errors
 ///
-/// [`ForgeIssueRefusal::UnknownRepository`] for an issue of no Project's
-/// repository; [`Failure::Unsupported`] for another request.
+/// The [`ForgeIssueRefusal`] of an issue that can't be read or changed, one of
+/// no Project's repository included; [`Failure::Unsupported`] for another
+/// request.
 pub(crate) async fn handle(
     shared: &Arc<Shared>,
     request: IntegrationsRequest,
@@ -77,9 +83,14 @@ pub(crate) async fn handle(
                 detail: Box::new(read.detail),
             }))
         }
-        IntegrationsRequest::UpdateForgeIssue { url, .. } => {
-            detail::target(shared, &url).await?;
-            Err(Failure::Unsupported)
+        IntegrationsRequest::UpdateForgeIssue { url, id, patch } => {
+            let (outcome, detail) = edit::save(shared, &url, id.as_deref(), &patch).await?;
+            Ok(Response::Integrations(
+                IntegrationsResponse::ForgeIssueUpdated {
+                    outcome,
+                    detail: Box::new(detail),
+                },
+            ))
         }
         _ => Err(Failure::Unsupported),
     }

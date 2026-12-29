@@ -143,7 +143,7 @@ fn reads(command: ReviewGh) -> bool {
 
 /// How long `gh` gets before it is killed: a stalled network would otherwise
 /// hold a shared `gh` permit, and with it every PR monitor, for good.
-const GH_PATIENCE: Duration = Duration::from_mins(2);
+pub(crate) const GH_PATIENCE: Duration = Duration::from_mins(2);
 
 /// How long a read of GitHub gets before it is killed (ADR 0241): a read
 /// that takes longer than this is stuck, and the next poll asks again.

@@ -112,7 +112,7 @@ pub(super) async fn read(ask: Ask<'_>, target: &Target) -> Result<Read, ForgeIss
         return Err(ForgeIssueRefusal::NotFound);
     }
     let project = full.project_id;
-    let viewer = super::super::call::viewer(ask, Forge::Gitlab, host)
+    let viewer = call::viewer(ask, Forge::Gitlab, host)
         .await
         .map_err(|problem| ForgeIssueRefusal::Unread { problem })?;
     let id = viewer.id.unwrap_or_default();

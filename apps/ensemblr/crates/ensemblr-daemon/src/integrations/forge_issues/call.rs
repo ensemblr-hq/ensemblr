@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use crate::forge::api::{ApiAnswer, parse_include};
 use crate::integrations::trackers::gh_problem;
-use crate::review::run::{Ran, READ_PATIENCE, gh_fed, gh_ran_within};
+use crate::review::run::{GH_PATIENCE, Ran, READ_PATIENCE, gh_fed, gh_ran_within};
 use crate::shared::Shared;
 
 /// Why a forge call gave nothing to read.
@@ -68,6 +68,8 @@ pub(super) struct Ask<'a> {
 
 impl Ask<'_> {
     /// Calls GitHub's API at `path` with `method`, `body` on standard input.
+    /// A `PATCH` gets a write's deadline; a GraphQL query is a `POST` that
+    /// reads.
     ///
     /// # Errors
     ///
@@ -91,7 +93,12 @@ impl Ask<'_> {
                     "api", "--include", "--method", method, "--input", "-", path,
                 ];
                 let input = body.to_string().into_bytes();
-                gh_fed(config, self.dir, &args, input, READ_PATIENCE).await
+                let patience = if method == "PATCH" {
+                    GH_PATIENCE
+                } else {
+                    READ_PATIENCE
+                };
+                gh_fed(config, self.dir, &args, input, patience).await
             }
             None => {
                 let args = ["api", "--include", "--method", method, path];
