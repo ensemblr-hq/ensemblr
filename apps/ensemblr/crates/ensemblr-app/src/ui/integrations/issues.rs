@@ -482,9 +482,14 @@ pub(crate) fn linked_issue(app: &Entity<AppState>, cx: &App) -> Option<AnyElemen
         ),
         LinkedIssue::Linear { .. } | LinkedIssue::Web { .. } => Icon::from(IconName::ExternalLink),
     };
+    let loading = matches!(
+        &linked,
+        LinkedIssue::Forge { url, .. } if app.read(cx).link_pending(url)
+    );
     let button = Button::new("linked-issue")
         .ghost()
         .dense()
+        .loading(loading)
         .icon(icon)
         .label(linked.label().to_owned())
         .tip(tooltip);
