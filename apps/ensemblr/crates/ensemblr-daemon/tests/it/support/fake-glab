@@ -7,7 +7,8 @@
 # and `api` answers like `gh`'s fake, see `fake_api` below. Anything else
 # goes to `more` in the same folder, if a test put one there. For the Issues
 # view (ADR 0314) `--input` appends the standard input to `stdin.log`, a `PUT`
-# of an issue without it or without its JSON header fails, a FIFO
+# of an issue with neither that and its JSON header nor a field, which the real
+# glab sends as JSON itself, fails, a FIFO
 # `<path>.hold` or `search.hold` holds the call until it is written or closed,
 # `<path>.search.json` answers a query with `search=`, and an upload prints
 # `<path>.bin` as it is.
@@ -42,7 +43,7 @@ fake_api() {
             shift
             ;;
         --hostname) case "$2" in *:*) echo "invalid hostname" >&2; exit 1 ;; esac; shift ;;
-        -f | -F | --field | --raw-field) shift ;;
+        -f | -F | --field | --raw-field) json=1 input="$2"; shift ;;
         --input)
             input=$(cat)
             printf '%s\n' "$input" >> "$state/stdin.log"
