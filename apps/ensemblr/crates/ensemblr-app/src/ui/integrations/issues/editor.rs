@@ -8,6 +8,7 @@ use ensemblr_core::integrations::IssueSource;
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -92,6 +93,7 @@ impl IssuesView {
             .when_some(assignee_picker, |row, picker| {
                 row.child(
                     div()
+                        .probe("issues-edit-assignee")
                         .debug_selector(|| "issues-edit-assignee".to_owned())
                         .child(labelled(words::ASSIGNEE.get(), picker, cx)),
                 )

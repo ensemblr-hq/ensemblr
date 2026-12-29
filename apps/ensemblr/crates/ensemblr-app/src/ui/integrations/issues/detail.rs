@@ -60,7 +60,10 @@ impl IssuesView {
         let unwritable = open.is_some_and(|open| open.stale || open.writing.is_some());
         let pictures = model
             .offers_issue(&detail.issue, |capabilities| capabilities.assets)
-            .then(|| pictures::resolver(&model.assets, forge.is_some()));
+            .then(|| {
+                let page = forge.map(|_| detail.issue.url.as_str());
+                pictures::resolver(&model.assets, page)
+            });
         let fields = (model.editing && open.is_none_or(|open| open.may.text)).then(|| {
             let fields = self.editor_fields(detail, window, cx);
             (fields.title.clone(), fields.description.clone())
@@ -106,13 +109,13 @@ impl IssuesView {
                         head.child(self.properties(detail, open, cx))
                     }),
             )
-            .children(notes.map(|notes| column().child(notes)))
             .when(
                 forge.is_some() || detail.issue.key.source() == IssueSource::Kaneo,
                 |pane| {
                     pane.child(column().child(properties_shown(detail, open, model.editing, cx)))
                 },
             )
+            .children(notes.map(|notes| column().child(notes)))
             .child(
                 column()
                     .gap_2()

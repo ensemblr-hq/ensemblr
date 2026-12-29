@@ -12,24 +12,48 @@ use gpui::{App, SharedString};
 use crate::model::issues::pictures::fetchable;
 
 /// What the model holds of an issue's pictures, as `IssuesModel::assets`, and
-/// whether one that can't be fetched is a link.
+/// where a picture that can't be fetched leads.
 struct IssuePictures {
     /// The pictures read.
     held: BTreeMap<String, Result<PathBuf, String>>,
-    /// Whether a picture the daemon can't fetch draws as a link, as a GitHub or
-    /// GitLab issue's does.
-    links: bool,
+    /// The page of a GitHub or GitLab issue, whose pictures that can't be
+    /// fetched draw as links; none for a Tracker account's.
+    page: Option<String>,
+}
+
+impl IssuePictures {
+    /// Returns the card that opens the picture `reference` names, if this
+    /// issue draws one and the reference is an address: a web one, or a GitLab
+    /// upload, which lies under the issue's project.
+    fn card(&self, reference: &str) -> Option<Media> {
+        let page = self.page.as_ref()?;
+        if !fetchable(reference) {
+            return None;
+        }
+        let url = match reference.strip_prefix('/') {
+            Some(_) => format!("{}{reference}", page.split("/-/").next()?),
+            None => reference.to_owned(),
+        };
+        let host = url::Url::parse(&url).ok()?.host_str()?.to_owned();
+        let title = url.rsplit('/').find(|part| !part.is_empty())?.to_owned();
+        Some(Media::LinkCard {
+            title: title.into(),
+            thumbnail: None,
+            host: host.into(),
+            url: url.into(),
+        })
+    }
 }
 
 /// Returns the resolver of an issue whose pictures the model holds as `held`.
-/// With `links`, a picture that can't be fetched is a link.
+/// With `page`, the issue's own, a picture that can't be fetched is a link.
 pub(super) fn resolver(
     held: &BTreeMap<String, Result<PathBuf, String>>,
-    links: bool,
+    page: Option<&str>,
 ) -> Arc<dyn Resolver> {
     Arc::new(IssuePictures {
         held: held.clone(),
-        links,
+        page: page.map(str::to_owned),
     })
 }
 
@@ -63,10 +87,10 @@ impl Resolver for IssuePictures {
         Some(match self.held.get(reference) {
             _ if link => Media::Link,
             Some(Ok(path)) => Media::file(path),
-            Some(Err(_)) if self.links => Media::Link,
-            Some(Err(reason)) => blocked(reason.clone().into()),
+            Some(Err(reason)) => self
+                .card(reference)
+                .unwrap_or_else(|| blocked(reason.clone().into())),
             None if fetchable(reference) => Media::Pending,
-            None if self.links => Media::Link,
             None => blocked(NOT_SHOWN.into()),
         })
     }
@@ -87,7 +111,7 @@ mod tests {
             (REFUSED.to_owned(), Err("Not from Linear.".to_owned())),
         ]
         .into();
-        let pictures = resolver(&held, false);
+        let pictures = resolver(&held, None);
         let shows = |reference| pictures.known(reference, false);
         assert_eq!(shows(READ), Some(Media::file("/cache/a")));
         assert_eq!(
@@ -106,8 +130,12 @@ mod tests {
             assert!(matches!(shows(unasked), Some(Media::Blocked { .. })));
         }
         assert_eq!(pictures.known(READ, true), Some(Media::Link));
-        let forge = resolver(&held, true);
-        assert_eq!(forge.known(REFUSED, false), Some(Media::Link));
-        assert_eq!(forge.known("graph.png", false), Some(Media::Link));
+        let forge = resolver(&held, Some("https://gitlab.com/acme/api/-/issues/1"));
+        let card = |reference| match forge.known(reference, false) {
+            Some(Media::LinkCard { url, .. }) => Some(url.to_string()),
+            _ => None,
+        };
+        assert_eq!(card(REFUSED).as_deref(), Some(REFUSED));
+        assert_eq!(card("graph.png"), None, "no address to open");
     }
 }

@@ -177,6 +177,7 @@ impl IssuesView {
             .filter_map(|pick| Some((pick.clone(), model.container_source(pick)?)))
             .collect();
         let mixed = model.origin() == IssueOrigin::All && !model.forges.repositories().is_empty();
+        let current_is_all = current.is_none();
         let picker = self.setter(AppState::set_issues_container);
         let element = if mixed {
             pickers::marked_picker(
@@ -193,11 +194,21 @@ impl IssuesView {
             )
             .into_any_element()
         } else {
-            pickers::picker("linear-team-filter", label, choices, current, picker)
-                .into_any_element()
+            pickers::picker(
+                "linear-team-filter",
+                label.clone(),
+                choices,
+                current,
+                picker,
+            )
+            .into_any_element()
         };
+        let full = (!mixed || current_is_all).then_some(label);
         Some(
             div()
+                .id("issues-container-slot")
+                .when_some(full, ensemblr_ui::tooltip::Tipped::tip)
+                .probe("issues-container-filter")
                 .debug_selector(|| "issues-container-filter".to_owned())
                 .child(element)
                 .into_any_element(),

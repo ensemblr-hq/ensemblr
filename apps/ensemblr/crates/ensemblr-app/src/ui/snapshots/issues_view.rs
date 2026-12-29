@@ -6,6 +6,8 @@
     expect(clippy::unwrap_used, reason = "literal snapshot fixtures are valid")
 )]
 
+mod forges;
+
 use ensemblr_client::integrations::{
     AccountFailure, ContainerChoice, IntegrationsInfo, IssueComment, IssueDetail, IssueMetadata,
     KeyringProblem, KeyringState, LinearAccountInfo, NamedChoice, StateChoice, TrackerAccountState,
@@ -30,7 +32,7 @@ use crate::ui::main_window::MainWindow;
 
 /// Returns the Issues snapshot scenes; takes no inputs.
 pub(super) fn scenes() -> Vec<Scene> {
-    vec![
+    let mut scenes = vec![
         scene("issues-view", issues_view),
         scene("issues-view-kaneo", |c, w, x| {
             main_with(kaneo_fixture(false), View::Issues, c, w, x).0
@@ -48,7 +50,9 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("workspace-secrets-notice", workspace_secrets_notice),
         scene("integrations-linear-confirm", integrations_confirm),
         scene("workspace-linked-issue", linked_issue),
-    ]
+    ];
+    scenes.extend(forges::scenes());
+    scenes
 }
 
 /// Two Linear accounts and a Kaneo instance, one Linear organization and the
