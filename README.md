@@ -25,14 +25,14 @@ Both apps are written in Rust with GPUI, the UI framework from the Zed editor. E
 
 ## Download
 
-Version 0.3.5:
+Version 0.3.6:
 
 | | macOS, Apple silicon | macOS, Intel | Linux, x86-64 |
 | --- | --- | --- | --- |
-| Ensemblr | [DMG](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.5/Ensemblr-0.3.5-arm64.dmg) | [DMG](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.5/Ensemblr-0.3.5-x64.dmg) | [AppImage](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.5/Ensemblr-0.3.5-x86_64.AppImage) |
-| Concierge | [DMG](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.5/EnsemblrConcierge-0.3.5-arm64.dmg) | [DMG](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.5/EnsemblrConcierge-0.3.5-x64.dmg) | [AppImage](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.5/EnsemblrConcierge-0.3.5-x86_64.AppImage) |
+| Ensemblr | [DMG](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.6/Ensemblr-0.3.6-arm64.dmg) | [DMG](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.6/Ensemblr-0.3.6-x64.dmg) | [AppImage](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.6/Ensemblr-0.3.6-x86_64.AppImage) |
+| Concierge | [DMG](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.6/EnsemblrConcierge-0.3.6-arm64.dmg) | [DMG](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.6/EnsemblrConcierge-0.3.6-x64.dmg) | [AppImage](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.6/EnsemblrConcierge-0.3.6-x86_64.AppImage) |
 
-The Mac apps need macOS 14 or later and are signed and notarized. The AppImages need glibc 2.39 or later, as on Ubuntu 24.04, Debian 13 or Fedora 40. They also need FUSE; [Installing on Linux](docs/linux-install.md#what-the-distribution-has-to-provide) says what to do without it. Check a download against [`SHA256SUMS`](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.5/SHA256SUMS). For Homebrew and Nix, see [Install](#install).
+The Mac apps need macOS 14 or later and are signed and notarized. The AppImages need glibc 2.39 or later, as on Ubuntu 24.04, Debian 13 or Fedora 40. They also need FUSE; [Installing on Linux](docs/linux-install.md#what-the-distribution-has-to-provide) says what to do without it. Check a download against [`SHA256SUMS`](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.6/SHA256SUMS). For Homebrew and Nix, see [Install](#install).
 
 ![Ensemblr's Main window: the sidebar with Projects and Workspaces, a Session in a chat tab, the composer and the Dock](docs/guide/ensemblr/images/readme-main-window.png)
 
