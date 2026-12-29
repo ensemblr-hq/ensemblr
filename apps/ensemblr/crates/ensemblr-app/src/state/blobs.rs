@@ -112,6 +112,21 @@ impl Blobs {
         if client.socket().is_some() {
             return Ok(own);
         }
+        self.read(client, place).await
+    }
+
+    /// The cached bytes of `place` read through `client`, whatever Machine it
+    /// reaches: for a place no daemon path names. Run it on the app's I/O
+    /// runtime.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::local`].
+    pub(crate) async fn read(
+        &self,
+        client: &Client,
+        place: BlobPlace,
+    ) -> Result<PathBuf, BlobError> {
         let key = (client.route(), place.clone());
         let slot = self.slot(key.clone());
         let dir = self.dir.clone();

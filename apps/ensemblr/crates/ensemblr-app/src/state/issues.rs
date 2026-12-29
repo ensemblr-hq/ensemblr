@@ -1,32 +1,32 @@
-//! Linear's app-side I/O: one integrations feed, list and detail reads,
-//! OAuth, disconnect and one-request optimistic edits.
+//! The Issues view's app-side I/O: one integrations feed, list and detail
+//! reads, OAuth, disconnect and one-request optimistic edits. Forge issues'
+//! own reads are in [`forge`], the search box's in [`search`].
 
 use std::collections::BTreeSet;
 use std::time::Duration;
 
 use ensemblr_client::integrations::{
-    IntegrationsEvent, IntegrationsInfo, IntegrationsNotice, IssueDetail, IssuePatch, IssueScope,
-    LinearAccountInfo,
+    IntegrationsNotice, IssueDetail, IssuePatch, IssueScope, LinearAccountInfo,
 };
 use ensemblr_client::{Client, ClientError};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::integrations::{ContainerId, IssueAccountId, LinearIssueId, TrackerKey};
 use gpui::{App, Context};
 use gpui_component::notification::Notification;
-use tokio::sync::mpsc::UnboundedSender;
 
 use super::app::AppState;
 use crate::model::View;
+use crate::model::issues::origin::{IssueContainerPick, IssueOrigin};
 use crate::model::issues::reads::ListRead;
 use crate::model::issues::{
-    AssigneeFilter, IssuesModel, IssuesSaved, LinkedIssue, OpenIssue, Saving, StateKey, pictures,
+    AssigneeFilter, IssueTarget, IssuesModel, IssuesSaved, LinkedIssue, OpenIssue, Saving,
+    StateKey, pictures,
 };
 use crate::model::linear::LinearModel;
 use crate::strings::failures;
 use crate::strings::integrations;
-
-/// How long typing pauses before Linear is asked.
-const SEARCH_DELAY: Duration = Duration::from_millis(250);
+pub(super) use feed::claim_notice;
+use feed::{IntegrationFeed, pump};
 
 /// Applies `patch` for `account` to `linear`’s visible detail while the request runs.
 fn apply_optimistic_edit(linear: &mut IssuesModel, account: IssueAccountId, patch: &IssuePatch) {
@@ -119,6 +119,24 @@ impl AppState {
         self.refresh_issues(cx);
     }
 
+    /// Picks the source menu's `origin` and reloads.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the source menu calls it"))]
+    pub(crate) fn set_issues_origin(&mut self, origin: IssueOrigin, cx: &mut Context<'_, Self>) {
+        self.issues.set_origin(origin);
+        self.refresh_issues(cx);
+    }
+
+    /// Picks the second menu's team, repository or neither, and reloads.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the second menu calls it"))]
+    pub(crate) fn set_issues_container(
+        &mut self,
+        pick: Option<IssueContainerPick>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.issues.set_container(pick);
+        self.refresh_issues(cx);
+    }
+
     /// Picks the team filter and reloads its cached scope.
     pub(crate) fn set_issues_team(
         &mut self,
@@ -141,8 +159,7 @@ impl AppState {
         saved: IssuesSaved,
         cx: &mut Context<'_, Self>,
     ) {
-        (self.issues.filter, self.issues.assignee, self.issues.state) =
-            (saved.filter, saved.assignee, saved.state);
+        self.issues.restore(saved);
         cx.notify();
     }
 
@@ -201,7 +218,7 @@ impl AppState {
                 })
             }
             Tracker::Github { number, .. } | Tracker::Gitlab { iid: number, .. } => {
-                Some(LinkedIssue::Web {
+                Some(LinkedIssue::Forge {
                     label: format!("#{number}"),
                     title: title.clone(),
                     url: url.clone(),
@@ -316,7 +333,7 @@ impl AppState {
         if force {
             self.issues.metadata_asked.clear();
         }
-        self.read_list(ListRead::Shown { force }, cx);
+        self.read_lists(ListRead::Shown { force }, cx);
         let accounts: Vec<_> = self
             .issues
             .info
@@ -342,70 +359,8 @@ impl AppState {
     }
 }
 
-/// The search box and the issue open beside the list.
+/// The issue open beside the list, and its edits.
 impl AppState {
-    /// The Find shortcut: the Issues view's search box takes the keyboard.
-    pub(crate) fn find_issues(&mut self, cx: &mut Context<'_, Self>) {
-        if self.view() == View::Issues {
-            self.issues.find = self.issues.find.wrapping_add(1);
-            cx.notify();
-        }
-    }
-
-    /// Takes what the search box holds: the loaded rows match it at once,
-    /// and Linear is asked once the typing pauses.
-    pub(crate) fn set_issues_search(&mut self, text: &str, cx: &mut Context<'_, Self>) {
-        self.issues.set_search(text);
-        self.search_issues(SEARCH_DELAY, cx);
-        cx.notify();
-    }
-
-    /// Asks Linear's search for the box's words after `delay`, unless
-    /// another keystroke or filter came first.
-    fn search_issues(&mut self, delay: Duration, cx: &mut Context<'_, Self>) {
-        self.issues.search_request = self.issues.search_request.wrapping_add(1);
-        let request = self.issues.search_request;
-        let query = self.issues.search.clone();
-        self.issues.searching = false;
-        let (Some(client), Some(io)) = (&self.environments.own.client, &self.io) else {
-            return;
-        };
-        if query.is_empty() {
-            return;
-        }
-        self.issues.searching = true;
-        let (client, io) = (client.clone(), io.clone());
-        let (account, team) = (self.issues.filter.account, self.issues.filter.team.clone());
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(delay).await;
-            let current = this
-                .update(cx, |app, _| app.issues.search_request == request)
-                .unwrap_or(false);
-            if !current {
-                return;
-            }
-            let asked = io.run({
-                let query = query.clone();
-                async move { client.linear_search(&query, account, team, false).await }
-            });
-            let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
-            let _gone = this.update(cx, |app, cx| {
-                if app.issues.search_request != request {
-                    return;
-                }
-                match answer {
-                    Ok(list) => app.issues.set_found(&query, list.issues),
-                    Err(error) => {
-                        tracing::warn!(%error, "Linear's search could not be read");
-                        app.issues.searching = false;
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
     /// Opens `identifier` in the detail pane.
     pub(crate) fn open_linear_issue(
         &mut self,
@@ -413,6 +368,10 @@ impl AppState {
         identifier: String,
         cx: &mut Context<'_, Self>,
     ) {
+        let identifier = match IssueTarget::of(account, identifier) {
+            IssueTarget::Forge { url } => return self.open_forge_issue(url, cx),
+            IssueTarget::Tracker { reference, .. } => reference,
+        };
         self.issues.open = Some(OpenIssue {
             account,
             identifier: identifier.clone(),
@@ -445,6 +404,7 @@ impl AppState {
                             account: detail.issue.account,
                             identifier: OpenIssue::reference(&detail.issue),
                         });
+                        app.issues.forge_open = None;
                         app.issues.detail = Some(detail.clone());
                         app.load_issue_assets(&detail, request, true, cx);
                         app.load_issue_metadata_of(&detail, cx);
@@ -464,20 +424,26 @@ impl AppState {
         cx.notify();
     }
 
-    /// Opens `identifier` from elsewhere, the title band's linked issue: shows
-    /// the Issues view, loads the list too, and scrolls it to the issue once
-    /// it's there.
+    /// Opens `identifier` of `account` from elsewhere, as
+    /// [`Self::reveal_target`] does.
     pub(crate) fn reveal_issue(
         &mut self,
         account: Option<IssueAccountId>,
         identifier: String,
         cx: &mut Context<'_, Self>,
     ) {
+        self.reveal_target(IssueTarget::of(account, identifier), cx);
+    }
+
+    /// Opens `target` from elsewhere, the title band's linked issue: shows the
+    /// Issues view, loads the list too, and scrolls it to the issue once it's
+    /// there.
+    pub(crate) fn reveal_target(&mut self, target: IssueTarget, cx: &mut Context<'_, Self>) {
         self.show(View::Issues, cx);
         self.issues.reveal = self.issues.reveal.wrapping_add(1);
         self.refresh_issues(cx);
         self.issues.reads.reveal();
-        self.open_linear_issue(account, identifier, cx);
+        self.open_target(target, cx);
     }
 
     /// Reads the pictures `detail` shows, for the detail request `request`,
@@ -574,6 +540,7 @@ impl AppState {
     pub(crate) fn close_linear_issue(&mut self, cx: &mut Context<'_, Self>) {
         self.issues.detail_request = self.issues.detail_request.wrapping_add(1);
         self.issues.detail = None;
+        self.issues.forge_open = None;
         self.issues.open = None;
         self.issues.editing = false;
         self.issues.loading = false;
@@ -583,7 +550,10 @@ impl AppState {
     /// Shows or hides the editor rail.
     pub(crate) fn edit_linear(&mut self, editing: bool, cx: &mut Context<'_, Self>) {
         self.issues.editing = editing;
-        if !editing {
+        if editing {
+            self.issues.begin_forge_edit();
+        } else {
+            self.issues.end_forge_edit();
             self.refresh_open_issue(cx);
         }
         cx.notify();
@@ -593,6 +563,10 @@ impl AppState {
     /// took it, unless more was typed meanwhile; refused, the editor stays
     /// open with the failure.
     pub(crate) fn save_linear_issue(&mut self, patch: IssuePatch, cx: &mut Context<'_, Self>) {
+        if self.issues.forge_open.is_some() {
+            self.save_forge_text(&patch, cx);
+            return;
+        }
         self.update_linear_issue(patch, cx);
         self.issues.saving = Some(Saving {
             request: self.issues.edit_request,
@@ -756,7 +730,10 @@ fn asset_urls(detail: &IssueDetail) -> Vec<String> {
         .collect()
 }
 
+mod feed;
+mod forge;
 mod refresh;
+mod search;
 
 /// Reads `reference` through `account` with `client`, resolving Kaneo links before detail lookup.
 /// # Errors
@@ -780,6 +757,8 @@ async fn read_issue(
 }
 
 #[cfg(test)]
+mod forge_tests;
+#[cfg(test)]
 mod notice_tests;
 #[cfg(test)]
 mod refresh_tests;
@@ -794,78 +773,4 @@ pub(super) fn upsert_account(model: &mut IssuesModel, account: LinearAccountInfo
     info.linear
         .retain(|current| current.organization != account.organization);
     info.linear.push(account);
-}
-
-#[derive(Debug)]
-enum IntegrationFeed {
-    Info(IntegrationsInfo),
-    /// Linear's cache changed; these issues were written through Ensemblr.
-    LinearChanged(Vec<LinearIssueId>),
-    Notice {
-        workspace: Option<WorkspaceId>,
-        notice: IntegrationsNotice,
-    },
-}
-
-/// Creates `marker`, and returns whether this call did: `true` once per
-/// installation. A marker that can't be written counts as claimed, so the
-/// notice never repeats at every update.
-pub(super) fn claim_notice(marker: &std::path::Path) -> bool {
-    let folder = marker.parent().map_or(Ok(()), std::fs::create_dir_all);
-    let claimed = folder.and_then(|()| std::fs::File::create_new(marker));
-    match claimed {
-        Ok(_) => true,
-        Err(error) => {
-            if error.kind() != std::io::ErrorKind::AlreadyExists {
-                tracing::warn!(%error, "couldn't remember a notice that shows once");
-            }
-            false
-        }
-    }
-}
-
-/// Follows the integrations feed on the I/O runtime, handing each change
-/// and notice to `sender`, until the feed ends or nobody listens.
-async fn pump(client: Client, sender: UnboundedSender<IntegrationFeed>) {
-    let Ok(mut feed) = client.subscribe_integrations().await else {
-        return;
-    };
-    if sender
-        .send(IntegrationFeed::Info(feed.info().clone()))
-        .is_err()
-    {
-        return;
-    }
-    loop {
-        let update = match feed.next().await {
-            Ok(IntegrationsEvent::Changed(info) | IntegrationsEvent::Resubscribed(info)) => {
-                IntegrationFeed::Info(info)
-            }
-            Ok(IntegrationsEvent::Notice { workspace, notice }) => {
-                IntegrationFeed::Notice { workspace, notice }
-            }
-            Ok(IntegrationsEvent::LinearChanged(written)) => {
-                IntegrationFeed::LinearChanged(written)
-            }
-            Ok(IntegrationsEvent::Disconnected) => continue,
-            Err(error) => {
-                tracing::warn!(%error, "the integrations feed stopped");
-                return;
-            }
-        };
-        if sender.send(update).is_err() {
-            return;
-        }
-    }
-}
-
-#[cfg(test)]
-mod claim_tests {
-    #[test]
-    fn the_first_sync_notice_shows_once() {
-        let folder = tempfile::tempdir().expect("a folder");
-        let marker = folder.path().join("app").join("fleet-sharing-noticed");
-        assert!(super::claim_notice(&marker));
-        assert!(!super::claim_notice(&marker));
-    }
 }

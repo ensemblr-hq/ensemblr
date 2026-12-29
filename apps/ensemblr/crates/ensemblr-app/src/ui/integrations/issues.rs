@@ -34,7 +34,7 @@ use gpui_component::{
 use crate::command::integrations::{ISSUES_CONTEXT, IntegrationsCommand};
 use crate::model::View;
 use crate::model::issue_mark::{of_issue, state_label};
-use crate::model::issues::{AssigneeFilter, IssuesModel, IssuesSaved, LinkedIssue};
+use crate::model::issues::{AssigneeFilter, IssuesModel, LinkedIssue};
 use crate::state::app::AppState;
 use crate::state::layout::Layout;
 use crate::strings::integrations::linear as words;
@@ -819,13 +819,7 @@ fn tag(text: impl Into<SharedString>, cx: &App) -> AnyElement {
 
 /// Saves `app`’s issue filters in `layout` through `cx`.
 fn keep_filters(app: &Entity<AppState>, layout: &Entity<Layout>, cx: &mut App) {
-    let state = app.read(cx);
-    let shown = state.issues();
-    let saved = IssuesSaved {
-        filter: shown.filter.clone(),
-        assignee: shown.assignee,
-        state: shown.state.clone(),
-    };
+    let saved = app.read(cx).issues().saved();
     layout.update(cx, |layout, cx| {
         layout.update(|layout| layout.issues = saved, cx);
     });
@@ -866,7 +860,7 @@ fn quiet(text: &'static str, cx: &App) -> AnyElement {
 /// The selected Workspace's linked issue in the title band.
 pub(crate) fn linked_issue(app: &Entity<AppState>, cx: &App) -> Option<AnyElement> {
     let linked = app.read(cx).linked_issue(cx)?;
-    let in_app = matches!(&linked, LinkedIssue::Linear { .. });
+    let in_app = linked.target().is_some();
     let destination = if in_app {
         words::OPEN_IN_ISSUES_VIEW
     } else {
@@ -889,7 +883,7 @@ pub(crate) fn linked_issue(app: &Entity<AppState>, cx: &App) -> Option<AnyElemen
         .label(linked.label().to_owned())
         .tip(tooltip);
     Some(match linked {
-        LinkedIssue::Linear { .. } => button
+        LinkedIssue::Linear { .. } | LinkedIssue::Forge { .. } => button
             .on_click(|_, window, cx| {
                 window.dispatch_action(
                     crate::command::integrations::action(IntegrationsCommand::OpenLinkedIssue),
@@ -914,14 +908,10 @@ pub(crate) fn run(id: IntegrationsCommand, app: &Entity<AppState>, cx: &mut App)
         IntegrationsCommand::FindIssues => app.update(cx, AppState::find_issues),
         IntegrationsCommand::OpenLinkedIssue => {
             let linked = app.read(cx).linked_issue(cx);
-            match linked {
-                Some(LinkedIssue::Linear {
-                    account,
-                    identifier,
-                    ..
-                }) => app.update(cx, |app, cx| app.reveal_issue(account, identifier, cx)),
-                Some(LinkedIssue::Web { url, .. }) => cx.open_url(&url),
-                None => {}
+            if let Some(target) = linked.as_ref().and_then(LinkedIssue::target) {
+                app.update(cx, |app, cx| app.reveal_target(target, cx));
+            } else if let Some(LinkedIssue::Web { url, .. }) = linked {
+                cx.open_url(&url);
             }
         }
         _ => {}

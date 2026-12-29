@@ -6,9 +6,10 @@ use std::borrow::Cow;
 use markdown::mdast::Node;
 
 /// Returns whether `target` is an address the daemon is asked for: a URL of
-/// http or https.
+/// http or https, or a GitLab upload written relative to its project.
 pub(crate) fn fetchable(target: &str) -> bool {
-    url::Url::parse(target).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
+    target.starts_with("/uploads/")
+        || url::Url::parse(target).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
 }
 
 /// Returns the addresses of the pictures in `text`, in document order; the
