@@ -267,7 +267,7 @@ fn open_linear(app: &Entity<AppState>, url: &str, cx: &mut App) {
     let app = app.clone();
     cx.defer(move |cx| {
         app.update(cx, |app, cx| {
-            app.reveal_issue(Some(account.into()), identifier, cx);
+            app.reveal_issue(account.into(), identifier, cx);
         });
     });
 }

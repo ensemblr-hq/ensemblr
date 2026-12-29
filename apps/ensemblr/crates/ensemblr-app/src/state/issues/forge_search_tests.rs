@@ -8,7 +8,7 @@ use gpui::TestAppContext;
 use serde_json::{Value, json};
 
 use super::forge_race_tests::{had, listed_as, of, own_only, read_as, scripted, until};
-use super::forge_tests::{Pair, api, asked, found, listed, pair, unchanged};
+use super::forge_tests::{PAGE, Pair, api, asked, found, listed, pair, unchanged};
 use crate::model::View;
 use crate::model::issues::forge_tests::{github, list, row};
 use crate::state::app::AppState;
@@ -218,4 +218,138 @@ fn a_follow_up_names_the_revision_it_saw_and_no_change_keeps_the_rows(cx: &mut T
     });
     own.release();
     until(&pair, cx, |app| !app.issues.forges.shown_reading());
+}
+
+/// `rows` while a Project's repository is still being named.
+fn still_naming(mut rows: ForgeIssueList) -> ForgeIssueList {
+    rows.sources = vec![SourceFreshness {
+        source: TrackerSource::Github {
+            project: crate::model::workspaces::testing::project_id(1),
+            repo: None,
+        },
+        fetched_at: None,
+        refreshing: true,
+        failure: None,
+        failure_since: None,
+    }];
+    rows
+}
+
+/// The titles of the rows the app holds.
+fn titles(app: &AppState) -> Vec<String> {
+    app.issues
+        .forges
+        .rows()
+        .iter()
+        .map(|row| row.issue.title.clone())
+        .collect()
+}
+
+#[gpui::test]
+fn words_are_searched_again_as_repositories_are_named_and_not_for_a_quiet_poll(
+    cx: &mut TestAppContext,
+) {
+    let held = api("Old");
+    let mut closed = github("acme/web", 7, 1);
+    closed.state = IssueState::Completed;
+    let complete = list(vec![
+        row(held.row.issue.clone(), "node-1"),
+        row(github("acme/web", 2, 1), "node-2"),
+    ]);
+    for typed_first in [true, false] {
+        for named in [ForgeIssueList::default(), of(&held)] {
+            let (pair, own) = own_only(cx, &still_naming(named), &held);
+            own.now(|says| says.held = Some("forge_issues"));
+            pair.app.update(cx, |app, cx| {
+                app.show(View::Issues, cx);
+                app.refresh_issues(cx);
+            });
+            had(&pair.own, "forge_issues", 1, cx);
+            if typed_first {
+                search(&pair, "acme", cx);
+            }
+            own.release();
+            had(&pair.own, "forge_issues", 2, cx);
+            if !typed_first {
+                search(&pair, "acme", cx);
+            }
+            until(&pair, cx, |app| !app.issues.forges.searching());
+
+            own.now(|says| {
+                says.list = listed(&complete);
+                says.found = found(&list(vec![row(closed.clone(), "node-7")]));
+                says.held = None;
+            });
+            own.release();
+            until(&pair, cx, |app| {
+                titles(app).iter().any(|title| title == "acme/web 7")
+                    && !app.issues.forges.searching()
+                    && !app.issues.forges.reading()
+            });
+
+            let searched = queries(&pair.own).len();
+            pair.app.update(cx, AppState::refresh_issues_quietly);
+            until(&pair, cx, |app| !app.issues.forges.reading());
+            assert_eq!(queries(&pair.own).len(), searched);
+        }
+    }
+}
+
+#[gpui::test]
+fn an_answer_as_another_user_reads_the_list_once(cx: &mut TestAppContext) {
+    let held = api("Old");
+    let (pair, own) = own_only(cx, &listed_as("mia", &held), &held);
+    pair.list(1, cx);
+    until(&pair, cx, |app| !app.issues.forges.reading());
+    own.now(|says| says.found = found(&listed_as("bo", &held)));
+    let lists = asked(&pair.own, "forge_issues").len();
+
+    for words in ["old", "ol"] {
+        search(&pair, words, cx);
+        until(&pair, cx, |app| {
+            !app.issues.forges.searching() && !app.issues.forges.reading()
+        });
+        assert_eq!(asked(&pair.own, "forge_issues").len(), lists + 1);
+    }
+
+    own.now(|says| says.list = listed(&listed_as("bo", &held)));
+    pair.app.update(cx, AppState::refresh_issues_quietly);
+    until(&pair, cx, |app| {
+        app.issues
+            .forges
+            .rows()
+            .iter()
+            .any(|row| row.hit && row.issue.viewer.as_deref() == Some("bo"))
+    });
+}
+
+#[gpui::test]
+fn a_detail_read_as_another_user_reads_the_list_and_opens_again(cx: &mut TestAppContext) {
+    let held = api("Old");
+    let (pair, own) = own_only(cx, &listed_as("mia", &held), &read_as("bo", held.clone()));
+    pair.list(1, cx);
+    until(&pair, cx, |app| !app.issues.forges.reading());
+    own.now(|says| says.list = listed(&listed_as("bo", &held)));
+
+    pair.open(cx);
+    until(&pair, cx, |app| {
+        app.issues.forges.rows()[0].issue.viewer.as_deref() == Some("bo")
+    });
+    pair.app.read_with(cx, |app, _| {
+        assert!(
+            !app.issues.forge_writable(),
+            "bound to the row it came from"
+        );
+    });
+
+    pair.app.update(cx, |app, cx| {
+        app.open_forge_issue(
+            crate::model::issues::forge_open::ForgeRef {
+                url: PAGE.to_owned(),
+                id: None,
+            },
+            cx,
+        );
+    });
+    until(&pair, cx, |app| app.issues.forge_writable());
 }

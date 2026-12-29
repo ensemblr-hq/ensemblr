@@ -131,7 +131,7 @@ impl IssuesView {
         let app = self.app.clone();
         let open = model.open.clone();
         let forges = self.app.read(cx).has_forge_projects();
-        if (model.loading || model.reads.is_shown() || (forges && model.forges.loading()))
+        if (model.loading() || model.reads.is_shown() || (forges && model.forges.loading()))
             && issues.is_empty()
         {
             return quiet(words::LOADING.get(), cx);

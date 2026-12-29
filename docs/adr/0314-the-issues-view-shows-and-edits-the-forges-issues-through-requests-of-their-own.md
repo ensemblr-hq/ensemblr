@@ -26,7 +26,11 @@ The Issues view listed the issues of Tracker accounts only. ADR 0253 left the fo
 
 **Only the Issues view takes an assigned issue.** The Board, agents and the CLI still refuse one. A closed issue is refused everywhere.
 
-**Across Machines, rows are merged by the forge's id.** Where two list the same issue, the assignee's own listing wins, as in ADR 0263. An open issue stays with the Machine and sign-in that listed it.
+**Across Machines, rows are merged by the forge's id.** Where two list the same issue, the assignee's own listing wins, as in ADR 0263. An open issue stays with the Machine and sign-in that listed it, as they were when the user selected it. A save changes the issue's content in every Machine's copy, never who listed that copy or for which Projects.
+
+**A Machine shows only what its list still vouches for.** Held rows, search hits and a save's late answer all pass one check, per repository and signed-in user. A confirmed sign-out, another user or a removed repository ends it at once. While who is signed in isn't known yet, what was read stays.
+
+**An open belongs to the action that started it.** Another open, Edit and every write end it, so a late answer can't replace what the user is typing. A click on a chip or the title band shows that the issue is loading, and it is dropped if the user moves to another view or Workspace first. A link no Machine has listed goes to the next one when a Machine can't yet tell whose page it is, and to the browser when none serves it.
 
 ## Considered options
 

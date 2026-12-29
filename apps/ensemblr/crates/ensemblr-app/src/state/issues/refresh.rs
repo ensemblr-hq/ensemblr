@@ -246,7 +246,7 @@ impl AppState {
                     return;
                 }
                 match answer {
-                    Ok(fresh) => app.take_fresh_detail(fresh, detail_request, cx),
+                    Ok(fresh) => app.take_fresh_detail(fresh, cx),
                     Err(error) => tracing::debug!(%error, "Linear's issue could not be read again"),
                 }
             });
@@ -259,12 +259,7 @@ impl AppState {
     /// returned, so a deleted comment goes. An answer that says more
     /// comments follow is merged with the comments shown, by comment id.
     /// An answer for an account that can no longer be read is dropped.
-    fn take_fresh_detail(
-        &mut self,
-        mut fresh: IssueDetail,
-        request: u64,
-        cx: &mut Context<'_, Self>,
-    ) {
+    fn take_fresh_detail(&mut self, mut fresh: IssueDetail, cx: &mut Context<'_, Self>) {
         if !self.issues.allows(fresh.issue.account) {
             return;
         }
@@ -277,7 +272,7 @@ impl AppState {
             }
         }
         self.issues.detail = Some(fresh.clone());
-        self.load_issue_assets(&fresh, request, false, cx);
+        self.load_issue_assets(&fresh, false, cx);
         cx.notify();
     }
 }
