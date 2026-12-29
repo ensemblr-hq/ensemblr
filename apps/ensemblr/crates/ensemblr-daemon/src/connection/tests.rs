@@ -263,3 +263,60 @@ async fn an_aborted_connections_writer_stops_mid_write() {
     let gone = async { while answers.write_all(&[0]).await.is_ok() {} };
     assert!(timeout(crate::PATIENCE, gone).await.is_ok());
 }
+
+/// A follow-up of the forges' issues ends with its connection, so a client
+/// that went away leaves nothing waiting.
+#[tokio::test]
+async fn a_client_that_goes_away_frees_its_follow_up_of_the_forge_issues() {
+    use ensemblr_protocol::IntegrationsRequest;
+
+    let top = tempfile::tempdir().unwrap();
+    let config = Config {
+        harnesses: false,
+        forge_issues_follow_wait: Duration::from_secs(3600),
+        ..Config::new(Places::under(&top.path().join("dirs"))).without_file_watching()
+    };
+    let shared = Shared::open(config).unwrap();
+    let (stop, stopping) = watch::channel(false);
+    let server = Server {
+        shared: shared.clone(),
+        stop: Arc::new(stop),
+        stopping,
+    };
+    let (reader, mut input) = tokio::io::duplex(1 << 16);
+    let (writer, mut output) = tokio::io::duplex(1 << 16);
+    let task = tokio::spawn(serve(
+        reader,
+        writer,
+        server,
+        ConnectionId(1),
+        (Peer::Local, None),
+    ));
+    write_message(&mut input, &Hello::new("test"))
+        .await
+        .unwrap();
+    let _: HelloReply = read_message(&mut output).await.unwrap().unwrap();
+    let following = ClientFrame {
+        id: RequestId(1),
+        request: Request::Integrations(IntegrationsRequest::ForgeIssues {
+            force: false,
+            seen: Some(0),
+        }),
+    };
+    write_message(&mut input, &following).await.unwrap();
+    let watched = async |count| {
+        let reached = async {
+            while shared.integrations.forge_issues.watchers() != count {
+                tokio::task::yield_now().await;
+            }
+        };
+        timeout(crate::PATIENCE, reached).await.unwrap();
+    };
+    watched(1).await;
+
+    drop(input);
+
+    timeout(crate::PATIENCE, task).await.unwrap().unwrap();
+    watched(0).await;
+    shared.close_owned();
+}

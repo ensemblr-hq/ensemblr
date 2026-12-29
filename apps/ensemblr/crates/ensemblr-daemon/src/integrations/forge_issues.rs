@@ -59,6 +59,12 @@ impl State {
     pub(crate) fn release(&self) {
         self.lists.publish();
     }
+
+    /// Returns how many requests watch the lists for a change.
+    #[cfg(test)]
+    pub(crate) fn watchers(&self) -> usize {
+        self.lists.watchers()
+    }
 }
 
 /// Answers one of the forge issue requests.

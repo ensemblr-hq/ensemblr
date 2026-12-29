@@ -260,6 +260,12 @@ impl Lists {
         self.revision.subscribe()
     }
 
+    /// Returns how many receivers of the revision are alive.
+    #[cfg(test)]
+    pub(super) fn watchers(&self) -> usize {
+        self.revision.receiver_count()
+    }
+
     /// Drops the list of every repository `index` no longer has.
     pub(super) fn keep(&self, index: &Index) {
         let mut listings = lock(&self.listings);
