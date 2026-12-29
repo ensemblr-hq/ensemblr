@@ -10,13 +10,15 @@ The Issues view listed the issues of Tracker accounts only. ADR 0253 left the fo
 
 **Forge issues have requests of their own.** `ForgeIssues`, `SearchForgeIssues`, `ForgeIssue` and `UpdateForgeIssue` sit beside the account requests, and their rows have no account, as in the Backlog. A picture is a `BlobPlace::ForgeAsset` and needs no request of its own, since blob requests already carry bytes from any daemon.
 
+**GitHub means github.com.** GitHub Enterprise repositories are left out of the view.
+
 **A source is one repository.** It is resolved as Issue pickup resolves it (the configured remote, `git.forge`, an SSH alias, a fork's upstream) and grouped by host and path, so two clones are read once. One repository that fails keeps its last rows and hides no other. A repository is read again once its rows are five minutes old while the view shows, or on Refresh.
 
 **The daemon acts only on the repositories of its own Projects.** A page from anywhere else is refused, for reads, writes and pictures. Pictures are fetched with the user's sign-in, so only an upload of the issue's own repository is.
 
 **An issue is its forge's own id** (ADR 0271). A row carries it, an edit sends it back, and a Workspace's summary names the page and id of the issue it was made from.
 
-**An edit reads, compares, then writes.** The daemon reads the issue fresh and refuses another id, a pull request, or a GitLab task or incident. If the title or description changed since the user opened it, nothing is written and the draft stays. It writes once, then says which fields the forge silently dropped. Assignees are ticks, so adding one person removes nobody. Closing means completed.
+**An edit reads, compares, then writes.** The daemon reads the issue fresh and refuses another id, a pull request, or a GitLab task or incident. If the title or description changed since the user opened it, nothing is written and the draft stays. It writes once, then says which fields the forge silently dropped. Assignees are ticks, so adding one person removes nobody. What the user may edit is read with the issue, on GitLab from their membership level in the project, and only that is offered. Closing means completed.
 
 **Only the Issues view takes an assigned issue.** The Board, agents and the CLI still refuse one. A closed issue is refused everywhere.
 
@@ -30,7 +32,7 @@ The Issues view listed the issues of Tracker accounts only. ADR 0253 left the fo
 ## Consequences
 
 - A change made on GitHub or GitLab shows within about five minutes, or on Refresh.
-- A list holds each repository's 100 most recently updated open issues. It says when there are more, and search finds them.
+- A list holds each repository's 100 most recently updated open issues, and 8,000 in all. It says when there are more, and search finds them.
 - Two people saving in the same second can still overwrite each other. Comparing first narrows that gap and can't close it.
 - Only the Projects' repositories are shown, and comments are read, not written.
 - The protocol version is 103. `EVENT_FORMAT` and the store's `user_version` don't change, so a rollback still works.

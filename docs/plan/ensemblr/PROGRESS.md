@@ -82,6 +82,7 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 32 | A Fleet shares its accounts and Secret rows | PS-427 | In progress | ADR 0259; all four parts and the review fixes are committed. Left: the Linear probe, which the user runs before the merge, and the check by hand with three Machines |
 | 33 | Issue pickup and the automations Machine | PS-430 | In progress | ADR 0275, 0276; all parts and the fixes of review round 1 are merged on `psoldunov/issue-pickup`; `just doctor` and `just ci` pass. Left: `just check`, both signoffs, the gaps the phase file lists, the live run on a scratch repository and the run with two Machines |
 | 34 | The built-in factory | PS-433 | In Review | ADR 0284, 0285; built and approved by the council at `465e115ea`; `just check` green on macOS and Linux; the signoffs and the manual test list are open |
+| 35 | GitHub and GitLab issues in the Issues view | PS-514 | In Progress | ADR 0314; contract, daemon, New Workspace and app state built; the view in progress; the live check, `just bench` and the signoffs are open |
 
 ## Blockers
 
@@ -214,3 +215,4 @@ the reference both while scrolling and at the end of the conversation.
 - 2026-12-28 · PS-415 · built: the session, queue, update, sandbox and Plan Mode fixes (ADR 0293, 0294), and a lost reply no longer sends a message twice. Plan Mode was run live once each on Claude Code and Codex; live Pi and Linux are still open. The full check was not run.
 - 2026-12-28 · PS-439 · built: the cutover from Ensemblr 0.2 and its old forms are gone (ADR 0295). The update from an installed 0.3.x is still open, to be checked on the release draft; the full check was not run.
 - 2026-12-28 · PS-489, 496 to 506, 508 to 512 · built in one pull request: the Bridge's saved messages, outcomes and confirmations (ADR 0301 to 0312), sandbox, Move, factory and skill fixes, and both guides. The by-hand checks with both apps together, the live tracker writes on scratch issues and Linux are still open; the full check was not run.
+- 2026-12-29 · Phase 35 (PS-514) · built so far: the contract (protocol 103), the daemon's listing, search, detail, editing and pictures, New Workspace from an assigned forge issue, and the app's model and state (ADR 0314). The view, the ways in, the snapshot scenes and the guide are in progress. The live check of writes on private repositories, `just bench`, `just check` and the signoffs are open.

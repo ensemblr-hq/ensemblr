@@ -5021,3 +5021,19 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** the user approved the screens, which show each of these.
 - **How to undo:** `parts::floating_tools` draws the island, and each tab's `tools` fills it.
 - **ADR:** 0313.
+
+### 2026-12-29 · GitHub and GitLab issues in the Issues view (PS-514)
+
+- **Decided by the user:** the same editing as Linear issues have, and open issues only, with closed ones found through search.
+- **Decision:** chosen without the user:
+  - A picture is a `BlobPlace::ForgeAsset`, with no `ForgeIssueAsset` request, since blob requests already carry bytes from any daemon.
+  - The list's answer names its repositories, because its sources can't name an empty repository. `IntegrationsFailure::ForgeIssue` is in the contract so later steps didn't each change the protocol.
+  - GitHub Enterprise repositories are left out of the view, and the daemon asks github.com alone.
+  - A list holds at most 8,000 rows in all, on top of 100 a repository. A repository with exactly 100 open issues also says it has more.
+  - The assignee menu holds a repository's first 100 people, plus the viewer and the assignees. Comments stop at 500.
+  - A tick or a text that already holds counts as saved and writes nothing, so a save can be repeated after a lost answer.
+  - Signed out or a missing CLI drops that host's rows. Any other failure keeps the last rows.
+- **Why:** each keeps the build inside the approved plan without another protocol change or an unbounded list.
+- **Known limits:** every write ran against fakes only, and so did private repositories and pictures, signed-out, rate limit and SSO output, renames and self-managed GitLab. A rename is known only from what a forge answered since the daemon started. Search doesn't find an issue by its number, GitHub's search lags and silently skips unreadable repositories. The view's calls don't count against the GitLab budget (PS-513 covers the budget itself). Two saves in the same moment can still overwrite each other. A GitLab description line such as `/close` is expected to run as a quick action.
+- **How to undo:** the view's requests are new, so reverting the phase removes them. `EVENT_FORMAT` and `user_version` didn't change.
+- **ADR:** 0314.
