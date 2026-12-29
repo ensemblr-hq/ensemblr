@@ -16,7 +16,7 @@ What `gh` powers:
 
 - **Cloning and publishing.** **Open Repository…** lists your repositories to clone, or takes a URL. **Quick Start…** can publish a new Project to GitHub or GitLab. With no forge signed in, the dialog says the Project **Stays on this computer** and why. If publishing fails, the local Project is kept and a notice says so.
 - **Pull requests and checks.** Creating, reading and merging pull requests, and their checks, all run through `gh`. A repository with no GitHub remote has no pull requests in Ensemblr. [Review](review.md) covers the pull request flow.
-- **Issues.** Open GitHub issues that nobody is assigned to, up to the 100 most recently updated in each repository, appear in the Board's Backlog and in the **New Workspace from issue** dialog (see [Tracker issues](#tracker-issues)). Merging a pull request closes the GitHub issue its Workspace was created from, with `gh issue close --reason completed`. An issue that is already closed is left alone.
+- **Issues.** The [Issues view](#the-issues-view) lists the open issues of each repository, and you can edit them there. Open GitHub issues that nobody is assigned to, up to the 100 most recently updated in each repository, appear in the Board's Backlog and in the **New Workspace from issue** dialog (see [Tracker issues](#tracker-issues)). Merging a pull request closes the GitHub issue its Workspace was created from, with `gh issue close --reason completed`. An issue that is already closed is left alone.
 - **Forks.** In a fork, the repository's **Upstream issues** setting (under **Push and issues**) makes issues come from the repository it was forked from.
 
 When `gh` fails, the pull request or issue surface says so: GitHub's CLI isn't signed in, GitHub is limiting requests, or `gh` failed and Ensemblr's log says why. Issues you already fetched stay on screen, marked as the last ones fetched.
@@ -47,15 +47,21 @@ Sign-in failures are named: timed out, denied, canceled, or no free local callba
 
 ### The Issues view
 
-Once a Linear or Kaneo account is connected, an **Issues** row appears in the sidebar, and **Go to Issues** (`⌘⇧L` on macOS, `Ctrl+Shift+L` on Linux) opens it. The view lists issues on the left and the open issue on the right.
+The **Issues** row appears in the sidebar while a Linear or Kaneo account is connected, or while one of your Projects has a GitHub or GitLab repository. **Go to Issues** (`⌘⇧L` on macOS, `Ctrl+Shift+L` on Linux) opens it. The view lists issues on the left and the open issue on the right.
 
-- **Search title or number** searches the tracker itself. **Clear search** and **Reset filters** undo your narrowing.
-- The toolbar filters by organization (**All organizations**, once two accounts are connected), team (**All teams**), which issues are loaded (**Recent**, **Started** or **Unstarted**), state (**All states**, or a state the listed issues are in) and assignee (**Any assignee**, **Assigned to me** or **Unassigned**).
-- **Reload issues** refreshes the list. While the Issues view or the Board is on screen in an active window, Ensemblr also checks for changes every minute.
-- Pick an issue to read its state, project, **Description** and **Comments**, with the pictures uploaded to them. **Open in Linear** or **Open in Kaneo** opens its page, and **New Workspace** starts work on it (**Open Workspace** when one already holds it).
-- **Edit issue** edits the title and description in place. While editing, **State**, **Assignee** and **Priority** (**Urgent**, **High**, **Medium**, **Low**, **No priority**) are pickers that apply as soon as you choose. **Save** writes the title and description.
+It holds your accounts' issues and the open issues of every Project's repository on github.com or GitLab, assigned or not. Two clones of one repository are read once, and a fork follows its **Upstream issues** setting. GitHub Enterprise repositories are left out. A list holds each repository's 100 most recently updated open issues, and at most 8,000 in all. When a repository has more, a line under the list says so.
 
-If one organization can't be read, the view shows the issues it loaded before and says so, with **Retry**, or with **Open integrations** when the account has to be reconnected. A read that touches several organizations narrows to the ones that answered.
+![The Issues view listing Linear, GitHub and GitLab issues together](images/integrations-issues-mixed.png)
+
+- **Search title or number** searches the trackers themselves. On GitHub and GitLab it covers closed issues too, and `42` or `#42` finds the issue with that number. A search waits at most 15 seconds, then shows what it has and names the repositories that didn't answer. **Clear search** and **Reset filters** undo your narrowing.
+- The first menu picks a source: **All issues**, a Linear organization, a Kaneo account, **GitHub** or **GitLab**. With no GitHub or GitLab repository it reads **All organizations**. The menu shows once there is more than one source to choose.
+- The second menu narrows to a team or a repository (**All teams**, **All repositories** or **All teams and repositories**).
+- The other menus filter by which issues are loaded (**Recent**, **Started** or **Unstarted**, for Linear and Kaneo), state (**All states**, or a state the listed issues are in) and assignee (**Any assignee**, **Assigned to me** or **Unassigned**).
+- **Reload issues** refreshes the list. While the Issues view or the Board is on screen in an active window, Ensemblr also checks Linear and Kaneo for changes every minute. It reads a GitHub or GitLab repository again once its list is five minutes old, so a change made there can take that long to show.
+- Pick an issue to read its **Description** and **Comments**, with the pictures uploaded to them. **Open in Linear**, **Open in Kaneo**, **Open in GitHub** or **Open in GitLab** opens its page, and **New Workspace** starts work on it (**Open Workspace** when one already holds it).
+- **Edit issue** edits the title and description in place. On a Linear issue, **State**, **Assignee** and **Priority** (**Urgent**, **High**, **Medium**, **Low**, **No priority**) are pickers that apply as soon as you choose. **Save** writes the title and description.
+
+If one organization or repository can't be read, the view shows what it has from the others and says why, with **Retry**, or with **Open integrations** when an account has to be reconnected.
 
 ![The Issues view with a banner saying one organization couldn't be loaded, the issue list on the left and the open issue on the right](images/integrations-linear-view.png)
 
@@ -73,11 +79,27 @@ When no issue passes the filters, the list says **No issues match these filters.
 
 ![The Priority picker open on an issue](images/integrations-pick-issue-priority.png)
 
+#### GitHub and GitLab issues
+
+These come through `gh` and `glab`, with whatever account each is signed in to. Without the tool, or signed out, the view says **gh isn't installed** or **gh isn't signed in** (or the same for `glab`). Signing out or switching accounts takes that account's issues off the list.
+
+![A GitHub issue open in the view, with its state, assignees, labels, description and comments](images/integrations-github-issue.png)
+
+You can change the title, description, state and assignees, as far as the forge lets your account; otherwise the issue says **You can't change this issue.** State and assignees apply as soon as you choose, and closing an issue marks it completed. The **Assignee** menu ticks each person, so adding one removes nobody. Labels and comments are read-only, and you can't create an issue here.
+
+Ensemblr reads the issue again before it saves. If someone else changed the title or description since you opened it, nothing is written. Your draft stays, their version is shown, and saving again replaces it. Two people saving within the same second can still overwrite each other.
+
+![The editor of a GitHub issue after someone else changed it, with their title and description shown beside the draft](images/integrations-issues-conflict.png)
+
+**New Workspace** also works on an issue someone is assigned to. The Board, agents and the command line still take only unassigned ones. A closed issue has no **New Workspace**.
+
+With several Machines, the list merges their repositories, so an issue two of them can see is listed once.
+
 ### Linked issues
 
 When you create a Workspace from an issue (see [Tracker issues](#tracker-issues) and [Workspaces](workspaces.md)), the Workspace keeps a link to it, and its header shows the issue. Three things follow from the link.
 
-- **Open Linked Issue** in the command palette opens a Linear issue in the Issues view when its organization is connected here. Every other issue, Kaneo's included, opens in your browser. In a Workspace not created from an issue it is unavailable: **This Workspace wasn't created from an issue.**
+- **Open Linked Issue** in the command palette opens a Linear issue in the Issues view when its organization is connected here, and a GitHub or GitLab issue there too when one of your Machines lists its repository. The issue chip in the title bar does the same. Every other issue, Kaneo's included, opens in your browser. In a Workspace not created from an issue it is unavailable: **This Workspace wasn't created from an issue.**
 - The agent knows the issue. Ensemblr adds the linked issue to the instructions each turn carries, and the agent can read it with the control layer's Linear tools: `ensemblr_linear_list_issues`, `ensemblr_linear_get_issue`, `ensemblr_linear_get_metadata`, `ensemblr_linear_create_comment`, `ensemblr_linear_create_issue` and `ensemblr_linear_update_issue`. Kaneo has the same six tools under `ensemblr_kaneo_`, and `ensemblr_get_linked_issue` returns the linked issue. See [Orchestration](orchestration.md) for the control layer.
 - Merging the Workspace's pull request closes the issue out. Ensemblr moves it to its team's completed state, **Done** when the team has one. An issue already completed or canceled is left alone. A Kaneo issue moves to its project's first final column that isn't Canceled or Duplicate, and a GitHub or GitLab issue is closed. The move runs as your decision to merge, not as an agent call. If the issue's organization isn't connected on this computer, or needs reconnecting, nothing moves. A notice says so, and the message after the merge reads **Its Linear issue stayed open: no Linear account is connected for it.** A Kaneo issue that no single connected account matches stays open too, with **Its Kaneo issue stayed open: no single connected Kaneo account matches it.** Connecting an account later doesn't close the issue. After any other failure it says **Its issue couldn't be closed; Ensemblr's log says why.** Close it yourself. A merge also completes the issues that the pull request's [closing lines](review.md#closing-lines) name.
 
@@ -289,7 +311,7 @@ When a process gets the same name from more than one place, the later source win
 
 ## Tracker issues
 
-Tracker issues are the issues Ensemblr pulls in from GitHub, GitLab, Linear and Kaneo, so you can start a Workspace from one. They show in the Board's **Backlog** column, the **New Workspace from issue** dialog (`⌥⌘N` on macOS, `Ctrl+Alt+N` on Linux), the **Issues** tab when you create a Workspace from something, and the composer's `#` popup.
+Tracker issues are the issues Ensemblr pulls in from GitHub, GitLab, Linear and Kaneo, so you can start a Workspace from one. They show in the Board's **Backlog** column, the **New Workspace from issue** dialog (`⌥⌘N` on macOS, `Ctrl+Alt+N` on Linux), the **Issues** tab when you create a Workspace from something, and the composer's `#` popup. The [Issues view](#the-issues-view) lists them too, including GitHub and GitLab issues someone is assigned to.
 
 The Backlog holds:
 

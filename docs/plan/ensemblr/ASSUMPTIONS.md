@@ -5033,6 +5033,7 @@ The user asked for "software factories": a Workspace whose agents each work in a
   - The assignee menu holds a repository's first 100 people, plus the viewer and the assignees. Comments stop at 500.
   - A tick or a text that already holds counts as saved and writes nothing, so a save can be repeated after a lost answer.
   - Signed out or a missing CLI drops that host's rows. Any other failure keeps the last rows.
+  - After review: each list answer carries a revision, and a follow-up that names it is answered when the lists change or after half a minute with `unchanged`. A search has one deadline of 15 seconds for all its sources. An edit names who was signed in when the issue was opened, and is refused if someone else is signed in now.
   - The daemon's budget on a GitLab host is 75 requests a minute instead of 120, and the view's calls count against it (PS-513). gitlab.com's Free plan allows 100. The remaining 25 are a guess at what full refreshes and the user's own `glab` need.
 - **Why:** each keeps the build inside the approved plan without another protocol change or an unbounded list.
 - **Known limits:** every write ran against fakes only, and so did private repositories and pictures, signed-out, rate limit and SSO output, renames and self-managed GitLab. A rename is known only from what a forge answered since the daemon started. GitHub's search lags and silently skips unreadable repositories. Two saves in the same moment can still overwrite each other. A GitLab description line such as `/close` is expected to run as a quick action.

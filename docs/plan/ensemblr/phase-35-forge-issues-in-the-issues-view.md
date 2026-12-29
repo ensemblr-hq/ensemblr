@@ -22,9 +22,7 @@ The Issues view lists the open issues of every Project's GitHub or GitLab reposi
 
 ## Where it stands
 
-Built: the contract, the daemon side, New Workspace, and the app's model and state.
-
-In progress: the view and the ways in, then the snapshot scenes, the design pass and the guide pages.
+Built: the contract, the daemon side, New Workspace, the app's model and state, the view and the ways in, the snapshot scenes, the design pass and the guide pages. Four rounds of review ran.
 
 ## Test strategy
 
@@ -38,7 +36,8 @@ Open:
 
 - **A live check on private repositories**, one on GitHub and one on GitLab that the user owns. Every write has run against fakes only, and so have private pictures, signed-out, rate limit and SSO output, a renamed repository and a self-managed GitLab.
 - `just bench` on Linux.
-- `just check`, and the Linux and macOS signoffs.
+- `just check` on macOS as a whole. On Linux it ran in full through `just linux-check` on `aeb67bf88`: all 13,515 tests passed, and clippy, rust-doctor and the other gates were clean.
+- The Linux and macOS signoffs. They run in another Workspace after the merge and have not run yet.
 
 ## Known limits
 

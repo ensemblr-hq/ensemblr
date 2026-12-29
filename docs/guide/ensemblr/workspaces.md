@@ -138,7 +138,7 @@ If creation fails after git ran, Ensemblr removes the worktree and, if it cut th
 
 ### The sidebar
 
-The sidebar lists Workspaces under their Projects. Above the Projects are **Board**, **History**, **Issues** (while a Linear or Kaneo account is connected) and **Needs you**, which appears while Workspaces wait for you and counts them. Pinned Workspaces have their own group. Each Workspace row has two lines: a status mark, the name and the change stats, then the branch. The second line also marks Child worktrees and a running script or terminal. Rows for Workspaces that are being created, archived, restored, deleted, moved or continued say so (**Creating…**, **Archiving…** and so on), and commands on them wait until the work ends.
+The sidebar lists Workspaces under their Projects. Above the Projects are **Board**, **History**, **Issues** (while a Linear or Kaneo account is connected, or a Project has a GitHub or GitLab repository) and **Needs you**, which appears while Workspaces wait for you and counts them. Pinned Workspaces have their own group. Each Workspace row has two lines: a status mark, the name and the change stats, then the branch. The second line also marks Child worktrees and a running script or terminal. Rows for Workspaces that are being created, archived, restored, deleted, moved or continued say so (**Creating…**, **Archiving…** and so on), and commands on them wait until the work ends.
 
 ![The sidebar with pinned Workspaces and Projects](images/workspaces-sidebar.png)
 

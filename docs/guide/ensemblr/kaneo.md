@@ -68,7 +68,7 @@ Open a Kaneo issue in the Issues view to see its **Column**, **Priority**, **Ass
 
 ![A Kaneo issue in the Issues view with its due date, column, priority, assignee and labels](images/kaneo-issue.png)
 
-In the Issues view's organization filter, each account has its tracker's icon,
+In the Issues view's first filter, each account has its tracker's icon,
 so a Linear organization and a Kaneo instance with the same name stay apart.
 
 ![The organization filter of the create dialog, with a tracker icon beside each account](images/kaneo-organization-filter.png)

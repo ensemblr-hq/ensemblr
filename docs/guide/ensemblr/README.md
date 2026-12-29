@@ -233,7 +233,7 @@ On the right are the linked issue and the pull request's state when there are an
 From top to bottom, the sidebar holds:
 
 - **New Project** and a search button that opens the **Filter Projects and Workspaces** field.
-- **Board**, **History**, **Issues** (only while a tracker account is connected) and **Needs you** (only while something waits, with a count).
+- **Board**, **History**, **Issues** (only while a tracker account is connected or a Project has a GitHub or GitLab repository) and **Needs you** (only while something waits, with a count).
 - **Pinned** Workspaces, then your **Projects**, each with its Workspaces.
 - The footer: a health mark, then **Settings** and **Keyboard shortcuts**. A bell appears beside the health mark while agents have left you messages, and a globe when you have other Machines.
 
@@ -258,7 +258,7 @@ The centre shows one of four things:
 - The selected Workspace's **chat tabs**, one Session each, with **New chat** to add a tab.
 - The **Board**, every Workspace in five columns: Backlog, In progress, In review, Done and Canceled.
 - **History**, the archived Workspaces, which you can restore or delete.
-- **Issues**, the issues of your connected trackers.
+- **Issues**, the issues of your connected trackers and of your Projects' GitHub and GitLab repositories.
 
 With no Project yet, it shows the line **Run coding agents side by side, each in its own worktree.** above **Open a Project**, **Clone a Project** and **Quick start**.
 
