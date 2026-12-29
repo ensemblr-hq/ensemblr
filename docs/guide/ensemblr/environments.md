@@ -227,13 +227,13 @@ On NixOS, a Machine's firewall must also allow the Fleet's port. See [Installing
 
 Each repository's automations and issue pickups run on one Machine of the Fleet. Under **Settings → You → Automations**, the **Default Machine** card chooses it for every repository without a Machine of its own, and a repository's own Automations page can pick a different one under **Runs on**. When a Machine is off, what runs on it doesn't run. [Which Machine runs them](automations.md#which-machine-runs-them) has the rules and the steps.
 
-![The Default Machine menu listing ci-mac, build-box and the chosen studio](images/environments-fleet-choose-menu.png)
+![The Default Machine menu listing ci-mac, build-box and the chosen studio](images/automations-runs-on-menu.png)
 
-![The Run automations on build-box? dialog with automations to tick and a Run on build-box button](images/environments-fleet-run-automations.png)
+![The Run automations on build-box? dialog with automations to tick and a Run on build-box button](images/automations-choose-machine.png)
 
-![The Default Machine card with Limits of this choice open](images/environments-fleet-limits.png)
+![The Default Machine card with Limits of this choice open](images/automations-runs-on.png)
 
-![The dialog Stop waiting for build-box?, with a Stop waiting button](images/environments-fleet-give-up.png)
+![The dialog Stop waiting for build-box?, with a Stop waiting button](images/automations-give-up.png)
 
 ### Remove a Machine from the Fleet
 

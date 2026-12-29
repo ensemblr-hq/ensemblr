@@ -80,7 +80,7 @@ The row's **⋯** menu has **Remove…**, and **Keep It** after a removal that i
 
 ![A pickup row's menu with Remove](images/automations-row-menu-remove.png)
 
-![The menu of a removed pickup with Keep It](images/automations-row-menu-keep.png)
+![The menu of a removed scheduled command with Keep It](images/automations-row-menu-keep.png)
 
 ![The confirmation to remove a pickup](images/automations-remove-pickup.png)
 
@@ -191,11 +191,15 @@ Outside a Fleet, a Machine runs what you turned on there. In a Fleet, each repos
 
 The **Runs on** picker at the top of a repository's Automations page names its Machine. The menu offers **Use the default**, every Machine of the Fleet, and **Change the Default…**, which leads to **Settings → You → Automations**. A Machine marked **Not cloned there** can be picked; nothing runs on it until you make a Workspace of the repository there. A Machine that can't be reached or needs an update is greyed out. If no Machine is chosen, the picker reads **Choose a Machine**, and choosing one there chooses the default.
 
+![The Runs on menu of website, with Use the default (studio) ticked, ci-mac, build-box marked Not cloned there, studio and Change the Default](images/automations-repository-menu.png)
+
 The line under the picker says whether the repository follows the default or has a Machine of its own, which Machine is still finishing its work, or what stands in the way. A repository without a git remote always uses the default, so its picker is off, and it runs only if the default Machine holds it.
 
 On **Settings → You → Automations**, the **Default Machine** card holds the choice for every repository without a Machine of its own. Under it, **Except** names each repository that has one, and clicking a name opens its page. Changing the default leaves those repositories where they are, and the dialog says so.
 
 Two repositories that can take the same issue have to run on one Machine: Linear teams or projects that overlap, the same Kaneo project, or the same forge repository. A choice that would split them is refused before you confirm it. The dialog names both repositories and what they share, offers **Run both on** the chosen Machine (**Run all on** for more than two), and links to each one's Issues page. If two such repositories end up apart anyway, because their Issue links changed, neither starts new work until they are back on one. The Runs on line then offers **Run both on** a Machine and **Issues of** the other repository.
+
+![The dialog Run website on build-box?, saying website and api share a Linear team, with Run both on build-box](images/automations-choose-refused.png)
 
 ![The Default Machine card set to studio, above the Repositories list and each Machine's Issues at once choice](images/automations-where-run.png)
 
@@ -225,6 +229,8 @@ Removing the chosen Machine from the Fleet stops automations until you choose an
 
 A repository whose Machine can't be reached stays in the list with what was last heard. A line under the list names the Machines that can't be reached, because repositories that are only there are missing.
 
+![The Repositories list: api can't run, design-system is turned off, docs is failing and website has one at work](images/automations-repositories.png)
+
 ## Intervals and Run now
 
 The daemon checks every 30 seconds, so a run can start up to half a minute late. The interval counts from the last start, not from the end of the run. Runs missed while the daemon was stopped or the Machine asleep are made up by one run.
@@ -244,6 +250,8 @@ The app sends a notice in three cases, once for each change and never for each r
 | **{name} is ready to turn on in {repository}** | A new automation was merged and isn't on anywhere. Those a repository already has when Ensemblr first reads it cause no notice. |
 
 While the Ensemblr window is the one you're in, the notice appears inside it with **Review**. Otherwise it is a desktop notification, under **Notify me when an agent needs me** in **Settings → You → General**. Both open the repository's Automations page. On the macOS lock screen the notification names no automation or repository.
+
+![The notice that implement can't run in website because build-box isn't signed in to Linear, with a Review button](images/automations-notice.png)
 
 A Machine that is asleep, can't be reached or is still connecting causes no notice, so one that sleeps every night stays quiet. The same notice comes again only after the automation has worked in between. What stops several automations at once, such as a missing sign-in on their Machine or missing links in their repository, is one notice. Each app decides for itself, so two computers can each show one.
 

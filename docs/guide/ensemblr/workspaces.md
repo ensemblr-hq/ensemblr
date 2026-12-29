@@ -217,6 +217,8 @@ The toolbar has a **Filter cards** field, which matches name, branch and Project
 
 Once a pickup has made a Workspace, **Filters** has a **Workspaces** group. **Started by pickups** keeps only those Workspaces and hides tracker issues, and the button then reads **Filters: pickups**. **All** shows everything again.
 
+![The Board filtered to Workspaces started by pickups, each marked with the pickup icon](images/workspaces-board-pickups.png)
+
 ![The Board's Project menu, open on All Projects](images/workspaces-board-facet.png)
 
 ![A narrow Board with the Filters menu open on the issue view, team and column choices](images/workspaces-board-filters.png)
@@ -242,6 +244,8 @@ Drag an issue to **In progress** to create a Workspace for it. If more than one 
 ![The question which repository an issue is for](images/workspaces-choose-repository.png)
 
 An issue that a batch pickup gave to an agent stays in the Backlog until the agent moves it. Its card then names the Workspace that has it, as in **In Workspace warm-otter**, in place of the priority and assignee. Selecting the card opens that Workspace, on whichever Machine it is. You can't drag it into a second Workspace or create one from it, though you can still dismiss it from its menu.
+
+![Backlog issue cards naming the Workspaces that have them, warm-otter and quiet-heron](images/workspaces-board-issue-held.png)
 
 Which Linear and Kaneo issues a Project takes is set in **Settings**, under **Issues** in the Project's section. Each list there has **Add**, and your own choice is used instead of the repository's `settings.toml`. With nothing chosen or written there, a Project takes all issues from your connected accounts. See [Integrations](integrations.md) for connecting trackers.
 
