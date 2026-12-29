@@ -328,11 +328,11 @@ A Linear account or a Kaneo account.
 _Avoid_: Integration account, Tracker connection
 
 **Issues view**:
-The app's view where the user reads and edits the issues of every Tracker account.
+The app's view where the user reads and edits the issues of every Tracker account and of every Project's GitHub or GitLab repository. A forge has no Tracker account.
 _Avoid_: Linear view, Kaneo view
 
 **Tracker issue**:
-An issue in Linear, Kaneo, GitHub or GitLab that the Board's Backlog shows until a Workspace is created from it or the user dismisses it. What Kaneo calls a task is a Tracker issue here. A GitHub or GitLab one is the same issue after its repository is renamed (ADR 0271).
+An issue in Linear, Kaneo, GitHub or GitLab. The Issues view lists it, and the Board's Backlog shows it until a Workspace is created from it or the user dismisses it. What Kaneo calls a task is a Tracker issue here. A GitHub or GitLab one is the same issue after its repository is renamed (ADR 0271).
 _Avoid_: Ticket, Task, Backlog item, Kaneo task
 
 **Linked issue**:
