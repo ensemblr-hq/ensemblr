@@ -16,6 +16,7 @@ impl AppState {
             return;
         }
         self.view = view;
+        self.end_left_link();
         self.sync_visible_refresh(cx);
         if view.covers_window() {
             cx.notify();

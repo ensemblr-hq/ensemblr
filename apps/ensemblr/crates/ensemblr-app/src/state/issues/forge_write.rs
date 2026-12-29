@@ -110,7 +110,7 @@ impl AppState {
             patch,
             draft,
         };
-        self.drop_pending_detail();
+        self.end_opening();
         self.issues.begin_forge_write(write.number);
         if let Some(draft) = draft {
             self.issues.saving = Some(Saving {
@@ -135,7 +135,7 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) {
         if let Ok(saved) = &answer {
-            self.issues.forges.take_saved(write.env, &saved.detail.row);
+            self.issues.forges.take_saved(write.env, &saved.detail);
         }
         cx.notify();
         let waiting = self

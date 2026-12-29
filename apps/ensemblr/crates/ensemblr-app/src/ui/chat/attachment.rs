@@ -23,7 +23,12 @@ use ensemblr_core::terminal::TerminalId;
 use ensemblr_core::worktree::WorktreeState;
 use ensemblr_core::{RepoPath, SessionId, WorkspaceId};
 use ensemblr_ui::markdown::{self, LinkTarget};
-use gpui::{AnyWindowHandle, App, ClickEvent, Entity, SharedString, Window};
+use gpui::{
+    AnyElement, AnyWindowHandle, App, ClickEvent, Entity, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, Pixels, SharedString, Styled as _, Window, div,
+};
+use gpui_component::spinner::Spinner;
+use gpui_component::{ActiveTheme as _, Sizable as _};
 
 use crate::model::issues::IssueTarget;
 use crate::model::issues::forge_open::ForgeRef;
@@ -191,6 +196,37 @@ pub(crate) fn click(
     }
 }
 
+/// Whether the chip of `kind` for `path` was clicked and `state` is still
+/// reading its issue.
+pub(crate) fn loading(state: &AppState, kind: AttachmentKind, path: &Path) -> bool {
+    ChipClick::of(kind) == ChipClick::ForgeIssue && state.link_pending(&path.to_string_lossy())
+}
+
+/// The mark a chip of `attachment` shows in its icon's place, `size` wide,
+/// while `state` reads the issue its click asked for; `None` otherwise.
+pub(crate) fn loading_for(
+    state: &AppState,
+    attachment: &Attachment,
+    size: Pixels,
+    cx: &App,
+) -> Option<AnyElement> {
+    loading(state, attachment.kind, &attachment.path).then(|| loading_mark(size, cx))
+}
+
+/// The mark a chip shows in its icon's place, `size` wide, while the issue its
+/// click asked for is read.
+pub(crate) fn loading_mark(size: Pixels, cx: &App) -> AnyElement {
+    div()
+        .flex_none()
+        .debug_selector(|| "chip-loading".to_owned())
+        .child(
+            Spinner::new()
+                .with_size(size)
+                .color(cx.theme().muted_foreground),
+        )
+        .into_any_element()
+}
+
 /// Whether `workspace` lives on another computer, whose files this
 /// Machine's file manager and system viewer can't reach.
 ///
@@ -267,7 +303,7 @@ fn open_linear(app: &Entity<AppState>, url: &str, cx: &mut App) {
     let app = app.clone();
     cx.defer(move |cx| {
         app.update(cx, |app, cx| {
-            app.reveal_issue(Some(account.into()), identifier, cx);
+            app.reveal_issue(account.into(), identifier, cx);
         });
     });
 }

@@ -139,7 +139,7 @@ impl AppState {
             return;
         };
         let request = self.issues.search_request;
-        if !self.issues.forges.start_search(env, request) {
+        if !self.issues.forges.start_search(env) {
             return;
         }
         let query = self.issues.search.clone();
@@ -161,7 +161,9 @@ impl AppState {
                     tracing::warn!(%error, "forge issues could not be searched");
                     failures::of(&error)
                 });
-                app.issues.forges.take_hits(env, answer);
+                if app.issues.forges.take_hits(env, answer) {
+                    app.read_forge_again(env, cx);
+                }
                 app.issues.settle_search();
                 cx.notify();
             });

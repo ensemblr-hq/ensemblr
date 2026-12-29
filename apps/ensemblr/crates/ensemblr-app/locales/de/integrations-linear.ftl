@@ -258,7 +258,7 @@ integrations-issues-repositories = { $count ->
    *[other] { $count } Repositorys
 }
 integrations-issues-saving = Wird gespeichert…
-integrations-issues-stale = Die Verbindung ist abgebrochen. Dieses Issue lässt sich erst ändern, wenn es neu gelesen wurde. Ihre Eingaben bleiben erhalten.
+integrations-issues-stale = Dieses Issue lässt sich erst ändern, wenn es neu gelesen wurde. Ihre Eingaben bleiben erhalten.
 integrations-issues-replaced = Unter dieser Adresse liegt jetzt ein anderes Issue. Dieses lässt sich hier weder öffnen noch ändern.
 integrations-issues-switched = Seit Sie das Issue geöffnet haben, wurde das Konto gewechselt. Wechseln Sie zurück, um es zu ändern, oder öffnen Sie es erneut.
 integrations-issues-switched-editing = Seit Sie das Issue geöffnet haben, wurde das Konto gewechselt. Wechseln Sie zurück, um Ihren Entwurf zu sichern, oder beginnen Sie mit „Abbrechen“ neu.

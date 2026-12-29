@@ -152,6 +152,7 @@ impl MarkdownPlugin for PathChips {
             key: &key,
             path: &cited.path,
             icon: file_at(&cited.path).into(),
+            busy: false,
             text: &text,
             aria: Some(words::open_file_in_tab(&cited.path.to_string_lossy())),
             probe: Some("answer-path-chip"),

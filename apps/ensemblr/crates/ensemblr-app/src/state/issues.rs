@@ -349,33 +349,24 @@ impl AppState {
         if self.issues.forge_save_pending() {
             return;
         }
-        let identifier = match IssueTarget::of(account, identifier) {
-            IssueTarget::Forge(issue) => return self.open_forge_issue(issue, cx),
-            IssueTarget::Tracker { reference, .. } => reference,
-        };
         self.issues.open = Some(OpenIssue {
             account,
             identifier: identifier.clone(),
         });
-        let (Some(client), Some(io)) = (&self.environments.own.client, &self.io) else {
+        let (Some(client), Some(io)) = (self.environments.own.client.clone(), self.io.clone())
+        else {
             return;
         };
-        self.issues.loading = true;
         self.issues.failure = None;
-        self.issues.detail_request = self.issues.detail_request.wrapping_add(1);
         self.issues.edit_request = self.issues.edit_request.wrapping_add(1);
-        let request = self.issues.detail_request;
-        let asked = io.run({
-            let client = client.clone();
-            async move { read_issue(&client, account, &identifier).await }
-        });
+        let request = self.begin_open(None);
+        let asked = io.run(async move { read_issue(&client, account, &identifier).await });
         cx.spawn(async move |this, cx| {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
             let _gone = this.update(cx, |app, cx| {
-                if app.issues.detail_request != request {
+                if app.take_opening(request).is_none() {
                     return;
                 }
-                app.issues.loading = false;
                 match answer {
                     Ok(detail) if !app.issues.allows(detail.issue.account) => {
                         app.issues.open = None;
@@ -387,14 +378,11 @@ impl AppState {
                         });
                         app.issues.forge_open = None;
                         app.issues.detail = Some(detail.clone());
-                        app.load_issue_assets(&detail, request, true, cx);
+                        app.load_issue_assets(&detail, true, cx);
                         app.load_issue_metadata_of(&detail, cx);
                     }
                     Err(error) => {
-                        app.issues.open = app.issues.detail.as_ref().map(|detail| OpenIssue {
-                            account: detail.issue.account,
-                            identifier: OpenIssue::reference(&detail.issue),
-                        });
+                        app.keep_held_open();
                         app.issues.failure = Some(failures::of(&error).clone());
                     }
                 }
@@ -405,15 +393,20 @@ impl AppState {
         cx.notify();
     }
 
-    /// Opens `identifier` of `account` from elsewhere, as
-    /// [`Self::reveal_target`] does.
+    /// Opens `identifier` of the Tracker account `account` from elsewhere,
+    /// as [`Self::reveal_target`] does.
     pub(crate) fn reveal_issue(
         &mut self,
-        account: Option<IssueAccountId>,
+        account: IssueAccountId,
         identifier: String,
         cx: &mut Context<'_, Self>,
     ) {
-        self.reveal_target(IssueTarget::of(account, identifier), cx);
+        let account = Some(account);
+        let target = IssueTarget::Tracker {
+            account,
+            reference: identifier,
+        };
+        self.reveal_target(target, cx);
     }
 
     /// Opens `target` from elsewhere, the title band's linked issue or a
@@ -436,17 +429,11 @@ impl AppState {
         self.issues.reads.reveal();
     }
 
-    /// Reads the pictures `detail` shows, for the detail request `request`,
-    /// through `cx`. `fresh` forgets the ones held first; otherwise the files
+    /// Reads the pictures `detail` shows, through `cx`, and keeps them while
+    /// the pane holds that issue. `fresh` forgets the ones held first; otherwise the files
     /// held are not read again, so a quiet refresh leaves those pictures on
     /// screen, and the ones that failed are.
-    fn load_issue_assets(
-        &mut self,
-        detail: &IssueDetail,
-        request: u64,
-        fresh: bool,
-        cx: &mut Context<'_, Self>,
-    ) {
+    fn load_issue_assets(&mut self, detail: &IssueDetail, fresh: bool, cx: &mut Context<'_, Self>) {
         let (Some(client), Some(io), Some(account)) = (
             &self.environments.own.client,
             &self.io,
@@ -458,6 +445,7 @@ impl AppState {
             self.issues.assets.clear();
         }
         for url in asset_urls(detail) {
+            let key = detail.issue.key.clone();
             if matches!(self.issues.assets.get(&url), Some(Ok(_))) {
                 continue;
             }
@@ -469,7 +457,8 @@ impl AppState {
             cx.spawn(async move |this, cx| {
                 let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
                 let _gone = this.update(cx, |app, cx| {
-                    if app.issues.detail_request != request {
+                    let held = app.issues.detail.as_ref();
+                    if held.is_none_or(|held| held.issue.key != key) {
                         return;
                     }
                     let read = answer.map_err(|error| {
@@ -537,7 +526,7 @@ impl AppState {
         self.issues.forge_open = None;
         self.issues.open = None;
         self.issues.editing = false;
-        self.issues.loading = false;
+        self.issues.pending = None;
         cx.notify();
     }
 
@@ -549,6 +538,7 @@ impl AppState {
         }
         self.issues.editing = editing;
         if editing {
+            self.end_opening();
             self.issues.begin_forge_edit();
         } else {
             self.issues.end_forge_edit();
@@ -580,8 +570,8 @@ impl AppState {
     /// Changes one field optimistically; a refusal restores the detail.
     pub(crate) fn update_linear_issue(&mut self, patch: IssuePatch, cx: &mut Context<'_, Self>) {
         let (Some(client), Some(io), Some(detail), Some(account)) = (
-            &self.environments.own.client,
-            &self.io,
+            self.environments.own.client.clone(),
+            self.io.clone(),
             self.issues.detail.clone(),
             self.issues.selected_account(),
         ) else {
@@ -595,10 +585,10 @@ impl AppState {
         let previous = detail;
         self.issues.edit_request = self.issues.edit_request.wrapping_add(1);
         let request = self.issues.edit_request;
+        self.end_opening();
         self.issues.failure = None;
         apply_optimistic_edit(&mut self.issues, account, &patch);
         let asked = io.run({
-            let client = client.clone();
             async move {
                 let issue =
                     if let ensemblr_core::integrations::TrackerAccountRef::Kaneo(id) = account {
@@ -657,8 +647,7 @@ impl AppState {
                 }
                 self.issues.failure = None;
                 self.issues.detail = Some(detail.clone());
-                let request = self.issues.detail_request;
-                self.load_issue_assets(&detail, request, true, cx);
+                self.load_issue_assets(&detail, true, cx);
                 self.load_issue_metadata_of(&detail, cx);
             }
             Err(error) => {
@@ -730,6 +719,7 @@ fn asset_urls(detail: &IssueDetail) -> Vec<String> {
 
 mod feed;
 mod forge;
+mod forge_opening;
 mod forge_write;
 mod refresh;
 mod search;
@@ -755,6 +745,8 @@ async fn read_issue(
         .await
 }
 
+#[cfg(test)]
+mod forge_open_tests;
 #[cfg(test)]
 mod forge_race_tests;
 #[cfg(test)]

@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use super::IssuesView;
 use crate::model::View;
+use crate::model::issues::forge_open::ForgeRef;
 use crate::model::issues::forge_tests::{detail, env, github, list, row};
 use crate::model::issues::origin::IssueContainerPick;
 use crate::runtime::{self, Io};
@@ -170,7 +171,8 @@ impl Screen<'_> {
     /// Opens the issue at `page` and waits for its detail.
     fn open(&mut self, page: &str) {
         self.app.update(self.cx, |app, cx| {
-            app.open_linear_issue(None, page.to_owned(), cx);
+            let url = page.to_owned();
+            app.open_forge_issue(ForgeRef { url, id: None }, cx);
         });
         let app = self.app.clone();
         wait_until_window(self.cx, |cx| {
@@ -243,7 +245,7 @@ impl Screen<'_> {
     fn settle(&mut self) {
         let app = self.app.clone();
         wait_until_window(self.cx, |cx| {
-            app.read_with(cx, |app, _| !app.issues().loading)
+            app.read_with(cx, |app, _| !app.issues().loading())
         });
     }
 }

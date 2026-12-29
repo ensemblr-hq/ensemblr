@@ -391,7 +391,6 @@ impl IssuesModel {
             && open.env == env
         {
             open.block = Some(Block::Stale);
-            self.loading = false;
         }
     }
 }

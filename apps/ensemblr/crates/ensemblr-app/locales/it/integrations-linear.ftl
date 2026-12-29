@@ -259,7 +259,7 @@ integrations-issues-repositories = { $count ->
    *[other] { $count } repository
 }
 integrations-issues-saving = Salvataggio…
-integrations-issues-stale = La connessione si è interrotta, quindi la issue non si può modificare finché non viene riletta. Quello che hai scritto resta.
+integrations-issues-stale = La issue non si può modificare finché non viene riletta. Quello che hai scritto resta.
 integrations-issues-replaced = Ora al suo indirizzo c’è un’altra issue, quindi questa non si può aprire né modificare qui.
 integrations-issues-switched = Hai cambiato account da quando hai aperto questa issue. Torna a quello di prima per modificarla, oppure riaprila.
 integrations-issues-switched-editing = Hai cambiato account da quando hai aperto questa issue. Torna a quello di prima per salvare la bozza, oppure premi Annulla per ricominciare.

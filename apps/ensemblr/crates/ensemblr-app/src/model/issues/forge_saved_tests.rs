@@ -8,7 +8,7 @@ use ensemblr_core::integrations::{ContainerId, IssueState, Person, TrackerIssue}
 
 use super::forge::Taken;
 use super::forge_open::ForgeRef;
-use super::forge_tests::{at, env, github, list, listing, row, titles};
+use super::forge_tests::{at, detail, env, github, list, listing, row, titles};
 use super::{AssigneeFilter, IssuesModel, LinkedIssue};
 
 /// `list` as the signed-in user `viewer` read it.
@@ -58,7 +58,7 @@ fn a_saved_title_shows_in_the_list_at_once_and_no_older_reply_brings_the_old_one
 
     model
         .forges
-        .take_saved(env(1), &row(api(3, "New"), "node-1"));
+        .take_saved(env(1), &detail(api(3, "New"), "node-1", ""));
     assert_eq!(titles(&model), ["New"]);
 
     model.forges.take_list(env(1), slow, Ok(at(1, old.clone())));
@@ -78,7 +78,9 @@ fn a_closed_issue_leaves_the_open_list_and_stays_away() {
     let mut model = listing(vec![open.clone(), open.clone()]);
     let slow = model.forges.begin_read(env(1), false).expect("it is ready");
 
-    model.forges.take_saved(env(1), &row(closed(3), "node-1"));
+    model
+        .forges
+        .take_saved(env(1), &detail(closed(3), "node-1", ""));
     assert_eq!(titles(&model), ["acme/api 2"]);
 
     model
@@ -98,7 +100,9 @@ fn a_closed_issue_stays_findable_under_a_search_and_in_its_hits() {
         .forges
         .take_hits(env(1), Ok(list(vec![row(api(1, "Retry queue"), "node-1")])));
 
-    model.forges.take_saved(env(1), &row(closed(3), "node-1"));
+    model
+        .forges
+        .take_saved(env(1), &detail(closed(3), "node-1", ""));
 
     assert_eq!(titles(&model), ["Done"]);
     assert_eq!(model.forges.rows()[0].issue.state, IssueState::Completed);
@@ -111,7 +115,7 @@ fn a_reopened_issue_is_listed_until_a_later_read_says_where_it_stands() {
 
     model
         .forges
-        .take_saved(env(1), &row(api(3, "Again"), "node-1"));
+        .take_saved(env(1), &detail(api(3, "Again"), "node-1", ""));
     model
         .forges
         .take_list(env(1), slow, Ok(at(1, list(Vec::new()))));
@@ -129,14 +133,15 @@ fn a_reopened_issue_is_listed_until_a_later_read_says_where_it_stands() {
 fn a_saved_assignee_change_moves_the_issue_under_the_assignee_filter() {
     let mut mine = api(1, "Mine");
     mine.assignee = Some(mia());
-    mine.viewer = Some("mia".to_owned());
-    let mut model = listing(vec![list(vec![row(mine, "node-1")])]);
+    let mut model = listing(vec![read_as("mia", list(vec![row(mine, "node-1")]))]);
     model.assignee = AssigneeFilter::Me;
     assert_eq!(titles(&model), ["Mine"]);
 
     let mut given_away = api(3, "Mine");
     given_away.viewer = Some("mia".to_owned());
-    model.forges.take_saved(env(1), &row(given_away, "node-1"));
+    model
+        .forges
+        .take_saved(env(1), &detail(given_away, "node-1", ""));
 
     assert_eq!(titles(&model), Vec::<String>::new());
 }
@@ -178,7 +183,7 @@ fn a_sign_out_retires_what_that_user_found_and_nothing_else() {
     let number = model.forges.begin_read(env(1), false).expect("it is ready");
     let taken = model.forges.take_list(env(1), number, Ok(at(1, out)));
 
-    assert!(taken.retired);
+    assert!(taken.search);
     let ids: Vec<_> = model.forges.rows().iter().map(|r| r.id.clone()).collect();
     assert_eq!(ids, [Some("w".to_owned())], "the other Machine's stays");
 
@@ -210,7 +215,7 @@ fn a_repository_still_being_read_retires_nothing() {
     let number = model.forges.begin_read(env(1), false).expect("it is ready");
     let taken = model.forges.take_list(env(1), number, Ok(at(1, partial)));
 
-    assert!(!taken.retired);
+    assert!(!taken.search);
     assert_eq!(taken.reread, Some(1));
     assert!(!model.forges.all_listed());
     assert!(model.forges.loading());

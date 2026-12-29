@@ -6,13 +6,14 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use ensemblr_client::integrations::{
-    ForgeIssueList, ForgeIssueRow, ForgeListing, ForgeRepository, SourceFreshness,
+    ForgeIssueDetail, ForgeIssueList, ForgeIssueRow, ForgeListing, ForgeRepository, SourceFreshness,
 };
 use ensemblr_core::EnvironmentId;
 use ensemblr_core::forge::{ForgeIssue, parse_issue_url};
-use ensemblr_core::integrations::{ContainerId, TrackerIssue};
+use ensemblr_core::integrations::{ContainerId, Person, TrackerIssue};
 
 use super::forge_open::ForgeRef;
+use super::vouch::{naming, vouches};
 
 /// One issue of the merged list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,10 +49,13 @@ struct Held {
     hits: Option<Arc<ForgeIssueList>>,
     search_failure: Option<String>,
     searching: bool,
-    /// The search request on its way to the Environment; one runs at a time.
-    sent: Option<u64>,
+    /// A search is on its way to the Environment; one runs at a time.
+    sent: bool,
     /// The search on its way is out of date, so the newest one follows it.
     again: bool,
+    /// The repository and user an answer named that `list` doesn't vouch
+    /// for, when the list was last read for that.
+    doubted: Option<(Option<ContainerId>, Option<String>)>,
 }
 
 /// An issue as a write of this run left it.
@@ -60,6 +64,8 @@ struct Written {
     /// The Environment that wrote it.
     env: EnvironmentId,
     row: ForgeIssueRow,
+    /// Everyone who has it, from which each listing chooses the one it shows.
+    assignees: Vec<Person>,
     key: ForgeIssue,
     /// The number of the latest list read sent before the answer: that
     /// read's rows and older ones do not know of the write.
@@ -71,9 +77,10 @@ struct Written {
 pub(crate) struct Taken {
     /// Something shown changed, a turning Refresh included.
     pub(crate) changed: bool,
-    /// A repository is signed out or read as somebody else, so what was
-    /// found there is gone and has to be searched again.
-    pub(crate) retired: bool,
+    /// What was found is out of date or short: a repository is signed out,
+    /// read as somebody else or was just named, so the words are searched
+    /// again.
+    pub(crate) search: bool,
     /// The daemon still reads a repository, so it is asked again at once,
     /// for what differs from this revision.
     pub(crate) reread: Option<u64>,
@@ -98,56 +105,65 @@ fn refreshing(list: &ForgeIssueList) -> bool {
     list.sources.iter().any(|source| source.refreshing)
 }
 
-/// Returns whether `list` says that what `viewer` read in the repository
-/// `repository` may no longer be shown: somebody else reads it now, nobody is
-/// signed in or it is gone. A repository still being read says nothing.
-fn contradicts(list: &ForgeIssueList, repository: &str, viewer: Option<&str>) -> bool {
-    let held = list
-        .repositories
-        .iter()
-        .find(|held| held.container.id == repository);
-    match held.and_then(|held| held.viewer.as_deref()) {
-        Some(now) => Some(now) != viewer,
-        None => !refreshing(list),
-    }
-}
-
-/// Returns whether `list` contradicts who `issue` was read as.
-fn contradicts_row(list: &ForgeIssueList, issue: &TrackerIssue) -> bool {
-    issue.viewer.as_deref().is_some_and(|viewer| {
-        issue
-            .container
-            .as_ref()
-            .is_some_and(|held| contradicts(list, held.id.as_str(), Some(viewer)))
-    })
-}
-
 impl Held {
+    /// Returns whether the held list names the repository of `issue`.
+    fn names(&self, issue: &ForgeRef) -> bool {
+        let repository = parse_issue_url(&issue.url)
+            .map(|page| format!("{}/{}", page.host, page.path).to_lowercase());
+        self.list.as_ref().is_some_and(|list| {
+            list.repositories
+                .iter()
+                .any(|held| Some(&held.container.id) == repository.as_ref())
+        })
+    }
+
     /// Drops what `list`, the Environment's next answer, no longer lets it
-    /// show of what was found.
-    ///
-    /// # Returns
-    ///
-    /// Whether a sign-in changed or ended somewhere.
+    /// show of what was found, and says whether the words are to be searched
+    /// again: for that, or for a repository it names for the first time.
     fn retire(&mut self, list: &ForgeIssueList) -> bool {
-        let repository_changed = self.list.as_ref().is_some_and(|held| {
-            held.repositories.iter().any(|repository| {
-                repository.viewer.is_some()
-                    && contradicts(list, &repository.container.id, repository.viewer.as_deref())
+        let held = self.list.as_deref();
+        let named = list.repositories.iter().any(|repository| {
+            held.is_none_or(|held| {
+                held.repositories
+                    .iter()
+                    .all(|held| held.container.id != repository.container.id)
             })
         });
-        let hit_changed = self.hits.as_ref().is_some_and(|hits| {
-            hits.rows
-                .iter()
-                .any(|row| contradicts_row(list, &row.issue))
+        let repository_changed = held.is_some_and(|held| {
+            held.repositories.iter().any(|repository| {
+                let viewer = repository.viewer.as_deref();
+                viewer.is_some_and(|viewer| !vouches(list, &repository.container.id, viewer))
+            })
         });
+        let gone = |row: &ForgeIssueRow| !vouches_row(list, &row.issue);
+        let hit_changed = self
+            .hits
+            .as_ref()
+            .is_some_and(|hits| hits.rows.iter().any(gone));
         if let Some(hits) = self.hits.as_mut().filter(|_| hit_changed) {
-            Arc::make_mut(hits)
-                .rows
-                .retain(|row| !contradicts_row(list, &row.issue));
+            Arc::make_mut(hits).rows.retain(|row| !gone(row));
         }
-        repository_changed || hit_changed
+        named || repository_changed || hit_changed
     }
+
+    /// Returns whether `issue`, from an answer, names a user the held list
+    /// doesn't vouch for, so the list is to be read: once for each.
+    fn doubt(&mut self, issue: &TrackerIssue) -> bool {
+        let list = self.list.as_deref();
+        if list.is_none_or(|list| vouches_row(list, issue)) {
+            return false;
+        }
+        let container = issue.container.as_ref().map(|held| held.id.clone());
+        let named = (container, issue.viewer.clone());
+        self.doubted.replace(named.clone()) != Some(named)
+    }
+}
+
+/// Returns whether `list` still vouches for `issue` as it was read; one that
+/// names no reader or repository has nothing to vouch for.
+fn vouches_row(list: &ForgeIssueList, issue: &TrackerIssue) -> bool {
+    let read = issue.viewer.as_deref().zip(issue.container.as_ref());
+    read.is_none_or(|(viewer, container)| vouches(list, container.id.as_str(), viewer))
 }
 
 impl ForgeIssues {
@@ -257,10 +273,11 @@ impl ForgeIssues {
                 held.revision = revision;
                 if held.list.as_deref() != Some(&list) {
                     taken.changed = true;
-                    taken.retired = held.retire(&list);
+                    taken.search = held.retire(&list);
                     self.written.retain(|written| {
-                        written.env != env || !contradicts_row(&list, &written.row.issue)
+                        written.env != env || vouches_row(&list, &written.row.issue)
                     });
+                    held.doubted = None;
                     held.list = Some(Arc::new(list));
                     self.rebuild();
                 }
@@ -273,19 +290,26 @@ impl ForgeIssues {
         taken
     }
 
-    /// Takes `row`, the issue as a write through `env` left it: every older
-    /// copy gives way to it at once, and a closed one leaves the open list.
-    pub(crate) fn take_saved(&mut self, env: EnvironmentId, row: &ForgeIssueRow) {
+    /// Takes `saved`, the issue as a write through `env` left it: every
+    /// older copy shows it at once, and a closed one leaves the open list.
+    /// Nothing is taken of a user `env`'s list no longer vouches for.
+    pub(crate) fn take_saved(&mut self, env: EnvironmentId, saved: &ForgeIssueDetail) {
+        let row = &saved.row;
         let Some(key) = ForgeIssue::new(&row.issue.url, row.id.clone()) else {
             return;
         };
-        if !self.held.contains_key(&env) {
+        let Some(held) = self.held.get(&env) else {
+            return;
+        };
+        let list = held.list.as_deref();
+        if list.is_some_and(|list| !vouches_row(list, &row.issue)) {
             return;
         }
         self.written.retain(|written| !written.key.is(&key));
         self.written.push(Written {
             env,
             row: row.clone(),
+            assignees: saved.assignees.clone(),
             key,
             since: self.last,
         });
@@ -310,21 +334,21 @@ impl ForgeIssues {
         }
     }
 
-    /// Takes search `request` for `env`, where one runs at a time: while one
-    /// is on its way, the newest waits for it.
+    /// Takes a search for `env`, where one runs at a time: while one is on its
+    /// way, the newest waits for it.
     ///
     /// # Returns
     ///
     /// Whether to send it now.
-    pub(crate) fn start_search(&mut self, env: EnvironmentId, request: u64) -> bool {
+    pub(crate) fn start_search(&mut self, env: EnvironmentId) -> bool {
         let Some(held) = self.held.get_mut(&env) else {
             return false;
         };
-        if held.sent.is_some() {
+        if held.sent {
             held.again = true;
             return false;
         }
-        held.sent = Some(request);
+        held.sent = true;
         true
     }
 
@@ -335,28 +359,52 @@ impl ForgeIssues {
     /// Whether it is out of date and the newest one is to be sent.
     pub(crate) fn end_search(&mut self, env: EnvironmentId) -> bool {
         self.held.get_mut(&env).is_some_and(|held| {
-            held.sent = None;
+            held.sent = false;
             std::mem::take(&mut held.again)
         })
     }
 
-    /// Takes what `env` found, less what its list no longer lets it show. The
+    /// Takes what `env` found, less what its list no longer vouches for. The
     /// caller drops a stale search's answer.
-    pub(crate) fn take_hits(&mut self, env: EnvironmentId, answer: Result<ForgeIssueList, String>) {
+    ///
+    /// # Returns
+    ///
+    /// Whether the answer names a user the list is to be read for.
+    pub(crate) fn take_hits(
+        &mut self,
+        env: EnvironmentId,
+        answer: Result<ForgeIssueList, String>,
+    ) -> bool {
         let Some(held) = self.held.get_mut(&env) else {
-            return;
+            return false;
         };
         held.searching = false;
         match answer {
             Ok(mut hits) => {
+                let doubted = hits
+                    .rows
+                    .iter()
+                    .fold(false, |read, row| held.doubt(&row.issue) | read);
                 if let Some(list) = &held.list {
-                    hits.rows.retain(|row| !contradicts_row(list, &row.issue));
+                    hits.rows.retain(|row| vouches_row(list, &row.issue));
                 }
                 held.hits = Some(Arc::new(hits));
                 self.rebuild();
+                doubted
             }
-            Err(failure) => held.search_failure = Some(failure),
+            Err(failure) => {
+                held.search_failure = Some(failure);
+                false
+            }
         }
+    }
+
+    /// Returns whether `issue`, read in detail through `env`, names a user the
+    /// list is to be read for: once for each.
+    pub(crate) fn doubts(&mut self, env: EnvironmentId, issue: &TrackerIssue) -> bool {
+        self.held
+            .get_mut(&env)
+            .is_some_and(|held| held.doubt(issue))
     }
 
     /// Forgets the hits, failures and pending answers of the search.
@@ -484,34 +532,33 @@ impl ForgeIssues {
     }
 
     /// The Environments to search for a repository of `fits`: those that list
-    /// one, and those that have not listed yet.
+    /// one, and those that have not listed, or not named, all of theirs.
     pub(crate) fn searchable(&self, fits: impl Fn(&ForgeRepository) -> bool) -> Vec<EnvironmentId> {
         self.held
             .iter()
             .filter(|(_, held)| {
                 held.list
                     .as_ref()
-                    .is_none_or(|list| list.repositories.iter().any(&fits))
+                    .is_none_or(|list| list.repositories.iter().any(&fits) || naming(list))
             })
             .map(|(env, _)| *env)
             .collect()
+    }
+
+    /// Returns whether `env`'s list names the repository of `issue`.
+    pub(crate) fn names(&self, env: EnvironmentId, issue: &ForgeRef) -> bool {
+        self.held.get(&env).is_some_and(|held| held.names(issue))
     }
 
     /// The Environments to ask for `issue`, the likeliest first: the one
     /// whose row it is, those with its repository, then the rest, this
     /// Machine first among equals.
     pub(crate) fn candidates(&self, issue: &ForgeRef) -> Vec<EnvironmentId> {
-        let repository = parse_issue_url(&issue.url)
-            .map(|page| format!("{}/{}", page.host, page.path).to_lowercase());
         let listed = self.row_of(issue).map(|row| row.env);
         let mut envs: Vec<_> = self.held.iter().collect();
         envs.sort_by_key(|(env, held)| {
-            let has = held.list.as_ref().is_some_and(|list| {
-                list.repositories
-                    .iter()
-                    .any(|held| Some(&held.container.id) == repository.as_ref())
-            });
-            (listed != Some(**env), !has, self.own != Some(**env))
+            let own = self.own != Some(**env);
+            (listed != Some(**env), !held.names(issue), own)
         });
         envs.into_iter().map(|(env, _)| *env).collect()
     }
@@ -560,8 +607,11 @@ impl ForgeIssues {
         copies.rows
     }
 
-    /// Returns `row`, or what a write left of it when `row` is no newer, and
-    /// whether that is so.
+    /// Returns `row` as a write of this run left the issue, when `row` is no
+    /// newer, and whether that is so. The title, state, update and assignee
+    /// are the write's, the assignee chosen for this row's viewer as the
+    /// daemon chooses one; who read it, its Projects, key and repository stay
+    /// this row's.
     fn as_saved(&self, row: &ForgeIssueRow) -> (ForgeIssueRow, bool) {
         let saved = ForgeIssue::new(&row.issue.url, row.id.clone()).and_then(|key| {
             self.written.iter().find(|written| {
@@ -571,10 +621,17 @@ impl ForgeIssues {
         let Some(written) = saved else {
             return (row.clone(), false);
         };
-        let mut next = written.row.clone();
-        if next.issue.takers.is_empty() {
-            next.issue.takers.clone_from(&row.issue.takers);
-        }
+        let issue = &written.row.issue;
+        let mut next = row.clone();
+        next.issue.title.clone_from(&issue.title);
+        next.issue.state = issue.state;
+        next.issue.updated_at.clone_from(&issue.updated_at);
+        let assignees = &written.assignees;
+        next.issue.assignee = assignees
+            .iter()
+            .find(|person| Some(&person.id) == row.issue.viewer.as_ref())
+            .or_else(|| assignees.first())
+            .cloned();
         (next, true)
     }
 }

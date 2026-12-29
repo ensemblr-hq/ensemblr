@@ -613,6 +613,7 @@ impl AppState {
             self.close(previous.id, cx);
         }
         self.view = View::Workspace;
+        self.end_left_link();
         self.sync_visible_refresh(cx);
         self.under = View::Workspace;
         self.cursor = Some(key);

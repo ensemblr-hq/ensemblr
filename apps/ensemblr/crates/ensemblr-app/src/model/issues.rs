@@ -10,7 +10,7 @@ use ensemblr_client::integrations::{
     AccountFailure, IntegrationsInfo, IssueDetail, IssueMetadata, IssueScope, KeyringState,
     TrackerAccountState, TrackerFilter, TrackerProblem,
 };
-use ensemblr_core::forge::{Forge, parse_issue_url};
+use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{
     ContainerId, IssueAccountId, IssueCapabilities, IssueState, TrackerIssue, TrackerKey,
 };
@@ -54,21 +54,6 @@ pub(crate) enum IssueTarget {
     },
     /// A GitHub or GitLab issue.
     Forge(forge_open::ForgeRef),
-}
-
-impl IssueTarget {
-    /// The issue `account` and `reference` name: a forge's when no account is
-    /// meant and the reference is an issue's page.
-    pub(crate) fn of(account: Option<IssueAccountId>, reference: String) -> Self {
-        if account.is_none() && parse_issue_url(&reference).is_some() {
-            Self::Forge(forge_open::ForgeRef {
-                url: reference,
-                id: None,
-            })
-        } else {
-            Self::Tracker { account, reference }
-        }
-    }
 }
 
 /// The Assignee filter remembered for the Issues view alone.
@@ -335,11 +320,12 @@ pub(crate) struct IssuesModel {
     pub(crate) linear_searching: bool,
     /// Latest search request; older answers are ignored.
     pub(crate) search_request: u64,
-    /// A detail request is running.
-    pub(crate) loading: bool,
+    /// The open on its way, which alone may replace what the pane holds.
+    pub(crate) pending: Option<opening::Opening>,
     /// Latest quiet read of the open issue; an older quiet answer is ignored.
     pub(crate) quiet_detail_request: u64,
-    /// Latest detail request; older answers and images are ignored.
+    /// Latest detail request: it numbers the opens, and a quiet read sent
+    /// before the newest is ignored.
     pub(crate) detail_request: u64,
     /// Latest edit request; an older answer cannot replace a later edit.
     pub(crate) edit_request: u64,
@@ -480,11 +466,18 @@ impl IssuesModel {
             .is_some_and(|open| !self.allows(open.account));
         if detail_lost || open_lost {
             self.detail_request = self.detail_request.wrapping_add(1);
+            self.pending.take_if(|open| open.forge.is_none());
             self.detail = None;
             self.open = None;
             self.editing = false;
-            self.loading = false;
         }
+    }
+
+    /// Whether a row's issue is being read into the pane.
+    pub(crate) fn loading(&self) -> bool {
+        self.pending
+            .as_ref()
+            .is_some_and(|open| open.link().is_none())
     }
 
     /// Forgets a tracker's notice once its accounts have moved past it.
@@ -695,15 +688,19 @@ pub(crate) struct Saving {
 
 pub(crate) mod forge;
 pub(crate) mod forge_open;
+pub(crate) mod opening;
 pub(crate) mod origin;
 pub(crate) mod pictures;
 pub(crate) mod reads;
 mod view;
+mod vouch;
 pub(crate) use view::Listed;
 
 #[cfg(test)]
 mod forge_saved_tests;
 #[cfg(test)]
 pub(crate) mod forge_tests;
+#[cfg(test)]
+mod forge_vouch_tests;
 #[cfg(test)]
 pub(crate) mod tests;

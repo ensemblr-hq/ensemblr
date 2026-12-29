@@ -256,7 +256,7 @@ integrations-issues-repositories = { $count ->
    *[other] { $count } repositorios
 }
 integrations-issues-saving = Guardando…
-integrations-issues-stale = Se perdió la conexión, así que esta incidencia no se puede cambiar hasta que se vuelva a leer. Lo que has escrito se conserva.
+integrations-issues-stale = Esta incidencia no se puede cambiar hasta que se vuelva a leer. Lo que has escrito se conserva.
 integrations-issues-replaced = Ahora hay otra incidencia en su dirección, así que esta no se puede abrir ni cambiar aquí.
 integrations-issues-switched = Has cambiado de cuenta desde que abriste esta incidencia. Vuelve a la anterior para cambiarla, o ábrela de nuevo.
 integrations-issues-switched-editing = Has cambiado de cuenta desde que abriste esta incidencia. Vuelve a la anterior para guardar el borrador, o pulsa Cancelar para empezar de nuevo.

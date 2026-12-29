@@ -28,8 +28,8 @@ use crate::strings::integrations::forge_issues as words;
 pub(super) struct Says {
     pub(super) list: Value,
     pub(super) found: Value,
-    one: Value,
-    updated: Value,
+    pub(super) one: Value,
+    pub(super) updated: Value,
     /// The kind of request whose answers wait for the test.
     pub(super) held: Option<&'static str>,
 }
@@ -55,6 +55,24 @@ impl Machine {
 /// A fake daemon listing `rows` and reading `held`, and its script. An answer
 /// is taken when its request arrives, so one held back answers as of then.
 pub(super) fn scripted(rows: &ForgeIssueList, held: &ForgeIssueDetail) -> (FakeDaemon, Machine) {
+    scripted_by(FakeDaemon::concurrent, rows, held)
+}
+
+/// [`scripted`], answering in the order asked, so whatever it answers after a
+/// held answer is let go reaches the app after that answer.
+pub(super) fn in_turn(rows: &ForgeIssueList, held: &ForgeIssueDetail) -> (FakeDaemon, Machine) {
+    scripted_by(FakeDaemon::start, rows, held)
+}
+
+/// What a fake daemon answers each request with.
+type Respond = Box<dyn Fn(&Value) -> Value + Send + Sync>;
+
+/// [`scripted`], on the fake daemon `start` makes.
+fn scripted_by(
+    start: fn(Respond) -> FakeDaemon,
+    rows: &ForgeIssueList,
+    held: &ForgeIssueDetail,
+) -> (FakeDaemon, Machine) {
     let says = Arc::new(Mutex::new(Says {
         list: listed(rows),
         found: found(&ForgeIssueList::default()),
@@ -64,7 +82,7 @@ pub(super) fn scripted(rows: &ForgeIssueList, held: &ForgeIssueDetail) -> (FakeD
     }));
     let (release, wait) = gate();
     let script = Arc::clone(&says);
-    let fake = FakeDaemon::concurrent(move |request| {
+    let fake = start(Box::new(move |request| {
         let kind = request["integrations"].as_str().unwrap_or_default();
         let (answer, held) = {
             let says = script.lock().expect("no test poisons it");
@@ -81,7 +99,7 @@ pub(super) fn scripted(rows: &ForgeIssueList, held: &ForgeIssueDetail) -> (FakeD
             wait();
         }
         answer
-    });
+    }));
     (fake, Machine { says, release })
 }
 
@@ -121,21 +139,29 @@ pub(super) fn listed_as(viewer: &str, held: &ForgeIssueDetail) -> ForgeIssueList
 }
 
 /// The daemon's refusal `refusal`.
-fn refused(refusal: ForgeIssueRefusal) -> Value {
+pub(super) fn refused(refusal: ForgeIssueRefusal) -> Value {
     let failure = Failure::Integrations(IntegrationsFailure::ForgeIssue { refusal });
     json!({"err": serde_json::to_value(failure).expect("it writes")})
 }
 
 /// The issue of `PAGE` with the forge's `id`.
-fn page(id: &str) -> ForgeRef {
+pub(super) fn page(id: &str) -> ForgeRef {
     ForgeRef {
         url: PAGE.to_owned(),
         id: Some(id.to_owned()),
     }
 }
 
+/// The page `url` as a link without the forge's id names it.
+pub(super) fn linked(url: &str) -> ForgeRef {
+    ForgeRef {
+        url: url.to_owned(),
+        id: None,
+    }
+}
+
 /// The editor's patch with `title`.
-fn retitle(title: &str) -> IssuePatch {
+pub(super) fn retitle(title: &str) -> IssuePatch {
     IssuePatch {
         title: Some(title.to_owned()),
         ..IssuePatch::default()
@@ -153,7 +179,7 @@ pub(super) fn had(fake: &FakeDaemon, kind: &str, count: usize, cx: &mut TestAppC
 }
 
 /// The title the pane shows.
-fn title(pair: &Pair, cx: &mut TestAppContext) -> Option<String> {
+pub(super) fn title(pair: &Pair, cx: &mut TestAppContext) -> Option<String> {
     pair.app.read_with(cx, |app, _| {
         app.issues
             .detail
@@ -163,7 +189,7 @@ fn title(pair: &Pair, cx: &mut TestAppContext) -> Option<String> {
 }
 
 /// Why the open issue can't be written.
-fn block(app: &AppState) -> Option<&Block> {
+pub(super) fn block(app: &AppState) -> Option<&Block> {
     app.issues.forge_open.as_ref()?.block.as_ref()
 }
 
@@ -182,7 +208,10 @@ fn reconnect(pair: &Pair, cx: &mut TestAppContext) {
 }
 
 /// A pair whose other Machine lists and reads `held`, its editor open there.
-fn editing_on_the_studio(cx: &mut TestAppContext, held: &ForgeIssueDetail) -> (Pair, Machine) {
+pub(super) fn editing_on_the_studio(
+    cx: &mut TestAppContext,
+    held: &ForgeIssueDetail,
+) -> (Pair, Machine) {
     let (own, _mine) = scripted(&ForgeIssueList::default(), held);
     let (studio, machine) = scripted(&of(held), held);
     let pair = pair(cx, own, studio);
@@ -389,7 +418,7 @@ fn leave(pair: &Pair, cx: &mut TestAppContext) {
             },
             cx,
         );
-        app.open_linear_issue(None, github("acme/api", 2, 1).url, cx);
+        app.open_forge_issue(linked(&github("acme/api", 2, 1).url), cx);
         app.close_linear_issue(cx);
         app.edit_linear(false, cx);
     });
@@ -465,7 +494,7 @@ fn a_save_drops_a_selection_still_being_read(cx: &mut TestAppContext) {
     pair.app.update(cx, |app, cx| app.edit_linear(true, cx));
     own.now(|says| says.held = Some("forge_issue"));
     pair.app.update(cx, |app, cx| {
-        app.open_linear_issue(None, github("acme/api", 2, 1).url, cx);
+        app.open_forge_issue(linked(&github("acme/api", 2, 1).url), cx);
     });
     had(&pair.own, "forge_issue", 2, cx);
 
@@ -475,7 +504,7 @@ fn a_save_drops_a_selection_still_being_read(cx: &mut TestAppContext) {
     });
 
     pair.app.read_with(cx, |app, _| {
-        assert!(!app.issues.loading);
+        assert!(!app.issues.loading());
         let open = app.issues.open.as_ref().expect("highlighted");
         assert_eq!(open.identifier, PAGE);
     });
@@ -597,7 +626,7 @@ fn a_link_under_an_old_name_opens_what_the_daemon_read_for_it(cx: &mut TestAppCo
     let (pair, _own) = own_only(cx, &of(&renamed), &renamed);
 
     pair.app.update(cx, |app, cx| {
-        app.reveal_target(IssueTarget::of(None, PAGE.to_owned()), cx);
+        app.reveal_target(IssueTarget::Forge(linked(PAGE)), cx);
     });
     until(&pair, cx, |app| app.issues.detail.is_some());
 
@@ -633,7 +662,7 @@ fn a_link_no_machine_serves_opens_in_the_browser(cx: &mut TestAppContext) {
             machine.now(|says| says.one = refused(refusal.clone()));
         }
         pair.app.update(cx, |app, cx| {
-            app.reveal_target(IssueTarget::of(None, url.to_owned()), cx);
+            app.reveal_target(IssueTarget::Forge(linked(url)), cx);
         });
         wait_until(cx, |cx| cx.opened_url().as_deref() == Some(url));
         pair.app.read_with(cx, |app, _| {

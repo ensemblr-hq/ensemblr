@@ -253,7 +253,7 @@ integrations-issues-repositories = { $count ->
    *[other] { $count } 個儲存庫
 }
 integrations-issues-saving = 儲存中…
-integrations-issues-stale = 連線已中斷，重新讀取此議題後才能變更。你輸入的內容會保留。
+integrations-issues-stale = 重新讀取此議題後才能變更。你輸入的內容會保留。
 integrations-issues-replaced = 這個網址現在是另一個議題，因此無法在此開啟或變更原本的議題。
 integrations-issues-switched = 開啟此議題後，帳號已切換。若要變更，請切換回原帳號，或重新開啟此議題。
 integrations-issues-switched-editing = 開啟此議題後，帳號已切換。若要儲存草稿，請切換回原帳號；若要重新開始，請按「取消」。

@@ -269,7 +269,7 @@ integrations-issues-repositories = { $count ->
 # While an edit of an issue is on its way.
 integrations-issues-saving = Saving…
 # Over an issue whose Machine dropped, or whose last edit was lost or refused.
-integrations-issues-stale = The connection dropped, so this issue can’t be changed until it’s read again. What you typed is kept.
+integrations-issues-stale = This issue can’t be changed until it’s read again. What you typed is kept.
 # Over or instead of an issue whose address another issue answers at now.
 integrations-issues-replaced = Another issue has this one’s address now, so it can’t be opened or changed here.
 # Over a GitHub or GitLab issue after its forge sign-in changed.
@@ -307,7 +307,7 @@ integrations-issues-dropped = { $field ->
    *[assignee] The change of assignees wasn’t accepted.
 }
 # Why a GitHub or GitLab issue request was refused.
-integrations-issues-failure-unknown-repository = That issue isn’t in a repository of any project here.
+integrations-issues-failure-unknown-repository = That issue isn’t in a repository of any Project here.
 # Why a GitHub or GitLab issue request was refused.
 integrations-issues-failure-not-found = The issue isn’t there any more.
 # Why a GitHub or GitLab issue request was refused.

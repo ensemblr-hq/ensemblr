@@ -46,6 +46,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("composer-kaneo", kaneo_attachments),
         scene("composer-attachments", attachments),
         scene("composer-gitlab-attachments", gitlab_attachments),
+        scene("composer-issue-loading", issue_loading),
         scene("composer-gitlab-references", gitlab_references),
         scene("composer-at-files", at_files),
         scene("composer-at-chats", at_chats),
@@ -398,6 +399,45 @@ fn draft_window(
         window,
         cx,
         |_, _, _, _| {},
+    )
+}
+
+/// A GitHub issue's chip clicked while its issue is still being read: the
+/// mark in its place, on the sent prompt's chip and on the composer's.
+fn issue_loading(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    const PAGE: &str = "https://github.com/acme/app/issues/12";
+    let text = "Fix #12 as it describes. ";
+    let chip = file("#12", PAGE, AttachmentKind::GithubIssue);
+    let message = Message {
+        text: text.to_owned(),
+        tokens: vec![token(text, "#12", chip.clone())],
+        tray: vec![chip],
+    };
+    let draft = Draft {
+        cursor: text.len(),
+        message: message.clone(),
+        ..Draft::default()
+    };
+    let key = TabKey::Session(open_session());
+    let mut app = app_with(three_tabs(), key, Some(draft));
+    let prompt = crate::model::chat::echo::new_prompt_id();
+    let echoed = (prompt, crate::model::chat::echo::EchoState::Sending);
+    app.chat_mut().echo(key, message, echoed);
+    chat_window(
+        app,
+        Some(SessionDetail::default()),
+        chrome,
+        window,
+        cx,
+        |_, composer, _, cx| {
+            let Some(composer) = composer else {
+                return;
+            };
+            let app = composer.read(cx).state().read(cx).app().clone();
+            app.update(cx, |app, cx| {
+                app.set_issues_fixture(crate::model::issues::IssuesModel::clicked(PAGE), cx);
+            });
+        },
     )
 }
 

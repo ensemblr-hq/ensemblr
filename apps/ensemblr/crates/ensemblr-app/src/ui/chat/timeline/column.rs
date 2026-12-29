@@ -19,8 +19,9 @@ use ensemblr_ui::timeline::actions::{
 use ensemblr_ui::timeline::{Actions, Changes, Column, Entry, FileAction, Id, Preset, fold_lift};
 use gpui::{
     AnyElement, App, ClipboardItem, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
+    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
+use gpui_component::ActiveTheme as _;
 
 use super::{TimelineView, file_menu, menu, open_tab, row, text};
 use crate::command::chat::Recover;
@@ -312,6 +313,12 @@ fn wrap_file(timeline: &WeakEntity<SessionTimeline>, view: &WeakEntity<TimelineV
                 return element;
             }
             let path = path.to_path_buf();
+            let loading = row::app(cx).is_some_and(|app| {
+                let kind = timeline.read(cx).attachment_kind(&path);
+                let kind = kind.unwrap_or(AttachmentKind::File);
+                crate::ui::chat::attachment::loading(app.read(cx), kind, &path)
+            });
+            let over = loading.then(|| loading_over(cx));
             let timeline = timeline.downgrade();
             div()
                 .id(SharedString::from(format!(
@@ -321,7 +328,9 @@ fn wrap_file(timeline: &WeakEntity<SessionTimeline>, view: &WeakEntity<TimelineV
                 )))
                 .flex_none()
                 .max_w_full()
+                .relative()
                 .child(element)
+                .children(over)
                 .probe("prompt-file-chip")
                 .on_click(move |_, window, cx| {
                     if let Some(timeline) = timeline.upgrade() {
@@ -331,6 +340,24 @@ fn wrap_file(timeline: &WeakEntity<SessionTimeline>, view: &WeakEntity<TimelineV
                 .into_any_element()
         },
     )
+}
+
+/// The mark laid over a prompt's chip while the issue its click asked for is
+/// read, so nothing around it moves.
+fn loading_over(cx: &App) -> AnyElement {
+    div()
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(cx.theme().background.opacity(0.75))
+        .child(crate::ui::chat::attachment::loading_mark(
+            px(ensemblr_ui::icon_size::META),
+            cx,
+        ))
+        .into_any_element()
 }
 
 /// Opens the file at `path` a prompt of `timeline` carries in a preview

@@ -254,7 +254,7 @@ integrations-issues-repositories = { $count ->
    *[other] 저장소 { $count }곳
 }
 integrations-issues-saving = 저장 중…
-integrations-issues-stale = 연결이 끊겨 이슈를 다시 읽기 전까지는 변경할 수 없어요. 입력한 내용은 남아 있어요.
+integrations-issues-stale = 이슈를 다시 읽기 전까지는 변경할 수 없어요. 입력한 내용은 남아 있어요.
 integrations-issues-replaced = 이 주소에는 이제 다른 이슈가 있어서 여기서는 이 이슈를 열거나 변경할 수 없어요.
 integrations-issues-switched = 이 이슈를 연 뒤에 계정이 바뀌었어요. 변경하려면 이전 계정으로 돌아가거나 이슈를 다시 여세요.
 integrations-issues-switched-editing = 이 이슈를 연 뒤에 계정이 바뀌었어요. 초안을 저장하려면 이전 계정으로 돌아가고, 처음부터 다시 하려면 취소를 누르세요.

@@ -20,7 +20,7 @@ use gpui::{
 };
 use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, v_flex};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -177,7 +177,8 @@ fn chipped(
     });
     Some((
         marked.markdown,
-        Chips::new(id.key.clone(), files, Some(open)),
+        Chips::new(id.key.clone(), files, Some(open))
+            .reading(row::app(cx).and_then(|app| app.read(cx).pending_link().map(PathBuf::from))),
     ))
 }
 
