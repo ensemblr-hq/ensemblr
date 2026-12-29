@@ -5039,3 +5039,15 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** every write ran against fakes only, and so did private repositories and pictures, signed-out, rate limit and SSO output, renames and self-managed GitLab. A rename is known only from what a forge answered since the daemon started. GitHub's search lags and silently skips unreadable repositories. Two saves in the same moment can still overwrite each other. A GitLab description line such as `/close` is expected to run as a quick action.
 - **How to undo:** the view's requests are new, so reverting the phase removes them. `EVENT_FORMAT` and `user_version` didn't change.
 - **ADR:** 0314.
+
+### 2026-12-29 · AFK's list on queued and typed commands (PS-518)
+
+- **Decision:** chosen without the user:
+  - The two handlers judge the command, beside their check for a Harness launch, and not `policy::decide`. A line typed in pieces is whole only in the terminal handler.
+  - The refusal is the shell's sentence plus "Nothing was queued." or "Nothing was typed.", with the code `denied-permission`, as AFK's other control refusals have.
+  - Shell code run through context-mode's `ctx_execute` and `ctx_batch` gets AFK's list too. The gate already read it for Harness launches and the compute queue.
+  - Every check on a typed line now reads it as the shell does: a backslash before a return continues the line, and Ctrl+C or Ctrl+U drops what came before it. A command typed after a Ctrl+C passed all four checks before.
+- **Why:** AFK promises that nothing is merged while the user is away, whichever way an agent runs the command.
+- **Known limits:** the list still reads text only. A script file that calls `gh` and a run script the agent wrote aren't caught, and neither is a line edited with the arrow keys.
+- **How to undo:** revert the change; nothing is stored.
+- **ADR:** none new. It applies 0197's list where 0235 already checks for a Harness launch.

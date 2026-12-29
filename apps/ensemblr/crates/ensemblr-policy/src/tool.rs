@@ -137,8 +137,9 @@ const RUNS_CODE: [&str; 2] = ["ctx_execute", "ctx_batch"];
 
 /// What `name`, called with `input`, runs, when it is one of context-mode's
 /// tools that run code (a server whose name holds `context-mode`, its tool
-/// `ctx_execute` or `ctx_batch`); `None` for any other tool. Kept out of
-/// [`kind`], so the compute queue and AFK's lists judge them as before.
+/// `ctx_execute` or `ctx_batch`); `None` for any other tool. [`kind`] sorts
+/// it with every other MCP tool; the gate reads its shell code beside a shell
+/// tool's own command, for the Harness rule, AFK's list and the compute queue.
 pub(crate) fn runs_code<'a>(name: &str, input: &'a Value) -> Option<Code<'a>> {
     let (server, tool) = name.strip_prefix("mcp__")?.rsplit_once("__")?;
     if !server.contains("context-mode") || !RUNS_CODE.contains(&tool) {

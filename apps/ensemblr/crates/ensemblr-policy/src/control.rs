@@ -206,7 +206,9 @@ pub fn plan_follow_up_denial(target_planning: bool) -> Option<Refusal> {
 
 /// The refusal of `op` while AFK is on: a peer spawn, a named
 /// frontier-model spawn, `mergePullRequest`, `askUserQuestion`, and `wait`
-/// with `afkMode`.
+/// with `afkMode`. The commands `runQueued` and `writeTerminal` carry are the
+/// handlers' to judge, with [`Refusal::afk_history`], since a typed line may
+/// arrive in pieces.
 #[must_use]
 pub fn afk_denial(op: &str, facts: &OpFacts) -> Option<Refusal> {
     let afk = |message: &str| {

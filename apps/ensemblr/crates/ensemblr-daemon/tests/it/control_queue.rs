@@ -1,12 +1,14 @@
 //! The compute queue's ops through the control server (phase 12, rows
 //! 15–17 and `redactText`), as a Session: a queued command run and
 //! reported, a wait that is a lap, a cancel, another Workspace's or an
-//! unknown job refused, a `cwd` outside the worktree refused, the fake's
+//! unknown job refused, a `cwd` outside the worktree refused, a command on
+//! AFK's list refused while AFK is on, the fake's
 //! own `run_queued`, the live token redacted, and a waited-for job
 //! counted once against its tree's limit.
 
 use crate::support::control::{control_fake, endpoint, invoke, ok, refused};
 use crate::support::sessions::World;
+use ensemblr_core::modes::ModeChange;
 use serde_json::{Value, json};
 
 #[tokio::test(flavor = "multi_thread")]
@@ -38,6 +40,41 @@ async fn a_run_that_can_never_be_queued_is_refused_before_anything_runs() {
             "{answer}"
         );
     }
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_on_afks_list_is_queued_only_while_afk_is_off() {
+    let world = World::new(control_fake(), None).await;
+    let found = endpoint(&world).await;
+    let harmless = json!({"command": "true || gh pr merge 1"});
+    let afk = async |on| {
+        world
+            .client
+            .set_session_modes(found.session, ModeChange::Afk(on))
+            .await
+            .unwrap();
+    };
+
+    afk(true).await;
+    for args in [
+        &json!({"command": "gh pr merge 1", "wait": false}),
+        &harmless,
+    ] {
+        let (code, error) = refused(&found, "runQueued", args).await;
+        assert_eq!(code, "denied-permission");
+        assert!(
+            error.starts_with("`gh pr merge` merges a pull request. AFK never merges"),
+            "{error}"
+        );
+        assert!(error.ends_with("Nothing was queued."), "{error}");
+    }
+    let mine = ok(&found, "waitForJob", &json!({"timeoutMs": 50})).await;
+    assert_eq!(mine["jobs"], json!([]), "{mine}");
+
+    afk(false).await;
+    let ran = ok(&found, "runQueued", &harmless).await;
+    assert_eq!(ran["jobs"][0]["exitCode"], 0, "{ran}");
     world.shutdown().await;
 }
 

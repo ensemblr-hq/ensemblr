@@ -1,9 +1,9 @@
 //! The terminal ops through the control server (phase 12, rows 9–14 and
 //! 30), called as a Session with the token its process was given: a shell
 //! started, listed, typed into and read back; a heavy line typed at it
-//! refused, and so is the `ensemblr` CLI; the shell's agent mark and its own
-//! terminal origin; the run scripts; a foreign
-//! or unknown terminal refused; stopping and closing. They need part B's
+//! refused, and so are the `ensemblr` CLI and, while AFK is on, what AFK's
+//! list holds; the shell's agent mark and its own terminal origin; the run
+//! scripts; a foreign or unknown terminal refused; stopping and closing. They need part B's
 //! dispatcher, which step 0 has refusing everything.
 #![expect(
     clippy::unwrap_used,
@@ -12,6 +12,7 @@
 
 use crate::support::control::{Endpoint, control_fake, endpoint, ok, refused};
 use crate::support::sessions::{World, eventually};
+use ensemblr_core::modes::ModeChange;
 use serde_json::{Value, json};
 
 /// Starts a shell as `found`'s Session: its id.
@@ -168,6 +169,47 @@ async fn a_heavy_line_typed_in_two_parts_is_refused_once_joined() {
     .await;
 
     assert_eq!(code, "denied-scope");
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_on_afks_list_is_typed_only_while_afk_is_off() {
+    let world = World::new(control_fake(), None).await;
+    let found = endpoint(&world).await;
+    let terminal = shell(&found).await;
+    let write = |input: &str| json!({"terminalId": terminal, "input": input});
+    let afk = async |on| {
+        world
+            .client
+            .set_session_modes(found.session, ModeChange::Afk(on))
+            .await
+            .unwrap();
+    };
+
+    afk(true).await;
+    let (code, error) = refused(&found, "writeTerminal", &write("gh pr merge 1\n")).await;
+    assert_eq!(code, "denied-permission");
+    assert!(
+        error.starts_with("`gh pr merge` merges a pull request. AFK never merges"),
+        "{error}"
+    );
+    assert!(error.ends_with("Nothing was typed."), "{error}");
+    ok(&found, "writeTerminal", &write("true || gh pr ")).await;
+    let (code, _) = refused(&found, "writeTerminal", &write("merge 2\n")).await;
+    assert_eq!(code, "denied-permission");
+    ok(&found, "writeTerminal", &write("\u{3}")).await;
+    ok(&found, "writeTerminal", &write("echo away-$((40 + 2))\n")).await;
+    let output = shows(&found, &terminal, "away-42").await;
+    assert!(!output.contains("merge"), "{output}");
+
+    afk(false).await;
+    ok(
+        &found,
+        "writeTerminal",
+        &write("true || gh pr merge 1; echo back-$((40 + 2))\n"),
+    )
+    .await;
+    shows(&found, &terminal, "back-42").await;
     world.shutdown().await;
 }
 
