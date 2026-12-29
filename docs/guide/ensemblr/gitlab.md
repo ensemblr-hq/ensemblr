@@ -146,6 +146,8 @@ If the issues can't be read, a banner says why and the Board keeps the last ones
 
 ![A message being written with chips for issue #12 and merge requests !7 and !9](images/gitlab-chips.png)
 
+Clicking an issue chip opens the issue in the Issues view, and a merge request chip opens in the browser. The view lists GitLab issues whether or not they are assigned, and you can edit them there. See [Integrations](integrations.md#the-issues-view).
+
 ## Copy sign-in
 
 To give another Environment your GitLab sign-in, choose **Copy Sign-in to…** in the app menu and pick the row with the GitLab mark. The row reads **GitLab**, not the account name, because the copy sends the token `glab` is using at that moment. Type the host in **GitLab host** (gitlab.com unless your projects are on another one). Ensemblr reads the token from `glab` into memory, sends it over the app's encrypted connection to the other Environment (SSH or your Fleet) and has the other Environment run `glab auth login --hostname <host> --stdin`. It never saves the token on this computer or writes it to a log.

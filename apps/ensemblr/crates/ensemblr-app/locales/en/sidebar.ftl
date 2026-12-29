@@ -14,7 +14,7 @@ sidebar-filter-placeholder = Filter Projects and Workspaces
 sidebar-board = Board
 # History.
 sidebar-history = History
-# The Issues view, while a tracker account is connected.
+# The Issues view, while a tracker account is connected or a Project has a GitHub or GitLab repository.
 sidebar-issues = Issues
 # Needs you.
 sidebar-needs-you = Needs you

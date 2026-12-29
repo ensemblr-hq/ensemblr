@@ -373,6 +373,8 @@ fn every_source_of_a_new_workspace_reads_back() {
         SourceRequest::Issue {
             repo: Some("octocat/demo".to_owned()),
             number: 12,
+            assigned_ok: false,
+            id: None,
         },
     ] {
         let json = serde_json::to_value(&source).unwrap();

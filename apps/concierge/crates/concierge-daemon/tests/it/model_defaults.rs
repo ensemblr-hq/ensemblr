@@ -8,10 +8,8 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
-use crate::spare::spare;
+use crate::spare::{ready, spare};
 use crate::support::started_run;
-use std::time::Duration;
-
 use crate::support::{Fake, Harness, REPLY, eventually, say, updates_until};
 use concierge_client::{AutomationSpec, Client, NewTaskDefaults, TaskStatus, TriggerSpec, Update};
 use concierge_core::{AccessLevel, ApprovalMode, ThinkingLevel};
@@ -270,22 +268,18 @@ async fn the_spare_follows_the_default_model_and_level_and_a_chat_on_them_takes_
         warm_spare: Some(spare()),
         ..Fake::default()
     });
-    eventually(|| harness.started().len() == 1).await;
+    ready(&harness, 1).await;
     let client = harness.client().await;
 
     set_model_defaults(&client, Some("opus"), Some(ThinkingLevel::Xhigh)).await;
 
-    // The spare started on Claude Code's defaults makes way for one on
-    // Opus at Extra high.
-    eventually(|| {
-        harness.invocations().last().is_some_and(|invocation| {
-            invocation.contains("--model=opus") && invocation.contains("--effort=xhigh")
-        })
-    })
-    .await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    ready(&harness, 2).await;
+    let replacement = harness.invocations().last().cloned().unwrap();
+    assert!(
+        replacement.contains("--model=opus") && replacement.contains("--effort=xhigh"),
+        "{replacement}"
+    );
     let reserved = harness.scratches();
-    let starts = harness.started().len();
     let chat = client
         .create_task_with_defaults(None, Vec::new())
         .await
@@ -294,8 +288,7 @@ async fn the_spare_follows_the_default_model_and_level_and_a_chat_on_them_takes_
     assert_eq!(reserved, vec![chat.id.to_string()]);
     assert_eq!(chat.model.as_deref(), Some("opus"));
     assert_eq!(chat.thinking_level, Some(ThinkingLevel::Xhigh));
-    // The only start since is the next spare, on the same defaults.
-    eventually(|| harness.started().len() == starts + 1).await;
+    eventually(|| harness.started().len() == 3).await;
     let next = harness.invocations().last().cloned().unwrap();
     assert!(next.contains("--effort=xhigh"), "{next}");
 }

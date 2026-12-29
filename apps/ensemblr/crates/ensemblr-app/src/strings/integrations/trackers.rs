@@ -13,6 +13,9 @@ use ensemblr_lang::Msg;
 
 /// What `failure` says.
 pub(super) fn failure(failure: &IntegrationsFailure) -> String {
+    if let Some(said) = super::forge_issues::failure(failure) {
+        return said;
+    }
     match failure {
         IntegrationsFailure::NoLinkedIssue => {
             tr("integrations-trackers-failure-no-linked-issue").to_owned()
@@ -136,12 +139,19 @@ pub(crate) fn updated(ago: &str, stale: bool) -> String {
 
 /// One banner: the sources folded, and why they couldn't be read.
 pub(crate) fn banner(banner: &Banner) -> String {
+    let many = tr_with(
+        "integrations-trackers-banner-sources",
+        &[("count", banner.sources.len().into())],
+    );
+    banner_of(banner, many)
+}
+
+/// Returns [`banner`] with `many` as the words for its sources when it folds
+/// several; one source is named.
+pub(crate) fn banner_of(banner: &Banner, many: String) -> String {
     let what = match banner.sources.as_slice() {
         [one] => one.clone(),
-        many => tr_with(
-            "integrations-trackers-banner-sources",
-            &[("count", many.len().into())],
-        ),
+        _ => many,
     };
     let with = |forge| [("what", what.clone().into()), forge_arg(Some(forge))];
     match banner.problem {

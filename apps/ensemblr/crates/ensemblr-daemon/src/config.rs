@@ -193,6 +193,18 @@ impl LoginEnvironment {
 /// answer from the cache or within a second, and a slow one's read goes on.
 const ISSUE_CHOICES_WAIT: Duration = Duration::from_secs(3);
 
+/// How long a list of the forges' issues waits for what it reads before it
+/// answers with what it holds.
+const FORGE_ISSUES_WAIT: Duration = Duration::from_secs(2);
+
+/// How long a request that follows the list of the forges' issues waits for it
+/// to change before it says it is unchanged.
+const FORGE_ISSUES_FOLLOW_WAIT: Duration = Duration::from_secs(30);
+
+/// How long a whole search of the forges' issues takes before it answers with
+/// the hits it has, each source still unfinished named as failed.
+const FORGE_SEARCH_WAIT: Duration = Duration::from_secs(15);
+
 /// How long an Overview waits for repositories to be named: less than the 5 s
 /// after which the app's Machine dialog drops a survey.
 const SURVEY_PATIENCE: Duration = Duration::from_secs(3);
@@ -282,6 +294,17 @@ pub struct Config {
     /// repositories to be named ([`SURVEY_PATIENCE`] in [`Config::new`], which
     /// tests raise).
     pub survey_patience: Duration,
+    /// How long a list or search of the forges' issues waits for what it reads
+    /// before it answers ([`FORGE_ISSUES_WAIT`] in [`Config::new`], which tests
+    /// raise).
+    pub forge_issues_wait: Duration,
+    /// How long a request that follows the list of the forges' issues waits
+    /// for a change ([`FORGE_ISSUES_FOLLOW_WAIT`] in [`Config::new`], which
+    /// tests raise).
+    pub forge_issues_follow_wait: Duration,
+    /// How long a whole search of the forges' issues takes
+    /// ([`FORGE_SEARCH_WAIT`] in [`Config::new`], which tests raise).
+    pub forge_search_wait: Duration,
     /// How long a Fleet connection gets to send its `Hello`
     /// ([`HELLO_WAIT`](crate::fleet::HELLO_WAIT)).
     pub fleet_hello_wait: Duration,
@@ -411,6 +434,9 @@ impl Config {
             checkpoint_limit: Duration::from_millis(ensemblr_core::checkpoint::CAPTURE_LIMIT_MS),
             issue_choices_wait: ISSUE_CHOICES_WAIT,
             survey_patience: SURVEY_PATIENCE,
+            forge_issues_wait: FORGE_ISSUES_WAIT,
+            forge_issues_follow_wait: FORGE_ISSUES_FOLLOW_WAIT,
+            forge_search_wait: FORGE_SEARCH_WAIT,
             fleet_hello_wait: crate::fleet::HELLO_WAIT,
             first_archive_after: crate::automation::engine::TICK,
         }

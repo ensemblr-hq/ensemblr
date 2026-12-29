@@ -1,32 +1,32 @@
-//! Linear's app-side I/O: one integrations feed, list and detail reads,
-//! OAuth, disconnect and one-request optimistic edits.
+//! The Issues view's app-side I/O: one integrations feed, list and detail
+//! reads, OAuth, disconnect and one-request optimistic edits. Forge issues'
+//! own reads are in [`forge`], the search box's in [`search`].
 
 use std::collections::BTreeSet;
 use std::time::Duration;
 
 use ensemblr_client::integrations::{
-    IntegrationsEvent, IntegrationsInfo, IntegrationsNotice, IssueDetail, IssuePatch, IssueScope,
-    LinearAccountInfo,
+    IntegrationsNotice, IssueDetail, IssuePatch, IssueScope, LinearAccountInfo,
 };
 use ensemblr_client::{Client, ClientError};
 use ensemblr_core::WorkspaceId;
-use ensemblr_core::integrations::{ContainerId, IssueAccountId, LinearIssueId, TrackerKey};
+use ensemblr_core::integrations::{IssueAccountId, LinearIssueId, TrackerKey};
 use gpui::{App, Context};
 use gpui_component::notification::Notification;
-use tokio::sync::mpsc::UnboundedSender;
 
 use super::app::AppState;
 use crate::model::View;
+use crate::model::issues::origin::{IssueContainerPick, IssueOrigin};
 use crate::model::issues::reads::ListRead;
 use crate::model::issues::{
-    AssigneeFilter, IssuesModel, IssuesSaved, LinkedIssue, OpenIssue, Saving, StateKey, pictures,
+    AssigneeFilter, IssueTarget, IssuesModel, IssuesSaved, LinkedIssue, OpenIssue, Saving,
+    StateKey, pictures,
 };
 use crate::model::linear::LinearModel;
 use crate::strings::failures;
 use crate::strings::integrations;
-
-/// How long typing pauses before Linear is asked.
-const SEARCH_DELAY: Duration = Duration::from_millis(250);
+pub(super) use feed::claim_notice;
+use feed::{IntegrationFeed, pump};
 
 /// Applies `patch` for `account` to `linear`’s visible detail while the request runs.
 fn apply_optimistic_edit(linear: &mut IssuesModel, account: IssueAccountId, patch: &IssuePatch) {
@@ -108,24 +108,19 @@ impl AppState {
         cx.notify();
     }
 
-    /// Picks the organization filter `account` and reloads the merged list
-    /// with `cx`.
-    pub(crate) fn set_issues_account(
-        &mut self,
-        account: Option<IssueAccountId>,
-        cx: &mut Context<'_, Self>,
-    ) {
-        self.issues.set_account(account);
+    /// Picks the source menu's `origin` and reloads.
+    pub(crate) fn set_issues_origin(&mut self, origin: IssueOrigin, cx: &mut Context<'_, Self>) {
+        self.issues.set_origin(origin);
         self.refresh_issues(cx);
     }
 
-    /// Picks the team filter and reloads its cached scope.
-    pub(crate) fn set_issues_team(
+    /// Picks the second menu's team, repository or neither, and reloads.
+    pub(crate) fn set_issues_container(
         &mut self,
-        team: Option<ContainerId>,
+        pick: Option<IssueContainerPick>,
         cx: &mut Context<'_, Self>,
     ) {
-        self.issues.set_team(team);
+        self.issues.set_container(pick);
         self.refresh_issues(cx);
     }
 
@@ -141,8 +136,7 @@ impl AppState {
         saved: IssuesSaved,
         cx: &mut Context<'_, Self>,
     ) {
-        (self.issues.filter, self.issues.assignee, self.issues.state) =
-            (saved.filter, saved.assignee, saved.state);
+        self.issues.restore(saved);
         cx.notify();
     }
 
@@ -200,11 +194,12 @@ impl AppState {
                     title: title.clone(),
                 })
             }
-            Tracker::Github { number, .. } | Tracker::Gitlab { iid: number, .. } => {
-                Some(LinkedIssue::Web {
+            Tracker::Github { number, id } | Tracker::Gitlab { iid: number, id } => {
+                Some(LinkedIssue::Forge {
                     label: format!("#{number}"),
                     title: title.clone(),
                     url: url.clone(),
+                    id: id.clone(),
                 })
             }
             Tracker::Other => Some(LinkedIssue::Web {
@@ -316,7 +311,7 @@ impl AppState {
         if force {
             self.issues.metadata_asked.clear();
         }
-        self.read_list(ListRead::Shown { force }, cx);
+        self.read_lists(ListRead::Shown { force }, cx);
         let accounts: Vec<_> = self
             .issues
             .info
@@ -342,70 +337,8 @@ impl AppState {
     }
 }
 
-/// The search box and the issue open beside the list.
+/// The issue open beside the list, and its edits.
 impl AppState {
-    /// The Find shortcut: the Issues view's search box takes the keyboard.
-    pub(crate) fn find_issues(&mut self, cx: &mut Context<'_, Self>) {
-        if self.view() == View::Issues {
-            self.issues.find = self.issues.find.wrapping_add(1);
-            cx.notify();
-        }
-    }
-
-    /// Takes what the search box holds: the loaded rows match it at once,
-    /// and Linear is asked once the typing pauses.
-    pub(crate) fn set_issues_search(&mut self, text: &str, cx: &mut Context<'_, Self>) {
-        self.issues.set_search(text);
-        self.search_issues(SEARCH_DELAY, cx);
-        cx.notify();
-    }
-
-    /// Asks Linear's search for the box's words after `delay`, unless
-    /// another keystroke or filter came first.
-    fn search_issues(&mut self, delay: Duration, cx: &mut Context<'_, Self>) {
-        self.issues.search_request = self.issues.search_request.wrapping_add(1);
-        let request = self.issues.search_request;
-        let query = self.issues.search.clone();
-        self.issues.searching = false;
-        let (Some(client), Some(io)) = (&self.environments.own.client, &self.io) else {
-            return;
-        };
-        if query.is_empty() {
-            return;
-        }
-        self.issues.searching = true;
-        let (client, io) = (client.clone(), io.clone());
-        let (account, team) = (self.issues.filter.account, self.issues.filter.team.clone());
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(delay).await;
-            let current = this
-                .update(cx, |app, _| app.issues.search_request == request)
-                .unwrap_or(false);
-            if !current {
-                return;
-            }
-            let asked = io.run({
-                let query = query.clone();
-                async move { client.linear_search(&query, account, team, false).await }
-            });
-            let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
-            let _gone = this.update(cx, |app, cx| {
-                if app.issues.search_request != request {
-                    return;
-                }
-                match answer {
-                    Ok(list) => app.issues.set_found(&query, list.issues),
-                    Err(error) => {
-                        tracing::warn!(%error, "Linear's search could not be read");
-                        app.issues.searching = false;
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
     /// Opens `identifier` in the detail pane.
     pub(crate) fn open_linear_issue(
         &mut self,
@@ -413,29 +346,27 @@ impl AppState {
         identifier: String,
         cx: &mut Context<'_, Self>,
     ) {
+        if self.issues.forge_save_pending() {
+            return;
+        }
         self.issues.open = Some(OpenIssue {
             account,
             identifier: identifier.clone(),
         });
-        let (Some(client), Some(io)) = (&self.environments.own.client, &self.io) else {
+        let (Some(client), Some(io)) = (self.environments.own.client.clone(), self.io.clone())
+        else {
             return;
         };
-        self.issues.loading = true;
         self.issues.failure = None;
-        self.issues.detail_request = self.issues.detail_request.wrapping_add(1);
         self.issues.edit_request = self.issues.edit_request.wrapping_add(1);
-        let request = self.issues.detail_request;
-        let asked = io.run({
-            let client = client.clone();
-            async move { read_issue(&client, account, &identifier).await }
-        });
+        let request = self.begin_open(None);
+        let asked = io.run(async move { read_issue(&client, account, &identifier).await });
         cx.spawn(async move |this, cx| {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
             let _gone = this.update(cx, |app, cx| {
-                if app.issues.detail_request != request {
+                if app.take_opening(request).is_none() {
                     return;
                 }
-                app.issues.loading = false;
                 match answer {
                     Ok(detail) if !app.issues.allows(detail.issue.account) => {
                         app.issues.open = None;
@@ -445,15 +376,13 @@ impl AppState {
                             account: detail.issue.account,
                             identifier: OpenIssue::reference(&detail.issue),
                         });
+                        app.issues.forge_open = None;
                         app.issues.detail = Some(detail.clone());
-                        app.load_issue_assets(&detail, request, true, cx);
+                        app.load_issue_assets(&detail, true, cx);
                         app.load_issue_metadata_of(&detail, cx);
                     }
                     Err(error) => {
-                        app.issues.open = app.issues.detail.as_ref().map(|detail| OpenIssue {
-                            account: detail.issue.account,
-                            identifier: OpenIssue::reference(&detail.issue),
-                        });
+                        app.keep_held_open();
                         app.issues.failure = Some(failures::of(&error).clone());
                     }
                 }
@@ -464,33 +393,47 @@ impl AppState {
         cx.notify();
     }
 
-    /// Opens `identifier` from elsewhere, the title band's linked issue: shows
-    /// the Issues view, loads the list too, and scrolls it to the issue once
-    /// it's there.
+    /// Opens `identifier` of the Tracker account `account` from elsewhere,
+    /// as [`Self::reveal_target`] does.
     pub(crate) fn reveal_issue(
         &mut self,
-        account: Option<IssueAccountId>,
+        account: IssueAccountId,
         identifier: String,
         cx: &mut Context<'_, Self>,
     ) {
+        let account = Some(account);
+        let target = IssueTarget::Tracker {
+            account,
+            reference: identifier,
+        };
+        self.reveal_target(target, cx);
+    }
+
+    /// Opens `target` from elsewhere, the title band's linked issue or a
+    /// chip: shows the Issues view, loads the list too, and scrolls it to the
+    /// issue once it's there. A forge's issue is read first, and the view
+    /// shows only when an Environment serves it.
+    pub(crate) fn reveal_target(&mut self, target: IssueTarget, cx: &mut Context<'_, Self>) {
+        if let IssueTarget::Forge(issue) = target {
+            return self.follow_forge_link(issue, cx);
+        }
+        self.show_issues(cx);
+        self.open_target(target, cx);
+    }
+
+    /// Shows the Issues view for a jump from elsewhere, and loads its list.
+    fn show_issues(&mut self, cx: &mut Context<'_, Self>) {
         self.show(View::Issues, cx);
         self.issues.reveal = self.issues.reveal.wrapping_add(1);
         self.refresh_issues(cx);
         self.issues.reads.reveal();
-        self.open_linear_issue(account, identifier, cx);
     }
 
-    /// Reads the pictures `detail` shows, for the detail request `request`,
-    /// through `cx`. `fresh` forgets the ones held first; otherwise the files
+    /// Reads the pictures `detail` shows, through `cx`, and keeps them while
+    /// the pane holds that issue. `fresh` forgets the ones held first; otherwise the files
     /// held are not read again, so a quiet refresh leaves those pictures on
     /// screen, and the ones that failed are.
-    fn load_issue_assets(
-        &mut self,
-        detail: &IssueDetail,
-        request: u64,
-        fresh: bool,
-        cx: &mut Context<'_, Self>,
-    ) {
+    fn load_issue_assets(&mut self, detail: &IssueDetail, fresh: bool, cx: &mut Context<'_, Self>) {
         let (Some(client), Some(io), Some(account)) = (
             &self.environments.own.client,
             &self.io,
@@ -502,6 +445,7 @@ impl AppState {
             self.issues.assets.clear();
         }
         for url in asset_urls(detail) {
+            let key = detail.issue.key.clone();
             if matches!(self.issues.assets.get(&url), Some(Ok(_))) {
                 continue;
             }
@@ -513,7 +457,8 @@ impl AppState {
             cx.spawn(async move |this, cx| {
                 let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
                 let _gone = this.update(cx, |app, cx| {
-                    if app.issues.detail_request != request {
+                    let held = app.issues.detail.as_ref();
+                    if held.is_none_or(|held| held.issue.key != key) {
                         return;
                     }
                     let read = answer.map_err(|error| {
@@ -570,20 +515,33 @@ impl AppState {
         .detach();
     }
 
-    /// Closes the open issue, so a narrow window shows the list again.
+    /// Closes the open issue, so a narrow window shows the list again. A
+    /// forge issue whose text is being saved stays.
     pub(crate) fn close_linear_issue(&mut self, cx: &mut Context<'_, Self>) {
+        if self.issues.forge_save_pending() {
+            return;
+        }
         self.issues.detail_request = self.issues.detail_request.wrapping_add(1);
         self.issues.detail = None;
+        self.issues.forge_open = None;
         self.issues.open = None;
         self.issues.editing = false;
-        self.issues.loading = false;
+        self.issues.pending = None;
         cx.notify();
     }
 
-    /// Shows or hides the editor rail.
+    /// Shows or hides the editor rail. It stays while a forge issue's text
+    /// is being saved, so the answer meets the draft it came from.
     pub(crate) fn edit_linear(&mut self, editing: bool, cx: &mut Context<'_, Self>) {
+        if !editing && self.issues.forge_save_pending() {
+            return;
+        }
         self.issues.editing = editing;
-        if !editing {
+        if editing {
+            self.end_opening();
+            self.issues.begin_forge_edit();
+        } else {
+            self.issues.end_forge_edit();
             self.refresh_open_issue(cx);
         }
         cx.notify();
@@ -593,6 +551,10 @@ impl AppState {
     /// took it, unless more was typed meanwhile; refused, the editor stays
     /// open with the failure.
     pub(crate) fn save_linear_issue(&mut self, patch: IssuePatch, cx: &mut Context<'_, Self>) {
+        if self.issues.forge_open.is_some() {
+            self.save_forge_text(&patch, cx);
+            return;
+        }
         self.update_linear_issue(patch, cx);
         self.issues.saving = Some(Saving {
             request: self.issues.edit_request,
@@ -608,8 +570,8 @@ impl AppState {
     /// Changes one field optimistically; a refusal restores the detail.
     pub(crate) fn update_linear_issue(&mut self, patch: IssuePatch, cx: &mut Context<'_, Self>) {
         let (Some(client), Some(io), Some(detail), Some(account)) = (
-            &self.environments.own.client,
-            &self.io,
+            self.environments.own.client.clone(),
+            self.io.clone(),
             self.issues.detail.clone(),
             self.issues.selected_account(),
         ) else {
@@ -623,10 +585,10 @@ impl AppState {
         let previous = detail;
         self.issues.edit_request = self.issues.edit_request.wrapping_add(1);
         let request = self.issues.edit_request;
+        self.end_opening();
         self.issues.failure = None;
         apply_optimistic_edit(&mut self.issues, account, &patch);
         let asked = io.run({
-            let client = client.clone();
             async move {
                 let issue =
                     if let ensemblr_core::integrations::TrackerAccountRef::Kaneo(id) = account {
@@ -685,8 +647,7 @@ impl AppState {
                 }
                 self.issues.failure = None;
                 self.issues.detail = Some(detail.clone());
-                let request = self.issues.detail_request;
-                self.load_issue_assets(&detail, request, true, cx);
+                self.load_issue_assets(&detail, true, cx);
                 self.load_issue_metadata_of(&detail, cx);
             }
             Err(error) => {
@@ -756,7 +717,12 @@ fn asset_urls(detail: &IssueDetail) -> Vec<String> {
         .collect()
 }
 
+mod feed;
+mod forge;
+mod forge_opening;
+mod forge_write;
 mod refresh;
+mod search;
 
 /// Reads `reference` through `account` with `client`, resolving Kaneo links before detail lookup.
 /// # Errors
@@ -780,6 +746,14 @@ async fn read_issue(
 }
 
 #[cfg(test)]
+mod forge_open_tests;
+#[cfg(test)]
+mod forge_race_tests;
+#[cfg(test)]
+mod forge_search_tests;
+#[cfg(test)]
+mod forge_tests;
+#[cfg(test)]
 mod notice_tests;
 #[cfg(test)]
 mod refresh_tests;
@@ -794,78 +768,4 @@ pub(super) fn upsert_account(model: &mut IssuesModel, account: LinearAccountInfo
     info.linear
         .retain(|current| current.organization != account.organization);
     info.linear.push(account);
-}
-
-#[derive(Debug)]
-enum IntegrationFeed {
-    Info(IntegrationsInfo),
-    /// Linear's cache changed; these issues were written through Ensemblr.
-    LinearChanged(Vec<LinearIssueId>),
-    Notice {
-        workspace: Option<WorkspaceId>,
-        notice: IntegrationsNotice,
-    },
-}
-
-/// Creates `marker`, and returns whether this call did: `true` once per
-/// installation. A marker that can't be written counts as claimed, so the
-/// notice never repeats at every update.
-pub(super) fn claim_notice(marker: &std::path::Path) -> bool {
-    let folder = marker.parent().map_or(Ok(()), std::fs::create_dir_all);
-    let claimed = folder.and_then(|()| std::fs::File::create_new(marker));
-    match claimed {
-        Ok(_) => true,
-        Err(error) => {
-            if error.kind() != std::io::ErrorKind::AlreadyExists {
-                tracing::warn!(%error, "couldn't remember a notice that shows once");
-            }
-            false
-        }
-    }
-}
-
-/// Follows the integrations feed on the I/O runtime, handing each change
-/// and notice to `sender`, until the feed ends or nobody listens.
-async fn pump(client: Client, sender: UnboundedSender<IntegrationFeed>) {
-    let Ok(mut feed) = client.subscribe_integrations().await else {
-        return;
-    };
-    if sender
-        .send(IntegrationFeed::Info(feed.info().clone()))
-        .is_err()
-    {
-        return;
-    }
-    loop {
-        let update = match feed.next().await {
-            Ok(IntegrationsEvent::Changed(info) | IntegrationsEvent::Resubscribed(info)) => {
-                IntegrationFeed::Info(info)
-            }
-            Ok(IntegrationsEvent::Notice { workspace, notice }) => {
-                IntegrationFeed::Notice { workspace, notice }
-            }
-            Ok(IntegrationsEvent::LinearChanged(written)) => {
-                IntegrationFeed::LinearChanged(written)
-            }
-            Ok(IntegrationsEvent::Disconnected) => continue,
-            Err(error) => {
-                tracing::warn!(%error, "the integrations feed stopped");
-                return;
-            }
-        };
-        if sender.send(update).is_err() {
-            return;
-        }
-    }
-}
-
-#[cfg(test)]
-mod claim_tests {
-    #[test]
-    fn the_first_sync_notice_shows_once() {
-        let folder = tempfile::tempdir().expect("a folder");
-        let marker = folder.path().join("app").join("fleet-sharing-noticed");
-        assert!(super::claim_notice(&marker));
-        assert!(!super::claim_notice(&marker));
-    }
 }

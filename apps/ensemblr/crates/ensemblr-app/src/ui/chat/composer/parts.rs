@@ -33,6 +33,7 @@ use crate::model::chat::composer::{
 use crate::state::chat::composer::{ComposerState, Popup, PopupItem, popup_label};
 use crate::strings::chat::composer as words;
 use crate::strings::chat::status as status_words;
+use crate::ui::chat::attachment::loading_for;
 use crate::ui::forge_mark::{forge_tag, self_managed_host};
 
 /// A token's height in the field.
@@ -185,15 +186,19 @@ pub(super) fn token_renderer(
             || token.token().label().clone(),
             |attachment| attachment.name.clone().into(),
         );
-        let icon = token_icon(attachment.as_ref(), cx);
+        let app = composer.app().read(cx);
+        let reading = attachment
+            .as_ref()
+            .and_then(|held| loading_for(app, held, px(TOKEN_ICON), cx));
+        let icon = reading.unwrap_or_else(|| token_icon(attachment.as_ref(), cx));
         let input = input.clone();
         let remove = id.clone();
         // A click on the chip, past its ×, opens its file (`token_click`).
         let opens = attachment
             .as_ref()
             .map_or(Err(words::STILL_ATTACHING), |attachment| {
-                let click = crate::ui::chat::attachment::ChipClick::of(attachment.kind);
-                Ok(SharedString::from(click.tip_text(&attachment.name)))
+                let tip = crate::ui::chat::attachment::ChipClick::tip_of(attachment);
+                Ok(SharedString::from(tip))
             });
         let muted = cx.theme().muted;
         h_flex()
@@ -281,7 +286,10 @@ pub(super) fn tray(
     let toggle = (more > 0 || (room.open && room.split_closed(items.len()) > 0))
         .then(|| tray_toggle(more, cx));
     let hover = Fill::Quiet.on(cx.theme().muted, cx);
+    let app = state.read(cx).app().read(cx);
     let cards = items.iter().take(shown).map(|item| {
+        let held = item.attachment.as_ref();
+        let reading = held.and_then(|held| loading_for(app, held, px(13.), cx));
         let (state, id) = (state.clone(), item.id.clone());
         let storing = item.attachment.is_none();
         let opens = item.attachment.clone();
@@ -301,8 +309,7 @@ pub(super) fn tray(
                     .cursor_pointer()
                     .hover(|card| card.bg(hover))
                     .tip(SharedString::from(
-                        crate::ui::chat::attachment::ChipClick::of(attachment.kind)
-                            .tip_text(&attachment.name),
+                        crate::ui::chat::attachment::ChipClick::tip_of(&attachment),
                     ))
                     .on_click(move |_, window, cx| tray_click(&composer, &attachment, window, cx)),
                 None => card.tip(words::STILL_ATTACHING),
@@ -310,15 +317,12 @@ pub(super) fn tray(
             .child(
                 h_flex()
                     .gap_2()
-                    .child(
-                        kind_icon(
-                            item.attachment
-                                .as_ref()
-                                .map_or(AttachmentKind::Text, |attachment| attachment.kind),
-                        )
-                        .size(px(13.))
-                        .text_color(cx.theme().muted_foreground),
-                    )
+                    .child(reading.unwrap_or_else(|| {
+                        kind_icon(held.map_or(AttachmentKind::Text, |held| held.kind))
+                            .size(px(13.))
+                            .text_color(cx.theme().muted_foreground)
+                            .into_any_element()
+                    }))
                     .child(
                         div()
                             .flex_1()

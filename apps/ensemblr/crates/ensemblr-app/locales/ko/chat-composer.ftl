@@ -245,3 +245,4 @@ chat-composer-issue-closed-tag = { $forge ->
 }
 
 chat-composer-open-in-kaneo = Kaneo에서 { $name } 열기
+chat-composer-open-in-issues = 이슈 보기에서 { $name } 열기

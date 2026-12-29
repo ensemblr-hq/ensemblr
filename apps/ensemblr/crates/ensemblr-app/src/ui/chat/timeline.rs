@@ -93,6 +93,8 @@ pub(crate) struct TimelineView {
     /// destinations also depend on the store's Session summaries.
     built: Rc<Built>,
     built_from: Option<BuildRevisions>,
+    /// The issue page a clicked chip is reading, which that chip marks.
+    loading_link: Option<String>,
     /// The answer copied a moment ago, which shows its check.
     copied: Option<TimelineSeq>,
     uncopy: Option<Task<()>>,
@@ -109,9 +111,13 @@ impl TimelineView {
         let changed = cx.observe(&timeline, |_, _, cx| cx.notify());
         let summaries = row::app(cx).map(|app| {
             cx.observe(&app, |this, app, cx| {
-                if this.built_from.is_some_and(|from| {
-                    from.5 != this.built.control_tabs_revision(Some(app.read(cx).store()))
-                }) {
+                let app = app.read(cx);
+                let loading = app.pending_link().map(str::to_owned);
+                let stale = this.built_from.is_some_and(|from| {
+                    from.5 != this.built.control_tabs_revision(Some(app.store()))
+                });
+                if stale || this.loading_link != loading {
+                    this.loading_link = loading;
                     cx.notify();
                 }
             })
@@ -141,6 +147,7 @@ impl TimelineView {
             ignored: Ignored::default(),
             built: Rc::default(),
             built_from: None,
+            loading_link: None,
             copied: None,
             uncopy: None,
             tick: None,

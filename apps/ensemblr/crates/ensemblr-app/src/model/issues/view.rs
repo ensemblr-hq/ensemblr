@@ -1,8 +1,15 @@
 //! What the Issues list shows of the model under its filters and search.
 
+use std::sync::Arc;
+
+use ensemblr_core::forge::ForgeIssue;
+
+use super::forge::ForgeRow;
+use super::origin::{IssueOrigin, forge_of};
 use super::{
     AssigneeFilter, ContainerId, HashMap, HashSet, IssueAccountId, IssueCapabilities, IssuesModel,
-    StateKey, TrackerFilter, TrackerIssue, TrackerKey, matches_search, order, state_rank, words,
+    IssuesSaved, StateKey, TrackerFilter, TrackerIssue, TrackerKey, matches_search, order,
+    state_rank, words,
 };
 
 impl IssuesModel {
@@ -11,6 +18,29 @@ impl IssuesModel {
         self.filter != TrackerFilter::default()
             || self.assignee != AssigneeFilter::All
             || self.state.is_some()
+            || self.forge_filter.is_some()
+            || self.repository.is_some()
+    }
+
+    /// The filters as the layout file keeps them.
+    pub(crate) fn saved(&self) -> IssuesSaved {
+        IssuesSaved {
+            filter: self.filter.clone(),
+            assignee: self.assignee,
+            state: self.state.clone(),
+            forge: self.forge_filter,
+            repository: self.repository.clone(),
+        }
+    }
+
+    /// Takes the filters the layout file kept. A closed state an older
+    /// release saved by its reason is the one Closed choice now.
+    pub(crate) fn restore(&mut self, saved: IssuesSaved) {
+        self.filter = saved.filter;
+        self.assignee = saved.assignee;
+        self.state = saved.state.map(StateKey::folded);
+        self.forge_filter = saved.forge;
+        self.repository = saved.repository;
     }
 
     /// The state filter's choices: every state, then each state the rows
@@ -23,6 +53,8 @@ impl IssuesModel {
         for (key, rank) in self
             .issues
             .iter()
+            .chain(self.forges.rows().iter().map(|row| &row.issue))
+            .filter(|issue| self.picked(issue))
             .map(|issue| (StateKey::of(issue), state_rank(issue.state)))
             .chain(self.state.clone().map(|chosen| (chosen, u8::MAX)))
         {
@@ -76,22 +108,6 @@ impl IssuesModel {
             .collect()
     }
 
-    /// Whether the account filter shows: it has two accounts to choose
-    /// between, and with one it would only repeat the title.
-    pub(crate) fn offers_account_filter(&self) -> bool {
-        self.info
-            .as_ref()
-            .is_some_and(|info| info.linear.len() + info.kaneo.len() > 1)
-    }
-
-    /// Where the account filter stands in [`Self::account_options`].
-    pub(crate) fn account_position(&self) -> usize {
-        self.account_options()
-            .iter()
-            .position(|(account, _)| *account == self.filter.account)
-            .unwrap_or(0)
-    }
-
     /// Whether `account` can do what `capability` reads off its
     /// [`IssueCapabilities`]. No account meant, the list of every account:
     /// whether any account can. An account that isn't known yet is taken
@@ -130,7 +146,17 @@ impl IssuesModel {
 
     /// [`Self::offers`] for the list the account filter shows now.
     pub(crate) fn offers_in_view(&self, capability: fn(&IssueCapabilities) -> bool) -> bool {
-        self.offers(self.filter.account, capability)
+        match self.origin() {
+            IssueOrigin::Account(account) => self.offers(Some(account), capability),
+            IssueOrigin::Forge(_) => capability(&IssueCapabilities::FORGE),
+            IssueOrigin::All if self.forges.repositories().is_empty() => {
+                self.offers(None, capability)
+            }
+            IssueOrigin::All => {
+                capability(&IssueCapabilities::FORGE)
+                    || (self.connected() && self.offers(None, capability))
+            }
+        }
     }
 
     /// What the search box holds, while the list's accounts can search.
@@ -142,16 +168,11 @@ impl IssuesModel {
         }
     }
 
-    /// Picks the organization filter; the team filter starts again.
-    pub(crate) fn set_account(&mut self, account: Option<IssueAccountId>) {
-        self.filter.account = account;
-        self.filter.team = None;
-        self.drop_search_hits();
-    }
-
     /// A filter change leaves the hits, and any answer on its way, stale.
     pub(super) fn drop_search_hits(&mut self) {
         self.found = None;
+        self.forges.clear_hits();
+        self.linear_searching = false;
         self.searching = false;
         self.search_request = self.search_request.wrapping_add(1);
     }
@@ -197,20 +218,11 @@ impl IssuesModel {
     }
 
     /// Picks the team filter.
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn set_team(&mut self, team: Option<ContainerId>) {
         self.filter.team = team;
+        self.repository = None;
         self.drop_search_hits();
-    }
-
-    /// Returns the selected team filter's label, as shown in its menu.
-    pub(crate) fn team_label(&self) -> String {
-        if self.filter.team.is_none() {
-            return words::ALL_TEAMS.to_string();
-        }
-        self.team_options()
-            .into_iter()
-            .find(|(id, _)| id == &self.filter.team)
-            .map_or_else(|| words::TEAM.to_string(), |(_, label)| label)
     }
 
     /// The issue window's compact label.
@@ -225,18 +237,56 @@ impl IssuesModel {
     pub(crate) fn shown(&self) -> Vec<&TrackerIssue> {
         let merged = self.merged_rows();
         let mut shown = self.filtered_rows(&merged);
-        if let Some(open) = self.open_issue()
-            && !shown.iter().any(|row| row.key == open.key)
+        if let Some(open) = self.open_row(&merged)
+            && !shown.iter().any(|row| std::ptr::eq(*row, open))
         {
-            let issue = merged
+            let at = shown.partition_point(|row| order(row, open).is_le());
+            shown.insert(at, open);
+        }
+        shown
+    }
+
+    /// [`Self::shown`] owned, for a list that draws later: a forge row is
+    /// shared, so drawing copies none of them.
+    pub(crate) fn shown_listed(&self) -> Vec<Listed> {
+        let forges: HashMap<*const TrackerIssue, &Arc<ForgeRow>> = self
+            .forges
+            .rows()
+            .iter()
+            .map(|row| (std::ptr::from_ref(&row.issue), row))
+            .collect();
+        self.shown()
+            .into_iter()
+            .map(|issue| {
+                forges.get(&std::ptr::from_ref(issue)).map_or_else(
+                    || Listed::Copy(Box::new(issue.clone())),
+                    |row| Listed::Forge(Arc::clone(row)),
+                )
+            })
+            .collect()
+    }
+
+    /// The row that stands for the open issue: the freshest copy, among
+    /// `merged` for an account's, and by the forge's id for a forge's.
+    fn open_row<'a>(&'a self, merged: &[&'a TrackerIssue]) -> Option<&'a TrackerIssue> {
+        let open = self.open_issue()?;
+        if forge_of(open).is_none() {
+            return merged
                 .iter()
                 .find(|row| row.key == open.key)
                 .copied()
-                .unwrap_or(open);
-            let at = shown.partition_point(|row| order(row, issue).is_le());
-            shown.insert(at, issue);
+                .or(Some(open));
         }
-        shown
+        let key = self.held_forge().and_then(|held| held.key());
+        key.and_then(|key| {
+            self.forges
+                .rows()
+                .iter()
+                .find(|row| is_open_forge(&key, row))
+        })
+        .filter(|row| open.updated_at <= row.issue.updated_at)
+        .map(|row| &row.issue)
+        .or(Some(open))
     }
 
     /// The open detail's issue, while it is the one asked for.
@@ -256,11 +306,11 @@ impl IssuesModel {
             .unwrap_or_default()
     }
 
-    /// The list's rows, Linear's hits and the open detail's issue as one
-    /// set by issue key, each key's copy the one updated last, in the list's
-    /// order. On a tie the copy of the account picked wins, then the
-    /// assignee's own listing, which two accounts of one organization give
-    /// in any order, then the list's.
+    /// The accounts' rows, Linear's hits and the open detail's issue as one
+    /// set by issue key, each key's copy the one updated last, then the forge
+    /// rows, merged already, all in the list's order. On a tie the copy of the
+    /// account picked wins, then the assignee's own listing, which two
+    /// accounts of one organization give in any order, then the list's.
     pub(super) fn merged_rows(&self) -> Vec<&TrackerIssue> {
         let mut at: HashMap<&TrackerKey, usize> = HashMap::new();
         let mut rows: Vec<&TrackerIssue> = Vec::new();
@@ -268,7 +318,7 @@ impl IssuesModel {
             .issues
             .iter()
             .chain(self.hits())
-            .chain(self.open_issue())
+            .chain(self.open_issue().filter(|open| forge_of(open).is_none()))
         {
             if let Some(&index) = at.get(&issue.key) {
                 if let Some(held) = rows.get_mut(index)
@@ -282,6 +332,17 @@ impl IssuesModel {
                 rows.push(issue);
             }
         }
+        let open = self.open_issue().filter(|open| forge_of(open).is_some());
+        let stands = open.and_then(|_| self.open_row(&[]));
+        let key = open.and_then(|_| self.held_forge().and_then(|held| held.key()));
+        rows.extend(
+            self.forges
+                .rows()
+                .iter()
+                .filter(|row| key.as_ref().is_none_or(|key| !is_open_forge(key, row)))
+                .map(|row| &row.issue),
+        );
+        rows.extend(stands);
         rows.sort_by(|left, right| order(left, right));
         rows
     }
@@ -306,7 +367,13 @@ impl IssuesModel {
     /// filter let through: what matches the box's words, and Linear's hits
     /// for them.
     pub(super) fn filtered_rows<'a>(&self, merged: &[&'a TrackerIssue]) -> Vec<&'a TrackerIssue> {
-        let hits: HashSet<&TrackerKey> = self.hits().iter().map(|hit| &hit.key).collect();
+        let found = self.forges.rows().iter().filter(|row| row.hit);
+        let hits: HashSet<&TrackerKey> = self
+            .hits()
+            .iter()
+            .chain(found.map(|row| &row.issue))
+            .map(|hit| &hit.key)
+            .collect();
         let search = self.search_text();
         let assignee = if self.offers_in_view(|capabilities| capabilities.assignee_filter) {
             self.assignee
@@ -319,11 +386,7 @@ impl IssuesModel {
             .filter(|issue| {
                 search.is_empty() || hits.contains(&issue.key) || matches_search(search, issue)
             })
-            .filter(|issue| {
-                self.filter
-                    .account
-                    .is_none_or(|account| issue.account == Some(account))
-            })
+            .filter(|issue| self.picked(issue))
             .filter(|issue| self.state.as_ref().is_none_or(|state| state.matches(issue)))
             .filter(|issue| match assignee {
                 AssigneeFilter::All => true,
@@ -378,6 +441,32 @@ mod tests {
             model.filter.account = a.account;
             let merged = model.merged_rows();
             assert_eq!(merged[0].account, a.account, "within the account picked");
+        }
+    }
+}
+
+/// Whether `row` is the open forge issue `open`, by the forge's id first.
+fn is_open_forge(open: &ForgeIssue, row: &ForgeRow) -> bool {
+    row.key.as_ref().is_some_and(|row| open.is(row))
+}
+
+/// One row of the list as a draw keeps it.
+#[derive(Debug, Clone)]
+pub(crate) enum Listed {
+    /// A GitHub or GitLab row, shared with the model.
+    Forge(Arc<ForgeRow>),
+    /// A Tracker account's row, or the open issue's detail.
+    Copy(Box<TrackerIssue>),
+}
+
+impl std::ops::Deref for Listed {
+    type Target = TrackerIssue;
+
+    /// The issue the row shows.
+    fn deref(&self) -> &TrackerIssue {
+        match self {
+            Self::Forge(row) => &row.issue,
+            Self::Copy(issue) => issue,
         }
     }
 }

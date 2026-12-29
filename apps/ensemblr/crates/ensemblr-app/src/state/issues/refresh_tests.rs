@@ -285,7 +285,7 @@ fn a_visible_issues_view_reads_quietly_at_once_then_every_minute_until_hidden(
             .read_with(cx, |app, _| app.issues.issues.len() == 1)
     });
     harness.app.read_with(cx, |app, _| {
-        assert!(!app.issues.loading && !app.issues.reads.is_shown());
+        assert!(!app.issues.loading() && !app.issues.reads.is_shown());
     });
 
     cx.executor().advance_clock(Duration::from_secs(59));
@@ -366,7 +366,7 @@ fn a_quiet_read_that_fails_leaves_the_list_and_the_spinner_state_as_they_were(
     harness.app.read_with(cx, |app, _| {
         assert_eq!(app.issues.issues[0].title, "Shown");
         assert_eq!(app.issues.failure, None);
-        assert!(!app.issues.loading && !app.issues.reads.is_shown());
+        assert!(!app.issues.loading() && !app.issues.reads.is_shown());
     });
 }
 
@@ -436,7 +436,7 @@ fn a_quiet_refresh_of_the_open_issue_keeps_the_images_and_the_edit_request(
     harness.app.read_with(cx, |app, _| {
         assert_eq!(app.issues.assets.len(), 1);
         assert_eq!(app.issues.edit_request, 4);
-        assert!(!app.issues.loading);
+        assert!(!app.issues.loading());
     });
 }
 

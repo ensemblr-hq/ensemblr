@@ -11,6 +11,7 @@ impl AppState {
         self.sync_merged(None);
         self.forget_the_gone();
         crate::state::trackers::settle(self, None);
+        self.drop_forge_environments();
         self.changed = Some(Changed::Structure);
     }
 
@@ -109,6 +110,7 @@ impl AppState {
             .and_then(|conn| conn.id)
             .filter(|_| connected);
         crate::state::trackers::settle(self, reconnected);
+        self.sync_forge_environments(cx);
         if hosted {
             self.announce_stopped_automations(cx);
         }
@@ -205,6 +207,7 @@ impl AppState {
             self.arrived(arrival, afar, cx);
         }
         crate::state::trackers::follow(self, cx);
+        self.sync_forge_environments(cx);
         if hosted {
             self.announce_stopped_automations(cx);
         }

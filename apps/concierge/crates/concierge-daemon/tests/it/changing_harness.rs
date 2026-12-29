@@ -8,6 +8,7 @@
 
 use std::time::Duration;
 
+use crate::spare::ready;
 use crate::support::{Fake, HANDSHAKE, Harness, REPLY, alive, eventually, turn, updates_until};
 use concierge_client::{
     Client, ClientError, FailureKind, NewTaskDefaults, TaskInfo, TurnOutcome, Update,
@@ -181,13 +182,10 @@ async fn moving_a_chat_to_codex_stops_the_warm_claude_it_took() {
         }),
         ..Fake::default()
     });
-    eventually(|| !harness.started().is_empty()).await;
-    // Give the spare its handshake: a Chat takes only a ready one.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    ready(&harness, 1).await;
     let spare = harness.started()[0];
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    // The Chat took the spare: the next one starts for the next Chat.
     eventually(|| harness.started().len() == 2).await;
 
     client

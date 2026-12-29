@@ -47,7 +47,9 @@ pub(super) const PROBE_TICK: Duration = Duration::from_secs(1);
 pub(super) const GITHUB_PROBES_PER_MIN: u32 = 300;
 
 /// The requests the daemon allows itself on one GitLab host, a minute.
-pub(super) const GITLAB_REQUESTS_PER_MIN: u32 = 120;
+/// gitlab.com's Free plan allows a user 100; the rest is left for the full
+/// refreshes, which aren't counted, and for the user's own `glab`.
+pub(super) const GITLAB_REQUESTS_PER_MIN: u32 = 75;
 
 /// How far apart the refreshes at start, and of a new connection's stale
 /// Workspaces, are.

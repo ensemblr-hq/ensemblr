@@ -31,6 +31,8 @@ pub(super) enum Target {
     Selected {
         /// It.
         issue: Box<ensemblr_core::integrations::TrackerIssue>,
+        /// A forge issue's own id, which the Workspace is made for alone.
+        id: Option<String>,
         /// The Projects that take it, as their daemons said.
         takers: Vec<ProjectId>,
     },
@@ -82,15 +84,22 @@ impl RepositoryChoice {
         };
         let handle = window.window_handle();
         match &self.target {
-            Target::Selected { issue, .. } => {
-                crate::state::trackers::create(&self.app, issue, project, Some(handle), cx);
+            Target::Selected { issue, id, .. } => {
+                let made = (project, true, id.clone());
+                crate::state::trackers::create(&self.app, issue, made, Some(handle), cx);
             }
             Target::Backlog(key) => {
                 let issue = self.app.read(cx).trackers.backlog.issue(key).cloned();
                 let Some(issue) = issue.filter(|issue| issue.takers.contains(&project)) else {
                     return false;
                 };
-                crate::state::trackers::create(&self.app, &issue, project, Some(handle), cx);
+                crate::state::trackers::create(
+                    &self.app,
+                    &issue,
+                    (project, false, None),
+                    Some(handle),
+                    cx,
+                );
             }
             Target::Linear {
                 account,
@@ -221,7 +230,7 @@ impl Render for RepositoryChoice {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_core::integrations::LinearAccountId;
+    use ensemblr_core::integrations::{LinearAccountId, TrackerKey};
     use gpui::{KeyUpEvent, Keystroke, TestAppContext};
     use serde_json::json;
 
@@ -292,6 +301,58 @@ mod tests {
             window.debug_bounds(row(3)).is_none(),
             "Enter confirmed the row"
         );
+    }
+
+    /// An assigned issue is taken only when the Issues view asked: the same
+    /// GitHub issue from the Board's Backlog says nothing of it.
+    #[gpui::test]
+    fn only_the_issues_view_asks_to_take_an_assigned_issue(cx: &mut TestAppContext) {
+        let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+            Some("subscribe_workspaces") => subscribed(
+                &json!([
+                    project(1, "concierge"),
+                    project(2, "nimbus"),
+                    project(3, "orbit")
+                ]),
+                &json!([]),
+            ),
+            Some("create_workspace") => json!({"err": {"code": "unsupported"}}),
+            _ => done(),
+        });
+        let (app, _runtime, window) = super::super::connected(&fake, cx);
+        wait_until_projects(&app, window);
+        let mut issue = crate::ui::create_from::testing::long_backlog().remove(0);
+        issue.key = TrackerKey::Github {
+            repo: "octocat/demo".to_owned(),
+            number: 42,
+        };
+        issue.account = None;
+        issue.takers = vec![project_id(1)];
+        let key = issue.key.clone();
+        crate::ui::create_from::testing::relist(&app, vec![issue.clone()], window);
+        let targets = [
+            super::Target::Selected {
+                id: None,
+                issue: Box::new(issue),
+                takers: vec![project_id(1)],
+            },
+            super::Target::Backlog(key),
+        ];
+
+        for (asked, target) in targets.into_iter().enumerate() {
+            window.update(|window, cx| {
+                let choice = super::show(&app, target, window, cx);
+                choice.update(cx, |choice, cx| choice.create(window, cx));
+                gpui_component::WindowExt::close_dialog(window, cx);
+            });
+            crate::ui::chat::view::tests::settle(window, |_| {
+                fake.requests("create_workspace").len() > asked
+            });
+        }
+
+        let requests = fake.requests("create_workspace");
+        assert_eq!(requests[0]["source"]["assigned_ok"], json!(true));
+        assert_eq!(requests[1]["source"]["assigned_ok"], json!(null));
     }
 
     /// A fake daemon with three Projects that refuses a Linear issue's first

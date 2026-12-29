@@ -3,6 +3,7 @@
 mod picker;
 mod repository;
 
+use ensemblr_client::integrations::ForgeIssueRow;
 use ensemblr_client::{ClientError, across};
 use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{LinearAccountId, TrackerIssue, TrackerKey};
@@ -244,12 +245,37 @@ pub(crate) fn choose_issue(
     if app.update(cx, |app, cx| app.show_live_kaneo_issue(issue, cx)) {
         return;
     }
+    offer_takers(app, (issue, None), window, cx);
+}
+
+/// [`choose_issue`] for a GitHub or GitLab row of the Issues view, whose own
+/// id finds its Workspace after a rename.
+pub(crate) fn choose_forge_issue(
+    app: &Entity<AppState>,
+    row: &ForgeIssueRow,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if app.update(cx, |app, cx| app.show_live_forge_issue(row, cx)) {
+        return;
+    }
+    offer_takers(app, (&row.issue, row.id.clone()), window, cx);
+}
+
+/// Asks who takes `issue`, a forge's with its `id` when known, and then, in
+/// `window`, offers their repositories or says why not.
+fn offer_takers(
+    app: &Entity<AppState>,
+    (issue, id): (&TrackerIssue, Option<String>),
+    window: &mut Window,
+    cx: &mut App,
+) {
     let asked = takers(app.read(cx), issue);
     let (app, issue, window) = (app.clone(), issue.clone(), window.window_handle());
     cx.spawn(async move |cx| {
         let takers = asked.await;
         let _closed = window.update(cx, |_, window, cx| match takers {
-            Ok(takers) => offer(&app, issue, takers, window, cx),
+            Ok(takers) => offer(&app, (issue, id), takers, window, cx),
             Err(error) => {
                 crate::state::toast::error(window.window_handle(), failures::of(&error), cx);
             }
@@ -262,6 +288,8 @@ pub(crate) fn choose_issue(
 /// Workspace can be made from `issue`. Answers those of the ones that said, each
 /// within `Limits::issue_takers`; none when the issue names no container a
 /// repository could be linked to. One that took longer counts as disconnected.
+/// A GitHub or GitLab issue keeps the takers its own row names, which the
+/// others add to.
 ///
 /// # Errors
 ///
@@ -286,9 +314,13 @@ fn takers(
             })
         })
         .collect();
-    let mut said = issue.container.is_none();
+    let listed = match issue.key {
+        TrackerKey::Github { .. } | TrackerKey::Gitlab { .. } => issue.takers.clone(),
+        TrackerKey::Linear { .. } | TrackerKey::Kaneo { .. } => Vec::new(),
+    };
+    let mut said = issue.container.is_none() || !listed.is_empty();
     async move {
-        let mut takers = Vec::new();
+        let mut takers = listed;
         let mut failed = None;
         for asked in asked {
             match asked.await.unwrap_or(Err(ClientError::Disconnected)) {
@@ -312,7 +344,7 @@ fn takers(
 /// repository takes it.
 fn offer(
     app: &Entity<AppState>,
-    issue: TrackerIssue,
+    (issue, id): (TrackerIssue, Option<String>),
     takers: Vec<ProjectId>,
     window: &mut Window,
     cx: &mut App,
@@ -332,6 +364,7 @@ fn offer(
     }
     let target = repository::Target::Selected {
         issue: Box::new(issue),
+        id,
         takers,
     };
     repository::show(app, target, window, cx);

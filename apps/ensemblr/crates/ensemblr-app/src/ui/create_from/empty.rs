@@ -63,7 +63,7 @@ pub(crate) fn held_back(app: &AppState, project: ProjectId) -> Option<Note> {
 pub(crate) fn nothing_waiting(app: &AppState, text: impl Into<String>) -> Note {
     Note {
         text: text.into(),
-        way: app.issues().connected().then_some(Way::OpenIssues),
+        way: app.has_issue_sources().then_some(Way::OpenIssues),
     }
 }
 

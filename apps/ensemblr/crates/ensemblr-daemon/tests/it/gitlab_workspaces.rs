@@ -268,6 +268,8 @@ async fn cached_upstream_issue_selection_is_accepted() {
             SourceRequest::Issue {
                 repo: Some("gitlab.com/upstream/repo".into()),
                 number: 3,
+                assigned_ok: false,
+                id: None,
             },
         ),
     )
@@ -341,6 +343,8 @@ async fn a_gitlab_issue_says_itself_whether_it_is_taken() {
             SourceRequest::Issue {
                 repo: Some("gitlab.com/group/repo".into()),
                 number: 3,
+                assigned_ok: false,
+                id: None,
             },
         )
     };
@@ -361,11 +365,35 @@ async fn a_gitlab_issue_says_itself_whether_it_is_taken() {
             "{standing}: {refused:?}"
         );
     }
+    let mut taking = ask();
+    if let SourceRequest::Issue { assigned_ok, .. } = &mut taking.source {
+        *assigned_ok = true;
+    }
     fixture.gitlab_get(
         "projects/group%2Frepo/issues",
-        &row(r#""state":"opened","assignees":[]"#),
+        &row(r#""state":"closed","assignees":[]"#),
     );
-    create(&daemon, ask()).await.unwrap();
+    let refused = create(&daemon, taking.clone()).await;
+    assert!(
+        matches!(refused, Err(Failure::IssueNotOpen { number: 3 })),
+        "{refused:?}"
+    );
+    fixture.gitlab_get(
+        "projects/group%2Frepo/issues",
+        &row(r#""id":903,"state":"opened","assignees":[{"id":4}]"#),
+    );
+    let mut replaced = taking.clone();
+    if let SourceRequest::Issue { id, .. } = &mut replaced.source {
+        *id = Some("999".to_owned());
+    }
+    assert_eq!(
+        create(&daemon, replaced).await,
+        Err(Failure::IssueNotFound { number: 3 })
+    );
+    if let SourceRequest::Issue { id, .. } = &mut taking.source {
+        *id = Some("903".to_owned());
+    }
+    create(&daemon, taking).await.unwrap();
     daemon.close();
 }
 
@@ -478,6 +506,8 @@ fn ask_of(project: ProjectId, repo: &str) -> NewWorkspace {
         SourceRequest::Issue {
             repo: Some(repo.into()),
             number: 3,
+            assigned_ok: false,
+            id: None,
         },
     )
 }

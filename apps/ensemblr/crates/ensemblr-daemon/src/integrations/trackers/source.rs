@@ -37,6 +37,21 @@ pub(crate) struct Reading {
 }
 
 impl Reading {
+    /// The repository whose issues are read, a GitLab fork's parent in the
+    /// fork's place.
+    pub(crate) fn repository(&self) -> ForgeRepo {
+        self.parent.as_ref().map_or_else(
+            || self.repo.clone(),
+            |parent| {
+                ForgeRepo::new(
+                    self.repo.forge,
+                    &self.repo.host,
+                    &parent.path_with_namespace,
+                )
+            },
+        )
+    }
+
     /// The repository as the user is shown it and approves it: `host/path`.
     pub(crate) fn name(&self) -> String {
         let parent = self.parent.as_ref();

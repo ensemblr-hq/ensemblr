@@ -85,6 +85,8 @@ pub(crate) struct ComposerHeight {
     reason = "independent facts the toolbar reads, not one state"
 )]
 struct Facts {
+    /// The issue page a clicked chip is reading, which that chip marks.
+    loading_link: Option<String>,
     /// A turn runs or waits for the user: Send turns into Stop while
     /// there's nothing to send.
     running: bool,
@@ -412,6 +414,9 @@ impl ComposerView {
     fn refresh(&mut self, cx: &mut Context<'_, Self>) {
         let facts = self.facts(cx);
         if facts != self.facts {
+            if facts.loading_link != self.facts.loading_link {
+                self.input.update(cx, |_, cx| cx.notify());
+            }
             self.facts = facts;
             cx.notify();
         }
@@ -442,6 +447,7 @@ impl ComposerView {
                 usage: summary.context,
             });
         Facts {
+            loading_link: app.pending_link().map(str::to_owned),
             running,
             disposition: Some(on_message(running, preferences.follow_up, SendHow::Auto)),
             send_with: preferences.send_with,

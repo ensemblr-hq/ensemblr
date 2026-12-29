@@ -245,3 +245,4 @@ chat-composer-send-tip = { $does } · { $hint }
 # Same as English.
 chat-composer-with-reason = { $sentence }: { $reason }
 chat-composer-open-in-kaneo = Abrir { $name } en Kaneo
+chat-composer-open-in-issues = Abrir { $name } en la vista Incidencias

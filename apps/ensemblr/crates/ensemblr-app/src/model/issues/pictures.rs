@@ -2,13 +2,15 @@
 //! for, and the text that gives each picture a paragraph of its own.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 
 use markdown::mdast::Node;
 
 /// Returns whether `target` is an address the daemon is asked for: a URL of
-/// http or https.
+/// http or https, or a GitLab upload written relative to its project.
 pub(crate) fn fetchable(target: &str) -> bool {
-    url::Url::parse(target).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
+    target.starts_with("/uploads/")
+        || url::Url::parse(target).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
 }
 
 /// Returns the addresses of the pictures in `text`, in document order; the
@@ -21,6 +23,20 @@ pub(crate) fn addresses(text: &str) -> Vec<String> {
     all.iter()
         .filter_map(|node| picture(node, &all))
         .map(|(address, _)| address.to_owned())
+        .collect()
+}
+
+/// Returns what each picture in `text` is called, by its address: its alt text,
+/// left out where it is blank.
+pub(crate) fn names(text: &str) -> BTreeMap<String, String> {
+    let Some(root) = tree(text) else {
+        return BTreeMap::new();
+    };
+    let all = nodes(&root);
+    all.iter()
+        .filter_map(|node| picture(node, &all))
+        .filter(|(_, alt)| !alt.trim().is_empty())
+        .map(|(address, alt)| (address.to_owned(), alt.trim().to_owned()))
         .collect()
 }
 
@@ -241,5 +257,13 @@ mod tests {
             addresses("![image][pic]\n\n[pic]: https://kaneo.example/api/asset/ref"),
             ["https://kaneo.example/api/asset/ref"]
         );
+    }
+    #[test]
+    fn a_picture_is_called_by_its_alt_text_unless_it_is_blank() {
+        let names = super::names(
+            "![Upload trace](https://example.com/a.png)\n\n![](https://example.com/b.png)",
+        );
+        assert_eq!(names.len(), 1);
+        assert_eq!(names["https://example.com/a.png"], "Upload trace");
     }
 }

@@ -17,7 +17,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use super::ready::MOST;
-use super::{changed, now_ms, single_flight, store};
+use super::{changed, now_ms, run_after, single_flight, store};
 use crate::gh::{self, Label};
 use crate::projects::remote_github_repository;
 use crate::review::run::gh_ran;
@@ -103,31 +103,53 @@ pub(super) enum Fetched {
 /// the one running), and tells the Backlog. Uses `shared`'s state and the checkout
 /// at `root`; returns after publishing the refresh result.
 pub(super) async fn refresh(shared: Arc<Shared>, project: ProjectId, root: PathBuf) {
-    let trackers = &shared.integrations.trackers;
-    let flight = trackers.flight(project);
-    single_flight(&flight, async {
-        lock(&trackers.refreshing).insert(project);
-        changed(&shared);
-        let fetched = fetch(&shared, project, &root).await;
-        let now = now_ms();
-        let repo = match fetched {
-            Fetched::NoSource => {
-                store::forget(&shared, project);
-                None
-            }
-            Fetched::Issues { repo, issues } => {
-                store::put_issues(&shared, project, &repo, &issues, now);
-                Some(repo)
-            }
-            Fetched::Failed { repo, problem } => {
-                store::put_failure(&shared, project, &problem, now);
-                Some(repo)
-            }
-        };
-        lock(&trackers.repos).insert(project, repo);
-        lock(&trackers.refreshing).remove(&project);
+    let flight = shared.integrations.trackers.flight(project);
+    single_flight(&flight, ask(&shared, project, &root)).await;
+}
+
+/// Refreshes `project`'s source as [`refresh`] does, but never joins a run
+/// already under way: that one may have asked before an edit was saved. An
+/// issue numbered `closed` leaves the rows even when the forge's search, which
+/// lags, still lists it.
+pub(super) async fn refresh_after_edit(
+    shared: Arc<Shared>,
+    project: ProjectId,
+    root: PathBuf,
+    closed: Option<u64>,
+) {
+    let flight = shared.integrations.trackers.flight(project);
+    run_after(&flight, async {
+        ask(&shared, project, &root).await;
+        if let Some(number) = closed {
+            store::drop_issue(&shared, project, number);
+        }
     })
     .await;
+}
+
+/// Asks the forge for `project`'s issues at `root` and keeps what it says.
+async fn ask(shared: &Arc<Shared>, project: ProjectId, root: &Path) {
+    let trackers = &shared.integrations.trackers;
+    lock(&trackers.refreshing).insert(project);
+    changed(shared);
+    let fetched = fetch(shared, project, root).await;
+    let now = now_ms();
+    let repo = match fetched {
+        Fetched::NoSource => {
+            store::forget(shared, project);
+            None
+        }
+        Fetched::Issues { repo, issues } => {
+            store::put_issues(shared, project, &repo, &issues, now);
+            Some(repo)
+        }
+        Fetched::Failed { repo, problem } => {
+            store::put_failure(shared, project, &problem, now);
+            Some(repo)
+        }
+    };
+    lock(&trackers.repos).insert(project, repo);
+    lock(&trackers.refreshing).remove(&project);
 }
 
 /// Asks `gh` through `shared` for `project`'s issues at `root`, returning fetched rows or a failure.
@@ -308,7 +330,7 @@ async fn issue_list<Row: DeserializeOwned>(
 
 /// What `gh`'s error output `said` means: `None` for a repository whose
 /// Issues are off, which is no failure.
-pub(super) fn failure(said: &str) -> Option<SourceProblem> {
+pub(crate) fn failure(said: &str) -> Option<SourceProblem> {
     let said = said.to_lowercase();
     if said.contains(DISABLED) {
         return None;
@@ -359,7 +381,7 @@ async fn repository(
 
 /// Returns `show_upstream_issues` through every layer of `layers`: committed,
 /// personal, then `config.json`'s rules and defaults; off unless one says.
-pub(super) fn show_upstream(layers: &Layers<'_>) -> bool {
+pub(crate) fn show_upstream(layers: &Layers<'_>) -> bool {
     let user = || {
         layers
             .config

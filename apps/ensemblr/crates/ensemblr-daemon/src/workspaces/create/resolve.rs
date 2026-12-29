@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use ensemblr_core::integrations::LinkTracker;
 use ensemblr_core::review::merge::LinkedIssue;
-use ensemblr_core::{BranchName, ProjectId, Source};
+use ensemblr_core::{BranchName, ProjectId, Source, Tracker};
 use ensemblr_protocol::{Failure, SourceRequest};
 
 use crate::integrations::links;
@@ -87,8 +87,17 @@ pub(super) async fn resolve(
                 })
             }
         }
-        SourceRequest::Issue { repo, number } => {
-            let issue = sources::issue(shared, root, project, repo.as_deref(), number).await?;
+        SourceRequest::Issue {
+            repo,
+            number,
+            assigned_ok,
+            id,
+        } => {
+            let named = (repo.as_deref(), number);
+            let issue = sources::issue(shared, root, project, named, assigned_ok).await?;
+            if id.is_some_and(|id| !is_issue(&issue.tracker, &id)) {
+                return Err(Failure::IssueNotFound { number });
+            }
             Resolved {
                 prompt: Some(issue.title.clone()),
                 ..unresolved_source(Source::Issue {
@@ -110,6 +119,16 @@ pub(super) async fn resolve(
             }
         }
     })
+}
+
+/// Whether the forge issue `tracker` was read with the forge's own id
+/// `expected`. An issue read without an id is not it.
+fn is_issue(tracker: &Tracker, expected: &str) -> bool {
+    matches!(
+        tracker,
+        Tracker::Github { id: Some(id), .. } | Tracker::Gitlab { id: Some(id), .. }
+            if id == expected
+    )
 }
 
 /// Resolves `issue` as `account` through `shared` for repository `project` at `root`.

@@ -2,7 +2,8 @@ use ensemblr_core::integrations::{
     ContainerId, IssueState, LinearIssueId, LinearOrganizationId, TeamRef, TrackerIssue, TrackerKey,
 };
 
-use super::{IssuesModel, StateKey};
+use super::origin::IssueOrigin;
+use super::{IssuesModel, StateKey, words};
 
 /// Builds a fixture row from `identifier` and `updated_at`; returns the issue.
 pub(super) fn issue(identifier: &str, updated_at: &str) -> TrackerIssue {
@@ -59,6 +60,17 @@ pub(crate) fn one_connected_account(
     }
 }
 
+/// The team menu's label, as the toolbar reads it.
+fn team_label(model: &IssuesModel) -> String {
+    let current = model.container();
+    model
+        .container_menu()
+        .into_iter()
+        .flatten()
+        .find(|(pick, _)| *pick == current)
+        .map_or_else(|| words::TEAM.to_string(), |(_, label)| label)
+}
+
 #[test]
 fn rows_are_newest_first_and_reset_restores_the_window() {
     let mut model = IssuesModel::default();
@@ -107,9 +119,9 @@ fn team_and_scope_filters_cycle_back_to_the_bounded_window() {
     let keys: Vec<_> = teams.iter().map(|(_, key)| key.as_str()).collect();
     assert_eq!(keys, ["All teams", "ENG", "OPS"]);
     model.set_team(teams[2].0.clone());
-    assert_eq!(model.team_label(), "OPS");
+    assert_eq!(team_label(&model), "OPS");
     model.set_team(None);
-    assert_eq!(model.team_label(), "All teams");
+    assert_eq!(team_label(&model), "All teams");
 }
 
 /// Builds a fixture row from `identifier` and team `key`; returns the issue.
@@ -149,7 +161,7 @@ fn picking_a_team_leaves_every_other_team_in_the_menu() {
     model.set_list(vec![team_issue("OPS-1", "OPS")], Vec::new());
 
     assert_eq!(team_keys(&model), ["All teams", "ENG", "OPS"]);
-    assert_eq!(model.team_label(), "OPS");
+    assert_eq!(team_label(&model), "OPS");
 }
 
 #[test]
@@ -289,7 +301,7 @@ fn a_filter_change_drops_the_search_hits() {
     model.set_search("billing");
     model.set_found("billing", vec![titled("OPS-9", "Invoice export")]);
     assert!(model.found.is_some());
-    model.set_account(None);
+    model.set_origin(IssueOrigin::All);
     assert!(model.found.is_none());
     model.set_found("billing", vec![titled("OPS-9", "Invoice export")]);
     model.set_team(None);
@@ -332,7 +344,7 @@ fn the_state_filter_offers_each_state_by_name_in_workflow_order() {
             "In Progress",
             "In Review",
             "Backlog",
-            "Completed"
+            "Closed"
         ]
     );
 
@@ -551,7 +563,7 @@ fn shared_team_keys_name_their_organizations_in_the_filter() {
         ["All teams", "ENG · Acme", "ENG · Northstar"]
     );
     model.set_team(Some(ContainerId::from("northstar-eng")));
-    assert_eq!(model.team_label(), "ENG · Northstar");
+    assert_eq!(team_label(&model), "ENG · Northstar");
 }
 
 /// The account `n` as the integrations feed names it.
@@ -753,15 +765,15 @@ capability_follows_the_account! {
 }
 
 #[test]
-fn the_account_filter_shows_from_two_accounts() {
+fn the_source_filter_shows_from_two_accounts() {
     let (two, _, _) = two_accounts(all_on(), all_on());
-    assert!(two.offers_account_filter());
+    assert!(two.offers_origin_filter());
     let mut one = two.clone();
     if let Some(info) = one.info.as_mut() {
         info.linear.truncate(1);
     }
-    assert!(!one.offers_account_filter());
-    assert!(!IssuesModel::default().offers_account_filter());
+    assert!(!one.offers_origin_filter());
+    assert!(!IssuesModel::default().offers_origin_filter());
 }
 
 #[test]
@@ -774,11 +786,15 @@ fn choosing_an_account_narrows_the_rows_to_it() {
     model.set_list(vec![mine, theirs], Vec::new());
     assert_eq!(model.shown().len(), 2, "every account's issues by default");
 
-    model.set_account(Some(second));
+    model.set_origin(IssueOrigin::Account(second));
     let identifiers = shown_ids(&model);
     assert_eq!(identifiers, ["ENG-2"]);
-    assert_eq!(model.account_position(), 2);
-    model.set_account(None);
+    assert_eq!(
+        model.origin(),
+        IssueOrigin::Account(second),
+        "the menu marks the account chosen"
+    );
+    model.set_origin(IssueOrigin::All);
     assert_eq!(model.shown().len(), 2);
 }
 
@@ -795,7 +811,7 @@ fn an_account_that_cannot_search_or_filter_by_assignee_leaves_those_unapplied() 
     let mut row = issue("ENG-1", "2026-03-01T00:00:00Z");
     row.account = Some(second);
     model.set_list(vec![row], Vec::new());
-    model.set_account(Some(second));
+    model.set_origin(IssueOrigin::Account(second));
     model.set_search("nothing like it");
     model.assignee = AssigneeFilter::Me;
     assert_eq!(model.shown().len(), 1, "neither control is there to clear");

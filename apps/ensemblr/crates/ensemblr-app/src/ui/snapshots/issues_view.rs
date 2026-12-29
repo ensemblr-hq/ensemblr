@@ -6,6 +6,8 @@
     expect(clippy::unwrap_used, reason = "literal snapshot fixtures are valid")
 )]
 
+mod forges;
+
 use ensemblr_client::integrations::{
     AccountFailure, ContainerChoice, IntegrationsInfo, IssueComment, IssueDetail, IssueMetadata,
     KeyringProblem, KeyringState, LinearAccountInfo, NamedChoice, StateChoice, TrackerAccountState,
@@ -30,7 +32,7 @@ use crate::ui::main_window::MainWindow;
 
 /// Returns the Issues snapshot scenes; takes no inputs.
 pub(super) fn scenes() -> Vec<Scene> {
-    vec![
+    let mut scenes = vec![
         scene("issues-view", issues_view),
         scene("issues-view-kaneo", |c, w, x| {
             main_with(kaneo_fixture(false), View::Issues, c, w, x).0
@@ -48,7 +50,10 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("workspace-secrets-notice", workspace_secrets_notice),
         scene("integrations-linear-confirm", integrations_confirm),
         scene("workspace-linked-issue", linked_issue),
-    ]
+        scene("workspace-linked-issue-loading", linked_issue_loading),
+    ];
+    scenes.extend(forges::scenes());
+    scenes
 }
 
 /// Two Linear accounts and a Kaneo instance, one Linear organization and the
@@ -509,6 +514,19 @@ fn integrations_confirm(chrome: Chrome, window: &mut Window, cx: &mut App) -> An
         crate::ui::integrations::linear::settings::disconnect_confirm(app, account, window, cx);
     });
     main.into()
+}
+
+/// The title band's linked forge issue, clicked and still being read.
+fn linked_issue_loading(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    const PAGE: &str = "https://github.com/acme/app/issues/12";
+    let mut model = IssuesModel::clicked(PAGE);
+    model.linked_fixture = Some(LinkedIssue::Forge {
+        label: "#12".to_owned(),
+        title: "Install Ensemblr through the master flake".to_owned(),
+        url: PAGE.to_owned(),
+        id: None,
+    });
+    main_with(model, View::Workspace, chrome, window, cx).0
 }
 
 fn linked_issue(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {

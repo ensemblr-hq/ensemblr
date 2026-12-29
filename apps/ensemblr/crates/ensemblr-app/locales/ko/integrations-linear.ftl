@@ -241,3 +241,62 @@ integrations-linear-connect-again = 다시 연결
 integrations-linear-why-waiting = 플릿을 기다리고 있어요
 
 integrations-linear-disconnect-body-fleet = 플릿의 모든 기기에서 해당 조직의 토큰과 캐시된 이슈를 제거해요.
+integrations-linear-state-closed = 닫힘
+integrations-issues-all-repositories = 모든 저장소
+integrations-issues-all-containers = 모든 팀과 저장소
+integrations-issues-capped-one = { $repository } 저장소는 최근에 업데이트한 열린 이슈 100개를 표시해요. 나머지는 검색으로 찾을 수 있어요.
+integrations-issues-capped-many = { $count ->
+   *[other] 저장소 { $count }곳은 최근에 업데이트한 열린 이슈 100개만 표시해요. 나머지는 검색으로 찾을 수 있어요.
+}
+integrations-issues-read-only = 이 이슈는 변경할 수 없어요.
+integrations-issues-picture = 이미지
+integrations-issues-repositories = { $count ->
+   *[other] 저장소 { $count }곳
+}
+integrations-issues-saving = 저장 중…
+integrations-issues-stale = 이슈를 다시 읽기 전까지는 변경할 수 없어요. 입력한 내용은 남아 있어요.
+integrations-issues-replaced = 이 주소에는 이제 다른 이슈가 있어서 여기서는 이 이슈를 열거나 변경할 수 없어요.
+integrations-issues-switched = 이 이슈를 연 뒤에 계정이 바뀌었어요. 변경하려면 이전 계정으로 돌아가거나 이슈를 다시 여세요.
+integrations-issues-switched-editing = 이 이슈를 연 뒤에 계정이 바뀌었어요. 초안을 저장하려면 이전 계정으로 돌아가고, 처음부터 다시 하려면 취소를 누르세요.
+integrations-issues-search-capped-one = { $repository } 저장소에는 표시한 것보다 일치하는 이슈가 더 있어요. 단어를 더해 검색을 좁히세요.
+integrations-issues-search-capped-many = { $count ->
+   *[other] 저장소 { $count }곳에는 표시한 것보다 일치하는 이슈가 더 있어요. 단어를 더해 검색을 좁히세요.
+}
+integrations-issues-conflict-title = 다른 사람이 제목을 바꿨어요. 초안은 남아 있고, 다시 저장하면 그 내용을 덮어써요.
+integrations-issues-conflict-description = 다른 사람이 설명을 바꿨어요. 초안은 남아 있고, 다시 저장하면 그 내용을 덮어써요.
+integrations-issues-conflict-both = 다른 사람이 제목과 설명을 바꿨어요. 초안은 남아 있고, 다시 저장하면 그 내용을 덮어써요.
+integrations-issues-current-title = { $forge ->
+    [gitlab] 현재 GitLab의 제목
+   *[other] 현재 GitHub의 제목
+}
+integrations-issues-current-description = { $forge ->
+    [gitlab] 현재 GitLab의 설명
+   *[other] 현재 GitHub의 설명
+}
+integrations-issues-dropped = { $field ->
+    [title] 새 제목이 반영되지 않았어요.
+    [description] 새 설명이 반영되지 않았어요.
+    [state] 상태 변경이 반영되지 않았어요.
+   *[assignee] 담당자 변경이 반영되지 않았어요.
+}
+integrations-issues-failure-unknown-repository = 이 이슈는 여기 있는 어느 프로젝트의 저장소에도 없어요.
+integrations-issues-failure-not-found = 이 이슈는 더 이상 없어요.
+integrations-issues-failure-not-an-issue = 이슈가 아니에요.
+integrations-issues-failure-denied = 이 이슈를 변경할 권한이 없어요.
+integrations-issues-failure-sign-in-changed = 이 이슈를 연 뒤에 계정이 바뀌었어요.
+integrations-issues-failure-unread-missing = { $forge ->
+    [gitlab] glab가 설치되어 있지 않아요.
+   *[other] gh가 설치되어 있지 않아요.
+}
+integrations-issues-failure-unread-signed-out = { $forge ->
+    [gitlab] glab에 로그인하지 않았어요.
+   *[other] gh에 로그인하지 않았어요.
+}
+integrations-issues-failure-unread-limited = { $forge ->
+    [gitlab] GitLab에서 요청을 제한하고 있어요. 나중에 다시 시도하세요.
+   *[other] GitHub에서 요청을 제한하고 있어요. 나중에 다시 시도하세요.
+}
+integrations-issues-failure-unread-failed = { $forge ->
+    [gitlab] glab 실행에 실패했어요. 이유는 로그에 있어요.
+   *[other] gh 실행에 실패했어요. 이유는 로그에 있어요.
+}

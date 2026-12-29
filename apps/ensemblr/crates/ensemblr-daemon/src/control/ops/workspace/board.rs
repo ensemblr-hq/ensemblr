@@ -266,6 +266,8 @@ async fn source_of(
             SourceRequest::Issue {
                 repo: None,
                 number: *number,
+                assigned_ok: false,
+                id: None,
             },
             None,
         ),

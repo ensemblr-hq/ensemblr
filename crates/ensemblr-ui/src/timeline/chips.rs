@@ -15,14 +15,15 @@ use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, App, InteractiveElement as _, IntoElement as _, ParentElement as _, Pixels,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
+use gpui_component::spinner::Spinner;
 use gpui_component::text::{
     InlineElement, InlineRenderContext, MarkdownNode, MarkdownParseContext, MarkdownPlugin,
     markdown_ast,
 };
-use gpui_component::{ActiveTheme as _, h_flex};
+use gpui_component::{ActiveTheme as _, Sizable as _, h_flex};
 
 use crate::focus::Reach as _;
 use crate::markdown::verbatim;
@@ -204,13 +205,29 @@ pub struct Chips {
     files: Vec<Chip>,
     /// What a click on a chip does; without it a chip only shows.
     open: Option<OpenChip>,
+    reading: Option<PathBuf>,
 }
 
 impl Chips {
     /// The chips of the line keyed `key`, each token's file by index.
     #[must_use]
     pub fn new(key: SharedString, files: Vec<Chip>, open: Option<OpenChip>) -> Self {
-        Self { key, files, open }
+        Self {
+            key,
+            files,
+            open,
+            reading: None,
+        }
+    }
+
+    /// The chips, with the one for `path` showing that what its click asked
+    /// for is still being read; `None` for none.
+    #[must_use]
+    pub fn reading(self, path: Option<PathBuf>) -> Self {
+        Self {
+            reading: path,
+            ..self
+        }
     }
 }
 
@@ -223,6 +240,7 @@ impl std::fmt::Debug for Chips {
             .field("key", &self.key)
             .field("files", &self.files)
             .field("open", &self.open.is_some())
+            .field("reading", &self.reading)
             .finish()
     }
 }
@@ -273,6 +291,7 @@ impl MarkdownPlugin for Chips {
             key: &key,
             path: &chip.path,
             icon: chip.icon,
+            busy: self.reading.as_ref() == Some(&chip.path),
             text: node.as_text(),
             aria: None,
             probe: None,
@@ -301,6 +320,9 @@ pub(crate) struct ChipLook<'a> {
     pub path: &'a Path,
     /// Its kind's glyph.
     pub icon: crate::file_icon::Glyph,
+    /// What its click asked for is still being read: a spinner takes the
+    /// glyph's place.
+    pub busy: bool,
     /// What it says on the pill, cut at [`NAME_WIDTH`].
     pub text: &'a str,
     /// Its accessible name, when it isn't just its text.
@@ -309,6 +331,30 @@ pub(crate) struct ChipLook<'a> {
     pub probe: Option<&'static str>,
     /// As tall as a code span rather than the whole line: an answer's chip.
     pub compact: bool,
+}
+
+/// The spinner a chip shows in its icon's place while it is busy, `size` wide,
+/// drawn with `cx`'s theme.
+pub fn loading_mark(size: Pixels, cx: &App) -> AnyElement {
+    div()
+        .flex_none()
+        .debug_selector(|| "chip-loading".to_owned())
+        .child(
+            Spinner::new()
+                .with_size(size)
+                .color(cx.theme().muted_foreground),
+        )
+        .into_any_element()
+}
+
+/// The glyph at the head of `look`'s pill, or the spinner while it is busy,
+/// drawn with `cx`'s theme.
+fn chip_mark(look: &ChipLook<'_>, cx: &App) -> AnyElement {
+    let size = px(crate::icon_size::INLINE);
+    if look.busy {
+        return loading_mark(size, cx);
+    }
+    look.icon.render(size, cx.theme().muted_foreground)
 }
 
 /// An inline chip on the text's own line: the pill, its file's icon and
@@ -374,10 +420,7 @@ pub(crate) fn chip_element(
         .bg(muted)
         .text_reading()
         .text_color(cx.theme().foreground)
-        .child(
-            look.icon
-                .render(px(crate::icon_size::INLINE), cx.theme().muted_foreground),
-        )
+        .child(chip_mark(look, cx))
         .child(label);
     let pill = if look.compact {
         pill.px(px(COMPACT_PAD))

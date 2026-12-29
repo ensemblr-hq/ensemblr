@@ -240,3 +240,62 @@ integrations-linear-connect-again = 重新连接
 integrations-linear-why-waiting = 正在等待设备群
 
 integrations-linear-disconnect-body-fleet = 设备群中的每台计算机都将移除对应的令牌和缓存的事项。
+integrations-linear-state-closed = 已关闭
+integrations-issues-all-repositories = 所有仓库
+integrations-issues-all-containers = 所有团队和仓库
+integrations-issues-capped-one = { $repository } 只显示最近更新的 100 个未关闭事项。其余的可通过搜索找到。
+integrations-issues-capped-many = { $count ->
+   *[other] 有 { $count } 个仓库只显示最近更新的 100 个未关闭事项。其余的可通过搜索找到。
+}
+integrations-issues-read-only = 你无法更改此事项。
+integrations-issues-picture = 图片
+integrations-issues-repositories = { $count ->
+   *[other] { $count } 个仓库
+}
+integrations-issues-saving = 正在保存…
+integrations-issues-stale = 重新读取此事项后才能更改。你输入的内容会保留。
+integrations-issues-replaced = 这个地址现在是另一个事项，因此无法在此打开或更改原来的事项。
+integrations-issues-switched = 打开此事项后，账户已切换。要更改它，请切换回原账户，或重新打开此事项。
+integrations-issues-switched-editing = 打开此事项后，账户已切换。要保存草稿，请切换回原账户；要重新开始，请按“取消”。
+integrations-issues-search-capped-one = { $repository } 的匹配结果多于所显示的数量。请增加词语以缩小搜索范围。
+integrations-issues-search-capped-many = { $count ->
+   *[other] 有 { $count } 个仓库的匹配结果多于所显示的数量。请增加词语以缩小搜索范围。
+}
+integrations-issues-conflict-title = 其他人修改了标题。你的草稿已保留，再次保存会覆盖对方的修改。
+integrations-issues-conflict-description = 其他人修改了描述。你的草稿已保留，再次保存会覆盖对方的修改。
+integrations-issues-conflict-both = 其他人修改了标题和描述。你的草稿已保留，再次保存会覆盖对方的修改。
+integrations-issues-current-title = { $forge ->
+    [gitlab] GitLab 上现在的标题
+   *[other] GitHub 上现在的标题
+}
+integrations-issues-current-description = { $forge ->
+    [gitlab] GitLab 上现在的描述
+   *[other] GitHub 上现在的描述
+}
+integrations-issues-dropped = { $field ->
+    [title] 新标题未被接受。
+    [description] 新描述未被接受。
+    [state] 状态更改未被接受。
+   *[assignee] 负责人更改未被接受。
+}
+integrations-issues-failure-unknown-repository = 此事项不在这里任何项目的仓库中。
+integrations-issues-failure-not-found = 此事项已不存在。
+integrations-issues-failure-not-an-issue = 这不是事项。
+integrations-issues-failure-denied = 你无权更改此事项。
+integrations-issues-failure-sign-in-changed = 打开此事项后，账户已切换。
+integrations-issues-failure-unread-missing = { $forge ->
+    [gitlab] 尚未安装 glab。
+   *[other] 尚未安装 gh。
+}
+integrations-issues-failure-unread-signed-out = { $forge ->
+    [gitlab] glab 尚未登录。
+   *[other] gh 尚未登录。
+}
+integrations-issues-failure-unread-limited = { $forge ->
+    [gitlab] GitLab 正在限制请求。请稍后再试。
+   *[other] GitHub 正在限制请求。请稍后再试。
+}
+integrations-issues-failure-unread-failed = { $forge ->
+    [gitlab] glab 运行失败，原因见其日志。
+   *[other] gh 运行失败，原因见其日志。
+}

@@ -657,6 +657,14 @@ pub enum SourceRequest {
         repo: Option<String>,
         /// Its number.
         number: u64,
+        /// Takes it though someone is assigned, as only the Issues view asks
+        /// (ADR 0314). A closed issue is refused either way.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        assigned_ok: bool,
+        /// The forge's own id of the issue the caller showed (ADR 0271), where
+        /// it holds one. Another one under that number is `issue_not_found`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
     },
     /// Cut a branch for a Linear issue, from the cache or Linear
     /// (phase 14); refused with `issue_not_taken` for a Project whose

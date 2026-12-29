@@ -13,6 +13,7 @@
 //!   (the Integrations subscription).
 //! - Builder C: `trackers` (GitHub's issues, the Backlog, dismissals, the
 //!   Trackers subscription, Workspaces from issues).
+//! - `forge_issues`: GitHub and GitLab issues in the Issues view (ADR 0314).
 //! - `links`: which teams and projects a repository takes issues from
 //!   (ADR 0278).
 //!
@@ -23,6 +24,7 @@
 pub(crate) mod closing;
 pub(crate) mod export;
 pub(crate) mod feed;
+pub(crate) mod forge_issues;
 pub(crate) mod infisical;
 pub(crate) mod kaneo;
 pub(crate) mod keyring;
@@ -107,6 +109,8 @@ pub(crate) struct Integrations {
     pub(crate) secrets: secrets::Secrets,
     /// The Backlog, its refreshes and its subscribers (C).
     pub(crate) trackers: trackers::Trackers,
+    /// What it keeps of GitHub's and GitLab's issues (ADR 0314).
+    pub(crate) forge_issues: forge_issues::State,
     /// The `origin` each Project's Issue links were last read under.
     pub(crate) links: links::Origins,
 }
@@ -122,6 +126,7 @@ impl Integrations {
             infisical: infisical::Infisical::default(),
             secrets: secrets::Secrets::default(),
             trackers: trackers::Trackers::default(),
+            forge_issues: forge_issues::State::default(),
             links: links::Origins::default(),
         }
     }
@@ -187,6 +192,10 @@ pub(crate) async fn handle(
         | R::RestoreTrackerIssue { .. }
         | R::IssueTakers { .. }
         | R::IssueSeed { .. }) => trackers::handle(shared, request).await,
+        forge @ (R::ForgeIssues { .. }
+        | R::SearchForgeIssues { .. }
+        | R::ForgeIssue { .. }
+        | R::UpdateForgeIssue { .. }) => forge_issues::handle(shared, forge).await,
         R::IssueLinks { project } => links::view::answer(shared, project).await,
         R::ChangeIssueLinks {
             project,

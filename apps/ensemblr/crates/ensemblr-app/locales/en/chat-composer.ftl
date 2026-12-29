@@ -242,3 +242,5 @@ chat-composer-send-tip = { $does } · { $hint }
 # A problem strip's sentence with the Harness's reason after it. $sentence has no final full stop.
 chat-composer-with-reason = { $sentence }: { $reason }
 chat-composer-open-in-kaneo = Open { $name } in Kaneo
+# A GitHub or GitLab issue chip's tooltip when the Issues view opens it.
+chat-composer-open-in-issues = Open { $name } in the Issues view

@@ -67,7 +67,7 @@ async fn api_tokens_never_cross_authorities() {
     let names = fs::read_to_string(temp.path().join("glab/env")).unwrap();
     assert!(names.lines().any(|line| line == "GITLAB_TOKEN"));
     let args = ["auth", "status", "--all", "--output", "json"].map(str::to_owned);
-    let _hosts = super::run(&config, &args, super::GLAB_PATIENCE).await;
+    let _hosts = super::run(&config, &args, super::GLAB_PATIENCE, None).await;
     let names = fs::read_to_string(temp.path().join("glab/env")).unwrap();
     assert!(!names.lines().any(|line| line == "GITLAB_TOKEN"));
 }
@@ -526,7 +526,7 @@ async fn a_call_uses_its_supplied_patience() {
     let temp = tempfile::tempdir().unwrap();
     let config = fake_config(temp.path(), &[]);
     install(&config.glab, "#!/bin/sh\nexec sleep 5\n");
-    let ran = super::run(&config, &[], std::time::Duration::from_millis(10))
+    let ran = super::run(&config, &[], std::time::Duration::from_millis(10), None)
         .await
         .unwrap();
     assert_eq!(ran.status, None);

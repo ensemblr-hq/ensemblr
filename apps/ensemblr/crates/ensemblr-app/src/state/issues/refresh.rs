@@ -22,8 +22,16 @@ impl AppState {
     ///
     /// * `cx` - The app state's context.
     pub(crate) fn refresh_issues_quietly(&mut self, cx: &mut Context<'_, Self>) {
-        self.read_list(ListRead::Quiet, cx);
+        self.read_lists(ListRead::Quiet, cx);
         self.refresh_open_issue(cx);
+    }
+
+    /// Reads the accounts' list as `read` says, and each Environment's forge
+    /// issues, which only a forced shown read syncs; `cx` applies the answers.
+    pub(super) fn read_lists(&mut self, read: ListRead, cx: &mut Context<'_, Self>) {
+        self.read_list(read, cx);
+        let force = read == (ListRead::Shown { force: true });
+        self.read_forge_lists((force, matches!(read, ListRead::Shown { .. })), cx);
     }
 
     /// Takes the daemon's push that Linear's cache changed: while the
@@ -191,6 +199,10 @@ impl AppState {
     /// is dropped: Save compares the fields with the detail, so a detail
     /// replaced under them would send fields the user never changed.
     pub(crate) fn refresh_open_issue(&mut self, cx: &mut Context<'_, Self>) {
+        if self.issues.forge_open.is_some() {
+            self.refresh_open_forge_issue(cx);
+            return;
+        }
         let (Some(client), Some(io)) = (&self.environments.own.client, &self.io) else {
             return;
         };
@@ -234,7 +246,7 @@ impl AppState {
                     return;
                 }
                 match answer {
-                    Ok(fresh) => app.take_fresh_detail(fresh, detail_request, cx),
+                    Ok(fresh) => app.take_fresh_detail(fresh, cx),
                     Err(error) => tracing::debug!(%error, "Linear's issue could not be read again"),
                 }
             });
@@ -247,12 +259,7 @@ impl AppState {
     /// returned, so a deleted comment goes. An answer that says more
     /// comments follow is merged with the comments shown, by comment id.
     /// An answer for an account that can no longer be read is dropped.
-    fn take_fresh_detail(
-        &mut self,
-        mut fresh: IssueDetail,
-        request: u64,
-        cx: &mut Context<'_, Self>,
-    ) {
+    fn take_fresh_detail(&mut self, mut fresh: IssueDetail, cx: &mut Context<'_, Self>) {
         if !self.issues.allows(fresh.issue.account) {
             return;
         }
@@ -265,14 +272,14 @@ impl AppState {
             }
         }
         self.issues.detail = Some(fresh.clone());
-        self.load_issue_assets(&fresh, request, false, cx);
+        self.load_issue_assets(&fresh, false, cx);
         cx.notify();
     }
 }
 
 /// `held` and `fresh` as one list, oldest first: a comment in both is the
 /// fresh one, and one only in `held` stays.
-fn merge_comments(held: &[IssueComment], fresh: Vec<IssueComment>) -> Vec<IssueComment> {
+pub(super) fn merge_comments(held: &[IssueComment], fresh: Vec<IssueComment>) -> Vec<IssueComment> {
     let kept: Vec<IssueComment> = held
         .iter()
         .filter(|comment| !fresh.iter().any(|new| new.id == comment.id))

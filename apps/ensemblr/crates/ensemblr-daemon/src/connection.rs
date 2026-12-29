@@ -22,8 +22,8 @@ use ensemblr_protocol::handshake::{
 };
 use ensemblr_protocol::settings::{SettingsRequest, SettingsUpdate};
 use ensemblr_protocol::{
-    ClientFrame, DaemonStatus, Failure, FleetRequest, Outcome, PROTOCOL_VERSION, Request,
-    RequestId, Response, TerminalRequest, Update,
+    ClientFrame, DaemonStatus, Failure, FleetRequest, IntegrationsRequest, Outcome,
+    PROTOCOL_VERSION, Request, RequestId, Response, TerminalRequest, Update,
 };
 use ensemblr_protocol::{MoveRequest, ReviewRequest};
 use ensemblr_update::{
@@ -174,6 +174,7 @@ pub(crate) async fn serve<R, W>(
                     shared: shared.clone(),
                     connection,
                 },
+                connected: watch::channel(()).0,
                 shared,
                 stop,
                 outbox,
@@ -199,10 +200,12 @@ pub(crate) async fn serve<R, W>(
 ///
 /// `subscriptions` is declared ahead of `_gone` because fields drop in this
 /// order: the lane stops registering before the connection's watches are
-/// withdrawn.
+/// withdrawn. `connected` is never sent to: dropping it, with the rest, ends
+/// what only its client waits for.
 struct Dispatch {
     subscriptions: Owned,
     _gone: Gone,
+    connected: watch::Sender<()>,
     shared: Arc<Shared>,
     stop: Arc<watch::Sender<bool>>,
     outbox: Outbox,
@@ -223,7 +226,8 @@ impl ensemblr_socket::server::Requests for Dispatch {
                 }
             }
             request => {
-                jobs.spawn(answer(
+                let ends_with_client = is_follow_up(&request);
+                let job = answer(
                     self.shared.clone(),
                     self.outbox.clone(),
                     self.stop.clone(),
@@ -233,7 +237,12 @@ impl ensemblr_socket::server::Requests for Dispatch {
                         self.requester,
                         note_asker(&self.shared, self.peer, request),
                     ),
-                ));
+                );
+                if ends_with_client {
+                    jobs.spawn(while_connected(self.connected.subscribe(), job));
+                } else {
+                    jobs.spawn(job);
+                }
             }
         }
         true
@@ -351,6 +360,27 @@ async fn reject<W: AsyncWrite + Unpin>(writer: &mut W, reason: &str) {
     };
     if let Err(error) = write_message(writer, &rejected).await {
         tracing::debug!(%error, "couldn't tell a client why it was turned away");
+    }
+}
+
+/// Whether `request` only waits to tell its client of a change, for half a
+/// minute at most: nothing is lost by ending it.
+const fn is_follow_up(request: &Request) -> bool {
+    matches!(
+        request,
+        Request::Integrations(IntegrationsRequest::ForgeIssues {
+            force: false,
+            seen: Some(_),
+        })
+    )
+}
+
+/// Runs `job` until it ends or the connection that `connected` belongs to is
+/// gone.
+async fn while_connected(mut connected: watch::Receiver<()>, job: impl Future<Output = ()>) {
+    tokio::select! {
+        () = job => {}
+        _gone = connected.changed() => {}
     }
 }
 

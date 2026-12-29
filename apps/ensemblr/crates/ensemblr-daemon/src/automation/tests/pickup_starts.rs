@@ -233,6 +233,8 @@ pub(super) async fn by_hand(fixture: &Fixture) -> WorkspaceId {
         source: SourceRequest::Issue {
             repo: None,
             number: 1,
+            assigned_ok: false,
+            id: None,
         },
         base: None,
         name: None,

@@ -231,6 +231,23 @@ pub(super) fn put_failure(shared: &Shared, project: ProjectId, problem: &SourceP
     }
 }
 
+/// The issue numbered `number` of `project`'s repository leaves its rows.
+pub(super) fn drop_issue(shared: &Shared, project: ProjectId, number: u64) {
+    let written = shared.state.store().local(|sql| {
+        sql.execute(
+            "DELETE FROM github_issues WHERE project = ?1 AND number = ?2",
+            params![
+                project.to_string(),
+                i64::try_from(number).unwrap_or(i64::MAX)
+            ],
+        )?;
+        Ok(())
+    });
+    if let Err(error) = written {
+        tracing::warn!(%error, %project, "couldn't drop a closed issue");
+    }
+}
+
 /// `project` has no GitHub or GitLab repository: its rows and its source go,
 /// under either forge's key, since a restart forgets which one it had.
 pub(super) fn forget(shared: &Shared, project: ProjectId) {

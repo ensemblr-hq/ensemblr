@@ -4,15 +4,16 @@
 use std::time::Duration;
 
 use ensemblr_client::Client;
-use ensemblr_core::integrations::TrackerIssue;
+use ensemblr_client::integrations::ForgeIssueRow;
+use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
 use ensemblr_core::{EnvironmentId, ProjectId};
-use gpui::{AppContext as _, TestAppContext, VisualTestContext};
+use gpui::{App, AppContext as _, Entity, TestAppContext, VisualTestContext, Window};
 use gpui_component::WindowExt as _;
 use serde_json::{Value, json};
 use tokio::runtime::{Handle, Runtime};
 use tokio::time::Instant;
 
-use super::choose_issue;
+use super::{choose_forge_issue, choose_issue};
 use crate::model::workspaces::testing::project_id;
 use crate::state::app::AppState;
 use crate::state::fake_daemon::{FakeDaemon, PATIENCE, done, gate, overview, wait_until_window};
@@ -88,6 +89,20 @@ fn ask_through<'a>(
     limit: Duration,
     cx: &'a mut TestAppContext,
 ) -> &'a mut VisualTestContext {
+    let ask = |app: &Entity<AppState>, window: &mut Window, cx: &mut App| {
+        choose_issue(app, issue, window, cx);
+    };
+    asked_through(handle, clients, ask, limit, cx)
+}
+
+/// [`ask_through`], with `ask` saying how the Workspace is asked for.
+fn asked_through<'a>(
+    handle: &Handle,
+    clients: [Client; 2],
+    ask: impl FnOnce(&Entity<AppState>, &mut Window, &mut App),
+    limit: Duration,
+    cx: &'a mut TestAppContext,
+) -> &'a mut VisualTestContext {
     FakeDaemon::allow(cx);
     cx.update(|cx| {
         gpui_component::init(cx);
@@ -107,7 +122,7 @@ fn ask_through<'a>(
         let body = cx.new(|_| gpui::Empty);
         gpui::base::Root::new(body, window, cx)
     });
-    window.update(|window, cx| choose_issue(&app, issue, window, cx));
+    window.update(|window, cx| ask(&app, window, cx));
     wait_until_window(window, |window| {
         window.update(|window, cx| {
             window.has_active_dialog(cx) || !window.notifications(cx).is_empty()
@@ -260,4 +275,50 @@ fn machines_that_all_fail_say_so_and_open_no_chooser(cx: &mut TestAppContext) {
     let (here, there) = (saying(refused()), saying(refused()));
     let (window, _runtime) = ask(&here, &there, cx);
     assert!(!has_dialog(window));
+}
+
+/// A GitHub row of the Issues view for `#42` of `octocat/demo`, taken by
+/// `takers` as the Machine that listed it said.
+fn forge_row(takers: Vec<ProjectId>) -> ForgeIssueRow {
+    let listed = long_backlog()[0].clone();
+    ForgeIssueRow {
+        issue: TrackerIssue {
+            key: TrackerKey::Github {
+                repo: "octocat/demo".to_owned(),
+                number: 42,
+            },
+            identifier: "#42".to_owned(),
+            url: "https://github.com/octocat/demo/issues/42".to_owned(),
+            account: None,
+            takers,
+            ..listed
+        },
+        id: Some("I_42".to_owned()),
+    }
+}
+
+/// A forge issue needs no account: the row's own takers are offered with the
+/// other Machine's, and no account overview is asked for.
+#[gpui::test]
+fn a_forge_issue_offers_the_rows_takers_and_the_other_machines(cx: &mut TestAppContext) {
+    let answers = |answer: Value| {
+        FakeDaemon::start(move |request| match request["integrations"].as_str() {
+            Some("issue_takers") => answer.clone(),
+            _ => done(),
+        })
+    };
+    let (here, there) = (answers(refused()), answers(taken_by(&[project_id(102)])));
+    let runtime = crate::runtime::start().expect("the runtime starts");
+    let clients = [&here, &there].map(|fake| client(runtime.handle(), fake));
+    let row = forge_row(vec![project_id(1)]);
+    let ask = |app: &Entity<AppState>, window: &mut Window, cx: &mut App| {
+        choose_forge_issue(app, &row, window, cx);
+    };
+    let window = asked_through(runtime.handle(), clients, ask, PATIENCE, cx);
+    assert_eq!(offered(window), [project_id(1), project_id(102)]);
+    assert!(
+        here.requests("integrations")
+            .iter()
+            .all(|request| request["integrations"] != "overview")
+    );
 }
