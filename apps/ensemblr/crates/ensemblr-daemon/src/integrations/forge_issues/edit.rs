@@ -8,7 +8,7 @@ mod write;
 
 use std::sync::Arc;
 
-use ensemblr_core::integrations::IssueState;
+use ensemblr_core::integrations::{ContainerId, IssueState};
 use ensemblr_protocol::{
     Edit, Failure, ForgeIssueDetail, ForgeIssueField, ForgeIssueOutcome, ForgeIssuePatch,
     ForgeIssueRefusal,
@@ -16,7 +16,7 @@ use ensemblr_protocol::{
 use tokio::sync::Mutex as AsyncMutex;
 
 use super::detail::{self, Read, Target};
-use super::refused;
+use super::{Edits, refused};
 use crate::integrations::trackers;
 use crate::shared::Shared;
 use crate::state::lock;
@@ -161,14 +161,11 @@ fn after(mut detail: ForgeIssueDetail, target: &Target, answer: write::Answer) -
     detail
 }
 
-/// The lock that lets one edit of the issue `target` run at a time.
-fn turn(shared: &Shared, target: &Target) -> Arc<AsyncMutex<()>> {
-    let mut edits = lock(&shared.integrations.forge_issues.edits);
-    Arc::clone(
-        edits
-            .entry((target.repository.id(), target.number))
-            .or_default(),
-    )
+/// The lock that lets one edit of the issue `issue` run at a time. A lock
+/// nobody holds or waits for is dropped.
+fn turn(edits: &mut Edits, issue: (ContainerId, u64)) -> Arc<AsyncMutex<()>> {
+    edits.retain(|_, turn| Arc::strong_count(turn) > 1);
+    Arc::clone(edits.entry(issue).or_default())
 }
 
 /// What the user saw of the issue they edited.
@@ -195,7 +192,8 @@ pub(super) async fn save(
     patch: &ForgeIssuePatch,
 ) -> Result<(ForgeIssueOutcome, ForgeIssueDetail), Failure> {
     let target = detail::target(shared, url).await?;
-    let turn = turn(shared, &target);
+    let issue = (target.repository.id(), target.number);
+    let turn = turn(&mut lock(&shared.integrations.forge_issues.edits), issue);
     let _held = turn.lock().await;
     let read = detail::read(shared, &target).await.map_err(refused)?;
     let viewer = read.detail.row.issue.viewer.as_deref();
@@ -248,4 +246,23 @@ pub(super) async fn save(
         ForgeIssueOutcome::Partly { dropped }
     };
     Ok((outcome, detail))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_issue_shares_its_lock_while_it_is_held_and_a_free_one_is_dropped() {
+        let mut edits = Edits::new();
+        let issue = |number| ("github.com/acme/widgets".to_owned(), number);
+        let held = turn(&mut edits, issue(1));
+
+        for number in 2..100 {
+            drop(turn(&mut edits, issue(number)));
+        }
+
+        assert_eq!(edits.len(), 2, "the held one and the last asked");
+        assert!(Arc::ptr_eq(&held, &turn(&mut edits, issue(1))));
+    }
 }
