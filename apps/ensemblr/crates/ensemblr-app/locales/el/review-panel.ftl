@@ -31,6 +31,19 @@ review-panel-show-closed-agents = Εμφάνιση κλειστών πρακτό
 # The Agents tab's toggle, while closed agents show.
 review-panel-hide-closed-agents = Απόκρυψη κλειστών πρακτόρων
 
+# The same toggle beside the count of closed agents: hides them.
+review-panel-hide = Απόκρυψη
+
+# The same toggle beside the count of closed agents: shows them.
+review-panel-show = Εμφάνιση
+
+# How many of the Workspace's agents are closed.
+review-panel-closed-agents = { $count ->
+    [0] Κανένας κλειστός πράκτορας
+    [one] { $count } κλειστός πράκτορας
+   *[other] { $count } κλειστοί πράκτορες
+}
+
 # What the banner offers.
 review-panel-operation-next = Επιλύστε τις συγκρούσεις για να συνεχίσετε ή ζητήστε το από τον πράκτορα.
 

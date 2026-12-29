@@ -30,6 +30,18 @@ review-panel-show-closed-agents = 닫힌 에이전트 표시
 # The Agents tab's toggle, while closed agents show.
 review-panel-hide-closed-agents = 닫힌 에이전트 숨기기
 
+# The same toggle beside the count of closed agents: hides them.
+review-panel-hide = 숨기기
+
+# The same toggle beside the count of closed agents: shows them.
+review-panel-show = 표시
+
+# How many of the Workspace's agents are closed.
+review-panel-closed-agents = { $count ->
+    [0] 닫힌 에이전트 없음
+   *[other] 닫힌 에이전트 { $count }개
+}
+
 # What the banner offers.
 review-panel-operation-next = 계속하려면 충돌을 해결하거나 에이전트에게 요청하세요.
 

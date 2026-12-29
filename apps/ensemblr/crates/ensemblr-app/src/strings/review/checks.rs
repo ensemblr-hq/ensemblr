@@ -239,6 +239,15 @@ pub(crate) const FIX: Msg = msg("review-checks-fix");
 pub(crate) const RESOLVE: Msg = msg("review-checks-resolve");
 /// Ask the forge now.
 pub(crate) const REFRESH: Msg = msg("review-checks-refresh");
+/// The island while the forge is being asked.
+pub(crate) const UPDATING: Msg = msg("review-checks-updating");
+/// The island on no forge, or on one that never answered, over the line or the
+/// banner that says why.
+pub(crate) const NOTHING_TO_CHECK: Msg = msg("review-checks-nothing");
+/// When the forge last answered, `ago` as `strings::review::ago` says it.
+pub(crate) fn updated(ago: &str) -> String {
+    tr_with("review-checks-updated", &[("ago", ago.into())])
+}
 pub(crate) const EDIT_PR: Msg = msg("review-checks-edit-pr");
 /// The pull request on its forge, as a tooltip and as a menu row.
 pub(crate) fn open_on_forge(forge: Option<Forge>) -> String {

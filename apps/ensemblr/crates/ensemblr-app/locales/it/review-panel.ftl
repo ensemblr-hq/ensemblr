@@ -30,6 +30,19 @@ review-panel-show-closed-agents = Mostra gli agenti chiusi
 # The Agents tab's toggle, while closed agents show.
 review-panel-hide-closed-agents = Nascondi gli agenti chiusi
 
+# The same toggle beside the count of closed agents: hides them.
+review-panel-hide = Nascondi
+
+# The same toggle beside the count of closed agents: shows them.
+review-panel-show = Mostra
+
+# How many of the Workspace's agents are closed.
+review-panel-closed-agents = { $count ->
+    [0] Nessun agente chiuso
+    [one] { $count } agente chiuso
+   *[other] { $count } agenti chiusi
+}
+
 # What the banner offers.
 review-panel-operation-next = Risolvi i conflitti per continuare, o chiedi all’agente di farlo.
 

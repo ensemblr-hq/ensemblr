@@ -13,15 +13,18 @@ use gpui::{
     Styled as _, div, px,
 };
 use gpui_component::Icon;
-use gpui_component::button::Button;
+use gpui_component::button::{Button, ButtonVariants as _};
 
 use super::agents::dialogs::live_children;
-use super::parts;
 use crate::state::review::ReviewState;
 use crate::strings::child_worktrees as words;
 
 /// The widest the picker grows before its label is cut.
 const MOST: f32 = 160.;
+
+/// The same on the island, where it never gives way: what the narrowest panel
+/// has left beside a source picker that reads All changes.
+const MOST_ON_ISLAND: f32 = 128.;
 
 /// What the picker's button says for `workspace`: the picked child's name, or
 /// Root. `None` while the Workspace has no live child, when no picker shows.
@@ -48,8 +51,9 @@ pub(crate) fn label(
 /// The picker: Root, the default, and each live Child worktree, the one shown
 /// checked. `id` names its button and its probe, so each tab's is its own.
 /// A child's files and changes are read-only; the label is cut when the
-/// panel is narrow. `floating`, the tools' surface has the one edge. `None`
-/// while the Workspace has no live child.
+/// panel is narrow. `floating`, it comes first on the island, whose surface
+/// has the one edge, so its menu opens from its left. `None` while the
+/// Workspace has no live child.
 pub(crate) fn picker(
     id: &'static str,
     review: &Entity<ReviewState>,
@@ -71,7 +75,13 @@ pub(crate) fn picker(
     let review = review.clone();
     let button = Button::new(id)
         .probe(id)
-        .map(|picker| parts::tool_edge(picker, floating))
+        .map(|picker| {
+            if floating {
+                picker.ghost()
+            } else {
+                picker.outline()
+            }
+        })
         .dense()
         .max_w_full()
         .icon(Icon::default().path("icons/git-fork.svg"))
@@ -79,7 +89,11 @@ pub(crate) fn picker(
     let button = pick_button(
         button,
         label,
-        Anchor::TopRight,
+        if floating {
+            Anchor::TopLeft
+        } else {
+            Anchor::TopRight
+        },
         false,
         choices,
         move |_, (worktree, name), _| PickRow::plain(name.clone(), *worktree == picked),
@@ -91,8 +105,13 @@ pub(crate) fn picker(
     );
     Some(
         div()
-            .min_w_0()
-            .max_w(px(MOST))
+            .map(|picker| {
+                if floating {
+                    picker.flex_none().max_w(px(MOST_ON_ISLAND))
+                } else {
+                    picker.min_w_0().max_w(px(MOST))
+                }
+            })
             .child(button)
             .into_any_element(),
     )

@@ -58,6 +58,15 @@ pub(crate) const SHOW_AS_LIST: Msg = msg("review-panel-show-as-list");
 pub(crate) const SHOW_CLOSED_AGENTS: Msg = msg("review-panel-show-closed-agents");
 /// The Agents tab's toggle, while closed agents show.
 pub(crate) const HIDE_CLOSED_AGENTS: Msg = msg("review-panel-hide-closed-agents");
+/// The same toggle on the island, beside how many are closed: hides them.
+pub(crate) const HIDE: Msg = msg("review-panel-hide");
+/// The same toggle on the island: shows them.
+pub(crate) const SHOW: Msg = msg("review-panel-show");
+/// How many agents are closed, on the island.
+pub(crate) fn closed_agents(count: usize) -> String {
+    let count = u32::try_from(count).unwrap_or(u32::MAX);
+    tr_with("review-panel-closed-agents", &[("count", count.into())])
+}
 /// A row's Viewed toggle, by what clicking it does.
 pub(crate) fn mark_viewed(viewed: bool) -> &'static str {
     if viewed {

@@ -40,6 +40,15 @@ review-checks-resolve = 競合を解消
 # Ask GitHub now.
 review-checks-refresh = 更新
 
+# When the forge last answered; $ago is a time such as "2 min ago".
+review-checks-updated = 更新: { $ago }
+
+# The same place while the forge is being asked.
+review-checks-updating = 更新中…
+
+# The same place on neither GitHub nor GitLab, or when neither ever answered.
+review-checks-nothing = チェックはありません
+
 review-checks-edit-pr = タイトルと説明を編集
 
 # The status band's menu of the actions its button doesn't show.

@@ -333,6 +333,7 @@ pub(crate) fn refresh_failed() -> ChecksView {
 pub(crate) fn no_pr() -> ChecksView {
     ChecksView {
         github: true,
+        fetched_at: Some(NOW - MINUTE),
         git: git(),
         conflicts: ConflictList {
             operation: Some(GitOperation::Rebase),

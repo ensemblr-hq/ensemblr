@@ -88,10 +88,12 @@ const CLOSED_OPACITY: f32 = 0.55;
 /// What a tree's guide lines keep of its hue: quieter than its icons.
 const GUIDE_OPACITY: f32 = 0.5;
 
-/// The tools while Agents shows: the toggle that
-/// shows or hides the closed agents, its icon what a click turns it to. None
-/// before a Workspace shows.
-pub(crate) fn tools(tab: &Entity<AgentsTab>, cx: &App) -> Option<AnyElement> {
+/// The tools while Agents shows, `floating` or in the tab strip: the toggle
+/// that shows or hides the closed agents, its icon what a click turns it to.
+/// Floating, it says so in a word, after how many are closed, and isn't there
+/// without any. None before a Workspace shows.
+pub(crate) fn tools(tab: &Entity<AgentsTab>, floating: bool, cx: &App) -> Option<AnyElement> {
+    let closed = tab.read(cx).closed;
     let review = tab.read(cx).review.clone();
     let state = review.read(cx);
     let workspace = state.shown().workspace?;
@@ -101,21 +103,29 @@ pub(crate) fn tools(tab: &Entity<AgentsTab>, cx: &App) -> Option<AnyElement> {
     } else {
         (IconName::Eye, panel_words::SHOW_CLOSED_AGENTS)
     };
-    Some(
-        Button::new("agents-closed")
-            .probe("agents-closed")
-            .ghost()
-            .dense()
-            .icon(icon)
-            .selected(showing)
-            .tip(tip)
-            .on_click(move |_, _, cx| {
-                review.update(cx, |review, cx| {
-                    review.update_view(workspace, |view| view.show_closed_agents = !showing, cx);
-                });
-            })
-            .into_any_element(),
-    )
+    let toggle = Button::new("agents-closed")
+        .probe("agents-closed")
+        .ghost()
+        .dense()
+        .icon(icon)
+        .accessibility_label(tip)
+        .tip(tip)
+        .on_click(move |_, _, cx| {
+            review.update(cx, |review, cx| {
+                review.update_view(workspace, |view| view.show_closed_agents = !showing, cx);
+            });
+        });
+    if !floating {
+        return Some(toggle.selected(showing).into_any_element());
+    }
+    let word = if showing {
+        panel_words::HIDE
+    } else {
+        panel_words::SHOW
+    };
+    let actions = (closed > 0).then(|| toggle.flex_none().label(word).into_any_element());
+    let note = parts::island_note(panel_words::closed_agents(closed), cx);
+    Some(parts::island_row(note, actions.into_iter().collect()).into_any_element())
 }
 
 /// The Agents tab.
@@ -133,6 +143,8 @@ pub(crate) struct AgentsTab {
     menu: Option<OpenMenu>,
     /// There are no rows only because the closed ones are hidden.
     all_hidden: bool,
+    /// How many are closed, shown or not.
+    closed: usize,
     scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -162,6 +174,7 @@ impl AgentsTab {
             rows: Vec::new(),
             menu: None,
             all_hidden: false,
+            closed: 0,
             scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,
         };
@@ -173,6 +186,11 @@ impl AgentsTab {
     /// How many of its Sessions are open: the panel's tab count.
     pub(crate) fn open_count(&self) -> usize {
         agents::open_count(&self.rows)
+    }
+
+    /// How many of its Sessions are closed, shown or not: the island's count.
+    pub(crate) const fn closed_count(&self) -> usize {
+        self.closed
     }
 
     /// Takes in what changed, and redraws only if it changed the rows.
@@ -214,11 +232,18 @@ impl AgentsTab {
                 .unwrap_or_default()
         };
         let rows = rows_of(show_closed);
-        // Only an empty tab asks, to say why it is empty.
-        let all_hidden = rows.is_empty() && !show_closed && !rows_of(true).is_empty();
-        if self.workspace == workspace && self.rows == rows && self.all_hidden == all_hidden {
+        let closed = workspace.map_or(0, |workspace| {
+            agents::closed_count(app.store(), app.chat(), workspace)
+        });
+        let all_hidden = rows.is_empty() && !show_closed && closed > 0;
+        if self.workspace == workspace
+            && self.rows == rows
+            && self.all_hidden == all_hidden
+            && self.closed == closed
+        {
             return false;
         }
+        self.closed = closed;
         self.workspace = workspace;
         self.rows = rows;
         self.all_hidden = all_hidden;
@@ -487,7 +512,10 @@ impl Render for AgentsTab {
                 words::EMPTY
             };
             return div()
-                .when_some(room, gpui::Styled::pt)
+                .when_some(
+                    parts::padded_tools_room(self.review.read(cx)),
+                    gpui::Styled::pt,
+                )
                 .child(parts::quiet(empty, cx).pt_3())
                 .into_any_element();
         };
@@ -507,10 +535,11 @@ impl Render for AgentsTab {
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .py_1()
-                    .when_some(room, gpui::Styled::pt)
+                    .when_some(room, |list, room| list.pt(room - px(space::TIGHT / 2.)))
                     .children(rows),
             )
-            .child(ensemblr_ui::scrollbars::pane_edge(&self.scroll))
+            .children(parts::island_shade(self.scroll.offset().y, room, cx))
+            .child(parts::pane_bar(&self.scroll, room))
             .children(self.menu.as_ref().map(OpenMenu::render))
             .into_any_element()
     }

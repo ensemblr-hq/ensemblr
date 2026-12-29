@@ -74,21 +74,18 @@ pub(crate) fn rows(
     workspace: WorkspaceId,
     show_closed: bool,
 ) -> Vec<AgentRow> {
-    let mine = tabs.workspaces.get(&workspace);
-    let closing = mine.map(|tabs| tabs.closing.as_slice()).unwrap_or_default();
-    let open_tab = mine.and_then(|tabs| tabs.active);
-    let is_closed =
-        |id: SessionId, state: SessionState| state == SessionState::Closed || closing.contains(&id);
+    let open_tab = tabs.workspaces.get(&workspace).and_then(|tabs| tabs.active);
+    let is_closed = closed_in(tabs, workspace);
     let everyone = listed(store, tabs, workspace);
     let hues = hue::hues(&everyone, parent_in(store));
     let shown: Vec<_> = everyone
         .into_iter()
-        .filter(|summary| show_closed || !is_closed(summary.id, summary.state))
+        .filter(|summary| show_closed || !is_closed(summary))
         .collect();
     in_trees(&shown, parent_in(store))
         .into_iter()
         .map(|(summary, depth)| {
-            let closed = is_closed(summary.id, summary.state);
+            let closed = is_closed(summary);
             AgentRow {
                 session: summary.id,
                 kind: kind(summary),
@@ -133,19 +130,32 @@ fn listed<'a>(
     tabs: &ChatTabs,
     workspace: WorkspaceId,
 ) -> Vec<&'a SessionSummary> {
+    let is_closed = closed_in(tabs, workspace);
+    let recent = recently_closed(store, tabs, workspace);
+    store
+        .sessions_of(workspace)
+        .filter(|summary| !is_closed(summary) || recent.iter().any(|tab| tab.session == summary.id))
+        .collect()
+}
+
+/// Whether a Session of `workspace` is closed, or its tab in `tabs` is
+/// closing.
+fn closed_in(tabs: &ChatTabs, workspace: WorkspaceId) -> impl Fn(&SessionSummary) -> bool + '_ {
     let closing = tabs
         .workspaces
         .get(&workspace)
         .map(|tabs| tabs.closing.as_slice())
         .unwrap_or_default();
-    let recent = recently_closed(store, tabs, workspace);
-    store
-        .sessions_of(workspace)
-        .filter(|summary| {
-            let closed = summary.state == SessionState::Closed || closing.contains(&summary.id);
-            !closed || recent.iter().any(|tab| tab.session == summary.id)
-        })
-        .collect()
+    move |summary| summary.state == SessionState::Closed || closing.contains(&summary.id)
+}
+
+/// How many closed Sessions [`rows`] gives `workspace` with `show_closed`.
+pub(crate) fn closed_count(store: &Store, tabs: &ChatTabs, workspace: WorkspaceId) -> usize {
+    let is_closed = closed_in(tabs, workspace);
+    listed(store, tabs, workspace)
+        .into_iter()
+        .filter(|summary| is_closed(summary))
+        .count()
 }
 
 /// Any Session's parent, as `store` knows it.

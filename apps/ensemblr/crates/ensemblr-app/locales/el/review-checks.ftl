@@ -44,6 +44,15 @@ review-checks-resolve = Επίλυση συγκρούσεων
 # Ask GitHub now.
 review-checks-refresh = Ανανέωση
 
+# When the forge last answered; $ago is a time such as "2 min ago".
+review-checks-updated = Ενημερώθηκε { $ago }
+
+# The same place while the forge is being asked.
+review-checks-updating = Ενημέρωση…
+
+# The same place on neither GitHub nor GitLab, or when neither ever answered.
+review-checks-nothing = Δεν υπάρχουν έλεγχοι εδώ
+
 review-checks-edit-pr = Επεξεργασία τίτλου και περιγραφής
 
 # The pull request on its forge, as a tooltip and as a menu row. $forge is github, gitlab or other.

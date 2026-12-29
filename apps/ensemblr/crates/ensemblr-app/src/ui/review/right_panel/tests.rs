@@ -158,7 +158,7 @@ fn clear_of_tools(first: &str) -> bool {
 }
 
 #[gpui::test]
-fn a_floating_tool_takes_its_click_and_the_row_beside_it_takes_its_own(cx: &mut TestAppContext) {
+fn the_island_takes_the_clicks_of_the_rows_it_hides(cx: &mut TestAppContext) {
     let (_, review, seen, cx) = shown(PanelTab::Changes, cx);
     let tools = row(TOOLS);
     scroll(point(px(40.), px(200.)), -250., cx);
@@ -170,10 +170,11 @@ fn a_floating_tool_takes_its_click_and_the_row_beside_it_takes_its_own(cx: &mut 
     assert_eq!(paths(&seen), [] as [String; 0], "the row beneath did not");
 
     click("changes-grouping", cx);
-    let beside = point(tools.left() - px(20.), tools.center().y);
+    let beside = point(tools.left() / 2., tools.center().y);
+    assert!(row(&format!("change-{under}")).contains(&beside));
     cx.simulate_click(beside, gpui::Modifiers::none());
     draw(cx);
-    assert_eq!(paths(&seen), [format!("src/{under}")]);
+    assert_eq!(paths(&seen), [] as [String; 0], "nor beside the island");
 }
 
 #[gpui::test]
@@ -238,11 +239,11 @@ fn tab_goes_from_the_tabs_to_the_floating_tools_to_the_rows(cx: &mut TestAppCont
     let grouping =
         |cx: &mut VisualTestContext| review.read_with(cx, |review, _| review.view().grouping);
     click("change-f00.rs", cx);
-    press("shift-tab shift-tab", cx);
-    enter(cx);
-    assert_eq!(grouping(cx), Grouping::Folders, "past the source menu");
-
     press("shift-tab", cx);
+    enter(cx);
+    assert_eq!(grouping(cx), Grouping::Folders, "the last tool");
+
+    press("shift-tab shift-tab", cx);
     enter(cx);
     let tab = review.read_with(cx, |review, _| review.view().tab);
     assert_eq!(tab, PanelTab::Checks, "the last tab is before the tools");
@@ -305,7 +306,7 @@ fn a_tool_keeps_the_keyboard_as_it_moves_between_the_strip_and_the_content(
     let grouping =
         |cx: &mut VisualTestContext| review.read_with(cx, |review, _| review.view().grouping);
     click("change-f00.rs", cx);
-    press("shift-tab shift-tab", cx);
+    press("shift-tab", cx);
 
     resize(&host, WIDE, cx);
     enter(cx);
@@ -313,6 +314,24 @@ fn a_tool_keeps_the_keyboard_as_it_moves_between_the_strip_and_the_content(
     resize(&host, NARROW, cx);
     enter(cx);
     assert_eq!(grouping(cx), Grouping::Flat, "floating again");
+}
+
+#[gpui::test]
+fn the_source_keeps_the_keyboard_as_the_picker_turns_into_a_chip(cx: &mut TestAppContext) {
+    let (host, review, _, cx) = shown(PanelTab::Changes, cx);
+    let source =
+        |cx: &mut VisualTestContext| review.read_with(cx, |review, _| review.view().source);
+    review.update(cx, |review, cx| {
+        let source = DiffSource::Uncommitted;
+        review.update_view(workspace_id(1), |view| view.source = source, cx);
+    });
+    redraw(cx);
+    click("change-f00.rs", cx);
+    press("shift-tab shift-tab", cx);
+
+    resize(&host, WIDE, cx);
+    enter(cx);
+    assert_eq!(source(cx), DiffSource::AllChanges, "the chip went back");
 }
 
 #[gpui::test]
@@ -345,8 +364,8 @@ fn a_long_worktree_name_is_cut_so_the_tools_stay_inside_the_narrowest_panel(
     assert!(tools.left() >= px(0.) && tools.right() <= px(NARROW));
     let names = [
         "changes-worktree",
-        "changes-grouping",
         "changes-source-commit",
+        "changes-grouping",
     ];
     for pair in names.windows(2) {
         assert!(row(pair[0]).right() <= row(pair[1]).left(), "{pair:?}");
@@ -356,20 +375,35 @@ fn a_long_worktree_name_is_cut_so_the_tools_stay_inside_the_narrowest_panel(
 }
 
 #[gpui::test]
-fn a_tab_without_tools_keeps_no_room_for_them(cx: &mut TestAppContext) {
+fn the_island_keeps_its_size_and_place_on_every_tab(cx: &mut TestAppContext) {
+    let (_, review, _, cx) = shown(PanelTab::Changes, cx);
+    let island = row(TOOLS);
+    assert_eq!(island.left(), px(NARROW) - island.right(), "centred");
+    for tab in PanelTab::ALL {
+        review.update(cx, |review, cx| {
+            review.update_view(workspace_id(1), |view| view.tab = tab, cx);
+        });
+        redraw(cx);
+        assert_eq!(row(TOOLS), island, "{tab:?}");
+    }
+}
+
+#[gpui::test]
+fn checks_keeps_the_island_before_a_forge_answers_and_on_none(cx: &mut TestAppContext) {
     let (_, review, _, cx) = shown(PanelTab::Checks, cx);
-    let floats =
-        |cx: &mut VisualTestContext| review.read_with(cx, |review, _| review.tools_float());
-    assert!(!floats(cx), "Checks has no Refresh before a forge is known");
+    let refresh = || probe::bounds("pr-refresh").is_some();
+    assert!(probe::bounds(TOOLS).is_some(), "before the forge answers");
+    assert!(!refresh(), "with nothing to refresh");
     review.update(cx, |review, cx| {
         review.receive_checks(Box::default(), cx);
     });
-    draw(cx);
-    assert!(!floats(cx), "nor on no forge");
+    redraw(cx);
+    assert!(probe::bounds(TOOLS).is_some(), "on no forge");
+    assert!(!refresh(), "with nothing to refresh");
     review.update(cx, |review, cx| {
         let checks = fixtures::checks(ensemblr_core::review::pr::PrPill::Ready);
         review.receive_checks(Box::new(checks), cx);
     });
-    draw(cx);
-    assert!(floats(cx), "Refresh floats over the pull request's checks");
+    redraw(cx);
+    assert!(probe::bounds(TOOLS).is_some() && refresh());
 }

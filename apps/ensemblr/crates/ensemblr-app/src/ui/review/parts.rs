@@ -18,10 +18,12 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_ui::{scrollbars, space};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, Div, Entity, FontFeatures, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, SharedString, Styled as _, Subscription, div, px,
+    AnyElement, App, Bounds, Context, Div, Entity, FontFeatures, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, SharedString, Size,
+    Styled as _, Subscription, div, px, size,
 };
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
+use gpui_component::scroll::ScrollbarHandle;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex};
 
 use super::palette;
@@ -322,11 +324,19 @@ const FLOAT_PAD: f32 = 3.;
 /// surface's edges.
 const FLOAT_HEIGHT: f32 = DENSE_CONTROL + 2. * FLOAT_PAD + 2.;
 
-/// The room above and below the floating tools.
-const FLOAT_GAP: f32 = space::TIGHT;
+/// The room on every side of the island: above it, beside it, and below it
+/// to the first row.
+const FLOAT_GAP: f32 = space::INLINE;
 
 /// The room a tab's content keeps at its top while its tools float there.
 const FLOAT_ROOM: f32 = FLOAT_HEIGHT + 2. * FLOAT_GAP;
+
+/// How far down [`FLOAT_ROOM`] the shade under the island stays solid: past
+/// its middle, so a row is gone before it would show above the island.
+const SHADE_SOLID: f32 = 0.6;
+
+/// How tall the line between two of the island's controls is.
+const DIVIDER: f32 = 16.;
 
 /// The room the shown tab's content keeps at its top, in px: the floating
 /// tools' while `review`'s tools float, none while they sit in the tab strip.
@@ -334,15 +344,121 @@ pub(crate) fn tools_room(review: &ReviewState) -> Option<Pixels> {
     review.tools_float().then_some(px(FLOAT_ROOM))
 }
 
-/// A named tool, a chip or a picker: outlined in the tab strip, and without
-/// an edge of its own while the tools are `floating` on a surface that has
-/// one.
-pub(crate) fn tool_edge(tool: Button, floating: bool) -> Button {
-    if floating {
-        tool.ghost()
-    } else {
-        tool.outline()
+/// [`tools_room`] for content that brings its own padding at its top, a
+/// banner, a line or the pull request's title: that much less, so it starts
+/// as far under the island as a list's first row does.
+pub(crate) fn padded_tools_room(review: &ReviewState) -> Option<Pixels> {
+    tools_room(review).map(|room| room - px(space::INLINE))
+}
+
+/// The bar of a tab's pane that scrolls `handle`, starting under the island
+/// while the pane keeps `room` for it, so its thumb is never behind it.
+#[track_caller]
+pub(crate) fn pane_bar<H: ScrollbarHandle + Clone>(handle: &H, room: Option<Pixels>) -> Div {
+    let cut = room.map_or(px(0.), |room| room - px(FLOAT_GAP));
+    scrollbars::pane_edge(&ShortBar {
+        handle: handle.clone(),
+        cut,
+    })
+    .top(cut)
+}
+
+/// A pane's scroll handle for a bar that is `cut` shorter than the pane. The
+/// bar takes how far the pane scrolls from its content's height less the bar's
+/// own, so the content counts as that much shorter too.
+#[derive(Clone)]
+struct ShortBar<H> {
+    handle: H,
+    cut: Pixels,
+}
+
+impl<H: ScrollbarHandle> ScrollbarHandle for ShortBar<H> {
+    /// The pane's own bounds.
+    fn viewport_bounds(&self) -> Bounds<Pixels> {
+        self.handle.viewport_bounds()
     }
+
+    /// How far the pane is scrolled.
+    fn offset(&self) -> Point<Pixels> {
+        self.handle.offset()
+    }
+
+    /// Scrolls the pane to `offset`.
+    fn set_offset(&self, offset: Point<Pixels>) {
+        self.handle.set_offset(offset);
+    }
+
+    /// The content's size, as much shorter as the bar is.
+    fn content_size(&self) -> Size<Pixels> {
+        let content = self.handle.content_size();
+        size(content.width, content.height - self.cut)
+    }
+
+    /// Tells the pane a drag of the thumb began.
+    fn start_drag(&self) {
+        self.handle.start_drag();
+    }
+
+    /// Tells the pane the drag ended.
+    fn end_drag(&self) {
+        self.handle.end_drag();
+    }
+}
+
+/// The shade a pane scrolled to `offset` lays behind the island: rows fade
+/// out as they pass under it rather than showing again above it. None at the
+/// top, where nothing is under it, or without `room` for the island. It takes
+/// the pointer from the rows it hides but lets the wheel through.
+pub(crate) fn island_shade(offset: Pixels, room: Option<Pixels>, cx: &App) -> Option<Div> {
+    let room = room.filter(|_| offset < px(0.))?;
+    let background = cx.theme().background;
+    Some(
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .h(room)
+            .block_mouse_except_scroll()
+            .bg(gpui::linear_gradient(
+                180.,
+                gpui::linear_color_stop(background, SHADE_SOLID),
+                gpui::linear_color_stop(background.opacity(0.), 1.),
+            )),
+    )
+}
+
+/// The island's one row, the same on every tab: `context`, what the tab
+/// shows, takes the room there is, and `actions`, what can be done to it, sit
+/// at the end.
+pub(crate) fn island_row(context: impl IntoElement, actions: Vec<AnyElement>) -> Div {
+    h_flex()
+        .w_full()
+        .min_w_0()
+        .gap_1()
+        .child(h_flex().flex_1().min_w_0().gap_1().child(context))
+        .children(actions)
+}
+
+/// A line of the island's that says how things stand and does nothing.
+pub(crate) fn island_note(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .px_2()
+        .truncate()
+        .text_body()
+        .text_color(cx.theme().muted_foreground)
+        .child(text.into())
+}
+
+/// The line between two of the island's controls that would read as one.
+pub(crate) fn island_divider(cx: &App) -> Div {
+    div()
+        .flex_none()
+        .w(px(1.))
+        .h(px(DIVIDER))
+        .bg(cx.theme().border)
 }
 
 /// A tab's `tools` after the tab strip, on a line with it.
@@ -356,13 +472,13 @@ pub(crate) fn strip_tools(tools: AnyElement, cx: &App) -> Div {
         .child(tools)
 }
 
-/// A tab's `tools` floating over the top of its content (ADR 0291), at the
-/// right edge and clear of the scrollbar's strip: an opaque raised surface as
-/// wide as they are, cut before the panel's other edge. Rows scroll under it.
-/// It keeps the pointer from the row beneath it but lets the wheel through,
-/// and the room beside it is the content's.
+/// The island (ADR 0313): a tab's `tools` floating over the top of its content, on one
+/// opaque raised surface as wide as the panel, the same size and in the same
+/// place on every tab. Rows scroll under it. It keeps the pointer from the row
+/// beneath it but lets the wheel through.
 pub(crate) fn floating_tools(tools: AnyElement, cx: &App) -> Div {
     let surface = h_flex()
+        .w_full()
         .min_w_0()
         .h(px(FLOAT_HEIGHT))
         .p(px(FLOAT_PAD))
@@ -378,8 +494,7 @@ pub(crate) fn floating_tools(tools: AnyElement, cx: &App) -> Div {
         .absolute()
         .top(px(FLOAT_GAP))
         .left(px(FLOAT_GAP))
-        .right(px(scrollbars::GUTTER))
-        .justify_end()
+        .right(px(FLOAT_GAP))
         .child(ensemblr_ui::chrome::floating(surface, cx))
 }
 
@@ -443,5 +558,52 @@ mod menu_key_tests {
         assert!(super::menu_key(&keys("shift-f10")));
         assert!(!super::menu_key(&keys("f10")));
         assert!(!super::menu_key(&keys("ctrl-shift-f10")));
+    }
+}
+
+#[cfg(test)]
+mod short_bar_tests {
+    use gpui::{Bounds, Pixels, Point, Size, point, px, size};
+    use gpui_component::scroll::ScrollbarHandle;
+
+    use super::ShortBar;
+
+    /// How tall the pane is.
+    const PANE: Pixels = px(400.);
+
+    /// A pane whose content is as tall as this.
+    struct Pane(Pixels);
+
+    impl ScrollbarHandle for Pane {
+        /// The pane at the window's corner.
+        fn viewport_bounds(&self) -> Bounds<Pixels> {
+            Bounds::new(point(px(0.), px(0.)), size(px(300.), PANE))
+        }
+
+        /// Never scrolled.
+        fn offset(&self) -> Point<Pixels> {
+            Point::default()
+        }
+
+        /// Stays where it is.
+        fn set_offset(&self, _: Point<Pixels>) {}
+
+        /// The content, as wide as the pane.
+        fn content_size(&self) -> Size<Pixels> {
+            size(px(300.), self.0)
+        }
+    }
+
+    #[test]
+    fn a_bar_below_the_island_scrolls_as_far_as_the_pane_does() {
+        let cut = px(44.);
+        for content in [PANE, px(1000.)] {
+            let bar = ShortBar {
+                handle: Pane(content),
+                cut,
+            };
+            let reach = bar.content_size().height - (PANE - cut);
+            assert_eq!(reach, content - PANE, "{content:?} tall");
+        }
     }
 }
