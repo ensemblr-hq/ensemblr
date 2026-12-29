@@ -7,7 +7,8 @@ use ensemblr_core::fleet::{FleetList, FleetMember, MachineKey};
 use ensemblr_core::integrations::{IssueSource, LinkKind, LinkTracker};
 use ensemblr_protocol::{
     AutomationHost, FleetRequest, FleetResponse, FleetView, LeftOut, LeftOutReason, ListenSetting,
-    MachineRef, PickupIssue, PickupLinks, PickupNotice, PickupReport, PickupStatus, Stopping,
+    MachineRef, PickupIssue, PickupLinks, PickupNotice, PickupReport, PickupStatus, ProjectInfo,
+    RepositoryHost, Stopping,
 };
 use ensemblr_protocol::{LinkRow, LinkState};
 
@@ -29,6 +30,21 @@ fn machine(byte: u8, name: &str) -> MachineRef {
 /// `macbook`.
 fn host(limit: Option<u8>) -> AutomationHost {
     AutomationHost {
+        repositories: Vec::new(),
+        give_up: vec![ensemblr_protocol::MachineGiveUp {
+            machine: machine(0xbb, "macbook"),
+            scopes: vec![ensemblr_protocol::GiveUpScope {
+                repository: None,
+                stopping: Pick {
+                    revision: 2,
+                    by: MachineKey([0xaa; 32]),
+                },
+                newest: Pick {
+                    revision: 3,
+                    by: MachineKey([0xaa; 32]),
+                },
+            }],
+        }],
         environment: ENVIRONMENT.parse().unwrap(),
         fleet: true,
         selected: Some(machine(0xaa, "studio")),
@@ -145,6 +161,83 @@ async fn list_names_each_kind_and_says_where_automations_run() {
         "{}",
         stderr(&output)
     );
+}
+
+/// What `automation list` and `automation enable` say of `demo` on `build-box`,
+/// where the default's Machine is held for `default` and `demo`, on
+/// `selected` by a choice of its own, for `own`.
+async fn said_of_its_own(
+    default: Option<Held>,
+    own: Option<Held>,
+    selected: MachineRef,
+) -> [String; 2] {
+    let answered = AutomationHost {
+        held: default,
+        stopping: Vec::new(),
+        repositories: vec![RepositoryHost {
+            repository: ORIGIN.to_owned(),
+            selected: Some(selected),
+            follows: false,
+            stopping: Vec::new(),
+            held: own,
+        }],
+        ..host(None)
+    };
+    let mut said = Vec::new();
+    for arguments in [
+        vec!["automation", "list", "--project", "demo"],
+        vec!["automation", "enable", "implement", "--project", "demo"],
+    ] {
+        let answered = answered.clone();
+        let (_directory, socket, _daemon) = serve(Box::new(move |request| match request {
+            Request::ListProjects => Outcome::Ok(Response::Projects {
+                projects: vec![ProjectInfo {
+                    origin: Some(ORIGIN.to_owned()),
+                    ..project()
+                }],
+            }),
+            Request::Automation(AutomationRequest::Host) => {
+                ok(AutomationResponse::Host(answered.clone()))
+            }
+            Request::Automation(AutomationRequest::Enable { .. }) => {
+                ok(AutomationResponse::Enabled {
+                    automation: Box::new(implement(None)),
+                })
+            }
+            _ => ok(AutomationResponse::Listed(list(implement(None)))),
+        }));
+        let output = ensemblr(&socket, &arguments).await;
+        assert!(output.status.success(), "{}", stderr(&output));
+        said.push(format!("{}{}", stdout(&output), stderr(&output)));
+    }
+    said.try_into().unwrap()
+}
+
+/// The `origin` of `demo`.
+const ORIGIN: &str = "github.com/acme/demo";
+
+#[tokio::test]
+async fn a_repository_is_judged_by_its_own_machine_not_by_the_default() {
+    let studio = machine(0xaa, "studio");
+    let build_box = machine(0xcc, "build-box");
+    let elsewhere = |machine: &MachineRef| {
+        Some(Held::Elsewhere {
+            machine: machine.key,
+        })
+    };
+
+    let here = said_of_its_own(elsewhere(&studio), None, build_box.clone()).await;
+    let there = said_of_its_own(None, elsewhere(&build_box), build_box).await;
+
+    for text in here {
+        assert!(!text.contains("not on this Machine"), "{text}");
+    }
+    for text in there {
+        assert!(
+            text.contains("utomations run on build-box, not on this Machine"),
+            "{text}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -409,6 +502,96 @@ async fn machine_show_and_give_up_name_who_is_waited_for() {
     .await;
     assert!(given_up.await.unwrap().iter().any(|request| matches!(
         request,
-        Request::Automation(AutomationRequest::GiveUpMachine { pick, .. }) if pick.revision == 2
+        Request::Automation(AutomationRequest::GiveUpMachine { scopes, .. }) if scopes.len() == 1 && scopes[0].stopping.revision == 2
     )));
+}
+
+#[tokio::test]
+async fn set_with_a_project_moves_only_that_one() {
+    let (_directory, socket, daemon) = serve(chooser());
+    let output = ensemblr(
+        &socket,
+        &[
+            "automation",
+            "machine",
+            "set",
+            "mini",
+            "--project",
+            "github.com/acme/website",
+            "--yes",
+        ],
+    )
+    .await;
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(daemon.await.unwrap().iter().any(|request| matches!(request,
+        Request::Automation(AutomationRequest::SelectMachine { repositories, key: Some(_), .. })
+        if repositories == &["github.com/acme/website"]
+    )));
+}
+
+#[tokio::test]
+async fn follow_requires_a_repository_and_sends_no_machine() {
+    let output = ensemblr(Path::new("/nowhere"), &["automation", "machine", "follow"]).await;
+    assert!(!output.status.success());
+    let (_directory, socket, daemon) = serve(chooser());
+    let output = ensemblr(
+        &socket,
+        &[
+            "automation",
+            "machine",
+            "follow",
+            "--project",
+            "github.com/acme/website",
+            "--yes",
+        ],
+    )
+    .await;
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(daemon.await.unwrap().iter().any(|request| matches!(request,
+        Request::Automation(AutomationRequest::SelectMachine { repositories, key: None, .. })
+        if repositories == &["github.com/acme/website"]
+    )));
+}
+
+/// A Project name resolves through its origin; a missing origin cannot pin the default.
+#[tokio::test]
+async fn machine_project_names_use_their_origin_and_refuse_missing_origins() {
+    for origin in [Some("git.test/acme/website"), None] {
+        let (_directory, socket, daemon) = serve(Box::new(move |request| match request {
+            Request::ListProjects => Outcome::Ok(Response::Projects {
+                projects: vec![ProjectInfo {
+                    origin: origin.map(str::to_owned),
+                    ..project()
+                }],
+            }),
+            Request::Fleet(FleetRequest::View) => {
+                Outcome::Ok(Response::Fleet(FleetResponse::View(fleet())))
+            }
+            _ => ok(AutomationResponse::Host(host(None))),
+        }));
+        let output = ensemblr(
+            &socket,
+            &[
+                "automation",
+                "machine",
+                "set",
+                "mini",
+                "--project",
+                "demo",
+                "--yes",
+            ],
+        )
+        .await;
+        let seen = daemon.await.unwrap();
+        assert_eq!(
+            output.status.success(),
+            origin.is_some(),
+            "{}",
+            stderr(&output)
+        );
+        assert_eq!(seen.iter().any(|request| matches!(request, Request::Automation(AutomationRequest::SelectMachine { repositories, .. }) if repositories == &["git.test/acme/website"])), origin.is_some());
+        if origin.is_none() {
+            assert!(stderr(&output).contains("has no readable origin"));
+        }
+    }
 }

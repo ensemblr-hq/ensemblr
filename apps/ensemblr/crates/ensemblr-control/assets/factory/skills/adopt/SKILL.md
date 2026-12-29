@@ -72,7 +72,7 @@ The file's scope is the team's default: a pick in Settings, Repository, Issues c
 4. The pull request body has a section "Do this by hand", with the lines that apply:
    1. Create each missing status by name, in this Linear team or Kaneo project. On Linear, put the markers in the Unstarted group, so that "Backlog" stays free for issues that wait for a person.
    2. Merge this pull request: Ensemblr reads automations from the base branch.
-   3. Choose the Machine in Settings, Environments, then turn on `explore` and `implement` there. You approve the marker, the prompt, the repository and the Issue links. The `ensemblr` skill's settings reference has the rest.
+   3. In a Fleet, choose the default Machine under Settings → You → Automations. Then turn on `explore` and `implement` under Settings → Repository → Automations. You approve the marker, the prompt, the repository and the Issue links. The `ensemblr` skill's settings reference has the rest.
    4. Link the Infisical project in the repository's Secrets pane, when the app needs secrets.
    5. Anyone who can set a marker can start an agent on that Machine: say who can, when the repo is public.
 
@@ -80,4 +80,4 @@ Done when the pull request is open and its URL is in your report, or the report 
 
 ## Old prompts
 
-`/ensemblr-factory:maintain` names nothing now. Rewrite each such prompt in `.ensemblr/settings.toml` to the same command under `/factory:` (the one value you may overwrite), and say in the pull request and the report: **both automations turn off with this change, and need turning on again** in Ensemblr once it is merged.
+`/ensemblr-factory:maintain` names nothing now. Rewrite each such prompt in `.ensemblr/settings.toml` to the same command under `/factory:` (the one value you may overwrite), and say in the pull request and the report: **both automations turn off with this change, and need turning on again** under Settings → Repository → Automations once it is merged.
