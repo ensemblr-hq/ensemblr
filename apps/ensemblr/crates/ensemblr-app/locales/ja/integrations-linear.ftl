@@ -253,7 +253,7 @@ integrations-issues-repositories = { $count ->
    *[other] { $count } 個のリポジトリ
 }
 integrations-issues-saving = 保存中…
-integrations-issues-stale = 接続が切れたため、この課題は読み込み直すまで変更できません。入力した内容は残っています。
+integrations-issues-stale = この課題は読み込み直すまで変更できません。入力した内容は残っています。
 integrations-issues-replaced = このアドレスには今は別の課題があるため、この課題はここで開くことも変更することもできません。
 integrations-issues-switched = この課題を開いたあとで、アカウントが切り替わりました。変更するには元のアカウントに戻すか、課題を開き直してください。
 integrations-issues-switched-editing = この課題を開いたあとで、アカウントが切り替わりました。下書きを保存するには元のアカウントに戻してください。最初からやり直すには「キャンセル」を押してください。

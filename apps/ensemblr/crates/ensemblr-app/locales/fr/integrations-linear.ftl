@@ -260,7 +260,7 @@ integrations-issues-repositories = { $count ->
    *[other] { $count } dépôts
 }
 integrations-issues-saving = Enregistrement…
-integrations-issues-stale = La connexion a été interrompue : ce ticket ne peut pas être modifié avant d’avoir été relu. Votre saisie est conservée.
+integrations-issues-stale = Ce ticket ne peut pas être modifié avant d’avoir été relu. Votre saisie est conservée.
 integrations-issues-replaced = Un autre ticket se trouve désormais à son adresse : celui-ci ne peut être ni ouvert ni modifié ici.
 integrations-issues-switched = Vous avez changé de compte depuis que vous avez ouvert ce ticket. Revenez au précédent pour le modifier, ou rouvrez-le.
 integrations-issues-switched-editing = Vous avez changé de compte depuis que vous avez ouvert ce ticket. Revenez au précédent pour enregistrer votre brouillon, ou cliquez sur Annuler pour recommencer.
