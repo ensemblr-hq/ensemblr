@@ -1,22 +1,142 @@
 //! GitHub and GitLab issues in the Issues view (ADR 0314). A forge is no
 //! Tracker account (ADR 0253), so these requests stay beside the seam.
+//!
+//! The daemon reads and writes only the repositories of its own Projects
+//! ([`index`]). Lists are kept in memory ([`list`]); searches and single
+//! issues are asked each time.
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the reads, the writes and Workspace creation of ADR 0314 ask it"
-    )
-)]
+mod call;
 pub(crate) mod index;
+mod list;
+mod rows;
+mod search;
 
-use ensemblr_protocol::{Failure, Response};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use ensemblr_core::forge::Forge;
+use ensemblr_core::integrations::{ContainerId, TrackerKey};
+use ensemblr_core::ProjectId;
+use ensemblr_protocol::{
+    Failure, ForgeIssueRefusal, IntegrationsFailure, IntegrationsRequest, IntegrationsResponse,
+    Response, SourceProblem,
+};
+use tokio::sync::Mutex as AsyncMutex;
+
+use self::call::{Ask, Viewer};
+use self::index::{Aliases, Repository};
+use crate::shared::Shared;
+use crate::state::lock;
+
+/// What the daemon keeps of the forges' issues, all of it gone with it.
+#[derive(Debug, Default)]
+pub(crate) struct State {
+    /// The repositories, as last read.
+    index: AsyncMutex<Option<index::Kept>>,
+    /// Other names the repositories answered with.
+    aliases: Mutex<Aliases>,
+    /// Each repository's open issues.
+    lists: list::Lists,
+}
 
 /// Answers one of the forge issue requests.
 ///
 /// # Errors
 ///
-/// [`Failure::Unsupported`]: the daemon neither reads nor writes them yet.
-pub(crate) const fn handle() -> Result<Response, Failure> {
-    Err(Failure::Unsupported)
+/// [`ForgeIssueRefusal::UnknownRepository`] for an issue of no Project's
+/// repository; [`Failure::Unsupported`] for another request.
+pub(crate) async fn handle(
+    shared: &Arc<Shared>,
+    request: IntegrationsRequest,
+) -> Result<Response, Failure> {
+    match request {
+        IntegrationsRequest::ForgeIssues { force } => {
+            let list = list::answer(shared, force).await;
+            Ok(Response::Integrations(IntegrationsResponse::ForgeIssues {
+                list,
+            }))
+        }
+        IntegrationsRequest::SearchForgeIssues {
+            term,
+            forge,
+            repository,
+        } => {
+            let list = search::answer(shared, &term, forge, repository.as_deref()).await;
+            Ok(Response::Integrations(IntegrationsResponse::ForgeIssues {
+                list,
+            }))
+        }
+        IntegrationsRequest::ForgeIssue { url }
+        | IntegrationsRequest::UpdateForgeIssue { url, .. } => {
+            index::current(shared, false)
+                .await
+                .issue(&url)
+                .ok_or_else(|| refused(ForgeIssueRefusal::UnknownRepository))?;
+            Err(Failure::Unsupported)
+        }
+        _ => Err(Failure::Unsupported),
+    }
+}
+
+/// `refusal` as the failure of a request.
+fn refused(refusal: ForgeIssueRefusal) -> Failure {
+    Failure::Integrations(IntegrationsFailure::ForgeIssue { refusal })
+}
+
+/// The Projects that hold the repository of the GitHub or GitLab issue `key`.
+pub(crate) async fn takers(shared: &Arc<Shared>, key: &TrackerKey) -> Vec<ProjectId> {
+    index::current(shared, false).await.takers(key).to_vec()
+}
+
+/// Keeps `url`, the page a forge gave for issue `number` of `repository`, as
+/// an alias of it when it is under another name.
+fn learn(shared: &Shared, repository: &Repository, url: &str, number: u64) {
+    if let Some(page) = index::alias_of(repository, url, number) {
+        lock(&shared.integrations.forge_issues.aliases).insert(page, repository.id());
+    }
+}
+
+/// The path `repository` goes by now: GitHub's search follows no rename.
+fn path_now(shared: &Shared, repository: &Repository) -> String {
+    let id: ContainerId = repository.id();
+    let host = format!("https://{}/", repository.repo.host);
+    lock(&shared.integrations.forge_issues.aliases)
+        .iter()
+        .find(|(_, of)| **of == id)
+        .and_then(|(page, _)| page.strip_prefix(&host))
+        .map_or_else(|| repository.repo.path.clone(), str::to_owned)
+}
+
+/// Who is signed in to each host of `repositories`, asked anew.
+async fn viewers(
+    shared: &Arc<Shared>,
+    repositories: &[Repository],
+) -> HashMap<String, Result<Viewer, SourceProblem>> {
+    let mut hosts: HashMap<String, (Forge, &Repository)> = HashMap::new();
+    for repository in repositories {
+        hosts
+            .entry(repository.repo.host.clone())
+            .or_insert((repository.repo.forge, repository));
+    }
+    let mut runs = tokio::task::JoinSet::new();
+    for (host, (forge, repository)) in hosts {
+        let Some(dir) = index::checkout(shared, repository) else {
+            continue;
+        };
+        let shared = Arc::clone(shared);
+        runs.spawn(async move {
+            let ask = Ask {
+                shared: &shared,
+                dir: &dir,
+                waited: false,
+            };
+            let viewer = call::viewer(ask, forge, &host).await;
+            (host, viewer)
+        });
+    }
+    let mut viewers = HashMap::new();
+    while let Some(Ok((host, viewer))) = runs.join_next().await {
+        viewers.insert(host, viewer);
+    }
+    viewers
 }

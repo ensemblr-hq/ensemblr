@@ -23,6 +23,12 @@
 # `fake_api` below.
 # `label list --repo <o/n>` prints `labels-<o>-<n>.json`, else `labels.json`
 # (`[]` without either), or `labels.fail` as its error.
+# The Issues view (ADR 0313): `issue list` with its own fields lists assigned
+# issues too and waits on the FIFO `hold-list` when a test made one; `api
+# --input` appends its standard input to `stdin.log`; `api graphql` answers
+# from `api/POST/graphql_<owner>_<name>_<number>[_<after>].json` when there is
+# one; a picture's address prints `assets/<uuid>`; and `login.fail` signs `gh`
+# out.
 # Anything else goes to `more` in the same folder, if a test put one there.
 state="$(cd "$(dirname "$0")/.." && pwd)/gh"
 printf '%s\n' "$*" >> "$state/log"
@@ -34,7 +40,7 @@ env > "$state/env"
 # lines). A path without a file answers 404. Like the real CLI, it exits 1
 # for any status of 300 or more.
 fake_api() {
-    include="" method=GET match="" path=""
+    include="" method=GET match="" path="" input=""
     while [ $# -gt 0 ]; do
         case "$1" in
         --include | -i) include=1 ;;
@@ -44,6 +50,11 @@ fake_api() {
             shift
             ;;
         --hostname | -f | -F | --field | --raw-field) shift ;;
+        --input)
+            input=$(cat)
+            printf '%s\n' "$input" >> "$state/stdin.log"
+            shift
+            ;;
         -*) ;;
         *) path="$1" ;;
         esac
@@ -51,6 +62,11 @@ fake_api() {
     done
     file=$(printf '%s' "${path%%\?*}" | tr '/' '_')
     base="$state/api/$method/${file#_}"
+    if [ "$path" = graphql ] && [ -n "$input" ]; then
+        named=$(printf '%s' "$input" |
+            jq -r '.variables | "\(.owner)_\(.name)_\(.number)\(if .after then "_" + .after else "" end)"')
+        if [ -f "$base""_$named.json" ]; then base="$base""_$named"; fi
+    fi
     status=200 body='{"message":"404 Not Found"}'
     if [ -f "$base.json" ]; then body=$(cat "$base.json"); else status=404; fi
     if [ -f "$base.status" ]; then status=$(cat "$base.status"); fi
@@ -112,7 +128,11 @@ case "$1 $2" in
     exit 1
     ;;
 "api user")
+    if [ -f "$state/login.fail" ]; then cat "$state/login.fail" >&2; exit 4; fi
     exec cat "$state/login"
+    ;;
+"api https://github.com/user-attachments/assets/"*)
+    exec cat "$state/assets/${2##*/}"
     ;;
 "api --include")
     shift
@@ -125,16 +145,24 @@ case "$1 $2" in
     exit 0
     ;;
 "issue list")
-    repo="" search="" label="" previous=""
+    repo="" search="" label="" fields="" previous=""
     for argument in "$@"; do
         case "$previous" in
         --repo) repo="${argument#github.com/}" ;;
         --search) search="$argument" ;;
         --label) label="$argument" ;;
+        --json) fields="$argument" ;;
         esac
         previous="$argument"
     done
-    if [ -z "$label" ]; then
+    # The Issues view lists every open issue; `hold-list`, a FIFO, holds its
+    # answer until a test writes to it.
+    view=""
+    if [ "$fields $search" = "number,id,title,url,updatedAt,assignees sort:updated-desc" ]; then
+        view=1
+        if [ -p "$state/hold-list" ]; then read -r _ < "$state/hold-list"; fi
+    fi
+    if [ -z "$label" ] && [ -z "$view" ]; then
         case "$search" in
         *no:assignee*) ;;
         *) echo "fake gh: issue list without no:assignee: $*" >&2; exit 3 ;;

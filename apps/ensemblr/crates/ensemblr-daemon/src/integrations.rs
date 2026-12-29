@@ -109,6 +109,8 @@ pub(crate) struct Integrations {
     pub(crate) secrets: secrets::Secrets,
     /// The Backlog, its refreshes and its subscribers (C).
     pub(crate) trackers: trackers::Trackers,
+    /// What it keeps of GitHub's and GitLab's issues (ADR 0313).
+    pub(crate) forge_issues: forge_issues::State,
     /// The `origin` each Project's Issue links were last read under.
     pub(crate) links: links::Origins,
 }
@@ -124,6 +126,7 @@ impl Integrations {
             infisical: infisical::Infisical::default(),
             secrets: secrets::Secrets::default(),
             trackers: trackers::Trackers::default(),
+            forge_issues: forge_issues::State::default(),
             links: links::Origins::default(),
         }
     }
@@ -189,10 +192,12 @@ pub(crate) async fn handle(
         | R::RestoreTrackerIssue { .. }
         | R::IssueTakers { .. }
         | R::IssueSeed { .. }) => trackers::handle(shared, request).await,
-        R::ForgeIssues { .. }
+        forge @ (R::ForgeIssues { .. }
         | R::SearchForgeIssues { .. }
         | R::ForgeIssue { .. }
-        | R::UpdateForgeIssue { .. } => forge_issues::handle(),
+        | R::UpdateForgeIssue { .. } ) => {
+            forge_issues::handle(shared, forge).await
+        }
         R::IssueLinks { project } => links::view::answer(shared, project).await,
         R::ChangeIssueLinks {
             project,

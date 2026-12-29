@@ -38,6 +38,7 @@ use std::sync::{Arc, Mutex};
 
 use ensemblr_core::ProjectId;
 use ensemblr_core::forge::Forge;
+use ensemblr_core::integrations::TrackerKey;
 use ensemblr_protocol::{
     Failure, GhCommand, GlabCommand, IntegrationsRequest, IntegrationsResponse, RequestId,
     Response, ReviewFailure, SourceFreshness, SourceProblem, TrackerSource,
@@ -45,6 +46,7 @@ use ensemblr_protocol::{
 use tokio::sync::{Mutex as AsyncMutex, Notify};
 use tokio::task::JoinSet;
 
+pub(crate) use github::{failure as gh_problem, show_upstream};
 pub(crate) use seed::{kaneo_source, linear_source, link};
 pub(crate) use source::{ForgeSource, source};
 pub(crate) use taken::{Taken, same_issue};
@@ -83,7 +85,7 @@ pub(crate) struct Trackers {
 
 /// One source's refresh: a run holds `lock`; `runs` counts the finished.
 #[derive(Debug, Default)]
-struct Flight {
+pub(crate) struct Flight {
     lock: AsyncMutex<()>,
     runs: AtomicU64,
 }
@@ -111,7 +113,12 @@ pub(super) async fn handle(
             Ok(Response::Done)
         }
         IntegrationsRequest::IssueTakers { issue, container } => {
-            let projects = backlog::takers_of(shared, &issue, &container);
+            let projects = match issue {
+                TrackerKey::Github { .. } | TrackerKey::Gitlab { .. } => {
+                    super::forge_issues::takers(shared, &issue).await
+                }
+                _ => backlog::takers_of(shared, &issue, &container),
+            };
             Ok(Response::Integrations(IntegrationsResponse::IssueTakers {
                 projects,
             }))
@@ -377,7 +384,7 @@ impl Trackers {
 
 /// Runs `work` as `flight`'s run, unless a run finished while this waited
 /// for the one before: that one is joined instead.
-async fn single_flight<F: Future<Output = ()>>(flight: &Flight, work: F) {
+pub(crate) async fn single_flight<F: Future<Output = ()>>(flight: &Flight, work: F) {
     let seen = flight.runs.load(Ordering::Acquire);
     let _held = flight.lock.lock().await;
     if flight.runs.load(Ordering::Acquire) != seen {
@@ -385,6 +392,32 @@ async fn single_flight<F: Future<Output = ()>>(flight: &Flight, work: F) {
     }
     work.await;
     flight.runs.fetch_add(1, Ordering::Release);
+}
+
+/// Runs `work` under `flight` once nothing else does, and counts it as a run,
+/// so a [`single_flight`] caller that waited through it joins it.
+pub(crate) async fn run_after<F: Future<Output = ()>>(flight: &Flight, work: F) {
+    let _held = flight.lock.lock().await;
+    work.await;
+    flight.runs.fetch_add(1, Ordering::Release);
+}
+
+/// Asks `projects`' forge sources anew after an edit to one of their issues,
+/// and tells the Backlog. An issue numbered `closed` leaves it.
+pub(crate) async fn refresh_after_edit(
+    shared: &Arc<Shared>,
+    projects: Vec<ProjectId>,
+    closed: Option<u64>,
+) {
+    let mut runs = JoinSet::new();
+    for (project, root) in github_projects(shared) {
+        if projects.contains(&project) {
+            let shared = Arc::clone(shared);
+            runs.spawn(github::refresh_after_edit(shared, project, root, closed));
+        }
+    }
+    while runs.join_next().await.is_some() {}
+    changed(shared);
 }
 
 #[cfg(test)]

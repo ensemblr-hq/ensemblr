@@ -34,6 +34,7 @@ mod fleet;
 mod fleet_daemon;
 mod fleet_versions;
 mod forge_environment;
+mod forge_issues;
 mod gitlab_avatars;
 mod gitlab_backlog;
 mod gitlab_quick_start;

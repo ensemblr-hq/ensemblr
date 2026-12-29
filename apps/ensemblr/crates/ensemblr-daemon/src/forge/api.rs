@@ -15,6 +15,8 @@ pub(crate) struct RateHeaders {
     pub(crate) reset_at_s: Option<i64>,
     /// `Retry-After`, in seconds.
     pub(crate) retry_after_s: Option<u32>,
+    /// GitLab's `X-Next-Page`: the page after this one, when there is one.
+    pub(crate) next_page: Option<u32>,
 }
 
 /// One answer of `gh api --include` or `glab api --include`.
@@ -87,6 +89,7 @@ fn read_header(line: &[u8], etag: &mut Option<String>, rate: &mut RateHeaders) {
         "x-ratelimit-remaining" | "ratelimit-remaining" => rate.remaining = value.parse().ok(),
         "x-ratelimit-reset" | "ratelimit-reset" => rate.reset_at_s = value.parse().ok(),
         "retry-after" => rate.retry_after_s = value.parse().ok(),
+        "x-next-page" => rate.next_page = value.parse().ok(),
         _ => {}
     }
 }
@@ -146,6 +149,7 @@ mod tests {
                 remaining: Some(4999),
                 reset_at_s: Some(1_700_000_000),
                 retry_after_s: None,
+                next_page: None,
             }
         );
         assert_eq!(answer.body, b"{\"a\":1}");

@@ -194,6 +194,39 @@ where
     with_patience(patience, started).await
 }
 
+/// Runs `args` through `config`'s gh in `dir` with `input` on its standard
+/// input, giving up after `patience`: a request body goes there, never in the
+/// arguments.
+///
+/// # Errors
+///
+/// The I/O error when `gh` can't be started.
+pub(crate) async fn gh_fed(
+    config: &Config,
+    dir: &Path,
+    args: &[&str],
+    input: Vec<u8>,
+    patience: Duration,
+) -> std::io::Result<Ran> {
+    let mut started = spawn::command(config, &config.gh);
+    started.args(args).current_dir(dir);
+    match tokio::time::timeout(patience, cli::fed(started, input)).await {
+        Ok(output) => output.map(|output| Ran {
+            status: output.status.code(),
+            stdout: output.stdout,
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        }),
+        Err(_) => {
+            tracing::warn!(?patience, "gh ran out of time");
+            Ok(Ran {
+                status: None,
+                stdout: Vec::new(),
+                stderr: "gh ran out of time".into(),
+            })
+        }
+    }
+}
+
 /// Runs `command`; past `patience` it is dropped (which kills it) and answers
 /// as a signal-ended run.
 async fn with_patience(patience: Duration, command: Command) -> std::io::Result<Ran> {
