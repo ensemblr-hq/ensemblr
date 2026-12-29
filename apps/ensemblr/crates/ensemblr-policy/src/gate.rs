@@ -282,6 +282,20 @@ impl Refusal {
         )
     }
 
+    /// The refusal of `command`, a shell command line, while AFK is on:
+    /// `None` unless AFK's history deny list holds it (ADR 0197). The gate
+    /// asks it of an agent's own shell, and the daemon of what a control
+    /// call queues or types.
+    #[must_use]
+    pub fn afk_history(command: &str) -> Option<Self> {
+        shell::afk_denial(command).map(|denial| {
+            Self::new(
+                RefuseReason::AfkHistory,
+                format!("{} {}", denial.message, reason::AFK_HISTORY),
+            )
+        })
+    }
+
     fn new(code: RefuseReason, message: impl Into<String>) -> Self {
         Self {
             code,
@@ -386,7 +400,7 @@ fn shell_refusal(
                 .then(|| classify(moment, call, kind, display_name))
                 .flatten()
         })
-        .or_else(|| moment.afk.then(|| afk(kind)).flatten())
+        .or_else(|| moment.afk.then(|| afk(call, kind)).flatten())
         .or_else(|| queue_refusal(moment, call, kind))
 }
 
@@ -643,19 +657,12 @@ fn trusted(moment: &Moment<'_>, name: &str) -> bool {
     }
 }
 
-/// While AFK is on: the refusal of a question, a command on the history
-/// deny list, or a user MCP tool named for merging.
-fn afk(kind: ToolKind<'_>) -> Option<Refusal> {
+/// While AFK is on: the refusal of `call`, of kind `kind`, when it is a
+/// question, runs a command on the history deny list, or is a user MCP tool
+/// named for merging.
+fn afk(call: &Call<'_>, kind: ToolKind<'_>) -> Option<Refusal> {
     match kind {
         ToolKind::Question => Some(Refusal::new(RefuseReason::Afk, reason::AFK_QUESTION)),
-        ToolKind::Shell {
-            command: Some(command),
-        } => shell::afk_denial(command).map(|denial| {
-            Refusal::new(
-                RefuseReason::AfkHistory,
-                format!("{} {}", denial.message, reason::AFK_HISTORY),
-            )
-        }),
         ToolKind::Mcp { name } if merge_named(name) => Some(Refusal::new(
             RefuseReason::AfkHistory,
             format!(
@@ -663,7 +670,7 @@ fn afk(kind: ToolKind<'_>) -> Option<Refusal> {
                 reason::AFK_HISTORY
             ),
         )),
-        _ => None,
+        _ => command_lines(call, kind).find_map(Refusal::afk_history),
     }
 }
 

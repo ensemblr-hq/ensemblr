@@ -127,7 +127,7 @@ The pull request then continues in [Review](review.md).
 
 ### Never merges
 
-While AFK is on, Ensemblr refuses shell commands such as these and tells the agent to leave them for you:
+While AFK is on, Ensemblr refuses shell commands such as the ones below and tells the agent to leave them for you. It checks a command in the agent's own shell, in shell code that a context-mode tool runs, in a job sent to the [compute queue](#the-compute-queue) with `run_queued`, and in a line typed into a Dock terminal with `write_terminal`. A refused job is never queued, and a refused line is never typed.
 
 - `gh pr merge`, and many `gh api` calls that merge, queue, auto-merge, close or reopen a pull request, or that review it, comment on its lines, or answer, resolve or dismiss a review
 - `gh pr review`, `comment`, `close` and `reopen`, and `gh issue close` and `reopen` on a pull request's address

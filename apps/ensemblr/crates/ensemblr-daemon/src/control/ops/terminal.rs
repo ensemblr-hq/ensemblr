@@ -26,9 +26,10 @@ use ensemblr_control::args::terminal::{
 use ensemblr_control::fit::{self, MAX_AGENT_PAYLOAD_CHARS};
 use ensemblr_control::policy;
 use ensemblr_control::{Code, Envelope, Origin, OriginKind, Reply, Tree};
+use ensemblr_core::queue::QueueSettings;
 use ensemblr_core::terminal::{Input, TerminalId, TerminalKind, TerminalState};
 use ensemblr_core::{Lifecycle, WorkspaceId, WorktreeId};
-use ensemblr_policy::{Role, Spelling};
+use ensemblr_policy::{Refusal, Role, Spelling, shell};
 use ensemblr_protocol::{
     Failure, Response, StartTerminal as Start, TerminalFailure, TerminalInfo, TerminalOp,
     TerminalRequest, TerminalResponse,
@@ -285,12 +286,8 @@ async fn stop_terminal(shared: &Arc<Shared>, origin: &Origin, args: &StopTermina
     }))
 }
 
-/// `write_terminal`: types `input`, a `\n` submitting the line. A heavy
-/// command line typed at a shell is refused, nothing typed: it goes
-/// through `run_queued`. So is a line that starts a Harness CLI (ADR
-/// 0235): an agent starts other agents as Sessions. So is a line that runs
-/// the `ensemblr` CLI (ADR 0237): a Root may type into a shell the user
-/// opened, which carries no agent mark.
+/// `write_terminal`: types `input`, a `\n` submitting the line. When
+/// [`line_refusal`] refuses a line typed at a shell, nothing is typed.
 async fn write_terminal(shared: &Arc<Shared>, origin: &Origin, args: WriteTerminal) -> Reply {
     let (_, info) = find(shared, origin, Some(&args.terminal_id), None, None).await?;
     may_type(shared, origin, info.id)?;
@@ -310,28 +307,13 @@ async fn write_terminal(shared: &Arc<Shared>, origin: &Origin, args: WriteTermin
         .unwrap_or_default();
     let (lines, rest) = lines(&typed, &text);
     if matches!(info.kind, TerminalKind::Shell { .. }) {
-        let settings = shared.state.user_config().policy.compute_queue;
-        for line in &lines {
-            if let Some(launch) = ensemblr_policy::shell::harness_launch(line) {
-                return Err(Envelope::new(
-                    Code::DeniedScope,
-                    format!(
-                        "{} Nothing was typed.",
-                        ensemblr_policy::Refusal::harness_launch(origin.spelling, &launch).message
-                    ),
-                ));
-            }
-            if ensemblr_policy::shell::runs_ensemblr(line) {
-                return Err(Envelope::new(
-                    Code::DeniedScope,
-                    "That line runs the `ensemblr` CLI, which talks to Ensemblr's daemon socket. \
-                     Agents reach Ensemblr through its control tools, not its socket. Nothing was \
-                     typed.",
-                ));
-            }
-            if let Some(heavy) = ensemblr_policy::shell::heavy(line, &settings) {
-                return Err(heavy_refusal(line, &heavy.label, origin.spelling));
-            }
+        let afk = look::afk(shared, origin);
+        let queue = shared.state.user_config().policy.compute_queue;
+        let refusal = lines
+            .iter()
+            .find_map(|line| line_refusal(line, afk, &queue, origin.spelling));
+        if let Some(refusal) = refusal {
+            return Err(refusal);
         }
     }
     let op = TerminalRequest::Op {
@@ -352,23 +334,80 @@ async fn write_terminal(shared: &Arc<Shared>, origin: &Origin, args: WriteTermin
     Ok(json!({"terminalId": info.id, "written": true}))
 }
 
+/// The refusal of `line`, typed at a shell, if it may not run there: one
+/// that starts a Harness CLI (ADR 0235), since an agent starts other agents
+/// as Sessions; one that runs the `ensemblr` CLI (ADR 0237), since a Root may
+/// type into a shell the user opened, which carries no agent mark; one on
+/// AFK's list while `afk` is on for the caller (ADR 0197); and one that is
+/// heavy by the `queue` settings, which goes through `run_queued`. It names
+/// tools in `spelling`.
+fn line_refusal(
+    line: &str,
+    afk: bool,
+    queue: &QueueSettings,
+    spelling: Spelling,
+) -> Option<Envelope> {
+    if let Some(launch) = shell::harness_launch(line) {
+        let refusal = Refusal::harness_launch(spelling, &launch);
+        return Some(Envelope::new(
+            Code::DeniedScope,
+            format!("{} Nothing was typed.", refusal.message),
+        ));
+    }
+    if shell::runs_ensemblr(line) {
+        return Some(Envelope::new(
+            Code::DeniedScope,
+            "That line runs the `ensemblr` CLI, which talks to Ensemblr's daemon socket. Agents \
+             reach Ensemblr through its control tools, not its socket. Nothing was typed.",
+        ));
+    }
+    if afk && let Some(refusal) = Refusal::afk_history(line) {
+        return Some(Envelope::new(
+            Code::DeniedPermission,
+            format!("{} Nothing was typed.", refusal.message),
+        ));
+    }
+    shell::heavy(line, queue).map(|heavy| heavy_refusal(line, &heavy.label, spelling))
+}
+
 /// `input` as a keyboard types it: a newline submits with a return.
 fn submitted(input: &str) -> String {
     input.replace("\r\n", "\r").replace('\n', "\r")
 }
 
-/// What `typed` and `text` submit: each whole line, and what stays
-/// unsubmitted after the last return.
+/// What `typed` and `text` submit: each whole line as the shell reads it
+/// ([`kept`]), and what stays unsubmitted after the last return. A return
+/// after a backslash continues its line, as it does in the shell.
 fn lines(typed: &str, text: &str) -> (Vec<String>, String) {
     let joined = format!("{typed}{text}");
-    let mut parts: Vec<&str> = joined.split('\r').collect();
-    let rest = parts.pop().unwrap_or_default().to_owned();
-    let lines = parts
-        .into_iter()
-        .filter(|line| !line.trim().is_empty())
-        .map(str::to_owned)
-        .collect();
-    (lines, rest)
+    let (whole, last) = joined.rsplit_once('\r').unwrap_or(("", joined.as_str()));
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for part in whole.split('\r') {
+        line.push_str(part);
+        let backslashes = line.len() - line.trim_end_matches('\\').len();
+        if backslashes % 2 == 1 {
+            line.pop();
+            continue;
+        }
+        let submitted = kept(&line).to_owned();
+        line.clear();
+        if !submitted.trim().is_empty() {
+            lines.push(submitted);
+        }
+    }
+    line.push_str(last);
+    (lines, kept(&line).to_owned())
+}
+
+/// What a shell keeps of `line` as typed: what follows the last Ctrl+C or
+/// Ctrl+U, which drop the line so far, without the control characters
+/// before its first word (a Ctrl+D that left a program, say).
+fn kept(line: &str) -> &str {
+    line.rsplit(['\u{3}', '\u{15}'])
+        .next()
+        .unwrap_or_default()
+        .trim_start_matches(char::is_control)
 }
 
 /// What a heavy line typed at a shell is told.

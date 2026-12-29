@@ -36,6 +36,31 @@ fn a_newline_submits_and_whats_after_the_last_waits() {
 }
 
 #[test]
+fn a_line_continued_with_a_backslash_is_read_as_one() {
+    let one = |line: &str| (vec![line.to_owned()], String::new());
+    assert_eq!(lines("", "git push \\\r--force\r"), one("git push --force"));
+    let (submitted, rest) = lines("", "git push \\\r");
+    assert_eq!(submitted, Vec::<String>::new());
+    assert_eq!(lines(&rest, "--force\r"), one("git push --force"));
+    let (_, rest) = lines("", "git push \\");
+    assert_eq!(lines(&rest, "\r--force\r"), one("git push --force"));
+    assert_eq!(
+        lines("", "echo \\\\\rls\r").0,
+        vec!["echo \\\\".to_owned(), "ls".to_owned()]
+    );
+}
+
+#[test]
+fn what_ctrl_c_dropped_isnt_part_of_the_line_after_it() {
+    let one = |line: &str| (vec![line.to_owned()], String::new());
+    let (_, rest) = lines("", "\u{3}");
+    assert_eq!(lines(&rest, "gh pr merge 1\r"), one("gh pr merge 1"));
+    assert_eq!(lines("gh pr merge 1", "\u{3}ls\r"), one("ls"));
+    assert_eq!(lines("gh pr merge 1", "\u{15}ls\r"), one("ls"));
+    assert_eq!(lines("", "\u{4}ls\r"), one("ls"));
+}
+
+#[test]
 fn a_heavy_line_is_refused_naming_run_queued_as_the_caller_spells_it() {
     let refusal = heavy_refusal("cargo test -p x ", "cargo test", Spelling::Mcp);
     assert_eq!(refusal.code, Code::DeniedScope);

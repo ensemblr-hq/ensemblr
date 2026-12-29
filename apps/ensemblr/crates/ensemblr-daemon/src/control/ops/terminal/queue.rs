@@ -25,6 +25,7 @@ use serde_json::{Value, json};
 use super::{own_workspace, redact, refused};
 use crate::compute_queue::{self, Report, Submit};
 use crate::context_files;
+use crate::control::dispatch::look;
 use crate::control::ops::conversation::interjected;
 use crate::shared::Shared;
 
@@ -61,7 +62,8 @@ enum Ended {
 
 /// `run_queued`: queues `command` in the caller's Workspace, spending its
 /// tree's queue budget, and waits for it unless `wait: false`. A command that
-/// starts a Harness CLI is refused before it is queued (ADR 0235).
+/// starts a Harness CLI is refused before it is queued (ADR 0235), and so is
+/// one on AFK's list while AFK is on for the caller (ADR 0197).
 pub(super) async fn run_queued(shared: &Arc<Shared>, origin: &Origin, args: RunQueued) -> Reply {
     let workspace = own_workspace(origin)?;
     let encoded = serde_json::to_string(&args.command).map_or(usize::MAX, |json| json.len());
@@ -81,6 +83,14 @@ pub(super) async fn run_queued(shared: &Arc<Shared>, origin: &Origin, args: RunQ
                 "{} Nothing was queued.",
                 ensemblr_policy::Refusal::harness_launch(origin.spelling, &launch).message
             ),
+        ));
+    }
+    if look::afk(shared, origin)
+        && let Some(refusal) = ensemblr_policy::Refusal::afk_history(&args.command)
+    {
+        return Err(Envelope::new(
+            Code::DeniedPermission,
+            format!("{} Nothing was queued.", refusal.message),
         ));
     }
     let worktree = crate::workspaces::live_worktree(shared, workspace)

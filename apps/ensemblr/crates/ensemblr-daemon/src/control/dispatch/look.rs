@@ -185,6 +185,18 @@ fn moment(
     })
 }
 
+/// Whether AFK is on for `origin` in `shared`, as [`look`] sees it, for a
+/// handler that must judge a command `decide` can't read whole. On when the
+/// caller's Session or Workspace is no longer recorded: fails closed.
+pub(crate) fn afk(shared: &Shared, origin: &Origin) -> bool {
+    let live = origin
+        .session()
+        .and_then(|session| shared.agent.modes.facts(session))
+        .map(|facts| facts.modes);
+    let records = shared.state.records();
+    moment(shared, &records, origin, origin.workspace, live).is_none_or(|moment| moment.afk)
+}
+
 /// Whether `model`, trimmed as the handler trims it, is of the frontier tier
 /// and the user hasn't approved it for `workspace` in this run. The approval
 /// is checked first, so a fan-out reads the catalogue once. An automation run

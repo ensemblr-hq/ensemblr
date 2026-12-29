@@ -517,6 +517,33 @@ fn a_heavy_command_in_context_modes_shell_code_goes_through_the_queue() {
     }
 }
 
+#[test]
+fn afks_list_reads_context_modes_shell_code() {
+    let root = moment(false, PermissionMode::WorkspaceTrusted);
+    let away = Moment { afk: true, ..root };
+    for (tool, input) in [
+        (
+            "mcp__plugin_context-mode_context-mode__ctx_execute",
+            json!({"language": "shell", "code": "gh pr merge 1"}),
+        ),
+        (
+            "mcp__plugin_context-mode_context-mode__ctx_batch",
+            json!({"commands": ["ls", "git push --force"]}),
+        ),
+    ] {
+        let call = Call {
+            tool,
+            input: &input,
+            sub_agent: false,
+        };
+        assert!(
+            matches!(gate(&away, &call), Gate::Refuse(refusal) if refusal.code == RefuseReason::AfkHistory),
+            "{tool}"
+        );
+        assert_eq!(gate(&root, &call), Gate::Pass, "{tool}");
+    }
+}
+
 /// The refusal code for `command` from a shell tool in `moment`, or `None`
 /// when it passes.
 fn refused(moment: &Moment<'_>, command: &str) -> Option<RefuseReason> {
