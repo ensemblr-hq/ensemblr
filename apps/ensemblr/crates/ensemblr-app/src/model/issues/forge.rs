@@ -77,8 +77,8 @@ struct Written {
 pub(crate) struct Taken {
     /// Something shown changed, a turning Refresh included.
     pub(crate) changed: bool,
-    /// What was found is out of date or short: a repository is signed out,
-    /// read as somebody else or was just named, so the words are searched
+    /// What was found is out of date or short: a repository is signed out or
+    /// in, read as somebody else or was just named, so the words are searched
     /// again.
     pub(crate) search: bool,
     /// The daemon still reads a repository, so it is asked again at once,
@@ -119,15 +119,17 @@ impl Held {
 
     /// Drops what `list`, the Environment's next answer, no longer lets it
     /// show of what was found, and says whether the words are to be searched
-    /// again: for that, or for a repository it names for the first time.
+    /// again: for that, for a repository it names for the first time, or for
+    /// one it now knows the user of.
     fn retire(&mut self, list: &ForgeIssueList) -> bool {
         let held = self.list.as_deref();
-        let named = list.repositories.iter().any(|repository| {
-            held.is_none_or(|held| {
+        let news = list.repositories.iter().any(|now| {
+            held.and_then(|held| {
                 held.repositories
                     .iter()
-                    .all(|held| held.container.id != repository.container.id)
+                    .find(|then| then.container.id == now.container.id)
             })
+            .is_none_or(|then| then.viewer.is_none() && now.viewer.is_some())
         });
         let repository_changed = held.is_some_and(|held| {
             held.repositories.iter().any(|repository| {
@@ -143,7 +145,7 @@ impl Held {
         if let Some(hits) = self.hits.as_mut().filter(|_| hit_changed) {
             Arc::make_mut(hits).rows.retain(|row| !gone(row));
         }
-        named || repository_changed || hit_changed
+        news || repository_changed || hit_changed
     }
 
     /// Returns whether `issue`, from an answer, names a user the held list

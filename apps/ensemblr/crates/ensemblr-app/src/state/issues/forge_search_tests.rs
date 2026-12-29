@@ -2,7 +2,9 @@
 //! daemons of [`super::forge_race_tests`].
 
 use ensemblr_client::WorkspacesEvent;
-use ensemblr_client::integrations::{ForgeIssueList, SourceFreshness, TrackerSource};
+use ensemblr_client::integrations::{
+    ForgeIssueList, SourceFreshness, SourceProblem, TrackerSource,
+};
 use ensemblr_core::integrations::IssueState;
 use gpui::TestAppContext;
 use serde_json::{Value, json};
@@ -352,4 +354,76 @@ fn a_detail_read_as_another_user_reads_the_list_and_opens_again(cx: &mut TestApp
         );
     });
     until(&pair, cx, |app| app.issues.forge_writable());
+}
+
+/// The closed issue only a search finds.
+fn closed_hit() -> ForgeIssueList {
+    let mut closed = github("acme/web", 7, 1);
+    closed.state = IssueState::Completed;
+    list(vec![row(closed, "node-7")])
+}
+
+#[gpui::test]
+fn words_typed_while_signed_out_are_searched_at_the_sign_in(cx: &mut TestAppContext) {
+    let held = api("Old");
+    let mine = listed_as("mia", &held);
+    let mut signed_out = mine.clone();
+    signed_out.rows.clear();
+    signed_out.repositories[0].viewer = None;
+    signed_out.sources = vec![SourceFreshness {
+        source: TrackerSource::Github {
+            project: crate::model::workspaces::testing::project_id(1),
+            repo: Some("acme/web".to_owned()),
+        },
+        fetched_at: None,
+        refreshing: false,
+        failure: Some(SourceProblem::GhNotAuthenticated),
+        failure_since: None,
+    }];
+    let (pair, own) = own_only(cx, &signed_out, &held);
+    pair.list(0, cx);
+    until(&pair, cx, |app| !app.issues.forges.reading());
+    search(&pair, "acme", cx);
+    until(&pair, cx, |app| !app.issues.forges.searching());
+
+    own.now(|says| {
+        says.list = listed(&mine);
+        says.found = found(&closed_hit());
+    });
+    pair.app.update(cx, AppState::refresh_issues_quietly);
+
+    until(&pair, cx, |app| {
+        titles(app).iter().any(|title| title == "acme/web 7")
+    });
+}
+
+#[gpui::test]
+fn hits_for_the_words_in_the_box_show_before_the_search_that_follows(cx: &mut TestAppContext) {
+    let held = api("Old");
+    let (pair, own) = own_only(cx, &of(&held), &held);
+    pair.list(1, cx);
+    until(&pair, cx, |app| !app.issues.forges.reading());
+    own.now(|says| {
+        says.found = found(&closed_hit());
+        says.held = Some("search_forge_issues");
+    });
+    search(&pair, "acme", cx);
+    had(&pair.own, "search_forge_issues", 1, cx);
+
+    let two = list(vec![
+        row(held.row.issue.clone(), "node-1"),
+        row(github("acme/lib", 2, 1), "node-2"),
+    ]);
+    own.now(|says| says.list = listed(&two));
+    pair.app.update(cx, AppState::refresh_issues_quietly);
+    until(&pair, cx, |app| !app.issues.forges.reading());
+    own.release();
+    had(&pair.own, "search_forge_issues", 2, cx);
+
+    pair.app.read_with(cx, |app, _| {
+        assert!(titles(app).iter().any(|title| title == "acme/web 7"));
+        assert!(app.issues.forges.searching(), "the next one is on its way");
+    });
+    own.release();
+    until(&pair, cx, |app| !app.issues.forges.searching());
 }

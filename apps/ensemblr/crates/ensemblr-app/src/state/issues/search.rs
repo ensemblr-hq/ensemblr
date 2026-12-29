@@ -150,22 +150,21 @@ impl AppState {
         cx.spawn(async move |this, cx| {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
             let _gone = this.update(cx, |app, cx| {
-                if app.issues.forges.end_search(env) {
-                    app.search_forge(env, cx);
-                    return;
+                let again = app.issues.forges.end_search(env);
+                if app.issues.search_request == request {
+                    let answer = answer.map_err(|error| {
+                        tracing::warn!(%error, "forge issues could not be searched");
+                        failures::of(&error)
+                    });
+                    if app.issues.forges.take_hits(env, answer) {
+                        app.read_forge_again(env, cx);
+                    }
+                    app.issues.settle_search();
+                    cx.notify();
                 }
-                if app.issues.search_request != request {
-                    return;
+                if again {
+                    app.search_forge_again(env, cx);
                 }
-                let answer = answer.map_err(|error| {
-                    tracing::warn!(%error, "forge issues could not be searched");
-                    failures::of(&error)
-                });
-                if app.issues.forges.take_hits(env, answer) {
-                    app.read_forge_again(env, cx);
-                }
-                app.issues.settle_search();
-                cx.notify();
             });
         })
         .detach();
