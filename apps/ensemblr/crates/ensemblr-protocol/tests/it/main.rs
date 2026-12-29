@@ -5,6 +5,7 @@ mod automation;
 mod control;
 mod environments;
 mod fleet;
+mod forge_issues;
 mod handshake_frozen;
 mod integrations;
 mod kaneo_wire;

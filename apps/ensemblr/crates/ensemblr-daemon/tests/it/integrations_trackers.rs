@@ -373,6 +373,7 @@ fn from_issue(project: ProjectId, repo: &str, number: u64) -> NewWorkspace {
         SourceRequest::Issue {
             repo: Some(repo.to_owned()),
             number,
+            assigned_ok: false,
         },
     )
 }

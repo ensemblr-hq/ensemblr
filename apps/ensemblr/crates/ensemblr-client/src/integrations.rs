@@ -4,6 +4,7 @@
 //! issues and its feed (`trackers`, Builder C). The app and the CLI read
 //! the wire's types from here, never from the protocol (ADR 0105).
 
+mod forge_issues;
 mod issues;
 mod kaneo;
 mod linear;
@@ -12,7 +13,9 @@ mod secrets;
 mod trackers;
 
 pub use ensemblr_protocol::{
-    AccountFailure, AccountMatch, Assignee, ContainerChoice, FleetSharing, InfisicalAccountInfo,
+    AccountFailure, AccountMatch, Assignee, AssigneeTick, ContainerChoice, Edit, FleetSharing,
+    ForgeIssueDetail, ForgeIssueField, ForgeIssueList, ForgeIssueOutcome, ForgeIssuePatch,
+    ForgeIssueRefusal, ForgeIssueRights, ForgeIssueRow, ForgeRepository, InfisicalAccountInfo,
     InfisicalEnvironment, InfisicalLinkStatus, InfisicalNarrowed, InfisicalProblem,
     InfisicalProject, IntegrationsFailure, IntegrationsInfo, IntegrationsNotice, IssueComment,
     IssueDetail, IssueLinksInfo, IssueMetadata, IssuePatch, IssueScope, KaneoAccountInfo,
@@ -24,6 +27,7 @@ pub use ensemblr_protocol::{
     TrackerProblem, TrackerSource,
 };
 use ensemblr_protocol::{IntegrationsRequest, IntegrationsResponse, Request, Response};
+pub use forge_issues::ForgeIssueSaved;
 pub use issues::LinearList;
 pub use linear::{IntegrationsEvent, IntegrationsFeed, LinearIssueOpened, SignIn};
 pub use trackers::{IssueSeed, TrackersEvent, TrackersFeed};

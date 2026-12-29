@@ -249,6 +249,7 @@ impl World {
                 source: SourceRequest::Issue {
                     repo: None,
                     number: 5,
+                    assigned_ok: false,
                 },
                 base: None,
                 name: None,

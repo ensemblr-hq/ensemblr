@@ -9,7 +9,11 @@ use ensemblr_core::kaneo_links;
 /// Refuses unknown instances, missing organizations and daemon read failures after all matching accounts fail.
 pub(crate) async fn source(client: &Client, input: &str) -> Result<SourceRequest, CliError> {
     if let Ok(number) = input.parse::<u64>() {
-        return Ok(SourceRequest::Issue { repo: None, number });
+        return Ok(SourceRequest::Issue {
+            repo: None,
+            number,
+            assigned_ok: false,
+        });
     }
     let accounts = client.integrations_overview().await?.kaneo;
     let mut failure = None;

@@ -290,6 +290,7 @@ fn summary() -> WorkspaceSummary {
         asked_from_another_machine: false,
         running: Vec::new(),
         linear_issue: None,
+        issue_page: None,
     }
 }
 
@@ -430,6 +431,14 @@ fn a_summary_from_a_daemon_without_the_pull_request_number_still_reads() {
     let read: WorkspaceSummary = serde_json::from_value(json).unwrap();
     assert_eq!(read.pr_number, None);
     assert_eq!(read.pr, summary().pr);
+}
+
+#[test]
+fn a_summary_from_a_daemon_without_the_issue_page_still_reads() {
+    let json = serde_json::to_value(summary()).unwrap();
+    assert!(json.get("issue_page").is_none());
+    let read: WorkspaceSummary = serde_json::from_value(json).unwrap();
+    assert_eq!(read.issue_page, None);
 }
 
 #[test]

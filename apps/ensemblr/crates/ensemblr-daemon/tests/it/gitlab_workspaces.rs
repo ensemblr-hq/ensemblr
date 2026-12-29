@@ -268,6 +268,7 @@ async fn cached_upstream_issue_selection_is_accepted() {
             SourceRequest::Issue {
                 repo: Some("gitlab.com/upstream/repo".into()),
                 number: 3,
+                assigned_ok: false,
             },
         ),
     )
@@ -341,6 +342,7 @@ async fn a_gitlab_issue_says_itself_whether_it_is_taken() {
             SourceRequest::Issue {
                 repo: Some("gitlab.com/group/repo".into()),
                 number: 3,
+                assigned_ok: false,
             },
         )
     };
@@ -478,6 +480,7 @@ fn ask_of(project: ProjectId, repo: &str) -> NewWorkspace {
         SourceRequest::Issue {
             repo: Some(repo.into()),
             number: 3,
+            assigned_ok: false,
         },
     )
 }

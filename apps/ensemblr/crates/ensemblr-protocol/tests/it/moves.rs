@@ -205,6 +205,7 @@ fn summary() -> WorkspaceSummary {
         asked_from_another_machine: false,
         running: Vec::new(),
         linear_issue: None,
+        issue_page: None,
     }
 }
 

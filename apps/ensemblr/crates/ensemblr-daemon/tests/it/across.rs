@@ -533,6 +533,7 @@ async fn issue_source_names_the_destinations_account() {
         Some(SourceRequest::Issue {
             repo: Some("octocat/demo".to_owned()),
             number: 7,
+            assigned_ok: false,
         })
     );
     daemon.shutdown().await;

@@ -433,6 +433,7 @@ async fn an_issue_names_its_workspace_from_its_title() {
             SourceRequest::Issue {
                 repo: None,
                 number: 12,
+                assigned_ok: false,
             },
         ),
     )
@@ -445,6 +446,7 @@ async fn an_issue_names_its_workspace_from_its_title() {
             SourceRequest::Issue {
                 repo: None,
                 number: 13,
+                assigned_ok: false,
             },
         ),
     )

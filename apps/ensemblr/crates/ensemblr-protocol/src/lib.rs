@@ -112,11 +112,13 @@ pub use handshake::PROTOCOL_VERSION;
 pub use harness::{HarnessInfo, Readiness, VersionFit};
 pub use info::{
     BranchInfo, ChangeTotals, DaemonStatus, FileChange, FileStatus, ForgeInfo, IssueInfo,
-    LineCounts, ProjectInfo, PullRequestInfo, PullRequestState, SetupState, WatchProblem,
-    WatchState, WorkState, WorkspaceDetail, WorkspaceSummary, WorktreeSummary,
+    IssuePage, LineCounts, ProjectInfo, PullRequestInfo, PullRequestState, SetupState,
+    WatchProblem, WatchState, WorkState, WorkspaceDetail, WorkspaceSummary, WorktreeSummary,
 };
 pub use integrations::{
-    AccountFailure, AccountMatch, Assignee, ContainerChoice, FleetSharing, InfisicalAccountInfo,
+    AccountFailure, AccountMatch, Assignee, AssigneeTick, ContainerChoice, Edit, FleetSharing,
+    ForgeIssueDetail, ForgeIssueField, ForgeIssueList, ForgeIssueOutcome, ForgeIssuePatch,
+    ForgeIssueRefusal, ForgeIssueRights, ForgeIssueRow, ForgeRepository, InfisicalAccountInfo,
     InfisicalEnvironment, InfisicalLinkStatus, InfisicalNarrowed, InfisicalProblem,
     InfisicalProject, IntegrationsFailure, IntegrationsInfo, IntegrationsNotice,
     IntegrationsRequest, IntegrationsResponse, IntegrationsUpdate, IssueComment, IssueDetail,

@@ -13,7 +13,7 @@ use ensemblr_core::integrations::{
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroize as _;
 
-use super::info::{AccountFailure, KeyringProblem};
+use super::info::{AccountFailure, KeyringProblem, SourceProblem};
 
 /// Why an Integrations request failed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
@@ -148,6 +148,12 @@ pub enum IntegrationsFailure {
     /// nowhere else.
     #[error("that image isn't on Linear's uploads host")]
     LinearAssetHostRefused,
+    /// A GitHub or GitLab issue couldn't be read or written (ADR 0313).
+    #[error("{refusal}")]
+    ForgeIssue {
+        /// Why.
+        refusal: ForgeIssueRefusal,
+    },
     /// An instance's address isn't one: not a URL, or not `https://` off
     /// loopback.
     #[error("Infisical instances are reached over https:// only, except on this computer")]
@@ -190,6 +196,31 @@ pub enum IntegrationsFailure {
         /// Where, as the file's diagnostics say it: `$.linear.projects`, or `$`
         /// for a file that doesn't parse.
         path: String,
+    },
+}
+
+/// Why a GitHub or GitLab issue request was refused. Nothing was written.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[serde(tag = "why", rename_all = "snake_case")]
+pub enum ForgeIssueRefusal {
+    /// The address is on no repository of this Environment's Projects.
+    #[error("that issue isn't in a repository of a project here")]
+    UnknownRepository,
+    /// The forge has no such issue there now: deleted, moved, or another one
+    /// under the same number.
+    #[error("the issue isn't there any more")]
+    NotFound,
+    /// It is a pull request, or a GitLab task or incident.
+    #[error("that isn't an issue")]
+    NotAnIssue,
+    /// The forge doesn't let the signed-in user do it.
+    #[error("you aren't allowed to change that issue")]
+    Denied,
+    /// `gh` or `glab` couldn't ask.
+    #[error("the forge couldn't be asked")]
+    Unread {
+        /// What stopped it.
+        problem: SourceProblem,
     },
 }
 

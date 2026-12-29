@@ -657,6 +657,10 @@ pub enum SourceRequest {
         repo: Option<String>,
         /// Its number.
         number: u64,
+        /// Takes it though someone is assigned, as only the Issues view asks
+        /// (ADR 0313). A closed issue is refused either way.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        assigned_ok: bool,
     },
     /// Cut a branch for a Linear issue, from the cache or Linear
     /// (phase 14); refused with `issue_not_taken` for a Project whose

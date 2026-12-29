@@ -23,6 +23,7 @@
 //! started the sign-in.
 
 mod codes;
+mod forge_issues;
 mod info;
 mod links;
 mod script;
@@ -30,14 +31,20 @@ mod script;
 use std::path::PathBuf;
 
 use ensemblr_core::attachment::Attachment;
+use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{
-    InfisicalAccountId, IssueContainer, KaneoAccountId, LinearAccountId, LinearIssueId, LinkChange,
-    LinkTracker, SecretScope, SignInId, TrackerAccountRef, TrackerIssue, TrackerKey,
+    ContainerId, InfisicalAccountId, IssueContainer, KaneoAccountId, LinearAccountId,
+    LinearIssueId, LinkChange, LinkTracker, SecretScope, SignInId, TrackerAccountRef, TrackerIssue,
+    TrackerKey,
 };
 use ensemblr_core::{CallbackId, ProjectId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
-pub use codes::{IntegrationsFailure, IntegrationsNotice, SecretValue};
+pub use codes::{ForgeIssueRefusal, IntegrationsFailure, IntegrationsNotice, SecretValue};
+pub use forge_issues::{
+    AssigneeTick, Edit, ForgeIssueDetail, ForgeIssueField, ForgeIssueList, ForgeIssueOutcome,
+    ForgeIssuePatch, ForgeIssueRights, ForgeIssueRow, ForgeRepository,
+};
 pub use info::{
     AccountFailure, AccountMatch, Assignee, ContainerChoice, FleetSharing, InfisicalAccountInfo,
     InfisicalEnvironment, InfisicalLinkStatus, InfisicalNarrowed, InfisicalProblem,
@@ -288,7 +295,7 @@ pub enum IntegrationsRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         account: Option<TrackerAccountRef>,
         /// One team's.
-        team: Option<ensemblr_core::integrations::ContainerId>,
+        team: Option<ContainerId>,
         /// Started issues too, as the picker's search does.
         started: bool,
     },
@@ -448,6 +455,48 @@ pub enum IntegrationsRequest {
         issue: TrackerKey,
         /// What numbers it.
         container: IssueContainer,
+    },
+    /// The open issues of every repository of this Environment's Projects,
+    /// assigned or not, for the Issues view (ADR 0313) →
+    /// `Integrations(ForgeIssues)`. A repository is read again once its rows
+    /// are five minutes old.
+    ForgeIssues {
+        /// Read every repository now.
+        #[serde(default)]
+        force: bool,
+    },
+    /// Search the issues of those repositories, closed ones included →
+    /// `Integrations(ForgeIssues)`.
+    SearchForgeIssues {
+        /// What to look for, or an issue's number.
+        term: String,
+        /// One forge's repositories only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        forge: Option<Forge>,
+        /// One repository only, by [`ForgeRepository`]'s container id.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repository: Option<ContainerId>,
+    },
+    /// One GitHub or GitLab issue with its description and comments →
+    /// `Integrations(ForgeIssue)`. Refused with
+    /// [`IntegrationsFailure::ForgeIssue`] unless its page is on a repository
+    /// of this Environment's Projects.
+    ForgeIssue {
+        /// Its page.
+        url: String,
+    },
+    /// The user's edit of a GitHub or GitLab issue →
+    /// `Integrations(ForgeIssueUpdated)`. Refused as
+    /// [`IntegrationsRequest::ForgeIssue`] is.
+    UpdateForgeIssue {
+        /// Its page.
+        url: String,
+        /// The forge's own id the row or the detail held (ADR 0271). An
+        /// issue read with another one is not written.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        /// What changes.
+        patch: ForgeIssuePatch,
     },
     /// Every Tracker issue on the Backlog and where each source stands →
     /// `Integrations(Trackers)`, then [`IntegrationsUpdate::Trackers`]: a
@@ -709,6 +758,23 @@ pub enum IntegrationsResponse {
     IssueTakers {
         /// Them.
         projects: Vec<ProjectId>,
+    },
+    /// GitHub and GitLab issues, listed or found.
+    ForgeIssues {
+        /// Them, with where each source stands.
+        list: ForgeIssueList,
+    },
+    /// One GitHub or GitLab issue.
+    ForgeIssue {
+        /// It, in full.
+        detail: Box<ForgeIssueDetail>,
+    },
+    /// What became of a GitHub or GitLab edit.
+    ForgeIssueUpdated {
+        /// Whether all, some or none of it was saved.
+        outcome: ForgeIssueOutcome,
+        /// The issue as the forge has it now.
+        detail: Box<ForgeIssueDetail>,
     },
     /// The Backlog's Tracker issues, as a subscription opens.
     Trackers {

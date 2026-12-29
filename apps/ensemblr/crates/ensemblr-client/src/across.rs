@@ -119,6 +119,7 @@ pub async fn issue_source(
             Some(SourceRequest::Issue {
                 repo: Some(repo.clone()),
                 number: *number,
+                assigned_ok: false,
             })
         }
         TrackerKey::Linear {

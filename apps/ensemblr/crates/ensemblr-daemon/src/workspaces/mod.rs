@@ -31,7 +31,7 @@ use ensemblr_core::layers;
 use ensemblr_core::naming::Taken;
 use ensemblr_core::{Lifecycle, ProjectId, Source, Tracker, WorkspaceId, WorktreeId};
 use ensemblr_protocol::{
-    Failure, Notice, Response, WatchState, WorkState, WorkspaceDetail, WorkspaceSummary,
+    Failure, IssuePage, Notice, Response, WatchState, WorkState, WorkspaceDetail, WorkspaceSummary,
 };
 use rusqlite::Transaction;
 
@@ -220,6 +220,7 @@ fn summary_of(shared: &Shared, records: &Records, entry: &WorkspaceEntry) -> Wor
         children: children::summaries(shared, records, entry),
         asked_from_another_machine: shared.state.was_asked_from_another_machine(workspace.id),
         running: shared.live.hub.running(workspace.id),
+        issue_page: IssuePage::of(&workspace.source).map(Box::new),
         linear_issue: match &workspace.source {
             Source::Issue {
                 tracker: Tracker::Linear(issue),

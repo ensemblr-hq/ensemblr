@@ -12,7 +12,7 @@ use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::settings::RepoSettings;
 use ensemblr_core::{
     BaseBranch, BoardColumn, BranchName, Diagnostic, EnvironmentId, Lifecycle, MovedTo, NameState,
-    Ownership, ProjectId, ProjectName, Source, WorkspaceId, WorkspaceName, WorktreeId,
+    Ownership, ProjectId, ProjectName, Source, Tracker, WorkspaceId, WorkspaceName, WorktreeId,
     WorktreeName, WorktreeState,
 };
 use serde::{Deserialize, Serialize};
@@ -329,6 +329,49 @@ pub struct WorkspaceSummary {
     /// from a daemon older than the field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub linear_issue: Option<Box<LinearIssueRef>>,
+    /// The page of the GitHub, GitLab or Kaneo issue it was made from, so the
+    /// Issues view can say the issue has a live Workspace before that
+    /// Workspace's detail is read (ADR 0313); `None` for any other source, or
+    /// from a daemon older than the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue_page: Option<Box<IssuePage>>,
+}
+
+/// The issue a Workspace was made from, as its source holds it.
+///
+/// # Remarks
+///
+/// Compare two with `ensemblr_core::forge::ForgeIssue::is` (ADR 0271), never
+/// by `url` alone: a renamed repository has two addresses.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssuePage {
+    /// Its page.
+    pub url: String,
+    /// The forge's own id; `None` for Kaneo, and for a source written before
+    /// ids.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+}
+
+impl IssuePage {
+    /// Returns the page a Workspace made from `source` names: a GitHub,
+    /// GitLab or Kaneo issue's. A Linear issue has
+    /// [`WorkspaceSummary::linear_issue`].
+    #[must_use]
+    pub fn of(source: &Source) -> Option<Self> {
+        let Source::Issue { url, tracker, .. } = source else {
+            return None;
+        };
+        let id = match tracker {
+            Tracker::Github { id, .. } | Tracker::Gitlab { id, .. } => id.clone(),
+            Tracker::Kaneo(_) => None,
+            Tracker::Linear(_) | Tracker::Other => return None,
+        };
+        Some(Self {
+            url: url.clone(),
+            id,
+        })
+    }
 }
 
 /// How a file differs from the merge base.

@@ -1,5 +1,7 @@
 # Refresh Linear while it is visible
 
+Amended by [ADR 0313](0313-the-issues-view-shows-and-edits-the-forges-issues-through-requests-of-their-own.md): the view's refresh covers GitHub and GitLab issues.
+
 Amends [ADR 0108](0108-ensemblr-stays-smooth-with-50-agents-and-every-phase-is-measured.md) for the Linear view and the Board. A Linear issue or the Board's Backlog could stay on screen all day without a request for changes made in Linear.
 
 ## Decision

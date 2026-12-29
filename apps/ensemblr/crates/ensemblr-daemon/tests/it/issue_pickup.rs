@@ -421,6 +421,7 @@ async fn an_issue_with_a_workspace_made_by_hand_waits_for_its_archive() {
         .by_hand(SourceRequest::Issue {
             repo: None,
             number: 42,
+            assigned_ok: false,
         })
         .await;
 

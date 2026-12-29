@@ -70,6 +70,7 @@ async fn a_merge_closes_out_the_card_the_issue_and_the_base_once() {
         SourceRequest::Issue {
             repo: None,
             number: 5,
+            assigned_ok: false,
         },
     )
     .await;
@@ -122,6 +123,7 @@ async fn an_issue_done_already_is_left_alone() {
         SourceRequest::Issue {
             repo: None,
             number: 5,
+            assigned_ok: false,
         },
     )
     .await;

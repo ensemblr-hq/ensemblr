@@ -13,6 +13,7 @@
 //!   (the Integrations subscription).
 //! - Builder C: `trackers` (GitHub's issues, the Backlog, dismissals, the
 //!   Trackers subscription, Workspaces from issues).
+//! - `forge_issues`: GitHub and GitLab issues in the Issues view (ADR 0313).
 //! - `links`: which teams and projects a repository takes issues from
 //!   (ADR 0278).
 //!
@@ -23,6 +24,7 @@
 pub(crate) mod closing;
 pub(crate) mod export;
 pub(crate) mod feed;
+pub(crate) mod forge_issues;
 pub(crate) mod infisical;
 pub(crate) mod kaneo;
 pub(crate) mod keyring;
@@ -187,6 +189,10 @@ pub(crate) async fn handle(
         | R::RestoreTrackerIssue { .. }
         | R::IssueTakers { .. }
         | R::IssueSeed { .. }) => trackers::handle(shared, request).await,
+        R::ForgeIssues { .. }
+        | R::SearchForgeIssues { .. }
+        | R::ForgeIssue { .. }
+        | R::UpdateForgeIssue { .. } => forge_issues::handle(),
         R::IssueLinks { project } => links::view::answer(shared, project).await,
         R::ChangeIssueLinks {
             project,

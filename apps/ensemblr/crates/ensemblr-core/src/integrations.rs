@@ -152,6 +152,21 @@ impl IssueCapabilities {
         comments: true,
         assets: true,
     };
+
+    /// What GitHub and GitLab issues support in the Issues view (ADR 0313).
+    /// Their comments are read and never written, as in the view.
+    pub const FORGE: Self = Self {
+        label_filter: false,
+        assignee_filter: true,
+        search: true,
+        create: false,
+        update_state: true,
+        container_filter: true,
+        update_assignee: true,
+        update_priority: false,
+        comments: true,
+        assets: true,
+    };
 }
 
 /// An id Linear gave: opaque text, compared exactly.

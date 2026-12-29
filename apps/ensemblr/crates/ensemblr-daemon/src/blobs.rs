@@ -155,6 +155,7 @@ async fn resolve(shared: &Arc<Shared>, place: BlobPlace) -> Result<Source, Failu
                 .await
                 .map(Source::File)
         }
+        BlobPlace::ForgeAsset { .. } => Err(Failure::Unsupported),
         BlobPlace::OpenInIcon { target } => open_in::icon_of(shared, &target)
             .await
             .map(Source::File)
