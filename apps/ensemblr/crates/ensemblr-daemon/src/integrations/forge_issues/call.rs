@@ -1,4 +1,4 @@
-//! The `gh` and `glab` calls of the Issues view (ADR 0313): the answer's
+//! The `gh` and `glab` calls of the Issues view (ADR 0314): the answer's
 //! status read from `--include`, a request body on standard input, and what a
 //! call that gave no answer means.
 
@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use crate::forge::api::{ApiAnswer, parse_include};
 use crate::integrations::trackers::gh_problem;
-use crate::review::run::{GH_PATIENCE, Ran, READ_PATIENCE, gh_fed, gh_ran_within};
+use crate::review::run::{GH_PATIENCE, READ_PATIENCE, Ran, gh_fed, gh_ran_within};
 use crate::shared::Shared;
 
 /// Why a forge call gave nothing to read.
@@ -87,23 +87,18 @@ impl Ask<'_> {
             .permit(Forge::Github, GITHUB_HOST, self.waited)
             .await;
         let config = &self.shared.config;
-        let ran = match body {
-            Some(body) => {
-                let args = [
-                    "api", "--include", "--method", method, "--input", "-", path,
-                ];
-                let input = body.to_string().into_bytes();
-                let patience = if method == "PATCH" {
-                    GH_PATIENCE
-                } else {
-                    READ_PATIENCE
-                };
-                gh_fed(config, self.dir, &args, input, patience).await
-            }
-            None => {
-                let args = ["api", "--include", "--method", method, path];
-                gh_ran_within(config, Some(self.dir), args, READ_PATIENCE).await
-            }
+        let ran = if let Some(body) = body {
+            let args = ["api", "--include", "--method", method, "--input", "-", path];
+            let input = body.to_string().into_bytes();
+            let patience = if method == "PATCH" {
+                GH_PATIENCE
+            } else {
+                READ_PATIENCE
+            };
+            gh_fed(config, self.dir, &args, input, patience).await
+        } else {
+            let args = ["api", "--include", "--method", method, path];
+            gh_ran_within(config, Some(self.dir), args, READ_PATIENCE).await
         };
         drop(permit);
         let ran = ran.map_err(|error| {
@@ -136,12 +131,11 @@ impl Ask<'_> {
             .permit(Forge::Gitlab, host, self.waited)
             .await;
         let config = &self.shared.config;
-        let answer = match body {
-            Some(body) => {
-                let input = body.to_string().into_bytes();
-                crate::glab::api_fed(config, host, method, path, input).await
-            }
-            None => crate::glab::api(config, host, method, path, &[], None).await,
+        let answer = if let Some(body) = body {
+            let input = body.to_string().into_bytes();
+            crate::glab::api_fed(config, host, method, path, input).await
+        } else {
+            crate::glab::api(config, host, method, path, &[], None).await
         };
         drop(permit);
         let answer = answer.map_err(|error| {
@@ -255,11 +249,7 @@ pub(super) async fn viewer(
 ///
 /// As [`viewer`].
 async fn github_viewer(shared: &Shared, host: &str) -> Result<Viewer, SourceProblem> {
-    let permit = shared
-        .review
-        .forge
-        .permit(Forge::Github, host, false)
-        .await;
+    let permit = shared.review.forge.permit(Forge::Github, host, false).await;
     let args = ["api", "user", "--hostname", host, "--jq", ".login"];
     let ran = gh_ran_within(&shared.config, None, args, READ_PATIENCE).await;
     drop(permit);

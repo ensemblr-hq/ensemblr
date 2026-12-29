@@ -1,5 +1,5 @@
 //! The open issues of each repository, one list each, kept in memory and read
-//! again once they are five minutes old (ADR 0313). A list is its signed-in
+//! again once they are five minutes old (ADR 0314). A list is its signed-in
 //! user's alone, a failing repository keeps its rows, and an edit saved here
 //! outlives a list that was asked before it. It shares nothing with the
 //! Backlog but the background lane: neither is derived from the other.
@@ -282,7 +282,10 @@ async fn read(shared: &Arc<Shared>, repository: &Repository, viewer: &Viewer, li
 
 /// GitHub's open issues of `repository`, the most recently updated first, and
 /// whether there may be more. A repository whose Issues are off has none.
-async fn github(ask: Ask<'_>, repository: &Repository) -> Result<(Vec<Issue>, bool), SourceProblem> {
+async fn github(
+    ask: Ask<'_>,
+    repository: &Repository,
+) -> Result<(Vec<Issue>, bool), SourceProblem> {
     let repo = format!("{}/{}", repository.repo.host, repository.repo.path);
     let most = PER_REPOSITORY.to_string();
     let args = [
@@ -322,7 +325,10 @@ async fn github(ask: Ask<'_>, repository: &Repository) -> Result<(Vec<Issue>, bo
 }
 
 /// GitLab's open issues of `repository`, as [`github`] gives GitHub's.
-async fn gitlab(ask: Ask<'_>, repository: &Repository) -> Result<(Vec<Issue>, bool), SourceProblem> {
+async fn gitlab(
+    ask: Ask<'_>,
+    repository: &Repository,
+) -> Result<(Vec<Issue>, bool), SourceProblem> {
     let repo = &repository.repo;
     let project = index::encoded(&repo.path);
     let path = format!(
@@ -380,8 +386,7 @@ impl Lists {
         if held.viewer != row.issue.viewer {
             return;
         }
-        held.written
-            .insert(rows::number(row), (count, row.clone()));
+        held.written.insert(rows::number(row), (count, row.clone()));
         put(&mut held.rows, row.clone());
     }
 
@@ -442,7 +447,11 @@ impl Lists {
         ForgeIssueList {
             rows,
             sources,
-            repositories: index.repositories().iter().map(Repository::listed).collect(),
+            repositories: index
+                .repositories()
+                .iter()
+                .map(Repository::listed)
+                .collect(),
             cut: cut.into_iter().collect(),
         }
     }

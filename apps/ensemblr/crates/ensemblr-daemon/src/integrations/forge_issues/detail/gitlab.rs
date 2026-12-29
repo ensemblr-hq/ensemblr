@@ -59,9 +59,8 @@ async fn notes(ask: Ask<'_>, host: &str, path: &str) -> Result<(Vec<Note>, bool)
     let mut notes = Vec::new();
     let mut page = 1;
     for _ in 0..PAGES {
-        let path = format!(
-            "{path}/notes?activity_filter=only_comments&sort=asc&per_page=100&page={page}"
-        );
+        let path =
+            format!("{path}/notes?activity_filter=only_comments&sort=asc&per_page=100&page={page}");
         let answer = ask.gitlab(host, "GET", &path, None).await?;
         notes.extend(call::read::<Vec<Note>>(&answer, Forge::Gitlab)?);
         let Some(next) = answer.rate.next_page else {
@@ -130,7 +129,9 @@ pub(super) async fn read(ask: Ask<'_>, target: &Target) -> Result<Read, ForgeIss
 
     let issue = Issue::from(&full.issue);
     let assignees = people(&full.issue.assignees);
-    let own = full.author.is_some_and(|author| author.login == viewer.login)
+    let own = full
+        .author
+        .is_some_and(|author| author.login == viewer.login)
         || assignees.iter().any(|held| held.id == viewer.login);
     let edits_any = level >= EDITS_ANY;
     let may = ForgeIssueRights {

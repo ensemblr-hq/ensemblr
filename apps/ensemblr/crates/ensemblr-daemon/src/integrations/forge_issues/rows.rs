@@ -1,5 +1,5 @@
 //! An issue as either forge gives it, and the row the Issues view shows for
-//! it (ADR 0313).
+//! it (ADR 0314).
 
 use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{IssueState, Person, TrackerIssue, TrackerKey};
@@ -183,6 +183,7 @@ pub(super) struct GhRest {
 }
 
 impl From<&GhRest> for Issue {
+    /// The issue a search hit or a write's answer holds.
     fn from(row: &GhRest) -> Self {
         Self {
             number: row.number,
@@ -225,11 +226,14 @@ struct Links {
 impl GitlabIssue {
     /// Whether it is an issue proper, not a task or an incident.
     pub(super) fn is_issue(&self) -> bool {
-        self.issue_type.as_deref().is_none_or(|kind| kind == "issue")
+        self.issue_type
+            .as_deref()
+            .is_none_or(|kind| kind == "issue")
     }
 }
 
 impl From<&GitlabIssue> for Issue {
+    /// GitLab gives no reason for a closed issue but a duplicate's link.
     fn from(row: &GitlabIssue) -> Self {
         let duplicate = row
             .links

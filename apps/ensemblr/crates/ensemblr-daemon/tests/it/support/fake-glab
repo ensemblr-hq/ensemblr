@@ -6,7 +6,7 @@
 # `auth status` prints `auth-status.json` (or fails like a signed-out glab)
 # and `api` answers like `gh`'s fake, see `fake_api` below. Anything else
 # goes to `more` in the same folder, if a test put one there. For the Issues
-# view (ADR 0313) `--input` appends the standard input to `stdin.log`,
+# view (ADR 0314) `--input` appends the standard input to `stdin.log`,
 # `<path>.search.json` answers a query with `search=`, and an upload prints
 # `<path>.bin` as it is.
 state="$(cd "$(dirname "$0")/.." && pwd)/glab"

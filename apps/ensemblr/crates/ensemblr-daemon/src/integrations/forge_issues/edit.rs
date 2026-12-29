@@ -1,4 +1,4 @@
-//! Saving an edit (ADR 0313): read the issue anew, compare it with what the
+//! Saving an edit (ADR 0314): read the issue anew, compare it with what the
 //! user opened, write once, and compare the answer with what was asked.
 //!
 //! GitHub and GitLab take no condition on a write here, so two people saving

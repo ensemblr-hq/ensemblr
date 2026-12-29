@@ -1,5 +1,5 @@
 //! A picture an issue names, fetched through `gh` or `glab` with the user's
-//! sign-in (ADR 0313). Because it carries that sign-in, only two addresses are
+//! sign-in (ADR 0314). Because it carries that sign-in, only two addresses are
 //! taken: an attachment of GitHub's, and an upload of the issue's own GitLab
 //! project. What comes back is kept only when it is a picture, under the
 //! repository and the signed-in user.
@@ -33,13 +33,8 @@ const GITHUB_ASSET: &str = "https://github.com/user-attachments/assets/";
 /// Where a picture is.
 #[derive(Debug, PartialEq, Eq)]
 enum Source<'a> {
-    Github {
-        address: &'a str,
-    },
-    Gitlab {
-        secret: &'a str,
-        name: &'a str,
-    },
+    Github { address: &'a str },
+    Gitlab { secret: &'a str, name: &'a str },
 }
 
 /// The source of `address`, as an issue of `forge` wrote it; `None` for any

@@ -23,7 +23,7 @@
 # `fake_api` below.
 # `label list --repo <o/n>` prints `labels-<o>-<n>.json`, else `labels.json`
 # (`[]` without either), or `labels.fail` as its error.
-# The Issues view (ADR 0313): `issue list` with its own fields lists assigned
+# The Issues view (ADR 0314): `issue list` with its own fields lists assigned
 # issues too and waits on the FIFO `hold-list` when a test made one; `api
 # --input` appends its standard input to `stdin.log`; `api graphql` answers
 # from `api/POST/graphql_<owner>_<name>_<number>[_<after>].json` when there is
@@ -155,8 +155,6 @@ case "$1 $2" in
         esac
         previous="$argument"
     done
-    # The Issues view lists every open issue; `hold-list`, a FIFO, holds its
-    # answer until a test writes to it.
     view=""
     if [ "$fields $search" = "number,id,title,url,updatedAt,assignees sort:updated-desc" ]; then
         view=1

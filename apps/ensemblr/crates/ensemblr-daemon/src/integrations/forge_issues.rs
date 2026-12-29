@@ -19,9 +19,9 @@ mod search;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use ensemblr_core::ProjectId;
 use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{ContainerId, TrackerKey};
-use ensemblr_core::ProjectId;
 use ensemblr_protocol::{
     Failure, ForgeIssueRefusal, IntegrationsFailure, IntegrationsRequest, IntegrationsResponse,
     Response, SourceProblem,
@@ -32,6 +32,9 @@ use self::call::{Ask, Viewer};
 use self::index::{Aliases, Repository};
 use crate::shared::Shared;
 use crate::state::lock;
+
+/// One lock for each issue edited, by repository and number.
+type Edits = HashMap<(ContainerId, u64), Arc<AsyncMutex<()>>>;
 
 /// What the daemon keeps of the forges' issues, all of it gone with it.
 #[derive(Debug, Default)]
@@ -44,8 +47,8 @@ pub(crate) struct State {
     lists: list::Lists,
     /// Who was last seen signed in to each host.
     viewers: Mutex<HashMap<String, String>>,
-    /// One lock for each issue edited, so its edits run one at a time.
-    edits: Mutex<HashMap<(ContainerId, u64), Arc<AsyncMutex<()>>>>,
+    /// So that the edits of one issue run one at a time.
+    edits: Mutex<Edits>,
 }
 
 /// Answers one of the forge issue requests.

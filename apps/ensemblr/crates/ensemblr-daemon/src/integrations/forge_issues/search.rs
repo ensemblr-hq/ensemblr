@@ -1,4 +1,4 @@
-//! Search of the repositories' issues, in every state (ADR 0313): one GitHub
+//! Search of the repositories' issues, in every state (ADR 0314): one GitHub
 //! search over its repositories, one GitLab call per project. A source that
 //! fails keeps the others' hits and says so. Nothing found is kept.
 
@@ -24,6 +24,14 @@ const BATCH: usize = 30;
 
 /// How many hits one call returns.
 const HITS: usize = 100;
+
+/// GitHub's answer to a search.
+#[derive(Deserialize)]
+struct Answer {
+    #[serde(default)]
+    total_count: usize,
+    items: Vec<GhRest>,
+}
 
 /// What one call found.
 struct Found {
@@ -97,8 +105,7 @@ pub(super) async fn answer(
                 (Some(Err(problem)), _) | (_, Err(problem)) => Some(problem),
                 _ => None,
             };
-            list.sources
-                .extend(freshness(held, None, problem, None));
+            list.sources.extend(freshness(held, None, problem, None));
             if found.cut {
                 list.cut.push(held.id());
             }
@@ -168,12 +175,6 @@ async fn search_github(
         dir: &dir,
         waited: true,
     };
-    #[derive(Deserialize)]
-    struct Answer {
-        #[serde(default)]
-        total_count: usize,
-        items: Vec<GhRest>,
-    }
     let read = ask
         .github("GET", &path, None)
         .await

@@ -210,21 +210,19 @@ pub(crate) async fn gh_fed(
 ) -> std::io::Result<Ran> {
     let mut started = spawn::command(config, &config.gh);
     started.args(args).current_dir(dir);
-    match tokio::time::timeout(patience, cli::fed(started, input)).await {
-        Ok(output) => output.map(|output| Ran {
+    if let Ok(output) = tokio::time::timeout(patience, cli::fed(started, input)).await {
+        return output.map(|output| Ran {
             status: output.status.code(),
             stdout: output.stdout,
             stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-        }),
-        Err(_) => {
-            tracing::warn!(?patience, "gh ran out of time");
-            Ok(Ran {
-                status: None,
-                stdout: Vec::new(),
-                stderr: "gh ran out of time".into(),
-            })
-        }
+        });
     }
+    tracing::warn!(?patience, "gh ran out of time");
+    Ok(Ran {
+        status: None,
+        stdout: Vec::new(),
+        stderr: "gh ran out of time".into(),
+    })
 }
 
 /// Runs `command`; past `patience` it is dropped (which kills it) and answers

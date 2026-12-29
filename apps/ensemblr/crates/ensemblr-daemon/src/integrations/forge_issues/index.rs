@@ -297,17 +297,16 @@ pub(super) async fn current(shared: &Arc<Shared>, force: bool) -> Index {
         .as_ref()
         .filter(|kept| !force && kept.marks == marks && now_ms() - kept.read_at <= STALE_MS)
         .map(|kept| kept.index.clone());
-    let index = match fresh {
-        Some(index) => index,
-        None => {
-            let index = read(shared).await;
-            *kept = Some(Kept {
-                index: index.clone(),
-                marks,
-                read_at: now_ms(),
-            });
-            index
-        }
+    let index = if let Some(index) = fresh {
+        index
+    } else {
+        let index = read(shared).await;
+        *kept = Some(Kept {
+            index: index.clone(),
+            marks,
+            read_at: now_ms(),
+        });
+        index
     };
     index.with_aliases(&lock(&state.aliases))
 }

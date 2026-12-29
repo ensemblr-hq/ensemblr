@@ -1,4 +1,4 @@
-//! One issue read in full, asked of the forge each time (ADR 0313).
+//! One issue read in full, asked of the forge each time (ADR 0314).
 
 mod github;
 mod gitlab;
@@ -59,10 +59,7 @@ pub(super) async fn target(shared: &Arc<Shared>, url: &str) -> Result<Target, Fa
 /// # Errors
 ///
 /// The refusal for an issue that is gone, is no issue, or couldn't be read.
-pub(super) async fn read(
-    shared: &Arc<Shared>,
-    target: &Target,
-) -> Result<Read, ForgeIssueRefusal> {
+pub(super) async fn read(shared: &Arc<Shared>, target: &Target) -> Result<Read, ForgeIssueRefusal> {
     let ask = Ask {
         shared,
         dir: &target.dir,

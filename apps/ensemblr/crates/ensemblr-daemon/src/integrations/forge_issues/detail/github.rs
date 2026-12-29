@@ -63,14 +63,14 @@ struct Data {
 #[serde(rename_all = "camelCase")]
 struct Repository {
     is_archived: bool,
-    assignable_users: Nodes<User>,
+    assignable_users: Connection<User>,
     #[serde(default, rename = "issueOrPullRequest")]
     found: Option<Value>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Nodes<T> {
+struct Connection<T> {
     nodes: Vec<T>,
     #[serde(default)]
     total_count: Option<usize>,
@@ -88,6 +88,7 @@ struct PageInfo {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[expect(clippy::struct_excessive_bools, reason = "GraphQL's own fields")]
 struct Found {
     id: String,
     number: u64,
@@ -103,9 +104,9 @@ struct Found {
     viewer_can_close: bool,
     viewer_can_reopen: bool,
     viewer_can_assign: bool,
-    labels: Nodes<Label>,
-    assignees: Nodes<User>,
-    comments: Nodes<Comment>,
+    labels: Connection<Label>,
+    assignees: Connection<User>,
+    comments: Connection<Comment>,
 }
 
 #[derive(Deserialize)]
@@ -152,16 +153,18 @@ async fn page(
         Some((data.viewer, repository, found))
     });
     let Some((viewer, repository, found)) = found else {
-        return Err(match answer.errors.first().map(|error| error.kind.as_str()) {
-            Some("NOT_FOUND") => ForgeIssueRefusal::NotFound,
-            Some("FORBIDDEN") => ForgeIssueRefusal::Denied,
-            Some("RATE_LIMITED") => ForgeIssueRefusal::Unread {
-                problem: SourceProblem::GhRateLimited,
+        return Err(
+            match answer.errors.first().map(|error| error.kind.as_str()) {
+                Some("NOT_FOUND") => ForgeIssueRefusal::NotFound,
+                Some("FORBIDDEN") => ForgeIssueRefusal::Denied,
+                Some("RATE_LIMITED") => ForgeIssueRefusal::Unread {
+                    problem: SourceProblem::GhRateLimited,
+                },
+                _ => unread,
             },
-            _ => unread,
-        });
+        );
     };
-    if found["__typename"] != "Issue" {
+    if found.get("__typename").and_then(Value::as_str) != Some("Issue") {
         return Err(ForgeIssueRefusal::NotAnIssue);
     }
     let found = serde_json::from_value(found).map_err(|_| unread)?;
