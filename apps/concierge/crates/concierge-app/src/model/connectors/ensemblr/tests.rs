@@ -118,7 +118,12 @@ fn a_version_mismatch_names_both_versions_and_asks_to_update_both() {
 
 #[test]
 fn only_an_ensemblr_never_run_here_hides_the_bridge() {
-    let bridge = |state| EnsemblrBridge { state, task: None };
+    let bridge = |state| EnsemblrBridge {
+        state,
+        task: None,
+        task_off: false,
+        confirming_tasks: Vec::new(),
+    };
 
     assert!(is_hidden(Some(&bridge(EnsemblrState::NotInstalled))));
     assert!(!is_hidden(Some(&bridge(EnsemblrState::NotRunning))));
@@ -161,6 +166,8 @@ fn a_report_from_a_computer_without_ensemblr_shows_no_part_of_the_bridge() {
     let shown = without_hidden(report(Some(EnsemblrBridge {
         state: EnsemblrState::NotInstalled,
         task: None,
+        task_off: false,
+        confirming_tasks: Vec::new(),
     })));
 
     let names: Vec<&str> = shown
@@ -170,7 +177,6 @@ fn a_report_from_a_computer_without_ensemblr_shows_no_part_of_the_bridge() {
         .collect();
     assert_eq!(names, vec!["claude.ai Slack"]);
     assert_eq!(shown.ensemblr, None);
-    // What the scope says stays, so nothing saved from it loses a choice.
     assert_eq!(shown.named.len(), 1);
 }
 
@@ -180,6 +186,8 @@ fn a_report_that_says_nothing_of_the_bridge_or_finds_ensemblr_shows_it_all() {
     let running = report(Some(EnsemblrBridge {
         state: EnsemblrState::Running,
         task: None,
+        task_off: false,
+        confirming_tasks: Vec::new(),
     }));
     assert_eq!(without_hidden(running.clone()), running);
 }

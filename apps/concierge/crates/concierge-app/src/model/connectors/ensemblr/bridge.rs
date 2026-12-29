@@ -42,7 +42,7 @@ pub(crate) struct Look {
 /// The Projects a Task reaches: the checked rows, its Project's first.
 pub(crate) fn linked(rows: &[LinkRow]) -> Vec<EnsemblrProjectInfo> {
     rows.iter()
-        .filter(|row| row.checked)
+        .filter(|row| row.checked())
         .map(|row| row.project.clone())
         .collect()
 }

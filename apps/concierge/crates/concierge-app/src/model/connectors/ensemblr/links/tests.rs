@@ -13,8 +13,8 @@ fn info(id: &str, name: &str) -> EnsemblrProjectInfo {
 fn row(id: &str, name: &str, checked: bool) -> LinkRow {
     LinkRow {
         project: info(id, name),
-        checked,
         inherited: false,
+        own: checked,
         missing: false,
     }
 }
@@ -149,7 +149,7 @@ fn the_field_offers_a_few_unlinked_projects_until_a_search_narrows_them() {
         .collect();
     let (offered, hidden) = suggestions(&rows, "");
     assert_eq!(offered.len(), SUGGESTED);
-    assert!(offered.iter().all(|row| !row.checked));
+    assert!(offered.iter().all(|row| !row.checked()));
     assert_eq!(hidden, 8 - SUGGESTED);
     assert_eq!(more_line(hidden), "3 more. Type to find them.");
     assert_eq!(more_line(1), "1 more. Type to find it.");
@@ -208,7 +208,7 @@ fn a_link_from_another_machine_shows_once() {
     let rows = link_rows(&[], &[remote], Some(std::slice::from_ref(&local)));
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].project, local);
-    assert!(rows[0].checked);
+    assert!(rows[0].checked());
     assert!(!rows[0].missing);
 }
 
@@ -238,7 +238,7 @@ fn two_listed_clones_keep_two_rows() {
     let listed = [originated("b", "host/o/r"), originated("c", "host/o/r")];
     let rows = link_rows(&[], &listed, Some(&listed));
     assert_eq!(rows.len(), 2);
-    assert!(rows.iter().all(|row| row.checked));
+    assert!(rows.iter().all(LinkRow::checked));
 }
 
 /// Equal names never merge repositories with distinct origins.
@@ -249,7 +249,7 @@ fn equal_names_with_different_origins_stay_separate() {
     let rows = link_rows(&[], &own, Some(&listed));
     assert_eq!(rows.len(), 2);
     assert!(rows[0].missing);
-    assert!(!rows[1].checked);
+    assert!(!rows[1].checked());
 }
 
 /// Changing a list supplies origins for legacy links known locally.
@@ -301,4 +301,47 @@ fn checking_a_remote_link_again_preserves_the_stored_link() {
         ),
         vec![remote]
     );
+}
+
+#[test]
+fn dual_link_survives_origin_resolution() {
+    let project = [originated("a", "host/o/r")];
+    let own = [originated("c", "host/o/r")];
+    let listed = [originated("b", "host/o/r")];
+
+    for listed in [Some(listed.as_slice()), None] {
+        let own = if listed.is_some() {
+            own.as_slice()
+        } else {
+            project.as_slice()
+        };
+
+        let rows = link_rows(&project, own, listed);
+
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].inherited && rows[0].own && rows[0].checked());
+    }
+}
+
+#[test]
+fn remove_own_leaves_inherited_chip() {
+    let project = [info("web", "Website")];
+    let own = [info("web", "Website")];
+    let listed = [info("web", "Website")];
+    let both = link_rows(&project, &own, Some(&listed));
+
+    let left = toggled(&own, &both[0].project, false, Some(&listed));
+    let rows = link_rows(&project, &left, Some(&listed));
+
+    assert_eq!(left, []);
+    assert_eq!(
+        rows,
+        [LinkRow {
+            inherited: true,
+            own: false,
+            ..row("web", "Website", true)
+        }]
+    );
+    let unlinked_from_project = link_rows(&[], &own, Some(&listed));
+    assert_eq!(unlinked_from_project, [row("web", "Website", true)]);
 }

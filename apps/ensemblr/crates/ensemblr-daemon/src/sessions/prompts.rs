@@ -29,6 +29,50 @@ const MARKS: &str = "SELECT seq, kind FROM timeline \
 /// One row's body, by key.
 const BODY: &str = "SELECT body FROM timeline WHERE session = ?1 AND seq = ?2";
 
+/// Flushes pending entries in `shared` and reads `session`'s latest `command` prompt.
+/// Returns no command when entries could not be persisted, so callers fail closed.
+/// # Errors
+/// Returns database or malformed timeline errors.
+pub(crate) fn latest_live_command(
+    shared: &Shared,
+    session: SessionId,
+    command: &str,
+) -> Result<Option<String>, StoreError> {
+    if shared.sessions.writer.flush(shared) {
+        tracing::error!(%session, "couldn't persist prompts before judging factory command");
+        return Ok(None);
+    }
+    shared
+        .state
+        .store()
+        .read(|sql| latest_command(sql, session, command))
+}
+
+/// Returns the latest top-level prompt in `session` starting with the word `command`.
+/// Reads full bodies from `sql`, preserving commands across restarts.
+/// # Errors
+/// Returns database or malformed timeline errors.
+fn latest_command(
+    sql: &Connection,
+    session: SessionId,
+    command: &str,
+) -> Result<Option<String>, StoreError> {
+    let mut statement = sql.prepare_cached("SELECT body FROM timeline WHERE session = ?1 AND parent_call IS NULL AND kind = 'user_prompt' ORDER BY seq DESC")?;
+    let rows = statement.query_map(params![session.to_string()], |row| row.get::<_, String>(0))?;
+    for row in rows {
+        let entry: TimelineEntry = serde_json::from_str(&row?).map_err(|error| {
+            tracing::error!(%session, %error, "couldn't read command prompt");
+            rusqlite::Error::InvalidQuery
+        })?;
+        if let EntryKind::UserPrompt { text, .. } = entry.kind
+            && text.split_whitespace().next() == Some(command)
+        {
+            return Ok(Some(text));
+        }
+    }
+    Ok(None)
+}
+
 /// `ReadPrompts` → `Prompts`.
 ///
 /// # Errors
@@ -207,6 +251,48 @@ mod tests {
         assert_eq!(got, [(1, 25, 9), (6, 7, 0), (7, 300, 600)]);
         assert_eq!(read[0].text, "Fix the band\nand the dock");
         assert_eq!(read[0].reply, "Fixed it.");
+    }
+
+    #[test]
+    fn latest_factory_command_survives_reopening_and_ignores_prefixes() {
+        let (dir, store) = store(&[
+            prompt(1, "/factory:maintain explore"),
+            prompt(2, "continue"),
+            prompt(3, "/factory:maintain-other implement"),
+            prompt(4, "Please run /factory:maintain implement"),
+        ]);
+        assert_eq!(
+            store
+                .read(|sql| super::latest_command(sql, session(), "/factory:maintain"))
+                .unwrap()
+                .as_deref(),
+            Some("/factory:maintain explore")
+        );
+        drop(store);
+        let reopened = Store::open(&dir.path().join("ensemblr.db")).unwrap();
+        assert_eq!(
+            reopened
+                .read(|sql| super::latest_command(sql, session(), "/factory:maintain"))
+                .unwrap()
+                .as_deref(),
+            Some("/factory:maintain explore")
+        );
+    }
+
+    #[test]
+    fn the_latest_factory_command_replaces_an_earlier_explore() {
+        let (_dir, store) = store(&[
+            prompt(1, "/factory:maintain explore"),
+            prompt(2, "/factory:maintain implement"),
+            prompt(3, "continue"),
+        ]);
+        assert_eq!(
+            store
+                .read(|sql| super::latest_command(sql, session(), "/factory:maintain"))
+                .unwrap()
+                .as_deref(),
+            Some("/factory:maintain implement")
+        );
     }
 
     #[test]

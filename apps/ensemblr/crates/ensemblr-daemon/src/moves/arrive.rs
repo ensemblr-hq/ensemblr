@@ -12,6 +12,7 @@
 mod branch;
 mod commit;
 mod created;
+pub(super) mod finish;
 mod place;
 mod record;
 #[cfg(test)]
@@ -648,7 +649,8 @@ pub(crate) fn recover(shared: &Arc<Shared>) {
         .spawn(async move { recovered(&shared).await });
 }
 
-pub(super) async fn recovered(shared: &Shared) {
+/// Rolls back and finishes what `shared`'s arrivals left, then sweeps staging.
+pub(super) async fn recovered(shared: &Arc<Shared>) {
     let rows = ledger::in_open(shared).unwrap_or_default();
     let now = ledger::now();
     for scanned in rows {
@@ -665,7 +667,23 @@ pub(super) async fn recovered(shared: &Shared) {
             tracing::warn!(%failure, mv = %row.manifest.mv, "couldn't roll an arrival back");
         }
     }
+    finish_recorded(shared).await;
     sweep_staging(shared).await;
+}
+
+/// Does what the recorded arrivals of `shared` still owe.
+async fn finish_recorded(shared: &Arc<Shared>) {
+    let moves = ledger::in_unfinished(shared)
+        .inspect_err(|failure| tracing::warn!(%failure, "couldn't scan committed arrivals"))
+        .unwrap_or_default();
+    for mv in moves {
+        let Ok(_held) = lock_arrival(shared, mv) else {
+            continue;
+        };
+        if let Err(failure) = finish::run(shared, mv).await {
+            tracing::warn!(%failure, %mv, "couldn't finish a recorded arrival");
+        }
+    }
 }
 
 /// Removes staging directories no live arrival owns: a committed or

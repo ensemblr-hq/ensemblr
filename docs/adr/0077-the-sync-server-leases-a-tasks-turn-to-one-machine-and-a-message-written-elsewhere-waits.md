@@ -1,5 +1,7 @@
 # The Sync server leases a Task's turn to one Machine, and a message written elsewhere waits
 
+Amended by ADR 0302: messages from Ensemblr are saved before acknowledgement and survive a daemon stop; their recorded settlement and deduplication are atomic.
+
 ADR 0066 decided that each turn runs on the Machine that sent its message, and that a Task runs one turn at a time wherever it is. The server gives the turn to one Machine at a time and lets it go after a timeout when that Machine stops answering. The other Machines show the Task at work there, and a message written meanwhile waits and goes out once the turn ends. This records the lease that does that.
 
 ## Decision

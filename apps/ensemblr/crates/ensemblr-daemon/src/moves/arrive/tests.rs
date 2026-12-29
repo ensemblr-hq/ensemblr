@@ -21,7 +21,10 @@ use ensemblr_core::{
     Ownership, ProjectId, SessionId, Source, WorkspaceId, WorkspaceName,
 };
 use ensemblr_event::Hlc;
-use ensemblr_protocol::{BlobChunk, MoveFailure, MoveManifest, Request, Response, ReviewRequest};
+use ensemblr_protocol::{
+    BlobChunk, MoveFailure, MoveManifest, Request, Response, ReviewRequest, ServerFrame,
+    SetupState, Update, WorkspaceSummary,
+};
 
 use super::{apply, commit, discard, pending, receive, recovered, staging_dir, write};
 use crate::config::{Config, Homes};
@@ -706,9 +709,6 @@ async fn a_branch_the_clone_holds_behind_the_bundles_head_is_taken_forward() {
     assert_eq!(git(&world.root, &["rev-parse", "feature"]), before);
 }
 
-/// A package with no bundle record, as an older source writes, arrives at a
-/// clone that lacks what its bundle builds on, on a branch origin never had:
-/// the Workspace's Base branch is fetched first.
 #[tokio::test]
 async fn a_package_without_a_record_fetches_the_base_branch_its_bundle_builds_on() {
     let directory = tempfile::tempdir().unwrap();
@@ -1004,4 +1004,365 @@ fn concurrent_commit_retries_and_discard_cannot_cross_a_paused_commit() {
                 world.workspace
             );
         });
+}
+
+/// Records a Move back, then drops its Commit future right after the record.
+/// Returns its world, new worktree and exact old archive directory.
+async fn recorded_back() -> (World, PathBuf, PathBuf) {
+    let world = world(false).await;
+    world.send(8192).await;
+    let path = apply(&world.shared, world.mv).await.unwrap();
+    commit(&world.shared, world.mv).await.unwrap();
+    setup_reaches(&world, SetupState::NotConfigured).await;
+    record_back(world, &path).await
+}
+
+/// Archives `world` at `path` and records its next arrival, held before copy.
+async fn record_back(mut world: World, path: &Path) -> (World, PathBuf, PathBuf) {
+    fs::write(path.join(".worktreeinclude"), ".env*\n").unwrap();
+    fs::write(world.root.join(".git/info/exclude"), ".env*\n").unwrap();
+    fs::write(path.join(".env.kept"), "KEPT=1\n").unwrap();
+    crate::workspaces::archive(&world.shared, world.workspace)
+        .await
+        .unwrap();
+    let archive = world.shared.state.records().workspaces[&world.workspace]
+        .archive
+        .clone()
+        .unwrap();
+    fs::create_dir_all(archive.directory.parent().unwrap().join("unrelated")).unwrap();
+    fs::write(world.root.join(".env.checkout"), "CHECKOUT=1\n").unwrap();
+    world.mv = MoveId::from_uuid(uuid::Uuid::now_v7());
+    world.send(8192).await;
+    let path = apply(&world.shared, world.mv).await.unwrap();
+    fs::write(path.join(".worktreeinclude"), ".env*\n").unwrap();
+    fs::create_dir_all(path.join(".ensemblr")).unwrap();
+    fs::write(path.join(".ensemblr/settings.toml"), "[scripts]\nsetup = 'test -f .env.kept && test -f .env.checkout && echo ran >> setup.log'\n").unwrap();
+    let pause = crate::workspaces::pause::Pause {
+        at: crate::workspaces::pause::PauseAt::AfterRecord,
+        ..Default::default()
+    };
+    *world.shared.creation_pause.lock().unwrap() = Some(pause.clone());
+    let owned = Arc::clone(&world.shared);
+    let mv = world.mv;
+    let task = tokio::spawn(async move { commit(&owned, mv).await });
+    pause.reached.notified().await;
+    task.abort();
+    let _ = task.await;
+    (world, path, archive.directory)
+}
+
+/// Reopens the same store after dropping every task and Shared owned by `world`.
+fn restart(mut world: World) -> World {
+    let config = world.shared.config.clone();
+    world.shared.close();
+    drop(world.shared);
+    world.shared = Shared::open(config).unwrap();
+    world
+}
+
+/// Waits, on the hub's updates, until `world`'s Workspace shows setup as `wanted`.
+async fn setup_reaches(world: &World, wanted: SetupState) {
+    let (subscriber, mut received) = crate::hub::tests::subscriber(1, 1, 64);
+    let (_, now, _) = world.shared.live.hub.subscribe_summaries(subscriber);
+    let there =
+        |summary: &WorkspaceSummary| summary.id == world.workspace && summary.setup == wanted;
+    if now.iter().any(there) {
+        return;
+    }
+    tokio::time::timeout(crate::PATIENCE, async {
+        while let Some(frame) = received.recv().await {
+            if let ServerFrame::Update {
+                update: Update::WorkspaceChanged { summary },
+                ..
+            } = frame
+                && there(&summary)
+            {
+                return;
+            }
+        }
+        panic!("the hub's feed ended");
+    })
+    .await
+    .expect("setup never got there");
+}
+
+/// Whether the journal of `world`'s arrival owes nothing more.
+fn owes_nothing(world: &World) -> bool {
+    let row = ledger::in_get(&world.shared, world.mv).unwrap().unwrap();
+    let created: super::created::Created = serde_json::from_str(&row.created).unwrap();
+    created.finish.is_none()
+}
+
+/// Checks files, exact archive cleanup and setup `log` for `world` at `path` and `archive`.
+fn finished_back(world: &World, path: &Path, archive: &Path, log: &str) {
+    assert_eq!(
+        fs::read_to_string(path.join(".env.kept")).unwrap(),
+        "KEPT=1\n"
+    );
+    assert_eq!(
+        fs::read_to_string(path.join(".env.checkout")).unwrap(),
+        "CHECKOUT=1\n"
+    );
+    assert!(!archive.exists(), "old archive remains");
+    assert!(archive.parent().unwrap().join("unrelated").exists());
+    assert!(!world.refs().contains("refs/ensemblr/archived/"));
+    assert_eq!(fs::read_to_string(path.join("setup.log")).unwrap(), log);
+    let subject = ensemblr_event::Subject {
+        kind: ensemblr_core::events::WORKSPACE,
+        id: world.workspace.uuid(),
+    };
+    let count = world
+        .shared
+        .state
+        .store()
+        .subject_events(subject)
+        .unwrap()
+        .iter()
+        .filter_map(|event| ensemblr_event::from_json::<WorkspaceEvent>(&event.payload).ok())
+        .filter(|event| matches!(event, WorkspaceEvent::Arrived { mv, .. } if *mv == world.mv))
+        .count();
+    assert_eq!(count, 1, "Commit replayed Arrived");
+}
+
+#[tokio::test]
+async fn restart_after_record_finishes_a_move_back_once() {
+    let (mut world, path, archive) = recorded_back().await;
+    world = restart(world);
+    recovered(&world.shared).await;
+    setup_reaches(&world, SetupState::Succeeded).await;
+    finished_back(&world, &path, &archive, "ran\n");
+    commit(&world.shared, world.mv).await.unwrap();
+    assert!(owes_nothing(&world));
+    world = restart(world);
+    recovered(&world.shared).await;
+    finished_back(&world, &path, &archive, "ran\n");
+    world.shared.close();
+}
+
+#[tokio::test]
+async fn commit_retry_finishes_without_restart() {
+    let (world, path, archive) = recorded_back().await;
+    commit(&world.shared, world.mv).await.unwrap();
+    setup_reaches(&world, SetupState::Succeeded).await;
+    finished_back(&world, &path, &archive, "ran\n");
+    world.shared.close();
+}
+
+#[tokio::test]
+async fn repeated_commit_keeps_setup_pending_across_two_interrupted_recoveries() {
+    let (mut world, path, archive) = recorded_back().await;
+    for _ in 0..2 {
+        let pause = hold_setup(&world);
+        recovered(&world.shared).await;
+        pause.reached.notified().await;
+        commit(&world.shared, world.mv).await.unwrap();
+        assert!(!owes_nothing(&world));
+        assert!(
+            world.shared.state.records().workspaces[&world.workspace]
+                .mark
+                .is_none()
+        );
+        world = restart(world);
+    }
+    recovered(&world.shared).await;
+    setup_reaches(&world, SetupState::Succeeded).await;
+    assert!(owes_nothing(&world));
+    assert_eq!(
+        fs::read_to_string(path.join("setup.log")).unwrap(),
+        "ran\nran\nran\n"
+    );
+    finished_back(&world, &path, &archive, "ran\nran\nran\n");
+    world = restart(world);
+    recovered(&world.shared).await;
+    commit(&world.shared, world.mv).await.unwrap();
+    assert!(!world.shared.state.setups().contains_key(&world.workspace));
+    finished_back(&world, &path, &archive, "ran\nran\nran\n");
+    world.shared.close();
+}
+
+/// Holds `world`'s next setup after its script exits, before durable settlement.
+fn hold_setup(world: &World) -> crate::workspaces::pause::Pause {
+    let pause = crate::workspaces::pause::Pause {
+        at: crate::workspaces::pause::PauseAt::SetupSettling,
+        ..Default::default()
+    };
+    *world.shared.creation_pause.lock().unwrap() = Some(pause.clone());
+    pause
+}
+
+#[tokio::test]
+async fn only_definitive_setup_results_settle_an_arrival() {
+    for (settings, state, pending) in [
+        ("", SetupState::NotConfigured, false),
+        (
+            "[scripts]\nsetup = 'exit 7'\n",
+            SetupState::Failed { status: Some(7) },
+            false,
+        ),
+        (
+            "[scripts]\nsetup = 'kill -TERM $$'\n",
+            SetupState::Failed { status: None },
+            true,
+        ),
+    ] {
+        let (mut world, path, _) = recorded_back().await;
+        fs::write(path.join(".ensemblr/settings.toml"), settings).unwrap();
+        world = restart(world);
+        commit(&world.shared, world.mv).await.unwrap();
+        setup_reaches(&world, state).await;
+        assert_eq!(!owes_nothing(&world), pending);
+        assert!(
+            world.shared.state.records().workspaces[&world.workspace]
+                .mark
+                .is_none()
+        );
+        if !pending {
+            world = restart(world);
+            recovered(&world.shared).await;
+            commit(&world.shared, world.mv).await.unwrap();
+            assert!(!world.shared.state.setups().contains_key(&world.workspace));
+        }
+        world.shared.close();
+    }
+}
+
+#[tokio::test]
+async fn one_unreadable_file_does_not_stop_setup() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let (mut world, path, _) = recorded_back().await;
+    fs::write(
+        path.join(".ensemblr/settings.toml"),
+        "[scripts]\nsetup = 'echo ran >> setup.log'\n",
+    )
+    .unwrap();
+    let source = world.root.join(".env.checkout");
+    fs::set_permissions(&source, fs::Permissions::from_mode(0o000)).unwrap();
+    world = restart(world);
+    recovered(&world.shared).await;
+    setup_reaches(&world, SetupState::Succeeded).await;
+    assert!(!path.join(".env.checkout").exists());
+    assert!(path.join(".env.kept").exists());
+    world.shared.close();
+}
+
+#[tokio::test]
+async fn an_archive_outside_the_root_is_left_and_setup_comes() {
+    let (mut world, path, archive) = recorded_back().await;
+    let outside = world.directory.path().join("outside");
+    fs::create_dir(&outside).unwrap();
+    world
+        .shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute(
+                "UPDATE moves_in SET created = json_set(created, '$.finish.CopyAndClean.old.directory', ?2) WHERE mv = ?1",
+                rusqlite::params![world.mv.to_string(), outside.to_str().unwrap()],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    world = restart(world);
+    recovered(&world.shared).await;
+    setup_reaches(&world, SetupState::Succeeded).await;
+    assert!(outside.exists() && archive.exists());
+    assert!(path.join(".env.checkout").exists());
+    world.shared.close();
+}
+
+#[tokio::test]
+async fn an_arrival_archived_again_owes_nothing() {
+    let (world, path, _) = recorded_back().await;
+    crate::workspaces::archive(&world.shared, world.workspace)
+        .await
+        .unwrap();
+    commit(&world.shared, world.mv).await.unwrap();
+    assert!(owes_nothing(&world));
+    assert!(!path.exists());
+    assert!(!world.shared.state.setups().contains_key(&world.workspace));
+    world.shared.close();
+}
+
+#[tokio::test]
+async fn old_committed_rows_do_not_run_setup() {
+    let mut world = world(false).await;
+    world.send(8192).await;
+    let path = apply(&world.shared, world.mv).await.unwrap();
+    commit(&world.shared, world.mv).await.unwrap();
+    crate::workspaces::stop_setups(&world.shared);
+    world
+        .shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute(
+                "UPDATE moves_in SET created = json_remove(created, '$.finish') WHERE mv = ?1",
+                [world.mv.to_string()],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    fs::create_dir_all(path.join(".ensemblr")).unwrap();
+    fs::write(
+        path.join(".ensemblr/settings.toml"),
+        "[scripts]\nsetup = 'echo unexpected > setup.log'\n",
+    )
+    .unwrap();
+    assert_eq!(
+        ledger::in_unfinished(&world.shared).unwrap(),
+        Vec::<MoveId>::new()
+    );
+    world = restart(world);
+    recovered(&world.shared).await;
+    commit(&world.shared, world.mv).await.unwrap();
+    assert!(!path.join("setup.log").exists());
+    assert!(!world.shared.state.setups().contains_key(&world.workspace));
+    world.shared.close();
+}
+
+#[tokio::test]
+async fn recovery_retires_the_old_arrival_before_a_subscriber_during_copy() {
+    let (world, path, _) = recorded_back().await;
+    let setup = hold_setup(&world);
+    commit(&world.shared, world.mv).await.unwrap();
+    setup.reached.notified().await;
+    let old = world.mv;
+    let (world, path, archive) = record_back(world, &path).await;
+    let world = restart(world);
+    world
+        .shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute(
+                "UPDATE moves_in SET at = CASE WHEN mv = ?1 THEN 1 ELSE 2 END",
+                [old.to_string()],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        ledger::in_unfinished(&world.shared).unwrap(),
+        vec![old, world.mv]
+    );
+    let pause = crate::workspaces::pause::Pause {
+        at: crate::workspaces::pause::PauseAt::BeforeArrivalCopy,
+        ..Default::default()
+    };
+    *world.shared.creation_pause.lock().unwrap() = Some(pause.clone());
+    let shared = Arc::clone(&world.shared);
+    let recovery = tokio::spawn(async move { recovered(&shared).await });
+    pause.reached.notified().await;
+    assert!(ledger::in_get(&world.shared, old).unwrap().unwrap().at > 2);
+    crate::workspaces::opened(&world.shared, world.workspace);
+    assert!(!world.shared.state.setups().contains_key(&world.workspace));
+    pause.resume.notify_one();
+    recovery.await.unwrap();
+    setup_reaches(&world, SetupState::Succeeded).await;
+    finished_back(&world, &path, &archive, "ran\n");
+    assert_eq!(
+        ledger::in_unfinished(&world.shared).unwrap(),
+        Vec::<MoveId>::new()
+    );
+    world.shared.close();
 }

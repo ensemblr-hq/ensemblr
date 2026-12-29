@@ -2,7 +2,8 @@
 
 use ensemblr_harness::{
     Background, BackgroundEnded, BackgroundOutcome, BackgroundStarted, ContentBlock, Delta, Event,
-    PermissionRequest, PermissionRequestId, QuestionRequest, StreamEvent, UserContent, UserMessage,
+    PermissionDecision, PermissionRequest, PermissionRequestId, QuestionRequest, StreamEvent,
+    UserContent, UserMessage,
 };
 use serde_json::{Map, Value, json};
 
@@ -10,7 +11,7 @@ use super::{Agent, Asking, Call, Gated, Player, Turn, issue, nanos};
 use crate::prose;
 use crate::script::{
     OnTimeout, PermissionWait, Script, Step, Subagent, SubagentOutcome, Todo, TodoStatus, Tool,
-    ToolOutput,
+    ToolOutput, Words,
 };
 use crate::{control, exec};
 
@@ -83,11 +84,60 @@ impl Player {
             until: u64::MAX,
             on_timeout: OnTimeout::Deny,
             call,
-            gate: Some(Gated {
+            gate: Some(Gated::Call {
                 input: input.clone(),
                 then,
             }),
         });
+    }
+
+    /// Asks the gate about `command`, which `skill` runs while it loads, as
+    /// Claude Code's `PreSkillShellCommand` hook does; an ungated session
+    /// runs it unasked.
+    pub(super) fn skill_command(&mut self, skill: &str, command: &str) {
+        if !self.gating {
+            self.skill_command_answered(Some(command), &PermissionDecision::allow());
+            return;
+        }
+        let id = PermissionRequestId::new(issue(&mut self.ids.gates, "gate-"));
+        let input = json!({"command": command});
+        let call = Call {
+            id: issue(&mut self.ids.calls, "skill-shell-"),
+            tool: BASH.to_owned(),
+            output: ToolOutput::Text(String::new()),
+            took: 0,
+            is_error: false,
+            parent: None,
+            command: Some(command.to_owned()),
+            control: None,
+        };
+        let mut request = self.request(id.clone(), &call, &input);
+        request.extra = Map::from_iter([
+            ("hook_event_name".to_owned(), json!("PreSkillShellCommand")),
+            ("command_name".to_owned(), json!(skill)),
+        ]);
+        self.push(Event::ToolGate(request));
+        self.asking = Some(Asking {
+            id,
+            until: u64::MAX,
+            on_timeout: OnTimeout::Deny,
+            call,
+            gate: Some(Gated::SkillCommand),
+        });
+    }
+
+    /// Says in the turn's text what `decision` did with a skill's `command`.
+    pub(super) fn skill_command_answered(
+        &mut self,
+        command: Option<&str>,
+        decision: &PermissionDecision,
+    ) {
+        let command = command.unwrap_or_default();
+        let text = match decision {
+            PermissionDecision::Allow { .. } => format!("ran {command}"),
+            PermissionDecision::Deny { message, .. } => format!("not run: {message}"),
+        };
+        self.block(&Words::Literal(text), false, None);
     }
 
     /// The request a call of the main thread or of the Subagent makes.

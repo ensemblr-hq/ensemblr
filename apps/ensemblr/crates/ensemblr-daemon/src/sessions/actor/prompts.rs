@@ -16,6 +16,7 @@ use ensemblr_update::daemon::Admitted;
 
 use super::super::modes;
 use super::{Actor, Publisher, Started, conversation, followup};
+use crate::control::bridge::TurnEnd;
 use crate::sessions::normalize;
 use crate::sessions::opening;
 use crate::state::lock;
@@ -258,9 +259,14 @@ impl Actor {
         result
     }
 
-    /// Consumes this actor's queued `prompt_id` and publishes the new queue.
+    /// Consumes this actor's queued `prompt_id`, releases its claim and publishes the queue.
+    /// Returns the removed message, or `None` when the row was already absent.
+    ///
+    /// # Errors
+    /// Returns a store failure when the queued message cannot be read or removed.
     fn consume_queued(&self, prompt_id: PromptId) -> Result<Option<Message>, Failure> {
         let message = followup::queued_message(&self.out.shared, self.out.id, prompt_id, true)?;
+        conversation::prompt_removed(&self.out.shared, self.out.id, prompt_id, true);
         self.out
             .shared
             .control
@@ -349,6 +355,11 @@ impl Actor {
     /// committed once the Harness takes it (ADR 0256). The Continue at reset
     /// switch goes only once the turn is open, so a Session that continues by
     /// itself is at work throughout.
+    /// `continued_by` records reset continuation provenance. Returns success once
+    /// the prepared prompt is settled and the Harness has accepted the turn.
+    ///
+    /// # Errors
+    /// Returns preparation, plan-review, prompt-storage or Harness delivery failures.
     async fn start_admitted_turn(
         &mut self,
         message: Message,
@@ -399,6 +410,7 @@ impl Actor {
         };
         let sent = self.session.send_user_message(&text).await;
         if sent.is_ok() {
+            conversation::accepted(&shared, id, prompt_id, self.out.turn);
             self.stop_hold.release();
             crate::control::bridge::commit(&shared, id, self.claimed(prompt_id));
         }
@@ -437,7 +449,7 @@ impl Actor {
         if let Err(error) = sent {
             self.out.turn_open = false;
             self.update_power();
-            conversation::turn(&self.out.shared, self.out.id, false);
+            self.out.close_turn(TurnEnd::Silent);
             self.out.park();
             let failure = self.activity_failure::<()>(&error, true);
             if self.activity.view.stale {
@@ -522,6 +534,9 @@ impl Actor {
             return Err(error);
         }
         let sent = self.session.steer(&text).await;
+        if sent.is_ok() {
+            conversation::accepted(&self.out.shared, self.out.id, prompt_id, self.out.turn);
+        }
         if let Err(SessionError::Refused(reason)) = &sent {
             tracing::info!(session = %self.out.id, %reason, "a Steer went into the queue");
             self.out

@@ -4,8 +4,8 @@
 //! methods live by what they handle: `commands` answers clients, `folders`
 //! changes the Folders, `filing` titles, pins and moves the Task,
 //! `widening` decides whether a change to what it can do waits for the turn
-//! or stops it, `session` starts and stops `claude`, `events` reads what it
-//! says, `gate` decides about the calls its hook asks about, `connectors`
+//! or stops it, `session` starts `claude`, `ending` stops it, `events` reads
+//! what it says, `gate` decides about the calls its hook asks about, `connectors`
 //! asks it about its MCP servers, `subagents` follows the Subagents Claude
 //! starts, `state` records it and tells subscribers, `cut_off` keeps
 //! what a crash would cut off, and `remote` follows what the Account's other
@@ -19,10 +19,13 @@ mod answers;
 mod approving;
 mod begin;
 mod bridge;
+pub(crate) use bridge::bridge_admission;
+pub(crate) use sending::archived;
 mod commands;
 mod connectors;
 mod context_window;
 mod cut_off;
+mod ending;
 mod events;
 mod filing;
 mod folders;
@@ -42,7 +45,7 @@ mod subagents;
 mod thinking;
 mod widening;
 
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::future::pending;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
@@ -217,11 +220,11 @@ fn prepare_actor(
         claiming: None,
         preparing: None,
         held_remote: Vec::new(),
-        held_bridge: VecDeque::new(),
         bridge_release_due: false,
         ensemblr_roots: shared.ensemblr.read_only_roots(&shared.ensemblr.link()),
         ensemblr_link: shared.ensemblr.subscribe(),
         ensemblr: None,
+        ensemblr_restart: bridge::Restart::default(),
         held_retry: None,
         held_delivery: HeldDelivery::Idle,
         reload_due: None,
@@ -527,10 +530,7 @@ struct Actor {
     preparing: Option<Preparing>,
     /// The messages written while another Machine ran a turn, oldest first.
     held_remote: Vec<Held>,
-    /// The messages from Ensemblr's agents that wait for the Task to be
-    /// free, oldest first, each with its header (ADR 0124).
-    held_bridge: VecDeque<String>,
-    /// Whether the actor told itself to send the oldest of them.
+    /// Whether the actor has queued `ReleaseBridge` for itself.
     bridge_release_due: bool,
     /// Ensemblr's link: a change may leave the running Harness out of date.
     ensemblr_link: watch::Receiver<Link>,
@@ -539,6 +539,7 @@ struct Actor {
     /// The token of the running Harness's Ensemblr server. Dropped once
     /// that Harness has stopped, which releases it.
     ensemblr: Option<Box<Attached>>,
+    ensemblr_restart: bridge::Restart,
     /// When the held messages ask the server again whether the turn they
     /// wait for is over.
     held_retry: Option<Instant>,
@@ -731,7 +732,6 @@ impl Actor {
 
     /// Carries out a command that cannot end the actor.
     async fn handle_continuing(&mut self, command: Command) {
-        // A client that hung up before its answer doesn't need it.
         match command {
             Command::Send {
                 text,
@@ -739,15 +739,12 @@ impl Actor {
                 without_unmapped,
                 reply,
             } => {
-                // Answered when the message is, which may be after the
-                // turn it starts is prepared.
                 self.send(Outgoing::new(text, attachments, without_unmapped, reply))
                     .await;
             }
             Command::Interrupt { reply } => {
                 let _gone = reply.send(self.interrupt().await);
             }
-            Command::Deliver { text, reply } => self.deliver_from_ensemblr(text, reply).await,
             Command::ReleaseBridge => self.release_bridge().await,
             Command::Answer {
                 request,

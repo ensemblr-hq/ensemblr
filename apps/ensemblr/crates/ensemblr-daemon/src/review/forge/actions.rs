@@ -27,17 +27,20 @@ const REVIEW_SESSION: &str = "Review";
 /// `SendAction`: to `session`, else to a new Session that takes `new_id`
 /// when the app named one. Pull request actions use GitHub's canonical
 /// repository when available and fall back to the Workspace's remote slug.
+/// `shared` supplies the daemon; `claim` briefs a Task’s review at Harness delivery.
+/// Returns the Session and disposition of the sent action.
 ///
 /// # Errors
 ///
 /// [`Failure::UnknownSession`] for a Session of another Workspace, and
 /// what starting or sending to a Session fails with.
-pub(in crate::review) async fn send(
+pub(crate) async fn send(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
     session: Option<SessionId>,
     new_id: Option<SessionId>,
     action: PromptAction,
+    claim: Option<crate::control::bridge::Claim>,
 ) -> Result<ReviewResponse, Failure> {
     let facts = facts::live(shared, workspace)?;
     let text = prompt(shared, &facts, &action).await?;
@@ -56,16 +59,8 @@ pub(in crate::review) async fn send(
         }
         None => open(shared, workspace, new_id, &action).await?,
     };
-    let sent = sessions::handle(
-        shared,
-        Request::SendMessage {
-            prompt_id: None,
-            session,
-            message: Message::text(text),
-            how: SendHow::Auto,
-        },
-    )
-    .await?;
+    let sent =
+        sessions::send_agent(shared, session, Message::text(text), SendHow::Auto, claim).await?;
     let Response::Sent { disposition } = sent else {
         tracing::error!(?sent, "SendMessage answered something else");
         return Err(Failure::Internal);

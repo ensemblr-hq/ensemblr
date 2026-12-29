@@ -53,6 +53,9 @@ pub(super) enum Shell {
     /// An alert over a question, with what follows it: a click beside it
     /// doesn't dismiss it.
     Question(SharedString),
+    /// An alert the user didn't open, with the view's body in it: Enter on
+    /// the dialog itself presses nothing.
+    Unasked,
 }
 
 /// Where a dialog stands.
@@ -94,6 +97,8 @@ struct Opening<V> {
     search: bool,
     /// It is an alert over a question, whose buttons are the regular size.
     question: bool,
+    /// The user didn't open it: see [`Shell::Unasked`].
+    unasked: bool,
     /// The button shows that its work is waited for, until the dialog is
     /// gone or the answer keeps it open.
     spinning: Cell<bool>,
@@ -162,11 +167,49 @@ fn close(top: &dyn Stacked, window: &mut Window, cx: &mut App) {
         .filter(|own| !own.contains_focused(window, cx))
         .and_then(|_| window.focused(cx));
     window.close_dialog(cx);
+    run_waiting(life.window, window, cx);
     if let Some(elsewhere) = elsewhere {
         elsewhere.focus(window, cx);
     }
     if let Some(under) = self::top(window).filter(|under| under.life().unfocused.get()) {
         window.defer(cx, move |window, cx| under.focus_first(window, cx));
+    }
+}
+
+/// What [`when_clear`] holds until a window's last dialog closes.
+type Waiting = Box<dyn FnOnce(&mut Window, &mut App)>;
+
+thread_local! {
+    /// What waits for each window to have no dialog.
+    static WAITING: RefCell<HashMap<WindowId, Vec<Waiting>>> = RefCell::new(HashMap::new());
+}
+
+/// Runs `then` once `window` has no dialog of this module's left, after the
+/// current event: at once when it has none now.
+pub fn when_clear(
+    window: &mut Window,
+    cx: &mut App,
+    then: impl FnOnce(&mut Window, &mut App) + 'static,
+) {
+    if top(window).is_none() {
+        window.defer(cx, then);
+        return;
+    }
+    let id = window.window_handle().window_id();
+    WAITING.with_borrow_mut(|waiting| waiting.entry(id).or_default().push(Box::new(then)));
+}
+
+/// Hands what waits on the window of `id` to `window`'s next step, through
+/// `cx`, once no dialog is left.
+fn run_waiting(id: WindowId, window: &mut Window, cx: &mut App) {
+    if top(window).is_some() {
+        return;
+    }
+    for then in WAITING
+        .with_borrow_mut(|waiting| waiting.remove(&id))
+        .unwrap_or_default()
+    {
+        window.defer(cx, then);
     }
 }
 
@@ -207,7 +250,8 @@ pub(super) fn open<V: Dialog>(
         button: button
             .as_ref()
             .map(|_| view.update(cx, |view, cx| view.variant(cx))),
-        question: matches!(shell, Shell::Question(_)),
+        question: matches!(shell, Shell::Question(_) | Shell::Unasked),
+        unasked: matches!(shell, Shell::Unasked),
         spinning: Cell::new(false),
         reason: RefCell::new(None),
     });
@@ -229,6 +273,9 @@ pub(super) fn open<V: Dialog>(
         }),
         Shell::Question(description) => window.open_alert_dialog(cx, move |alert, window, cx| {
             held.question(alert, &description, &parts, size, window, cx)
+        }),
+        Shell::Unasked => window.open_alert_dialog(cx, move |alert, window, cx| {
+            held.question(alert, &SharedString::default(), &parts, size, window, cx)
         }),
     }
     if let Some(own) = window.focused(cx) {
@@ -271,7 +318,7 @@ pub fn working(view: EntityId) -> bool {
 
 /// Closes `view`'s dialog in `window` through `cx`, without the user: at
 /// once when it is on top, else when it is uncovered.
-pub(crate) fn finish(view: EntityId, window: &mut Window, cx: &mut App) {
+pub fn finish(view: EntityId, window: &mut Window, cx: &mut App) {
     let id = window.window_handle().window_id();
     let found = STACKS.with_borrow(|stacks| {
         stacks
@@ -381,7 +428,11 @@ impl<V: Dialog> Opening<V> {
             .when(!description.is_empty(), |alert| {
                 alert.description(description.clone())
             })
-            .child(self.body().child(self.life.spot.body_mark()));
+            .child(
+                self.body()
+                    .when(self.unasked, |body| body.child(self.view.clone()))
+                    .child(self.life.spot.body_mark()),
+            );
         match &parts.footer {
             Some(footer) => alert.footer(footer.clone()),
             None => alert,
@@ -423,7 +474,8 @@ impl<V: Dialog> Opening<V> {
     /// its shell, a field or its exact initial control; deferred work rechecks
     /// the opening identity.
     fn enter(&self, window: &mut Window, cx: &mut App) {
-        if is_top(&self.life, window)
+        if !self.unasked
+            && is_top(&self.life, window)
             && self.shell.contains_focused(window, cx)
             && (self.shell.is_focused(window)
                 || window.has_focused_input(cx)

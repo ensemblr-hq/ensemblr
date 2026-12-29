@@ -224,3 +224,24 @@ async fn a_folder_around_the_keychains_leaves_them_closed_to_codex_and_pi() {
         world.expect_kept(&places, &write, &login).await;
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_moved_home_leaves_the_login_keychain_open() {
+    let world = world!();
+    let _keychain = Throwaway::new(&world.home);
+    let moved = world.home.join("elsewhere/claude");
+    fs::create_dir_all(&moved).unwrap();
+    let places = Places {
+        claude_home: Some(moved),
+        ..world.places()
+    };
+    let home = world.home.display();
+    for level in LEVELS {
+        for action in [format!("finditem:{home}"), format!("writeitem:{home}")] {
+            assert!(
+                world.tries_in(level, &places, &action).await,
+                "{action} at {level}"
+            );
+        }
+    }
+}

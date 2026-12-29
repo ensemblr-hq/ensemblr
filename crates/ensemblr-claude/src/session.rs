@@ -28,6 +28,7 @@ use crate::compact_window::{self, CompactWindow};
 use crate::incoming::Runs;
 use crate::mcp_status;
 use crate::outgoing::{self, Request};
+use crate::shell::ShellGate;
 use crate::tracker::Tracker;
 use chain::Chain;
 use pipes::Pending;
@@ -176,9 +177,12 @@ async fn start_session(
         tracing::debug!(%error, "couldn't tell which optional flags claude has");
         OptionalFlags::default()
     });
-    let support = activity::support(
-        version.inspect_err(|error| tracing::debug!(%error, "couldn't detect Claude's version for activity controls")).ok()
-    );
+    let version = version
+        .inspect_err(|error| tracing::debug!(%error, "couldn't detect Claude's version"))
+        .ok();
+    let support = activity::support(version);
+    let shell = ShellGate::of(settings, version);
+    let settings = &*shell.applied(settings)?;
     let mut command = cli.command_through(settings.wrapper.as_ref());
     let session_id = opening.session_id();
     command
@@ -201,6 +205,7 @@ async fn start_session(
         .ok_or_else(|| spawn_error(io::Error::other("claude's pipes weren't set up")))?;
     let initialize = Request::Initialize {
         gate: settings.gate_tool_calls,
+        skill_hook: shell == ShellGate::Hooks,
         per_task_stop: support.interrupt_spares_background,
     };
     let mut session = CliSession::attach(process, stdout, stdin, session_id, support, initialize);
@@ -288,7 +293,16 @@ impl CliSession {
         support: SessionCapabilities,
         initialize: Request,
     ) -> Self {
-        let pending = Arc::default();
+        let pending = Arc::new(Mutex::new(Pending {
+            gated_shell: matches!(
+                initialize,
+                Request::Initialize {
+                    skill_hook: true,
+                    ..
+                }
+            ),
+            ..Pending::default()
+        }));
         let runs = Arc::default();
         let (events, received) = mpsc::unbounded_channel();
         Self {
@@ -643,8 +657,8 @@ impl Session for CliSession {
                 pending.permissions.remove(request),
             )
         };
-        if gate {
-            return self.send(outgoing::gate_answer(request.as_str(), decision));
+        if let Some(gated) = gate {
+            return self.send(outgoing::gate_answer(request.as_str(), decision, gated));
         }
         let Some(asked) = asked else {
             return Err(SessionError::UnknownPermissionRequest(request.clone()));

@@ -9,6 +9,7 @@
 use crate::support;
 use std::time::Duration;
 
+use crate::support::ensemblr::FakeEnsemblr;
 use crate::support::server::{Server, open};
 use crate::support::{
     Fake, HANDSHAKE, Harness, PATIENCE, UNTIL_INTERRUPTED, directory, linked, listed_with,
@@ -371,6 +372,46 @@ async fn a_folder_detached_and_attached_again_elsewhere_leaves_a_turn_that_still
             Some(Update::WaitingChanged { changes }) if changes == &[WaitingChange::Connectors]
         ),
         "the turn went on: {updates:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_folder_attached_again_elsewhere_leaves_a_task_with_its_own_copy() {
+    use concierge_client::WaitingChange;
+    use concierge_core::ConnectorSetting;
+    let (server, a, _b, ac, bc) = signed_pair(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}")).await;
+    let photos = directory(&a, "Photos");
+    let mut attached = attached_again(server, &ac, &bc, &photos, vec![photos.clone()]).await;
+    until("the batch with the new name", || async {
+        let projects = ac.list_projects().await.unwrap();
+        projects
+            .iter()
+            .any(|info| info.name == "Albums")
+            .then_some(())
+    })
+    .await;
+
+    set_ensemblr(&bc, attached.task, ConnectorSetting::Allowed).await;
+
+    let updates = updates_until(&mut attached.subscription, |update| {
+        matches!(update, Update::WaitingChanged { .. }) || turn_finished(update)
+    })
+    .await;
+    assert!(
+        matches!(
+            updates.last(),
+            Some(Update::WaitingChanged { changes }) if changes == &[WaitingChange::Connectors]
+        ),
+        "the turn went on: {updates:?}"
+    );
+    let tasks = ac.list_tasks(false).await.unwrap();
+    let task = tasks.iter().find(|info| info.id == attached.task).unwrap();
+    assert!(
+        task.places
+            .iter()
+            .any(|place| place.here.as_deref() == Some(photos.as_path())),
+        "{:?}",
+        task.places
     );
 }
 
@@ -757,7 +798,6 @@ async fn remote_project_link_removal_stops_the_turn_and_replaces_its_token() {
 /// Task, a Project's link when `project_links` and the Task's own otherwise,
 /// and checks that A's turn stops and its token is replaced.
 async fn remote_link_removal(project_links: bool) {
-    use crate::support::ensemblr::FakeEnsemblr;
     use concierge_client::{ConnectorChangeSpec, ConnectorScope};
     use concierge_core::ConnectorSetting;
 
@@ -869,4 +909,120 @@ async fn wait_for_links(
     })
     .await
     .unwrap();
+}
+
+/// Two signed-in Machines and a Task on A that reaches `p-1` through its
+/// Project's link, with the Connector on and A's `claude` playing `scenario`.
+struct LinkedByProject {
+    ensemblr: FakeEnsemblr,
+    a: Harness,
+    ac: Client,
+    bc: Client,
+    task: TaskId,
+    project: concierge_core::ProjectId,
+    _server: Server,
+    _b: Harness,
+}
+
+/// Sets [`LinkedByProject`] up.
+async fn linked_by_project(scenario: &str) -> LinkedByProject {
+    let server = Server::start(open()).await;
+    let ensemblr = FakeEnsemblr::start().await;
+    let a = Harness::with(&Fake {
+        scenario,
+        ensemblr: Some(ensemblr.file()),
+        ..Fake::default()
+    });
+    let b = Harness::sandboxed("");
+    let (ac, bc) = (a.client().await, b.client().await);
+    server.sign_in(&ac, ADA).await;
+    server.sign_in(&bc, ADA).await;
+    let project = ac.create_project("Shop", Vec::new()).await.unwrap().id;
+    ac.set_project_ensemblr_projects(project, vec![linked("p-1", "Shop")])
+        .await
+        .unwrap();
+    let task = ac
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            Some(project),
+            Vec::new(),
+        )
+        .await
+        .unwrap()
+        .id;
+    set_ensemblr(&ac, task, concierge_core::ConnectorSetting::Allowed).await;
+    LinkedByProject {
+        ensemblr,
+        a,
+        ac,
+        bc,
+        task,
+        project,
+        _server: server,
+        _b: b,
+    }
+}
+
+impl LinkedByProject {
+    /// Waits until B lists the Task in its Project.
+    async fn listed_on_b(&self) {
+        listed_with(&self.bc, self.task, |info| {
+            info.project == Some(self.project)
+        })
+        .await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn remote_move_releases_idle_token_before_next_send() {
+    let linked = linked_by_project(&format!("{HANDSHAKE}{0}{0}", support::REPLY)).await;
+    let mut subscription = linked.ac.subscribe_task(linked.task).await.unwrap();
+    linked
+        .ac
+        .send_message(linked.task, "start", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, turn_finished).await;
+    linked.listed_on_b().await;
+    let token = linked.a.ensemblr_tokens().last().unwrap().clone();
+
+    linked.bc.move_task(linked.task, None).await.unwrap();
+
+    support::eventually(|| linked.ensemblr.releases().contains(&token)).await;
+    let history = linked.ac.history(linked.task, None, 100).await.unwrap();
+    assert!(
+        !history.entries.iter().any(
+            |entry| matches!(&entry.kind, EntryKind::Notice { text, .. } if text.contains("stopped"))
+        ),
+        "an idle move interrupts nothing"
+    );
+    linked
+        .ac
+        .send_message(linked.task, "again", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, turn_finished).await;
+    assert_eq!(linked.ensemblr.mint_scopes(), [["p-1".to_owned()]]);
+    assert_eq!(linked.a.ensemblr_tokens().last().unwrap(), "unset");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn move_during_launch_replaces_old_scope() {
+    let linked = linked_by_project(&format!("{HANDSHAKE}{}", support::REPLY)).await;
+    linked.ensemblr.hold_mints(true);
+    let mut subscription = linked.ac.subscribe_task(linked.task).await.unwrap();
+    linked
+        .ac
+        .send_message(linked.task, "start", Vec::new())
+        .await
+        .unwrap();
+    support::eventually(|| linked.ensemblr.mint_scopes().len() == 1).await;
+    linked.listed_on_b().await;
+
+    linked.bc.move_task(linked.task, None).await.unwrap();
+
+    updates_until(&mut subscription, turn_finished).await;
+    linked.ensemblr.hold_mints(false);
+    assert_eq!(linked.a.ensemblr_tokens(), ["unset"]);
 }

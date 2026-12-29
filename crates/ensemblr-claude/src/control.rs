@@ -17,9 +17,25 @@ use serde_json::{Map, Value};
 use crate::incoming::Incoming;
 
 /// The id the session registers its `PreToolUse` hook under, when
-/// `SpawnSettings::gate_tool_calls` asks for one; Claude Code names it in
-/// each `hook_callback` (Ensemblr's gate, ADR 0104's mechanism).
+/// `SpawnSettings::gate_tool_calls` asks for one, and its
+/// `PreSkillShellCommand` hook when the shell is gated too; Claude Code
+/// names it in each `hook_callback` (Ensemblr's gate, ADR 0104's
+/// mechanism).
 pub(crate) const GATE_CALLBACK: &str = "ensemblr-gate";
+
+/// The hook event Claude Code asks about a command that runs while a skill
+/// loads.
+pub(crate) const SKILL_HOOK: &str = "PreSkillShellCommand";
+
+/// The skill or command `request`, a gate's question, is loading, when it
+/// asks about a command that runs while that loads and not about a tool call
+/// (ADR 0309). Returns its name as Claude Code gives it, empty when it gives
+/// none, and `None` for a tool call.
+#[must_use]
+pub fn skill_command(request: &PermissionRequest) -> Option<&str> {
+    let text = |name: &str| request.extra.get(name).and_then(Value::as_str);
+    (text("hook_event_name") == Some(SKILL_HOOK)).then(|| text("command_name").unwrap_or_default())
+}
 
 /// The answer to a control request the session sent.
 #[derive(Debug, Clone, PartialEq)]
@@ -73,11 +89,12 @@ struct RawCancel {
     request_id: String,
 }
 
-/// Sorts a `control_request` from Claude Code. A permission request goes
-/// to whoever drives the session, and so does a `hook_callback` of the
-/// gate's `PreToolUse` hook, as [`Event::ToolGate`]. Anything else, including a permission
-/// request this crate can't read, the session turns down itself: Claude
-/// Code waits for an answer to every request, so leaving one unanswered
+/// Sorts the `control_request` in `value` from Claude Code, returning what
+/// the session does with it. A permission request goes to whoever drives the
+/// session, and so does a `hook_callback` of either gate hook, `PreToolUse`
+/// or `PreSkillShellCommand`, as [`Event::ToolGate`]. Anything else, including
+/// a permission request this crate can't read, the session turns down itself:
+/// Claude Code waits for an answer to every request, so leaving one unanswered
 /// would stall the turn.
 pub(crate) fn parse_request(value: Value) -> Incoming {
     let Ok(RawRequest {
@@ -144,12 +161,13 @@ pub(crate) fn parse_cancel(value: Value) -> Incoming {
     }
 }
 
-/// A `hook_callback` for the gate's `PreToolUse` hook, as the call it asks
-/// about: Claude Code 2.1.310 sends `{callback_id, input, tool_use_id}`,
-/// the input holding `tool_name`, `tool_input` and, inside a Subagent,
-/// `agent_id`. `None` for another callback or one this crate can't read,
-/// which the session refuses (`pipes::turn_down`): a hook that errors lets
-/// the call through.
+/// The `hook_callback` in `request`, sent as `request_id`, of either gate
+/// hook, `PreToolUse` or `PreSkillShellCommand`, as the call it asks about:
+/// Claude Code 2.1.310 sends `{callback_id, input, tool_use_id}`, the input
+/// holding `tool_name`, `tool_input` and, inside a Subagent, `agent_id`.
+/// Returns `None` for another callback or one this crate can't read, which
+/// the session refuses (`pipes::turn_down`): a hook that errors lets the call
+/// through.
 fn tool_gate(request_id: &str, request: &Map<String, Value>) -> Option<Event> {
     if request.get("callback_id").and_then(Value::as_str) != Some(GATE_CALLBACK) {
         return None;

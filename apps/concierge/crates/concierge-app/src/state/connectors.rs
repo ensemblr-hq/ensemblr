@@ -191,6 +191,7 @@ impl ConnectorsModel {
                 with_change(&report, change, defaults)
             });
         if let (Some((_, task)), Some(bridge)) = (self.bridge_pick, shown.ensemblr.as_mut()) {
+            bridge.task_off = bridge.task_off && bridge.task == task;
             bridge.task = task;
         }
         Some(without_hidden(shown))

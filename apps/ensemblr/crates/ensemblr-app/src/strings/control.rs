@@ -49,6 +49,7 @@ pub(crate) fn title(asker: Asker, kind: &ConfirmationKind) -> String {
             &[("who", who.into()), ("action", action(op).into())],
         ),
         ConfirmationKind::Peer { .. } => tr_with("control-title-peer", &[("who", who.into())]),
+        ConfirmationKind::CreateWorkspace { .. } => tr("control-title-create-workspace").to_owned(),
         ConfirmationKind::Frontier { model } => tr_with(
             "control-title-frontier",
             &[("who", who.into()), ("model", model.as_str().into())],
@@ -56,10 +57,18 @@ pub(crate) fn title(asker: Asker, kind: &ConfirmationKind) -> String {
     }
 }
 
-/// Why Ensemblr asks, under the title.
+/// The card's body under the title, for `kind`: why Ensemblr asks, or for a
+/// Merge Back what it deletes and keeps, as the app's own confirm says it.
+///
+/// The title is one line and cuts off, so a warning goes here, where it wraps.
 pub(crate) fn why(kind: &ConfirmationKind) -> &'static str {
     match kind {
-        ConfirmationKind::ControlWrite { .. } => tr("control-why-write"),
+        ConfirmationKind::ControlWrite { op } if op == "mergeWorktree" => {
+            tr("child-worktrees-merge-confirm-body")
+        }
+        ConfirmationKind::ControlWrite { .. } | ConfirmationKind::CreateWorkspace { .. } => {
+            tr("control-why-write")
+        }
         ConfirmationKind::Peer { .. } => tr("control-why-peer"),
         ConfirmationKind::Frontier { .. } => tr("control-why-frontier"),
     }
@@ -71,9 +80,30 @@ pub(crate) fn why(kind: &ConfirmationKind) -> &'static str {
 pub(crate) fn detail(kind: &ConfirmationKind) -> Option<String> {
     match kind {
         ConfirmationKind::ControlWrite { op } if !known(op) => Some(op.clone()),
-        ConfirmationKind::ControlWrite { .. } | ConfirmationKind::Frontier { .. } => None,
+        ConfirmationKind::ControlWrite { .. }
+        | ConfirmationKind::Frontier { .. }
+        | ConfirmationKind::CreateWorkspace { .. } => None,
         ConfirmationKind::Peer { title } => title.clone(),
     }
+}
+
+/// What a Task's new Workspace is, as the dialog's three facts, label and
+/// value: the Task, the Project and the Workspace. `None` for every other
+/// request.
+pub(crate) fn creation(kind: &ConfirmationKind) -> Option<[(&'static str, String); 3]> {
+    let ConfirmationKind::CreateWorkspace {
+        task,
+        project,
+        name,
+    } = kind
+    else {
+        return None;
+    };
+    Some([
+        (tr("control-create-task"), task.clone()),
+        (tr("control-create-project"), project.clone()),
+        (tr("control-create-workspace"), name.clone()),
+    ])
 }
 
 /// The line that says which tab asked, when it isn't the one in front.
@@ -246,5 +276,17 @@ mod tests {
             op: "setWorkspaceStatus".to_owned(),
         };
         assert_eq!(super::target(&other, "you/fix", None), None);
+    }
+
+    #[test]
+    fn a_merge_back_approval_says_what_is_deleted_under_a_short_title() {
+        let merge = ConfirmationKind::ControlWrite {
+            op: "mergeWorktree".to_owned(),
+        };
+        assert_eq!(
+            title(Asker::Terminal, &merge),
+            "An agent in a terminal wants to merge a child worktree"
+        );
+        assert!(super::why(&merge).contains("Any files git ignores there"));
     }
 }

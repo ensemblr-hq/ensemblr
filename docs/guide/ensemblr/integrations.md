@@ -79,7 +79,7 @@ When you create a Workspace from an issue (see [Tracker issues](#tracker-issues)
 
 - **Open Linked Issue** in the command palette opens a Linear issue in the Issues view when its organization is connected here. Every other issue, Kaneo's included, opens in your browser. In a Workspace not created from an issue it is unavailable: **This Workspace wasn't created from an issue.**
 - The agent knows the issue. Ensemblr adds the linked issue to the instructions each turn carries, and the agent can read it with the control layer's Linear tools: `ensemblr_linear_list_issues`, `ensemblr_linear_get_issue`, `ensemblr_linear_get_metadata`, `ensemblr_linear_create_comment`, `ensemblr_linear_create_issue` and `ensemblr_linear_update_issue`. Kaneo has the same six tools under `ensemblr_kaneo_`, and `ensemblr_get_linked_issue` returns the linked issue. See [Orchestration](orchestration.md) for the control layer.
-- Merging the Workspace's pull request closes the issue out. Ensemblr moves it to its team's completed state, **Done** when the team has one. An issue already completed or canceled is left alone. A Kaneo issue moves to its project's first final column, and a GitHub or GitLab issue is closed. The move runs as your decision to merge, not as an agent call. If the issue's organization isn't connected on this computer, or needs reconnecting, nothing moves. A notice says so, and the message after the merge reads **Its Linear issue stayed open: no Linear account is connected for it.** A Kaneo issue that no single connected account matches stays open too, with **Its Kaneo issue stayed open: no single connected Kaneo account matches it.** Connecting an account later doesn't close the issue. After any other failure it says **Its issue couldn't be closed; Ensemblr's log says why.** Close it yourself. A merge also completes the issues that the pull request's [closing lines](review.md#closing-lines) name.
+- Merging the Workspace's pull request closes the issue out. Ensemblr moves it to its team's completed state, **Done** when the team has one. An issue already completed or canceled is left alone. A Kaneo issue moves to its project's first final column that isn't Canceled or Duplicate, and a GitHub or GitLab issue is closed. The move runs as your decision to merge, not as an agent call. If the issue's organization isn't connected on this computer, or needs reconnecting, nothing moves. A notice says so, and the message after the merge reads **Its Linear issue stayed open: no Linear account is connected for it.** A Kaneo issue that no single connected account matches stays open too, with **Its Kaneo issue stayed open: no single connected Kaneo account matches it.** Connecting an account later doesn't close the issue. After any other failure it says **Its issue couldn't be closed; Ensemblr's log says why.** Close it yourself. A merge also completes the issues that the pull request's [closing lines](review.md#closing-lines) name.
 
 ![A Workspace's title bar, with its linked issue TSC-312 at the right](images/integrations-linked-issue.png)
 
@@ -295,7 +295,7 @@ The Backlog holds:
 
 - each Project's repository's open GitHub or GitLab issues that nobody is assigned to,
 - the backlog and unstarted issues of every connected Linear account, and
-- every Kaneo issue that isn't archived or in a final column,
+- every Kaneo issue that isn't archived, completed or canceled,
 
 minus any you dismissed and any issue a live Workspace was created from. A Linear or Kaneo issue appears for each repository that takes it. A repository takes every issue until you choose which ones belong to it (see [Which issues belong to which repository](#which-issues-belong-to-which-repository)).
 
@@ -360,17 +360,21 @@ On Ensemblr's side the limit is enforced by the token: a Concierge Task's token 
 
 A Task token is a 120-second lease. Concierge renews it while the Task's agent process lives, and releases it when the process stops. An expired or released token is refused and must be minted again. If Ensemblr has none of the Projects a Task links, nothing is minted.
 
+At **Approval required**, you confirm a Task's write in Ensemblr. For a new Workspace, Ensemblr asks in a dialog over whatever you are looking at, even when no Workspace is open. Escape or **Deny** refuses it. For an existing Workspace, open it to answer the card there. You have about two minutes by default. After that, Ensemblr withdraws the question and skips the call. It also withdraws it when the Task's token is released or runs out, as when you stop the Task. Once you allow a call, waiting for the agent's reply has its own time limit.
+
 ### Changing settings from Concierge
 
 A Concierge Task can read and change Ensemblr's general, model, sub-agent, Git, appearance and experimental settings. It can read but not change automatic updates and the read-only tool lists. The default permission mode, the Compute queue, dictation, the Harness programs and your variables are closed to it. Ensemblr has no Concierge settings section: Concierge's own settings decide. Concierge asks you first. After you approve, the Bridge token grants a permit for that one change, which expires after 120 seconds and works once, for exactly the change you approved. Ensemblr then applies it without opening its own prompt.
 
 ### Messages from Ensemblr's agents to Concierge
 
-An agent in Ensemblr can send Concierge a message with `ensemblr_message_concierge`, with a reason: `need_decision`, `blocked`, `brief_wrong`, `progress` or `done`. The Session's timeline shows **Messaging Concierge** and then **Messaged Concierge**. A message reaches the Concierge Task that started the agent's tree. If none did, it reaches the Bridge Task you picked in Concierge's settings, and waits while that Task is busy.
+An agent in Ensemblr can send Concierge a message with `ensemblr_message_concierge`, with a reason: `need_decision`, `blocked`, `brief_wrong`, `progress` or `done`. The Session's timeline shows **Messaging Concierge** and then **Messaged Concierge**. A message reaches the Concierge Task that started the agent's tree or last sent it a follow-up. Ensemblr remembers that Task across restarts, and a review the Task opens is told to report back to it. If there is no such Task, the message goes to the Bridge Task you picked in Concierge's settings. The Bridge Task's Ensemblr Connector has to be on. While it is Off, the Task stays picked and these messages become notifications here. A message waits while its Task is busy, and waiting messages survive a restart or update of Concierge.
 
-If Concierge isn't listening, Ensemblr keeps the message as a notification in its own app instead. When 16 messages already wait for Concierge, the next is refused. By default a Session may send 10 messages, and 3 a minute, each at most 4000 characters.
+Ensemblr also writes to that Concierge Task by itself about an orchestrator the Task started or steered. It says when a turn ends without anyone in the tree having written to the Task: finished, with the start of the last message; failed, with the reason; or stopped. It says once in a turn that the turn waits for your answer, approval or plan review. These messages don't count against the limits below, and one Concierge doesn't take is dropped without a notification.
 
-If Concierge isn't running or the Bridge isn't turned on in Concierge, Ensemblr works as usual, and agents' messages to Concierge become notifications.
+If Concierge isn't listening or doesn't confirm an agent's message in time, Ensemblr keeps it as a notification in its own app. The same happens while Concierge isn't running or the Bridge is off there; everything else in Ensemblr works as usual. When Concierge comes back, a notification that names a Task goes to that Task and clears, unless you opened it first. If the Task is gone, archived or refuses the message, the notification stays unread.
+
+When 16 messages already wait for Concierge, the next is refused. By default a Session may send 10 messages, and 3 a minute, each at most 4000 characters.
 
 ## See also
 

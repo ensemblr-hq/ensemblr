@@ -35,6 +35,9 @@ pub(super) struct Chosen {
 /// Everything `Apply` made or will make next.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Created {
+    /// Local work still owed after recording; absent in older releases.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) finish: Option<super::finish::Finish>,
     /// The target's Project.
     pub(super) project: Option<ProjectId>,
     /// Its checkout, where git runs.

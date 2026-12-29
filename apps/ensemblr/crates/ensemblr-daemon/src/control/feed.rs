@@ -8,8 +8,10 @@
 //! confirmation answered before it went out cancels its own notice, and
 //! the backlog is tried again a frame later. A confirmation waits with no
 //! timeout, until the user answers it or the call that raised it goes.
+//! The Bridge's poll carries the Concierge Tasks with a card waiting, so a
+//! change of that set wakes it (ADR 0304).
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -55,7 +57,18 @@ struct Inner {
 #[derive(Debug)]
 struct Waiting {
     confirmation: PendingConfirmation,
+    /// The Concierge Task whose own call asks.
+    task: Option<String>,
     answer: oneshot::Sender<bool>,
+}
+
+impl Inner {
+    /// Whether a card waits for one of `task`'s calls.
+    fn asks_for(&self, task: &str) -> bool {
+        self.waiting
+            .iter()
+            .any(|waiting| waiting.task.as_deref() == Some(task))
+    }
 }
 
 #[derive(Debug)]
@@ -202,34 +215,65 @@ pub(crate) fn answer(
     Ok(Response::Done)
 }
 
-/// Puts `confirmation` in front of every app: the receiver gets the user's
-/// answer. Withdraw it with [`withdraw`] when the call goes first.
+/// Puts `confirmation` in front of every app, asked by the Concierge Task
+/// `task`'s own call when there is one: the receiver gets the user's answer.
+/// Withdraw it with [`withdraw`] when the call goes first.
 pub(crate) fn raise(
     shared: &Arc<Shared>,
     confirmation: PendingConfirmation,
+    task: Option<String>,
 ) -> oneshot::Receiver<bool> {
     let (answer, answered) = oneshot::channel();
-    lock(&shared.control.policy.feed.inner)
-        .waiting
-        .push(Waiting {
+    let first = {
+        let mut inner = lock(&shared.control.policy.feed.inner);
+        let first = task.as_deref().is_some_and(|task| !inner.asks_for(task));
+        inner.waiting.push(Waiting {
             confirmation: confirmation.clone(),
+            task,
             answer,
         });
+        first
+    };
+    if first {
+        shared.control.bridge.mailbox.confirming_changed();
+    }
     restate(shared, confirmation.session);
     broadcast(shared, &ControlUpdate::ConfirmationPending { confirmation });
     answered
+}
+
+/// The Concierge Tasks with a card waiting in `shared`, sorted, each once.
+pub(crate) fn confirming_tasks(shared: &Shared) -> Vec<String> {
+    let inner = lock(&shared.control.policy.feed.inner);
+    let tasks: BTreeSet<&String> = inner
+        .waiting
+        .iter()
+        .filter_map(|waiting| waiting.task.as_ref())
+        .collect();
+    tasks.into_iter().cloned().collect()
 }
 
 /// Removes the confirmation `confirmation` from those waiting in `shared` →
 /// it, or `None` once answered or withdrawn. The queue is unlocked again on
 /// return.
 fn take(shared: &Shared, confirmation: ConfirmationId) -> Option<Waiting> {
-    let mut inner = lock(&shared.control.policy.feed.inner);
-    let at = inner
-        .waiting
-        .iter()
-        .position(|waiting| waiting.confirmation.id == confirmation)?;
-    Some(inner.waiting.remove(at))
+    let (taken, last) = {
+        let mut inner = lock(&shared.control.policy.feed.inner);
+        let at = inner
+            .waiting
+            .iter()
+            .position(|waiting| waiting.confirmation.id == confirmation)?;
+        let taken = inner.waiting.remove(at);
+        let last = taken
+            .task
+            .as_deref()
+            .is_some_and(|task| !inner.asks_for(task));
+        (taken, last)
+    };
+    if last {
+        shared.control.bridge.mailbox.confirming_changed();
+    }
+    Some(taken)
 }
 
 /// Takes `confirmation` away from the apps of `shared`, if it still waits: its
@@ -416,10 +460,11 @@ mod tests {
     use crate::outbox::{ConnectionId, Outbox, Subscriber};
     use crate::shared::Shared;
 
+    /// Confirmation `n`, for a control write in the Workspace numbered 7.
     fn pending(n: u128) -> PendingConfirmation {
         PendingConfirmation {
             id: ConfirmationId::from_uuid(uuid::Uuid::from_u128(n)),
-            workspace: WorkspaceId::from_uuid(uuid::Uuid::from_u128(7)),
+            workspace: Some(WorkspaceId::from_uuid(uuid::Uuid::from_u128(7))),
             session: None,
             kind: ConfirmationKind::ControlWrite {
                 op: "setWorkspaceStatus".to_owned(),
@@ -440,7 +485,7 @@ mod tests {
         let (frames, mut received) = mpsc::channel(64);
         let outbox = Outbox::new(ConnectionId(1), frames);
 
-        let first = raise(&shared, pending(1));
+        let first = raise(&shared, pending(1), None);
         let Response::Control(ControlResponse::Subscribed {
             pending: before, ..
         }) = subscribe(&shared, Subscriber::new(RequestId(3), outbox), false).unwrap()
@@ -448,10 +493,10 @@ mod tests {
             panic!("subscribed");
         };
         assert_eq!(before, [pending(1)]);
-        let _second = raise(&shared, pending(2));
+        let _second = raise(&shared, pending(2), None);
         assert!(focus(
             &shared,
-            pending(1).workspace,
+            WorkspaceId::from_uuid(uuid::Uuid::from_u128(7)),
             FocusTarget::Panel {
                 panel: FocusPanel::Checks
             }
@@ -491,7 +536,7 @@ mod tests {
         assert!(unsubscribe(&shared, ConnectionId(1), RequestId(3)));
         assert!(!focus(
             &shared,
-            pending(1).workspace,
+            WorkspaceId::from_uuid(uuid::Uuid::from_u128(7)),
             FocusTarget::Workspace
         ));
         shared.close();
@@ -511,9 +556,9 @@ mod tests {
         let outbox = Outbox::new(ConnectionId(1), frames);
         let _subscribed = subscribe(&shared, Subscriber::new(RequestId(3), outbox), true);
 
-        let _first = raise(&shared, pending(1));
-        let _second = raise(&shared, pending(2));
-        let _third = raise(&shared, pending(3));
+        let _first = raise(&shared, pending(1), None);
+        let _second = raise(&shared, pending(2), None);
+        let _third = raise(&shared, pending(3), None);
         withdraw(&shared, pending(2).id);
         assert_eq!(updates(&mut received).len(), 1, "the queue held one");
 

@@ -9,8 +9,8 @@
 use std::path::{Path, PathBuf};
 
 use concierge_core::{
-    AccessLevel, ApprovalMode, Automation, EnsemblrProject, Grant, Harness, Project, Run, RunCause,
-    Task, Trigger, TriggerKind,
+    AccessLevel, ApprovalMode, Automation, Grant, Harness, Project, Run, RunCause, Task, Trigger,
+    TriggerKind,
 };
 
 /// What a Task's `claude` is told beyond the Task itself.
@@ -29,6 +29,11 @@ pub(crate) struct Surroundings<'a> {
     pub(crate) read_only: &'a [PathBuf],
     /// Ensemblr's root while Ensemblr is installed: no Task writes it.
     pub(crate) ensemblr_root: Option<EnsemblrRoot<'a>>,
+    /// The names of the linked Ensemblr Projects the Task's token reaches:
+    /// their agents are in its reach.
+    pub(crate) ensemblr_reached: &'a [String],
+    /// The names of the linked Ensemblr Projects no token reaches now.
+    pub(crate) ensemblr_unreached: &'a [String],
 }
 
 /// Ensemblr's root, as a Task is told of it.
@@ -36,10 +41,6 @@ pub(crate) struct Surroundings<'a> {
 pub(crate) struct EnsemblrRoot<'a> {
     /// The directory of Ensemblr's Projects' clones and Workspaces.
     pub(crate) path: &'a Path,
-    /// The Ensemblr Projects the Task reaches with the Ensemblr Connector
-    /// on, its Project's first: their agents are in its reach. None
-    /// without the Connector or without links.
-    pub(crate) linked: &'a [&'a EnsemblrProject],
     /// Where the Task reads the linked Projects: each one's clone and its
     /// Workspaces' directory that it reaches (ADR 0187).
     pub(crate) reads: &'a [ensemblr_bridge::ops::EnsemblrProject],
@@ -212,6 +213,15 @@ fn values(
     if let Some(root) = surroundings.ensemblr_root {
         lines.push(ensemblr_root(root));
     }
+    if !surroundings.ensemblr_reached.is_empty() {
+        lines.push(ensemblr_reached(surroundings.ensemblr_reached));
+    }
+    if !surroundings.ensemblr_unreached.is_empty() {
+        lines.push(format!(
+            "- You can't reach these Linked Ensemblr Projects right now — {}.",
+            quoted_names(surroundings.ensemblr_unreached)
+        ));
+    }
     if let Some(run) = surroundings.run {
         lines.push(format!("- Run: {}", describe_run(run)));
     }
@@ -234,35 +244,36 @@ fn read_only(folders: &[PathBuf]) -> String {
 }
 
 /// The line that says the Task never changes Ensemblr's Workspaces under
-/// `root` itself: with linked Ensemblr Projects it asks their agents to.
+/// `root` itself, and where it reads the linked Projects.
 fn ensemblr_root(root: EnsemblrRoot<'_>) -> String {
     let path = quoted(&root.path.display().to_string());
     let read_only = format!(
         "- Ensemblr: the Ensemblr Workspaces under {path} are read-only: you can read their \
-         files, but never write them."
-    );
-    if root.linked.is_empty() {
-        return format!("{read_only} Concierge changes them only through Ensemblr's agents.");
-    }
-    let names: Vec<String> = root
-        .linked
-        .iter()
-        .map(|project| quoted(project.name()))
-        .collect();
-    let linked = format!(
-        "{read_only} Your linked Ensemblr Projects: {}. In them you can create Workspaces and \
-         start and steer their orchestrators with Ensemblr's tools, and every change to their \
-         files goes through an Ensemblr agent.",
-        names.join(", ")
+         files, but never write them. Concierge changes them only through Ensemblr's agents."
     );
     let reads: Vec<String> = root.reads.iter().filter_map(where_read).collect();
     if reads.is_empty() {
-        return linked;
+        return read_only;
     }
     format!(
-        "{linked} Read their files with your own tools, and never write them: {}.",
+        "{read_only} Read their files with your own tools, and never write them: {}.",
         reads.join("; ")
     )
+}
+
+/// The line that offers Ensemblr's tools for the Projects `names` only.
+fn ensemblr_reached(names: &[String]) -> String {
+    format!(
+        "- You can create Workspaces and start or steer agents with Ensemblr's tools in these \
+         Projects only — {}.",
+        quoted_names(names)
+    )
+}
+
+/// `names`, each quoted, in one list.
+fn quoted_names(names: &[String]) -> String {
+    let names: Vec<String> = names.iter().map(|name| quoted(name)).collect();
+    names.join(", ")
 }
 
 /// Where the Task reads the linked `project`, or `None` where nowhere.

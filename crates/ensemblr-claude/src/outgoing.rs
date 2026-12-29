@@ -5,10 +5,41 @@
 //! and which the live smoke test sends.
 
 use ensemblr_base::ThinkingLevel;
-use ensemblr_harness::{PermissionDecision, TOOL_GATE_TIMEOUT};
+use ensemblr_harness::{PermissionDecision, PermissionRequest, TOOL_GATE_TIMEOUT};
 use serde_json::{Map, Value, json};
 
-use crate::control::GATE_CALLBACK;
+use crate::control::{GATE_CALLBACK, SKILL_HOOK, skill_command};
+
+/// The tools that run a command in a shell. `Monitor` is checked against the
+/// `Bash` rules, so whatever the user allows there covers it too.
+const SHELL_TOOLS: [&str; 3] = ["Bash", "Monitor", "PowerShell"];
+
+/// What a `hook_callback` the gate answers asked about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Gated {
+    /// A tool call, from `PreToolUse`. With `asks`, an allow still asks.
+    Call {
+        /// Claude Code must put the call to the session even when the user's
+        /// rules allow it.
+        asks: bool,
+    },
+    /// A command that runs while a skill loads.
+    SkillCommand,
+}
+
+impl Gated {
+    /// What `request` asked about in a session whose shell the hooks gate,
+    /// per `gated_shell`. Returns the kind its answer is written for.
+    pub(crate) fn of(request: &PermissionRequest, gated_shell: bool) -> Self {
+        if skill_command(request).is_some() {
+            Self::SkillCommand
+        } else {
+            Self::Call {
+                asks: gated_shell && SHELL_TOOLS.contains(&request.tool_name.as_str()),
+            }
+        }
+    }
+}
 
 /// A control request the session sends.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,6 +51,9 @@ pub(crate) enum Request {
     Initialize {
         /// `SpawnSettings::gate_tool_calls`.
         gate: bool,
+        /// The shell is gated by the hooks (`ShellGate::Hooks`), so the
+        /// skill command hook is registered too. Needs `gate`.
+        skill_hook: bool,
         /// The CLI honors a client-owned Stop control for each task.
         per_task_stop: bool,
     },
@@ -77,7 +111,8 @@ pub(crate) fn user_message(text: &str) -> String {
 /// Claude Code 2.1.310 accepts a string or an absent matcher. Its timeout
 /// is in seconds and exceeds the daemon's tool-gate hold. The gate sets
 /// `onFailure: "block"` so an unusable reply refuses the call (ADR 0169).
-/// Older CLIs ignore that field.
+/// Older CLIs ignore that field. `PreSkillShellCommand` is registered the
+/// same way (ADR 0309).
 ///
 /// Claude Code 2.1.292 accepts an optional, nullable model. Omitting it
 /// restores the default, as the SDK's `setModel(undefined)` does.
@@ -96,18 +131,12 @@ pub(crate) fn control_request(request_id: &str, request: Request) -> String {
     let body = match request {
         Request::Initialize {
             gate,
+            skill_hook,
             per_task_stop,
         } => {
             let mut body = Map::from_iter([("subtype".to_owned(), json!("initialize"))]);
             if gate {
-                body.insert(
-                    "hooks".to_owned(),
-                    json!({"PreToolUse": [{
-                        "hookCallbackIds": [GATE_CALLBACK],
-                        "timeout": TOOL_GATE_TIMEOUT.as_secs(),
-                        "onFailure": "block",
-                    }]}),
-                );
+                body.insert("hooks".to_owned(), gate_hooks(skill_hook));
             }
             if per_task_stop {
                 body.insert("perTaskStopAffordance".to_owned(), json!(true));
@@ -132,6 +161,23 @@ pub(crate) fn control_request(request_id: &str, request: Request) -> String {
         Request::GetSettings => json!({"subtype": "get_settings"}),
     };
     json!({"type": "control_request", "request_id": request_id, "request": body}).to_string()
+}
+
+/// The `hooks` the handshake registers: the gate on `PreToolUse`, and with
+/// `skill_hook` on `PreSkillShellCommand` too.
+fn gate_hooks(skill_hook: bool) -> Value {
+    let gate = json!([{
+        "hookCallbackIds": [GATE_CALLBACK],
+        "timeout": TOOL_GATE_TIMEOUT.as_secs(),
+        "onFailure": "block",
+    }]);
+    let skills = skill_hook.then(|| (SKILL_HOOK.to_owned(), gate.clone()));
+    Value::Object(
+        [("PreToolUse".to_owned(), gate)]
+            .into_iter()
+            .chain(skills)
+            .collect(),
+    )
 }
 
 /// The answer to a permission request.
@@ -168,18 +214,30 @@ pub(crate) fn permission_answer(
     .to_string()
 }
 
-/// The gate's answer to a `hook_callback`: an allow is `{}`, which leaves
-/// the call to Claude Code's own permission flow (its ask rules may still
-/// send a `can_use_tool`); a deny refuses the call with its message as the
-/// `PreToolUse` decision's reason, and with `interrupt` stops the turn
-/// (`continue: false`).
-pub(crate) fn gate_answer(request_id: &str, decision: PermissionDecision) -> String {
+/// The gate's answer to the `hook_callback` `request_id` that asked about
+/// `gated`. An allow is `{}`, which leaves the call to Claude Code's own
+/// permission flow (its ask rules may still send a `can_use_tool`) and lets a
+/// skill's command run; an allow of a call that must ask answers `ask`, which
+/// sends the `can_use_tool` past the user's allow rules, a skill's
+/// `allowed-tools` and the built-in read-only commands (ADR 0309). A deny
+/// refuses with its message as the decision's reason, and with `interrupt`
+/// stops the turn (`continue: false`). Returns the line for stdin.
+pub(crate) fn gate_answer(request_id: &str, decision: PermissionDecision, gated: Gated) -> String {
     let output = match decision {
+        PermissionDecision::Allow { .. } if gated == (Gated::Call { asks: true }) => json!({
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "ask",
+            },
+        }),
         PermissionDecision::Allow { .. } => json!({}),
         PermissionDecision::Deny { message, interrupt } => json!({
             "continue": !interrupt,
             "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
+                "hookEventName": match gated {
+                    Gated::Call { .. } => "PreToolUse",
+                    Gated::SkillCommand => SKILL_HOOK,
+                },
                 "permissionDecision": "deny",
                 "permissionDecisionReason": message,
             },
@@ -208,7 +266,8 @@ mod tests {
     use serde_json::Value;
 
     use super::{
-        AskedPermission, Request, control_request, gate_answer, permission_answer, user_message,
+        AskedPermission, Gated, Request, control_request, gate_answer, permission_answer,
+        user_message,
     };
 
     /// Everything a live session with Claude Code 2.1.292 was sent: the
@@ -227,6 +286,7 @@ mod tests {
                 let request = match request["subtype"].as_str().unwrap() {
                     "initialize" => Request::Initialize {
                         gate: false,
+                        skill_hook: false,
                         per_task_stop: false,
                     },
                     "interrupt" => Request::Interrupt,
@@ -349,6 +409,7 @@ mod tests {
             "concierge-1",
             Request::Initialize {
                 gate: false,
+                skill_hook: false,
                 per_task_stop: false,
             },
         ))
@@ -357,6 +418,7 @@ mod tests {
             "concierge-1",
             Request::Initialize {
                 gate: true,
+                skill_hook: false,
                 per_task_stop: false,
             },
         ))
@@ -388,6 +450,7 @@ mod tests {
                     "init",
                     Request::Initialize {
                         gate,
+                        skill_hook: false,
                         per_task_stop,
                     },
                 ))
@@ -418,11 +481,13 @@ mod tests {
 
     #[test]
     fn the_gate_passes_with_an_empty_answer_and_refuses_with_its_reason() {
+        let call = Gated::Call { asks: false };
         let passed: Value =
-            serde_json::from_str(&gate_answer("h-1", PermissionDecision::allow())).unwrap();
+            serde_json::from_str(&gate_answer("h-1", PermissionDecision::allow(), call)).unwrap();
         let refused: Value = serde_json::from_str(&gate_answer(
             "h-2",
             PermissionDecision::deny("Plan Mode is on."),
+            call,
         ))
         .unwrap();
 
@@ -444,5 +509,88 @@ mod tests {
                 },
             })
         );
+    }
+
+    /// The hooks a handshake with `skill_hook` registers, by event.
+    fn registered(skill_hook: bool) -> Value {
+        let request = Request::Initialize {
+            gate: true,
+            skill_hook,
+            per_task_stop: false,
+        };
+        let frame: Value = serde_json::from_str(&control_request("init", request)).unwrap();
+        frame["request"]["hooks"].clone()
+    }
+
+    #[test]
+    fn a_gated_shell_registers_the_skill_hook_only_when_supported() {
+        let hooked = registered(true);
+
+        assert_eq!(registered(false).get("PreSkillShellCommand"), None);
+        assert_eq!(hooked["PreSkillShellCommand"], hooked["PreToolUse"]);
+        assert_eq!(hooked["PreSkillShellCommand"][0]["onFailure"], "block");
+    }
+
+    /// The hook's answer to an allow of what `gated` asked about.
+    fn allowed(gated: Gated) -> Value {
+        let line = gate_answer("h", PermissionDecision::allow(), gated);
+        let answer: Value = serde_json::from_str(&line).unwrap();
+        answer["response"]["response"].clone()
+    }
+
+    #[test]
+    fn an_allowed_call_asks_only_when_it_has_to() {
+        assert_eq!(
+            allowed(Gated::Call { asks: true }),
+            serde_json::json!({"hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "ask",
+            }})
+        );
+        assert_eq!(allowed(Gated::Call { asks: false }), serde_json::json!({}));
+        assert_eq!(allowed(Gated::SkillCommand), serde_json::json!({}));
+    }
+
+    #[test]
+    fn a_refused_skill_command_names_its_own_event() {
+        let deny = PermissionDecision::deny("Read only is on.");
+        let line = gate_answer("h", deny, Gated::SkillCommand);
+        let answer: Value = serde_json::from_str(&line).unwrap();
+        let output = &answer["response"]["response"]["hookSpecificOutput"];
+
+        assert_eq!(output["hookEventName"], "PreSkillShellCommand");
+        assert_eq!(output["permissionDecision"], "deny");
+    }
+
+    /// A gate's question about `tool` from the hook `event`.
+    fn question(tool: &str, event: &str) -> ensemblr_harness::PermissionRequest {
+        ensemblr_harness::PermissionRequest {
+            id: ensemblr_harness::PermissionRequestId::new("h".to_owned()),
+            tool_name: tool.to_owned(),
+            input: Value::Null,
+            tool_use_id: None,
+            display_name: None,
+            description: None,
+            decision_reason: None,
+            blocked_path: None,
+            agent_id: None,
+            extra: serde_json::Map::from_iter([("hook_event_name".to_owned(), event.into())]),
+        }
+    }
+
+    #[test]
+    fn only_a_gated_shells_shell_calls_must_ask() {
+        let bash = question("Bash", "PreToolUse");
+        for tool in ["Monitor", "PowerShell"] {
+            let shell = question(tool, "PreToolUse");
+            assert_eq!(Gated::of(&shell, true), Gated::Call { asks: true });
+        }
+        let read = question("Read", "PreToolUse");
+        let skill = question("Bash", "PreSkillShellCommand");
+
+        assert_eq!(Gated::of(&bash, true), Gated::Call { asks: true });
+        assert_eq!(Gated::of(&bash, false), Gated::Call { asks: false });
+        assert_eq!(Gated::of(&read, true), Gated::Call { asks: false });
+        assert_eq!(Gated::of(&skill, true), Gated::SkillCommand);
     }
 }

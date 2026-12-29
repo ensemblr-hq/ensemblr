@@ -15,7 +15,7 @@ mod ensemblr;
 mod lifecycle;
 
 use super::approving::By;
-use super::session::WIND_DOWN;
+use super::ending::WIND_DOWN;
 use super::{Actor, Slot, Turn, describe};
 use crate::task::record;
 
@@ -82,6 +82,7 @@ impl Actor {
     /// next message (ADR 0247). Answers `Ok`, also when there is nothing to
     /// stop.
     ///
+    /// A live Bridge attachment is dropped before interrupting the Harness; its release is asynchronous.
     /// A Stop doesn't start the next turn with a message from Ensemblr
     /// (ADR 0124). A turn still being prepared never starts, and its
     /// messages aren't sent. Stopping a Task that only waits for another
@@ -99,6 +100,10 @@ impl Actor {
     /// While the Harness is still starting nothing has reached it, so what
     /// waited for it is dropped.
     pub(super) async fn interrupt(&mut self) -> Result<(), Failure> {
+        if (self.is_working() || self.preparing.is_some()) && self.ensemblr.is_some() {
+            self.stale.ensemblr = true;
+            drop(self.ensemblr.take());
+        }
         self.drop_held_bridge().await;
         if self.preparing.is_some() {
             self.stop_hold.arm(false);

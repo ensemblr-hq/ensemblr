@@ -60,6 +60,8 @@ enum Scene {
     /// The Bridge Task asking before it changes Ensemblr's settings, an
     /// agent's message waiting for it to be free.
     Held,
+    /// Settings: Allowed, with a Bridge Task whose Connector is Off.
+    BridgeOff,
     /// Settings with the Bridge Task picker's menu open.
     Picker,
     /// Settings: Ensemblr's control file names another version.
@@ -70,10 +72,11 @@ enum Scene {
 }
 
 impl Scene {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::NotRunning,
         Self::RunningOff,
         Self::Allowed,
+        Self::BridgeOff,
         Self::AskFirstError,
         Self::Untrusted,
         Self::Held,
@@ -87,6 +90,7 @@ impl Scene {
             Self::NotRunning => "connectors-ensemblr-not-running",
             Self::RunningOff => "connectors-ensemblr-off",
             Self::Allowed => "connectors-ensemblr-allowed",
+            Self::BridgeOff => "connectors-ensemblr-bridge-off",
             Self::AskFirstError => "connectors-ensemblr-ask-first-error",
             Self::Untrusted => "connectors-ensemblr-untrusted",
             Self::Held => "connectors-ensemblr-held",
@@ -104,7 +108,7 @@ impl Scene {
                 (EnsemblrState::NotRunning, ConnectorSetting::Off, None)
             }
             Self::RunningOff => (EnsemblrState::Running, ConnectorSetting::Off, None),
-            Self::Allowed | Self::Picker => {
+            Self::Allowed | Self::BridgeOff | Self::Picker => {
                 (EnsemblrState::Running, ConnectorSetting::Allowed, bridge)
             }
             Self::AskFirstError => (
@@ -220,7 +224,12 @@ fn settings_report(scene: Scene) -> ConnectorsReport {
         name: ENSEMBLR_CONNECTOR.to_owned(),
         setting: default,
     });
-    report.ensemblr = Some(EnsemblrBridge { state, task });
+    report.ensemblr = Some(EnsemblrBridge {
+        state,
+        task,
+        task_off: scene == Scene::BridgeOff,
+        confirming_tasks: Vec::new(),
+    });
     report
 }
 
@@ -489,6 +498,28 @@ fn scroll_trigger_into_view(cx: &mut HeadlessAppContext, window: AnyWindowHandle
     );
 }
 
+/// Scrolls the Bridge pane in `window` to its end through `cx`, where the line
+/// under the Bridge Task picker is.
+fn scroll_to_the_end(cx: &mut HeadlessAppContext, window: AnyWindowHandle) {
+    let height = cx
+        .update_window(window, |_, window, _| {
+            f32::from(window.viewport_size().height)
+        })
+        .unwrap();
+    let scroll = ScrollEvent {
+        position: Point::new(trigger_bounds().center().x, px(height / 2.)),
+        delta: ScrollDelta::Pixels(Point::new(px(0.), px(-height * 2.))),
+        touch_phase: TouchPhase::Moved,
+        ..ScrollEvent::default()
+    };
+    cx.update_window(window, |_, window, cx| {
+        window.dispatch_event(scroll.to_platform_input(), cx);
+    })
+    .unwrap();
+    cx.update(App::refresh_windows);
+    cx.run_until_parked();
+}
+
 /// Scrolls the Bridge Task picker's trigger into view if it lies below the
 /// fold, then clicks its middle, found by its probe, as a person opens it;
 /// panics when the trigger isn't drawn or reachable or the click opens
@@ -600,10 +631,10 @@ pub(in crate::ui::snapshots) fn render_the_ensemblr_connector_scenes() {
                         &shot,
                         Look::Concierge,
                         |window, cx| main_window(scene, chrome, runtime.handle(), window, cx).0,
-                        |cx, window| {
-                            if scene == Scene::Picker {
-                                open_picker(cx, window);
-                            }
+                        |cx, window| match scene {
+                            Scene::Picker => open_picker(cx, window),
+                            Scene::BridgeOff => scroll_to_the_end(cx, window),
+                            _ => {}
                         },
                     );
                 }

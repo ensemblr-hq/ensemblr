@@ -34,7 +34,7 @@ access-grant-browser = { $agent } usa il tuo browser con le sessioni già aperte
 access-grant-computer = { $agent } vede lo schermo e controlla mouse e tastiera, se glielo consenti a ogni turno.
 
 # What the Sandboxed Access level allows. "Scratch", "Project" and "Memory" are glossary terms.
-access-level-sandboxed = Accesso ai soli file nelle bozze dell’attività e nella cartella e nella memoria del suo progetto.
+access-level-sandboxed = Accesso ai soli file nelle bozze dell’attività e nella directory e nella memoria del suo progetto.
 
 # What the Folder access level allows.
 access-level-folder = Shell isolata e accesso alle cartelle allegate.

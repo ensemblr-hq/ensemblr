@@ -90,6 +90,9 @@ impl Actor {
     /// actor has ended.
     async fn deleted_elsewhere(&mut self) {
         let task = self.task.id();
+        let messages = &self.shared.ensemblr.messages;
+        let recorded = messages.settle_task(task, |_| Vec::new()).await;
+        self.take_settled(recorded).await;
         self.cancel_preparing(unknown_task(task)).await;
         self.stop_session().await;
         self.discard_held().await;
@@ -118,10 +121,12 @@ impl Actor {
         }
     }
 
-    /// Takes what the store holds of the Task now.
+    /// Takes what the store holds of the Task now, or keeps `reload` due
+    /// when the store can't be read.
     async fn reload(&mut self, reload: Reload) {
-        if let Some(fresh) = read_task(&self.shared, self.task.id()).await {
-            self.take_fresh(fresh, reload).await;
+        match read_task(&self.shared, self.task.id()).await {
+            Some(fresh) => self.take_fresh(fresh, reload).await,
+            None => self.read_again(reload),
         }
     }
 

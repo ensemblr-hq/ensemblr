@@ -10,12 +10,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ensemblr_control::args::workspace;
-use ensemblr_control::{Code, ConfirmKind, LeaseId, Op, OpArgs, Origin, OriginKind, Reply};
+use ensemblr_control::{Code, ConfirmKind, Op, OpArgs, Origin, Reply};
 use ensemblr_core::control::{ConfirmationId, Lineage, SpawnKind};
 use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::{BoardColumn, PermissionMode, SessionId};
-use ensemblr_policy::Spelling;
 use ensemblr_protocol::{
     ConfirmationKind, ControlUpdate, PendingConfirmation, ServerFrame, Update,
 };
@@ -26,8 +25,8 @@ use super::automation_tests::{project, run_of};
 use super::confirm::confirm;
 use super::dispatch;
 use super::look::look;
-use crate::control::feed;
 use crate::control::ops::workspace::tests::fixture::{Fixture, updates};
+use crate::control::{feed, server};
 use crate::shared::Shared;
 
 const AFK: SessionModes = SessionModes {
@@ -41,7 +40,7 @@ pub(super) fn parsed(op: Op, arguments: Value) -> OpArgs {
 }
 
 /// Starts `op` for `origin` on its own task.
-fn call(
+pub(super) fn call(
     shared: &Arc<Shared>,
     origin: &Origin,
     op: Op,
@@ -52,7 +51,7 @@ fn call(
 }
 
 /// The confirmations waiting once one does, or none after a while.
-async fn waiting(shared: &Shared) -> Vec<PendingConfirmation> {
+pub(super) async fn waiting(shared: &Shared) -> Vec<PendingConfirmation> {
     let deadline = tokio::time::Instant::now() + crate::PATIENCE;
     while tokio::time::Instant::now() < deadline {
         let pending = feed::pending(shared);
@@ -73,33 +72,6 @@ fn column(fixture: &Fixture) -> BoardColumn {
 /// The code `reply` was refused with, if it was.
 pub(super) fn code(reply: &Reply) -> Option<Code> {
     reply.as_ref().err().map(|envelope| envelope.code)
-}
-
-#[tokio::test]
-async fn concierge_create_workspace_fails_closed_when_the_app_default_requires_approval() {
-    let fixture = Fixture::new().await;
-    let mut config = fixture.shared.state.user_config();
-    config.permission_mode = Some(PermissionMode::ApprovalRequired);
-    fixture.shared.state.set_user_config(config);
-    let project = project(&fixture);
-    let origin = concierge_for(&fixture, "task-1");
-
-    let before = fixture.shared.state.records().workspaces.len();
-    let reply = dispatch(
-        &fixture.shared,
-        &origin,
-        parsed(
-            Op::CreateWorkspace,
-            json!({"projectId": project, "name": "from-concierge"}),
-        ),
-    )
-    .await;
-    assert_eq!(code(&reply), Some(Code::DeniedPermission));
-    assert!(
-        feed::pending(&fixture.shared).is_empty(),
-        "a Concierge has no Workspace in which the app could ask"
-    );
-    assert_eq!(fixture.shared.state.records().workspaces.len(), before);
 }
 
 #[tokio::test]
@@ -245,7 +217,7 @@ async fn a_sessions_settings_change_is_refused_and_raises_no_card() {
 #[tokio::test]
 async fn a_settings_change_concierge_approved_applies_once() {
     let fixture = Fixture::new().await;
-    let registry = crate::control::server::registry(&fixture.shared);
+    let registry = server::registry(&fixture.shared);
     let token = registry
         .mint_concierge("task-1", "Plan", vec![project(&fixture)])
         .unwrap();
@@ -416,21 +388,14 @@ async fn a_caller_that_hangs_up_withdraws_its_question_and_spends_nothing() {
     assert_eq!(code(&eleventh), Some(Code::DeniedRate));
 }
 
-/// A Concierge Task token for `task` linking the fixture's Project.
+/// The origin of a Concierge Task token minted for `task`, linking the
+/// fixture's Project.
 pub(super) fn concierge_for(fixture: &Fixture, task: &str) -> Origin {
-    let project = project(fixture);
-    Origin {
-        kind: OriginKind::Concierge {
-            task: task.to_owned(),
-            title: format!("Title {task}"),
-            lease: LeaseId::from_bytes([1; 16]),
-            projects: vec![project],
-        },
-        workspace: None,
-        lineage: Lineage::ROOT,
-        has_chat_tab: false,
-        spelling: Spelling::Mcp,
-    }
+    let registry = server::registry(&fixture.shared);
+    let token = registry
+        .mint_concierge(task, &format!("Title {task}"), vec![project(fixture)])
+        .unwrap();
+    Arc::unwrap_or_clone(registry.resolve(&token.hex()).unwrap())
 }
 
 #[tokio::test]

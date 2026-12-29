@@ -10,7 +10,7 @@ use ensemblr_base::{AccessLevel, Harness};
 use super::{Builder, Reach, Show};
 use crate::lists::CLAUDE_STATE;
 use crate::network::NetworkPolicy;
-use crate::places::Places;
+use crate::places::{Places, moved};
 
 impl Reach {
     /// Full access for a Task with read-only Folders, or `None` when it has
@@ -41,6 +41,8 @@ impl Reach {
             protected: Vec::new(),
             read_only: builder.read_only,
             rooms: Vec::new(),
+            laid_over: Vec::new(),
+            sealed: Vec::new(),
             network: NetworkPolicy::Open,
             connector_hosts: Vec::new(),
             ports: Vec::new(),
@@ -51,7 +53,7 @@ impl Reach {
 impl Builder {
     /// What a Task at Full access writes even inside a read-only Folder,
     /// such as a read-only home directory: the harness's state (Claude
-    /// Code's `~/.claude`, `~/.claude.json` and installs, Codex's home and
+    /// Code's `~/.claude`, `~/.claude.json`, installs and a moved home, Codex's home and
     /// the Task's own state directory, or Pi's home), the Scratch, the
     /// Project directory, the Memory and every Folder that isn't read-only.
     /// Without them the harness itself would fail, and a writable Folder
@@ -66,11 +68,13 @@ impl Builder {
         }
     }
 
+    /// What the Task's Harness keeps and writes, there or not.
     fn writable_state(&self, places: &Places) -> Vec<PathBuf> {
         match places.harness {
             Harness::ClaudeCode => CLAUDE_STATE
                 .iter()
                 .map(|path| self.home.join(path))
+                .chain(moved(&places.home, places.claude_home.as_deref()).map(Path::to_owned))
                 .collect(),
             Harness::Codex => iter::once(self.codex_home(places))
                 .chain(places.codex_state.clone())

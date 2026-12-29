@@ -33,7 +33,7 @@ account's viewer, from {tool:linear_get_metadata}) with {tool:linear_update_issu
 - When something is settled, a decision or a finding, comment on it with \
 {tool:linear_create_comment}.
 - When the work is ready for review, move it to In Review.
-Never move it to a completed or canceled state: merging the pull request does that.";
+Never move it to a completed state: merging the pull request does that. Only a `/factory:maintain explore` run may cancel it or mark it duplicate, as that command says.";
 
 const PLANNING: &str = "\
 Put these steps in your plan, for when it is approved:
@@ -46,7 +46,7 @@ const PICKUP_ROOT: &str = "\
 - Before you change code, read the issue with {tool:linear_get_issue}.
 - When you start implementing, move it to a started state with {tool:linear_update_issue}.
 - When the work is ready for review, move it to In Review.
-Never move it to a completed or canceled state: merging the pull request does that.";
+Never move it to a completed state: merging the pull request does that. Only a `/factory:maintain explore` run may cancel it or mark it duplicate, as that command says.";
 
 const PICKUP_PLANNING: &str = "\
 Put these steps in your plan, for when it is approved:

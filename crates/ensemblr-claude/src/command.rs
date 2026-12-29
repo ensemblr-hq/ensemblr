@@ -11,6 +11,7 @@ use std::ffi::{OsStr, OsString};
 
 use ensemblr_base::SessionId;
 use ensemblr_harness::{BranchPoint, SessionStart, SpawnSettings};
+use serde_json::{Value, json};
 
 use crate::cli::OptionalFlags;
 
@@ -187,6 +188,38 @@ pub(crate) fn arguments(
     arguments
 }
 
+/// `settings` with `Bash` under its `--settings` JSON's `permissions.ask`,
+/// beside what the caller already asks about, for a `claude` whose hooks
+/// can't gate the shell ([`crate::shell::ShellGate::AskRule`]). Its
+/// `sandbox.autoAllowBashIfSandboxed` turns off, the rest of `sandbox`
+/// staying as the caller set it: with it on, Claude Code's sandbox runs a
+/// command the ask rule names without asking. Returns `None` when the
+/// caller's settings aren't the JSON object both can join.
+pub(crate) fn asking_about_bash(settings: &SpawnSettings) -> Option<SpawnSettings> {
+    let text = settings.settings.as_deref().unwrap_or("{}");
+    let mut merged: Value = serde_json::from_str(text).ok()?;
+    let object = merged.as_object_mut()?;
+    object
+        .entry("sandbox")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()?
+        .insert("autoAllowBashIfSandboxed".to_owned(), false.into());
+    let ask = object
+        .entry("permissions")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()?
+        .entry("ask")
+        .or_insert_with(|| json!([]))
+        .as_array_mut()?;
+    if !ask.iter().any(|rule| rule == "Bash") {
+        ask.push("Bash".into());
+    }
+    Some(SpawnSettings {
+        settings: Some(merged.to_string()),
+        ..settings.clone()
+    })
+}
+
 fn flag(name: &str, value: &OsStr) -> OsString {
     let mut argument = OsString::from(name);
     argument.push("=");
@@ -214,7 +247,7 @@ mod tests {
     };
     use uuid::Uuid;
 
-    use super::{Opening, arguments};
+    use super::{Opening, arguments, asking_about_bash};
     use crate::cli::OptionalFlags;
 
     /// A `claude` with every optional flag.
@@ -263,6 +296,7 @@ mod tests {
             setting_sources: None,
             gate_tool_calls: true,
             gate_fails_closed: true,
+            gate_shell: true,
             native_subagents: true,
             native_plan_mode: true,
             extensions: Vec::new(),
@@ -555,6 +589,50 @@ mod tests {
                 .filter_map(|arg| arg.to_str()?.strip_prefix("--plugin-dir="))
                 .collect();
             assert_eq!(plugins, paths);
+        }
+    }
+
+    /// The `--settings` JSON `asking_about_bash` leaves for `settings`.
+    fn asked_about(settings: Option<&str>) -> Option<serde_json::Value> {
+        let settings = SpawnSettings {
+            settings: settings.map(str::to_owned),
+            ..SpawnSettings::new("/work")
+        };
+        let asked = asking_about_bash(&settings)?;
+        serde_json::from_str(&asked.settings?).ok()
+    }
+
+    #[test]
+    fn the_ask_rule_joins_the_callers_own_settings() {
+        let own = r#"{"permissions":{"ask":["Edit"],"deny":["Read"]},"env":{},
+            "sandbox":{"enabled":true,"autoAllowBashIfSandboxed":true}}"#;
+
+        assert_eq!(
+            asked_about(Some(own)),
+            Some(serde_json::json!({
+                "permissions": {"ask": ["Edit", "Bash"], "deny": ["Read"]},
+                "env": {},
+                "sandbox": {"enabled": true, "autoAllowBashIfSandboxed": false},
+            }))
+        );
+        assert_eq!(
+            asked_about(None),
+            Some(serde_json::json!({
+                "permissions": {"ask": ["Bash"]},
+                "sandbox": {"autoAllowBashIfSandboxed": false},
+            }))
+        );
+    }
+
+    #[test]
+    fn settings_that_cant_take_the_rule_are_refused() {
+        for settings in [
+            "/path/to/settings.json",
+            "[]",
+            r#"{"permissions":1}"#,
+            r#"{"sandbox":1}"#,
+        ] {
+            assert_eq!(asked_about(Some(settings)), None, "{settings}");
         }
     }
 }

@@ -142,6 +142,8 @@ setup-managed-list = { $rest } et { $last }
 
 # A fix's button: runs a command the user copies. Keep it short.
 setup-fix-run-in-terminal = Exécuter dans un terminal
+# Says where a sign-in's terminal opened. $workspace is the Workspace's name.
+setup-fix-terminal-started = Ouvrez le dock de « { $workspace } » pour terminer la connexion.
 # A fix's button: opens a page of instructions. Keep it short.
 setup-fix-open-instructions = Ouvrir les instructions
 # A fix's button; $pane is a Settings pane's name. Keep it short.

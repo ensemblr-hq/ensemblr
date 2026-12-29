@@ -490,7 +490,7 @@ async fn merge(
     Ok(ExitCode::SUCCESS)
 }
 
-/// What `ensemblr merge` prints of `outcome`: a line saying of an issue left
+/// What `ensemblr pr merge` prints of `outcome`: a line saying of an issue left
 /// open for want of an account which tracker's, and one for each fate of the
 /// further issues. Returns them.
 fn merge_said(outcome: &MergeOutcome) -> String {
@@ -571,7 +571,7 @@ fn why(reason: Option<ClosingReason>) -> &'static str {
     }
 }
 
-/// Returns what `ensemblr merge` prints of `preview` before it asks for
+/// Returns what `ensemblr pr merge` prints of `preview` before it asks for
 /// `--yes`.
 fn preview_lines(preview: &MergePreview) -> String {
     let mut text = format!(

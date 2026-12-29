@@ -101,6 +101,22 @@ impl EnsemblrLinksModel {
         Some(self.bridge.read(cx).shown()?.ensemblr?.state)
     }
 
+    /// Whether, by the report `cx` reads, Ensemblr is waiting for the user to
+    /// confirm something this Task asked for while the daemon is there to say so.
+    /// `false` for a Project's picker.
+    pub(crate) fn is_confirming(&self, cx: &App) -> bool {
+        let Owner::Task(task) = self.owner else {
+            return false;
+        };
+        *self.app.read(cx).connection() == Connection::Ready
+            && self
+                .bridge
+                .read(cx)
+                .shown()
+                .and_then(|report| report.ensemblr)
+                .is_some_and(|bridge| bridge.confirming_tasks.contains(&task))
+    }
+
     /// Whether the picker shows nothing: Ensemblr was never run here, or
     /// its state isn't known yet.
     pub(crate) fn is_hidden(&self, cx: &App) -> bool {

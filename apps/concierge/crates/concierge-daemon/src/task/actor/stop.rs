@@ -7,7 +7,7 @@ use ensemblr_harness::{
 };
 use tokio::time::timeout;
 
-use super::session::WIND_DOWN;
+use super::ending::WIND_DOWN;
 use super::{Actor, Slot, describe};
 
 impl Actor {

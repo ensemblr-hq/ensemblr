@@ -76,6 +76,12 @@ child-worktrees-picker-root = 根工作树
 # The confirm before a discard: its title. $name is the Child worktree's name.
 child-worktrees-discard-title = 丢弃 { $name }？
 
+# The confirm before a Merge Back: its title. $name is the Child worktree's name.
+child-worktrees-merge-confirm-title = 将 { $name } 合并回根工作树？
+
+# The confirm before a Merge Back: what is deleted and what stays.
+child-worktrees-merge-confirm-body = 合并后，Ensemblr 会移除子工作树。其中被 Git 忽略的文件（例如 .env）会被删除。.context 会保留在工作区中。
+
 # A mark's drift, one part: commits the child is ahead of the root. Parts are joined with ' · '.
 child-worktrees-drift-ahead = 领先 { $count } 个提交
 

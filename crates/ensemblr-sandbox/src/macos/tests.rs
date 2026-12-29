@@ -485,3 +485,14 @@ fn a_path_that_isnt_unicode_is_left_out_of_an_allow_and_fails_a_deny() {
         matches!(denied, Err(crate::sandbox::SandboxError::Unnamed { path: unnamed }) if unnamed == path)
     );
 }
+
+#[test]
+fn a_writable_transcript_entry_inside_fresh_state_is_pinned() {
+    let (_root, home) = world();
+    let places = places(&home);
+    let transcript = places.transcripts();
+    fs::create_dir_all(&transcript).unwrap();
+    let reach = Reach::new(AccessLevel::Sandboxed, &places, &Config::default()).unwrap();
+    let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init")).unwrap();
+    assert!(pins(&profile, &transcript), "{profile}");
+}

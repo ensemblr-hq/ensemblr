@@ -6,7 +6,9 @@
 
 use std::path::PathBuf;
 
-use concierge_client::{ConnectorsReport, EnsemblrBridge, EnsemblrProjectInfo, EnsemblrState};
+use concierge_client::{
+    ConnectorsReport, EnsemblrBridge, EnsemblrProjectInfo, EnsemblrState, TaskListEvent,
+};
 use concierge_core::{Share, TaskId};
 use gpui::{
     AppContext as _, Entity, TestAppContext, VisualContext as _, VisualTestContext, px, size,
@@ -19,7 +21,7 @@ use super::Composer;
 use super::bridge::BridgeButton;
 use crate::model::shortcuts::SendKey;
 use crate::runtime::{self, Io};
-use crate::state::app::{AppState, NOT_CONNECTED};
+use crate::state::app::{AppState, ListFeed, NOT_CONNECTED};
 use crate::state::composer::SEARCH_DELAY;
 use crate::state::dictation::{self, Dictated, DictationModel, Phase};
 use crate::state::ensemblr_links::Listing;
@@ -129,7 +131,12 @@ fn the_ensemblr_bridge_button_shows_only_where_ensemblr_was_run(cx: &mut TestApp
                     connectors: Vec::new(),
                     named: Vec::new(),
                     others: None,
-                    ensemblr: Some(EnsemblrBridge { state, task: None }),
+                    ensemblr: Some(EnsemblrBridge {
+                        state,
+                        task: None,
+                        task_off: false,
+                        confirming_tasks: Vec::new(),
+                    }),
                 },
                 cx,
             );
@@ -137,7 +144,6 @@ fn the_ensemblr_bridge_button_shows_only_where_ensemblr_was_run(cx: &mut TestApp
         bridge.read_with(cx, BridgeButton::is_shown)
     };
 
-    // Before the daemon says, nothing shows either.
     assert!(!composer.read_with(cx, |composer, cx| composer.bridge().read(cx).is_shown(cx)));
     assert!(!shown_in(EnsemblrState::NotInstalled, cx));
     assert!(shown_in(EnsemblrState::NotRunning, cx));
@@ -157,7 +163,12 @@ fn the_bridge_menu_searches_only_while_there_is_a_project_to_link(cx: &mut TestA
         connectors: Vec::new(),
         named: Vec::new(),
         others: None,
-        ensemblr: Some(EnsemblrBridge { state, task: None }),
+        ensemblr: Some(EnsemblrBridge {
+            state,
+            task: None,
+            task_off: false,
+            confirming_tasks: Vec::new(),
+        }),
     };
 
     defaults.update(cx, |model, cx| {
@@ -370,4 +381,93 @@ fn opening_the_bridge_menu_reads_ensemblrs_projects_again(cx: &mut TestAppContex
     wait_until(&mut app_cx, |_| {
         fake.requests("list_ensemblr_projects").len() == 2
     });
+}
+
+/// A Composer for [`TASK`], drawn, connected to a daemon whose Ensemblr
+/// runs, once its Bridge links have read Ensemblr's Projects.
+///
+/// Returns the Composer and its window.
+fn connected_composer<'a>(
+    app: &Entity<AppState>,
+    runtime: &Runtime,
+    cx: &'a mut TestAppContext,
+) -> (Entity<Composer>, &'a mut VisualTestContext) {
+    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("connectors") => json!({"ok": {"type": "connectors", "report": {
+            "connectors": [],
+            "named": [],
+            "ensemblr": {"state": {"kind": "running"}},
+        }}}),
+        Some("list_ensemblr_projects") => {
+            json!({"ok": {"type": "ensemblr_projects", "projects": []}})
+        }
+        _ => refused("unsupported", "not in this test"),
+    });
+    fake.connect(app, runtime, cx);
+    let id = TASK.parse::<TaskId>().unwrap();
+    let task = cx.new(|cx| TaskModel::new(id, app.clone(), cx));
+    let mut app_cx = cx.clone();
+    let (composer, cx) = cx.add_window_view(|window, cx| Composer::of_task(task, window, cx));
+    let links = composer.read_with(cx, |composer, cx| {
+        composer.bridge().read(cx).links().clone()
+    });
+    wait_until(&mut app_cx, |app_cx| {
+        links.read_with(app_cx, |links, _| *links.listing() == Listing::Read)
+    });
+    (composer, cx)
+}
+
+/// Gives `composer` a defaults' report that names `asking` as waiting for
+/// confirmation, then draws the window of `cx`.
+///
+/// Returns whether the line above the Composer shows.
+fn hint_with(composer: &Entity<Composer>, asking: &[&str], cx: &mut VisualTestContext) -> bool {
+    let defaults = composer.read_with(cx, |composer, cx| {
+        composer.bridge().read(cx).links().read(cx).bridge().clone()
+    });
+    defaults.update(cx, |model, cx| {
+        model.loaded_report(
+            ConnectorsReport {
+                connectors: Vec::new(),
+                named: Vec::new(),
+                others: None,
+                ensemblr: Some(EnsemblrBridge {
+                    state: EnsemblrState::Running,
+                    task: None,
+                    task_off: false,
+                    confirming_tasks: asking.iter().map(|id| id.parse().unwrap()).collect(),
+                }),
+            },
+            cx,
+        );
+    });
+    redraw(cx);
+    cx.debug_bounds("ensemblr-confirming").is_some()
+}
+
+#[gpui::test]
+fn only_asking_task_shows_hint_until_last_resolution(cx: &mut TestAppContext) {
+    let (app, _dictation, _models, runtime) = app(cx);
+    let (composer, cx) = connected_composer(&app, &runtime, cx);
+    let other = "0190f0e2-6c1e-7b1a-9f00-000000000009";
+
+    assert!(!hint_with(&composer, &[], cx));
+    assert!(!hint_with(&composer, &[other], cx));
+    assert!(hint_with(&composer, &[TASK, other], cx));
+    assert!(hint_with(&composer, &[TASK], cx));
+    assert!(!hint_with(&composer, &[], cx));
+}
+
+#[gpui::test]
+fn disconnect_clears_hint(cx: &mut TestAppContext) {
+    let (app, _dictation, _models, runtime) = app(cx);
+    let (composer, cx) = connected_composer(&app, &runtime, cx);
+    assert!(hint_with(&composer, &[TASK], cx));
+
+    app.update(cx, |app, cx| {
+        app.receive(ListFeed::Event(TaskListEvent::Disconnected), cx);
+    });
+    redraw(cx);
+
+    assert!(cx.debug_bounds("ensemblr-confirming").is_none());
 }

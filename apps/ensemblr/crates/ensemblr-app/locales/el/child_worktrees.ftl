@@ -76,6 +76,12 @@ child-worktrees-picker-root = Βασικό
 # The confirm before a discard: its title. $name is the Child worktree's name.
 child-worktrees-discard-title = Απόρριψη του { $name };
 
+# The confirm before a Merge Back: its title. $name is the Child worktree's name.
+child-worktrees-merge-confirm-title = Επιστροφή του { $name } με merge;
+
+# The confirm before a Merge Back: what is deleted and what stays.
+child-worktrees-merge-confirm-body = Μετά το merge, το Ensemblr αφαιρεί το θυγατρικό worktree. Τα αρχεία που αγνοεί το git εκεί, όπως το .env, διαγράφονται. Ο χώρος εργασίας κρατά το .context.
+
 # A mark's drift, one part: commits the child is ahead of the root. Parts are joined with ' · '.
 child-worktrees-drift-ahead = { $count } μπροστά
 

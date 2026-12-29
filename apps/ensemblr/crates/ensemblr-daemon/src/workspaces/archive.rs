@@ -780,12 +780,13 @@ async fn delete_locked(shared: &Arc<Shared>, workspace: WorkspaceId) -> Result<R
     {
         tracing::warn!(%error, "couldn't remove the archive's folder");
     }
-    workspaces::record(
-        shared,
-        workspace,
-        &WorkspaceEvent::Deleted,
-        workspaces::drop_rows(workspace),
-    )?;
-    crate::media::forget(shared, entry.workspace.sessions.keys().copied());
+    let sessions: Vec<_> = entry.workspace.sessions.keys().copied().collect();
+    let targets = &shared.control.bridge.started;
+    workspaces::record(shared, workspace, &WorkspaceEvent::Deleted, |sql| {
+        crate::control::bridge::Started::clear_saved(sql, &sessions)?;
+        workspaces::drop_rows(workspace)(sql)
+    })?;
+    targets.forget(&sessions);
+    crate::media::forget(shared, sessions);
     Ok(Response::Done)
 }

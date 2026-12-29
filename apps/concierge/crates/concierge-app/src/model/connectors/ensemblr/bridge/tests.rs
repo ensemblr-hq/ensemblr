@@ -12,11 +12,12 @@ fn project(id: &str, name: &str) -> EnsemblrProjectInfo {
     }
 }
 
+/// Returns a picker row for `project`, the Task's own when `checked`.
 fn row(project: EnsemblrProjectInfo, checked: bool) -> LinkRow {
     LinkRow {
         project,
-        checked,
         inherited: false,
+        own: checked,
         missing: false,
     }
 }

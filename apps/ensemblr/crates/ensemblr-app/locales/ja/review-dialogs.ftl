@@ -49,6 +49,9 @@ review-dialogs-preparing = マージした場合の結果を { $forge ->
 # The discard dialog's title once it couldn't ask: the daemon is gone.
 review-dialogs-discard-failed = 変更を破棄できませんでした
 
+# The discard dialog's button while it asks for the counts; keep it short.
+review-dialogs-discard = 破棄
+
 # The merge dialog's title once its summary couldn't be made.
 review-dialogs-merge-failed = マージを準備できませんでした
 

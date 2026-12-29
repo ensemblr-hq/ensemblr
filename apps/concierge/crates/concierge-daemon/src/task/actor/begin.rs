@@ -268,8 +268,8 @@ impl Actor {
             self.notice(notice).await;
         }
         let mut messages = messages.into_iter();
-        if let Some(first) = messages.next() {
-            let result = self.start_message(&first).await.map(|()| Sent::Done);
+        if let Some(mut first) = messages.next() {
+            let result = self.start_message(&mut first).await.map(|()| Sent::Done);
             self.respond(first, result).await;
         }
         for message in messages {
@@ -321,10 +321,28 @@ mod tests {
             messages: Vec::new(),
         });
         for text in texts {
-            let (reply, _answer) = oneshot::channel();
-            actor.deliver_from_ensemblr((*text).to_owned(), reply).await;
+            actor
+                .shared
+                .ensemblr
+                .messages
+                .accept(
+                    &uuid::Uuid::now_v7().to_string(),
+                    actor.task.id(),
+                    (*text).to_owned(),
+                )
+                .await
+                .unwrap()
+                .unwrap();
         }
-        assert_eq!(actor.held_bridge.len(), texts.len());
+        assert_eq!(
+            actor
+                .shared
+                .ensemblr
+                .messages
+                .waiting(actor.task.id())
+                .len(),
+            texts.len()
+        );
     }
 
     /// Runs what the actor asked itself to do, as its loop would, for a few
@@ -375,6 +393,98 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_turn_taken_by_another_machine_keeps_the_message_on_disk() {
+        let (_folder, mut actor, _sender, _received) = waiting_actor_with_commands().await;
+        let task = actor.task.id();
+        actor
+            .shared
+            .ensemblr
+            .messages
+            .accept("remote-take", task, "keep identity".into())
+            .await
+            .unwrap()
+            .unwrap();
+        let (id, text) = actor.shared.ensemblr.messages.next(task).unwrap();
+        let (_sender, receiver) = oneshot::channel();
+        actor.preparing = Some(Preparing {
+            receiver,
+            task: tokio::spawn(async {}),
+            messages: vec![super::super::sending::Outgoing::from_ensemblr(id, text)],
+        });
+        actor
+            .prepared(Prepared {
+                caught_up: false,
+                notices: Vec::new(),
+                outcome: Ok(crate::sync::turns::Claim::Taken {
+                    holder: crate::sync::turns::Holder {
+                        machine: concierge_core::MachineId::from_uuid(uuid::Uuid::now_v7()),
+                        name: "Laptop".into(),
+                        email: None,
+                    },
+                }),
+            })
+            .await;
+        let restored = crate::ensemblr::messages::Messages::load(&actor.shared.store);
+        assert_eq!(
+            restored.next(task),
+            Some(("remote-take".into(), "keep identity".into()))
+        );
+        assert_eq!(user_messages(&actor), Vec::<String>::new());
+        assert_eq!(actor.held_messages().len(), 1);
+        actor.release_held().await;
+        assert_eq!(user_messages(&actor), ["keep identity"]);
+        assert_eq!(
+            crate::ensemblr::messages::Messages::load(&actor.shared.store).next(task),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn daemon_shutdown_preserves_preparing_and_remote_bridge_messages_without_notices() {
+        for remote in [false, true] {
+            let (_folder, mut actor, _sender, _received) = waiting_actor_with_commands().await;
+            let task = actor.task.id();
+            actor
+                .shared
+                .ensemblr
+                .messages
+                .accept("shutdown", task, "keep me".into())
+                .await
+                .unwrap()
+                .unwrap();
+            let (id, text) = actor.shared.ensemblr.messages.next(task).unwrap();
+            let message = super::super::sending::Outgoing::from_ensemblr(id, text);
+            if remote {
+                actor.hold(message, "Laptop".into());
+            } else {
+                let (_sender, receiver) = oneshot::channel();
+                actor.preparing = Some(Preparing {
+                    receiver,
+                    task: tokio::spawn(async {}),
+                    messages: vec![message],
+                });
+            }
+            actor.shared.updates.worker.stop();
+            actor.cancel_preparing(crate::task::stopped()).await;
+            actor.drop_held().await;
+            let restored = crate::ensemblr::messages::Messages::load(&actor.shared.store);
+            assert_eq!(
+                restored.next(task),
+                Some(("shutdown".into(), "keep me".into()))
+            );
+            let page = actor
+                .shared
+                .store
+                .read_now(|reader| reader.history(task, None, 100))
+                .unwrap();
+            assert!(!page.entries.iter().any(|entry| matches!(
+                entry.event,
+                Event::Activity(TaskActivity::Notice { .. } | TaskActivity::Message { .. })
+            )));
+        }
+    }
+
+    #[tokio::test]
     async fn a_failed_preparation_still_sends_every_held_bridge_reply_to_a_free_task() {
         let (_folder, mut actor, _sender, mut received) = waiting_actor_with_commands().await;
         hold_while_preparing(&mut actor, &["first reply", "second reply"]).await;
@@ -389,7 +499,10 @@ mod tests {
         let released = run_queued_releases(&mut actor, &mut received).await;
 
         assert_eq!(released, 2);
-        assert!(actor.held_bridge.is_empty());
+        assert_eq!(
+            actor.shared.ensemblr.messages.waiting(actor.task.id()),
+            Vec::<String>::new()
+        );
         assert_eq!(user_messages(&actor), ["first reply", "second reply"]);
     }
 
@@ -404,6 +517,9 @@ mod tests {
         let released = run_queued_releases(&mut actor, &mut received).await;
 
         assert_eq!(released, 3);
-        assert!(actor.held_bridge.is_empty());
+        assert_eq!(
+            actor.shared.ensemblr.messages.waiting(actor.task.id()),
+            Vec::<String>::new()
+        );
     }
 }

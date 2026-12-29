@@ -146,6 +146,12 @@ connectors-ensemblr-bridge-label = Ensemblr 메시지를 받을 작업
 # Under the picker while a Task takes the messages.
 connectors-ensemblr-bridge-hint = Ensemblr 에이전트의 메시지는 그 에이전트의 세션 트리를 시작했거나 마지막으로 조종한 작업으로 가요. Bridge 작업은 나머지만 작업이 비었을 때 받고, 다음 응답 차례를 시작해요.
 
+# Under the Bridge Task picker while that Task's Ensemblr Connector is Off.
+connectors-ensemblr-bridge-off = 이 작업에서는 Ensemblr 커넥터가 꺼져 있어 메시지를 받지 않아요. 켤 때까지 메시지는 Ensemblr의 알림이 돼요.
+
+# Above the Composer while Ensemblr waits for the user to confirm a write.
+connectors-ensemblr-confirming = Ensemblr에서 확인을 요청하고 있어요. Ensemblr를 열어 답해 주세요.
+
 # Under the picker while no Task takes the messages.
 connectors-ensemblr-no-bridge-hint = Ensemblr 에이전트의 메시지는 그 에이전트의 세션 트리를 시작했거나 마지막으로 조종한 작업으로 가요. Bridge 작업이 없으면 아무도 받지 않은 메시지는 Ensemblr에 알림으로 저장돼요.
 
@@ -240,6 +246,9 @@ connectors-links-from-project = 이 작업의 프로젝트에서 연결했어요
 # Quiet tag on such a row. Keep it short.
 connectors-links-from-project-note = 프로젝트에서 연결함
 
+# What a Task's row both it and its Project link says after its name.
+connectors-links-both-note = 작업과 프로젝트
+
 # Shown when nothing is linked.
 connectors-links-no-links = 사용할 Ensemblr 프로젝트를 연결하세요.
 
@@ -272,6 +281,12 @@ connectors-links-unlink = 연결 해제
 
 # Screen reader label of that button. $name is the Project's name.
 connectors-links-unlink-named = { $name } 연결 해제
+
+# The tip of the remove button on such a row.
+connectors-links-unlink-own = 작업의 연결을 제거합니다. 프로젝트의 연결은 그대로 남아요.
+
+# The accessible name of that button.
+connectors-links-unlink-own-named = 이 작업의 { $name } 연결 제거
 
 # Under the offered Projects when more match. $count is a number.
 connectors-links-more = { $count }개 더 있어요. 검색어를 입력해 찾으세요.

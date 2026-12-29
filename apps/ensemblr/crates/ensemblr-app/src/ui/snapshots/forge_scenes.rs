@@ -8,9 +8,12 @@ use ensemblr_core::setup::{
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Window};
+use gpui_component::WindowExt as _;
+use gpui_component::notification::Notification;
 
 use super::fix_scenes::settings_with;
-use super::onboarding::wizard;
+use super::fixtures::{crowded, empty};
+use super::onboarding::wizard_over;
 use super::{Chromes, Scene};
 use crate::model::fix_row::testing::{
     gh_missing, gh_signed_out, github, gitlab, glab_missing, glab_signed_out, with,
@@ -18,6 +21,8 @@ use crate::model::fix_row::testing::{
 use crate::model::onboarding::Start;
 use crate::model::onboarding::testing::all_but_linear;
 use crate::model::settings::Pane;
+use crate::state::app::AppState;
+use crate::strings::setup as words;
 
 /// Every scene of the forges.
 pub(super) fn scenes() -> Vec<Scene> {
@@ -36,6 +41,8 @@ pub(super) fn scenes() -> Vec<Scene> {
             "settings-git-forges-gitlab-signed-out",
             git_gitlab_signed_out,
         ),
+        scene("diagnostics-gitlab-terminal-started", diagnostics_terminal),
+        scene("setup-gitlab-terminal-started", wizard_terminal),
         scene("settings-diagnostics-forges-both", diagnostics_both),
         scene(
             "settings-diagnostics-forges-github-only",
@@ -200,6 +207,11 @@ fn gitlab_token_only() -> Vec<Check> {
 /// Git with `gh` ready and `glab` signed out of two hosts, with a Workspace
 /// selected: each host's Run in a terminal and command.
 fn git_gitlab_signed_out(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    settings_with(Pane::Git, signed_out_of_two(gh_ready()), chrome, window, cx)
+}
+
+/// The report of `github` and of `glab` signed out of two hosts.
+fn signed_out_of_two(github: Vec<Check>) -> SetupReport {
     let hosts = ["gitlab.com", "git.acme.dev:8443"];
     let signed_out = gitlab(
         CheckState::Passed,
@@ -207,8 +219,38 @@ fn git_gitlab_signed_out(chrome: Chrome, window: &mut Window, cx: &mut App) -> A
         glab_signed_out(&hosts),
         (true, &hosts),
     );
-    let rows = gh_ready().into_iter().chain(signed_out).collect();
-    settings_with(Pane::Git, report(rows), chrome, window, cx)
+    report(github.into_iter().chain(signed_out).collect())
+}
+
+/// `view` with the toast a sign-in's terminal leaves, in `window` through
+/// `cx`. Returns the view.
+fn started_terminal(view: AnyView, window: &mut Window, cx: &mut App) -> AnyView {
+    window.defer(cx, |window, cx| {
+        let text = words::terminal_started("Fix the login redirect for deep links");
+        window.push_notification(Notification::info(text), cx);
+    });
+    view
+}
+
+/// Diagnostics after Run in a terminal, two hosts signed out.
+fn diagnostics_terminal(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let view = settings_with(
+        Pane::Diagnostics,
+        signed_out_of_two(gh_ready()),
+        chrome,
+        window,
+        cx,
+    );
+    started_terminal(view, window, cx)
+}
+
+/// The wizard's forge step after Run in a terminal, two hosts signed out and
+/// no `gh`, so GitLab's rows are unfolded. A Workspace is selected, so that
+/// the button that leaves the toast is there.
+fn wizard_terminal(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let report = signed_out_of_two(gh_absent());
+    let view = wizard_at_forges(crowded(), report, chrome, window, cx);
+    started_terminal(view, window, cx)
 }
 
 /// Git with both forges ready.
@@ -248,24 +290,26 @@ fn diagnostics_github_only(chrome: Chrome, window: &mut Window, cx: &mut App) ->
 /// The wizard's forge step with both forges ready: both rows, no button. In
 /// `chrome` and `window`, through `cx`.
 fn wizard_both_ready(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    wizard_at_forges(report(both_ready()), chrome, window, cx)
+    wizard_at_forges(empty(), report(both_ready()), chrome, window, cx)
 }
 
 /// The wizard's forge step with GitHub ready and GitLab folded behind its
 /// "Set up GitLab too" button, in `chrome` and `window` through `cx`.
 fn wizard_one_folded(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    wizard_at_forges(report(github_only()), chrome, window, cx)
+    wizard_at_forges(empty(), report(github_only()), chrome, window, cx)
 }
 
-/// Returns the wizard at its forge step, its checks `report`, in `chrome`
-/// and `window` through `cx`.
+/// Returns the wizard over `state` at its forge step, its checks `report`, in
+/// `chrome` and `window` through `cx`.
 fn wizard_at_forges(
+    state: AppState,
     report: SetupReport,
     chrome: Chrome,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyView {
-    wizard(
+    wizard_over(
+        state,
         report,
         |onboarding, cx| {
             onboarding.pick(Some(Start::Remote), cx);

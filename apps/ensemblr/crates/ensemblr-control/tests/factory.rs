@@ -206,3 +206,20 @@ fn the_settings_template_parses_with_the_settings_reader() {
     let parsed = ensemblr_core::settings::parse(&filled);
     assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
 }
+
+#[test]
+fn explore_closes_and_implement_does_not() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/factory");
+    let skill = fs::read_to_string(root.join("skills/maintain/SKILL.md")).unwrap();
+    assert!(skill.contains("`explore` alone may close one, as canceled or duplicate"));
+    assert!(skill.contains("`implement` closes nothing."));
+    assert!(skill.contains("`nothing left`"));
+    let trackers = fs::read_to_string(root.join("skills/maintain/references/trackers.md")).unwrap();
+    assert!(trackers.contains("Comment first, then close"));
+    assert!(trackers.contains("duplicateOf"));
+    for (path, bytes) in FILES {
+        if !path.ends_with("trackers.md") && !path.ends_with("delivery.md") {
+            assert!(!bytes.contains("gh issue close"), "{path}");
+        }
+    }
+}

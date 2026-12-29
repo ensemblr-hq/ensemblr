@@ -95,7 +95,9 @@ impl Plan {
     /// The plan for a Task on `harness` at `level` running in
     /// `working_directory` whose layers, the most specific first, are
     /// `layers`, with the Connectors `catalog` holds that apply there. Codex
-    /// apps apply to a Codex Task alone.
+    /// apps apply to a Codex Task alone. Returns the effective launch plan.
+    /// Claude Code's allowed Programs run on the host because even Full access's
+    /// sandbox refuses Apple Events; Codex and Pi load their own Programs.
     pub(crate) fn new(
         catalog: &[CatalogEntry],
         layers: &[&ConnectorChoices],
@@ -146,10 +148,6 @@ impl Plan {
             if let Some(entry) = applying.iter().find(|entry| entry.name == name)
                 && loads(entry, working_directory)
             {
-                // Even Full access's sandbox refuses Apple Events (ADR 0185).
-                // A Program in Claude Code's catalog is Claude Code's: Codex
-                // and Pi load their own (ADR 0087, 0089), so they get none
-                // run outside their sandbox.
                 if harness == Harness::ClaudeCode {
                     plan.host(entry, setting);
                 }
@@ -158,8 +156,7 @@ impl Plan {
                 }
             }
         }
-        plan.ensemblr = ConnectorName::new(ENSEMBLR_CONNECTOR)
-            .is_ok_and(|name| ConnectorChoices::effective(layers, &name) != ConnectorSetting::Off);
+        plan.ensemblr = ensemblr_on(layers);
         plan
     }
 
@@ -316,6 +313,13 @@ fn rule(name: &ConnectorName) -> String {
     prefix
         .strip_suffix("__")
         .map_or_else(|| prefix.clone(), str::to_owned)
+}
+
+/// Whether the most specific named Ensemblr choice in `layers` permits its Connector.
+/// Returns false when no layer names Ensemblr, matching the next Harness launch.
+pub(super) fn ensemblr_on(layers: &[&ConnectorChoices]) -> bool {
+    ConnectorName::new(ENSEMBLR_CONNECTOR)
+        .is_ok_and(|name| ConnectorChoices::effective(layers, &name) != ConnectorSetting::Off)
 }
 
 #[cfg(test)]

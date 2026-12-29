@@ -13,9 +13,9 @@
 //! - `create_issue` is refused unless the caller listed issues first, the
 //!   team is known (from a list or the metadata), the account matches the
 //!   team's, and the state is a backlog, triage or unstarted one;
-//! - `update_issue` is refused for a completed or canceled state, and for
-//!   one it can't classify (fail closed), naming the team's other states;
-//!   nothing in a refused call is applied.
+//! - `update_issue` refuses a completed state and one it can't classify (fail
+//!   closed), naming the team's other states; only a factory `explore` run may
+//!   cancel an untouched issue. Nothing in a refused call is applied.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::pin::Pin;
@@ -67,6 +67,7 @@ const DESCRIPTION_MAX: usize = 8_000;
 /// The workflow types a new issue may start in.
 const OPEN_TYPES: [&str; 3] = ["backlog", "triage", "unstarted"];
 
+mod closing;
 mod model;
 pub(crate) use model::*;
 
@@ -152,6 +153,10 @@ fn answer(status: &str, message: impl Into<String>) -> Value {
 fn trouble(trouble: Trouble, origin: &Origin) -> Value {
     let metadata = origin.spelling.tool("linear_get_metadata");
     match trouble {
+        Trouble::DuplicateLinkedMoveFailed => answer(
+            "failed",
+            "The duplicate link was made, but moving the issue failed. Read the issue before retrying. If it is still untouched, repeat the state change with the same `duplicateOf`; the existing link is reused.",
+        ),
         Trouble::NotConnected => not_connected(),
         Trouble::NotFound => answer(
             "not-found",
@@ -609,8 +614,7 @@ pub(super) async fn create_issue(
     }
 }
 
-/// `linear_update_issue`, after the rules: never to a completed or
-/// canceled state, nor one the cache can't classify.
+/// `linear_update_issue`, after the closing rules and fresh state classification.
 /// Uses `port` for caller memory and selects Kaneo when `organization` is present.
 /// Returns a bounded status reply for `origin` and `args` in `shared`.
 pub(super) async fn update_issue(
@@ -633,12 +637,11 @@ pub(super) async fn update_issue(
         Ok(found) => found,
         Err(answer) => return answer,
     };
-    if let Some(state) = &args.state_id
-        && let Some(refusal) =
-            state_refusal(shared, port, &backend, &account, &issue, state, origin).await
-    {
-        return refusal;
-    }
+    let duplicate_of =
+        match closing::check(shared, port, &backend, &account, &issue, args, origin).await {
+            Ok(original) => original,
+            Err(refusal) => return refusal,
+        };
     let parent = match &args.parent_id {
         Some(wanted) => {
             match parent_change(shared, &backend, &account, &issue, wanted, origin).await {
@@ -649,6 +652,7 @@ pub(super) async fn update_issue(
         None => None,
     };
     let change = Change {
+        duplicate_of,
         state_id: args.state_id.clone(),
         assignee_id: args.assignee_id.clone(),
         priority: args.priority,
@@ -804,84 +808,6 @@ fn with_fields(mut value: Value, fields: impl IntoIterator<Item = (&'static str,
         );
     }
     value
-}
-
-/// Judges `state` as `issue`'s next state against metadata read now, so a
-/// state deleted in the tracker is neither accepted nor suggested.
-///
-/// # Arguments
-///
-/// * `shared` - the daemon's state.
-/// * `port` - records the containers the metadata names.
-/// * `backend` - reads `account`'s metadata.
-/// * `account` - the account's local id.
-/// * `issue` - the issue to move.
-/// * `state` - the wanted state's id.
-/// * `origin` - supplies the tool spellings.
-///
-/// # Returns
-///
-/// The refusal, or `None` when the state is known, belongs to the issue's
-/// container and stays open.
-async fn state_refusal(
-    shared: &Arc<Shared>,
-    port: &Port,
-    backend: &Backend,
-    account: &str,
-    issue: &Issue,
-    state: &str,
-    origin: &Origin,
-) -> Option<Value> {
-    let fetched = match backend.metadata(shared, account).await {
-        Ok(metadata) => metadata,
-        Err(problem) => return Some(trouble(problem, origin)),
-    };
-    port.seen_metadata(account, &fetched);
-    let known = fetched.states.iter().find(|known| known.id == state);
-    let metadata = origin.spelling.tool("linear_get_metadata");
-    let Some(known) = known.filter(|known| {
-        known.team_id == issue.team_id
-            && known.kind.as_deref().is_some_and(|kind| {
-                OPEN_TYPES.contains(&kind) || CLOSED_TYPES.contains(&kind) || kind == "started"
-            })
-    }) else {
-        return Some(answer(
-            "refused",
-            format!(
-                "Ensemblr can't tell what kind of state `{state}` is, and it might close the \
-                 issue, so nothing in the call was applied. Read the states with `{metadata}` \
-                 and pick one."
-            ),
-        ));
-    };
-    let terminal = known
-        .kind
-        .as_deref()
-        .is_some_and(|kind| CLOSED_TYPES.contains(&kind));
-    if !terminal {
-        return None;
-    }
-    let open: Vec<Value> = fetched
-        .states
-        .iter()
-        .filter(|other| {
-            other.team_id == issue.team_id
-                && other
-                    .kind
-                    .as_deref()
-                    .is_some_and(|kind| OPEN_TYPES.contains(&kind) || kind == "started")
-        })
-        .map(|other| json!({"id": other.id, "name": other.name}))
-        .collect();
-    Some(json!({
-        "status": "refused",
-        "message": format!(
-            "Agents never move an issue to `{}`: a person closes it. Move it to In Review \
-             instead. Nothing in the call was applied.",
-            known.name
-        ),
-        "states": open,
-    }))
 }
 
 /// The in-memory double the tests put behind the port.

@@ -76,6 +76,9 @@ pub(crate) struct Launched {
     /// With the Ensemblr Connector on, the count of Ensemblr's link it
     /// started at: another one makes it out of date (ADR 0124).
     pub(crate) ensemblr: Option<u64>,
+    /// Whether asking Ensemblr for its token failed: it is out of date for
+    /// the next turn, which asks again.
+    pub(crate) ensemblr_retry: bool,
 }
 
 impl Launched {
@@ -102,6 +105,7 @@ impl Launched {
             pi_names: false,
             always_ask: plan.always_ask(),
             ensemblr: None,
+            ensemblr_retry: false,
         }
     }
 
@@ -278,6 +282,17 @@ pub(crate) fn task_layers(reader: &Reader, task: &Task) -> Result<Layers, StoreE
     }
     layers.push(reader.connector_defaults()?);
     Ok(layers)
+}
+
+/// Reads `task`'s next-start Connector layers from `reader` and returns whether
+/// Ensemblr is allowed, including its Automation, Project and default choices.
+///
+/// # Errors
+/// Returns the store error if any Connector layer cannot be read.
+pub(crate) fn ensemblr_on(reader: &Reader, task: &Task) -> Result<bool, StoreError> {
+    let layers = task_layers(reader, task)?;
+    let refs: Vec<&ConnectorChoices> = layers.iter().collect();
+    Ok(plan::ensemblr_on(&refs))
 }
 
 /// The layers of `scope`, or `None` when the store doesn't know what it
@@ -460,7 +475,7 @@ pub(crate) async fn report(
             .collect(),
         others: own.others(),
         ensemblr: (scope == ConnectorScope::Defaults)
-            .then(|| shared.ensemblr.report())
+            .then(|| shared.ensemblr.report(shared))
             .flatten(),
     })
 }

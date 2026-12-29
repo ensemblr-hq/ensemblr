@@ -1,6 +1,6 @@
 # One daemon gate judges every agent tool call
 
-> Amended by ADR 0197: rebases, pulls and merges leave AFK's deny list, and a push with `--force-with-lease` passes, so AFK can resolve a conflict with the base on its own. Amended by ADR 0198: a write into Claude Code's memory folder asks no one, AFK on or off.
+> Amended by ADR 0197: rebases, pulls and merges leave AFK's deny list, and a push with `--force-with-lease` passes, so AFK can resolve a conflict with the base on its own. Amended by ADR 0198: a write into Claude Code's memory folder asks no one, AFK on or off. Amended by ADR 0309: Claude Code no longer has an ask rule for `Bash`; its hook answers `ask` for a call it passes, and a skill's injected commands ask the gate through `PreSkillShellCommand`.
 
 Ensemblr 0.2 ran Plan Mode on Claude Code's own `--permission-mode plan` with a classifier in the app beside it (Ensemblr 0.2 ADR 0044), and AFK refused questions and approved confirmations in the renderer (Ensemblr 0.2 ADR 0060). Ensemblr has three equal Harnesses (ADR 0110), and its daemon owns all behaviour (ADR 0105). Phase 6's daemon answers every permission request a Harness sends by the Workspace's Permission mode, but Claude Code never asks about a read, an MCP tool the user allowed, or a call a user hook lets through. Plan Mode has to fail closed on all three Harnesses, Read only has to run Plan Mode's classifier on every call (ADR 0109), and AFK must never merge.
 

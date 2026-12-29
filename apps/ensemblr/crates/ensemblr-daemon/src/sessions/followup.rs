@@ -192,7 +192,7 @@ pub(crate) fn recover_queues(store: &mut Store) -> Result<(), StoreError> {
     })
 }
 
-/// Drops the Concierge claims of `session`'s `removed` rows (ADR 0256).
+/// Drops `session`'s `removed` rows' Concierge claims in `shared` and wakes pending waiters.
 pub(super) fn drop_claims(
     shared: &Shared,
     session: SessionId,
@@ -200,6 +200,7 @@ pub(super) fn drop_claims(
 ) {
     for prompt_id in removed {
         shared.control.bridge.started.release(session, prompt_id);
+        crate::control::ops::conversation::prompt_removed(shared, session, prompt_id, false);
     }
 }
 

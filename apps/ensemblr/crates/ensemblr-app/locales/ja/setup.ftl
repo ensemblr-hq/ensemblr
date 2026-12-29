@@ -112,6 +112,8 @@ setup-managed-list = { $rest }と{ $last }
 
 # A fix's button: runs a command the user copies. Keep it short.
 setup-fix-run-in-terminal = ターミナルで実行
+# Says where a sign-in's terminal opened. $workspace is the Workspace's name.
+setup-fix-terminal-started = ログインを完了するには、「{ $workspace }」のドックを開いてください。
 # A fix's button: opens a page of instructions. Keep it short.
 setup-fix-open-instructions = 手順を開く
 # A fix's button; $pane is a Settings pane's name. Keep it short.

@@ -512,6 +512,34 @@ fn a_read_only_folder_is_named_read_only_at_the_path_this_machine_has_it() {
 }
 
 #[test]
+fn either_read_only_mark_applies_to_the_fallback_path() {
+    let taxes = folder("/home/ada/Taxes");
+    let project = project();
+    let kept = project
+        .clone()
+        .with_folder_mode(taxes.clone(), FolderMode::ReadOnly);
+    let plain = task_at(AccessLevel::FolderAccess)
+        .in_project(project.id())
+        .with_folder(taxes.clone());
+    let marked = plain
+        .clone()
+        .with_folder_mode(taxes.clone(), FolderMode::ReadOnly);
+    let place = |here: Option<&str>| concierge_store::FolderPlace {
+        folder: taxes.clone(),
+        attached_on: MachineId::from_uuid(Uuid::from_u128(8)),
+        path: here.map(folder),
+    };
+    let mapped = FolderMap::merged(vec![place(None)], vec![place(Some("/home/bea/Taxes"))]);
+
+    for (task, project) in [(&plain, &kept), (&marked, &project)] {
+        assert_eq!(
+            read_only_here(task, Some(project), &mapped).unwrap(),
+            paths(&["/home/bea/Taxes"])
+        );
+    }
+}
+
+#[test]
 fn a_task_can_make_a_project_folder_read_only_but_never_writable() {
     let taxes = folder("/home/ada/Taxes");
     let project = project();

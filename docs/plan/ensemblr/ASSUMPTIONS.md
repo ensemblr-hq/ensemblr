@@ -4981,3 +4981,32 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** both are built when they open, so the neutral label of the entry above isn't needed there.
 - **How to undo:** revert the `fix` commit for PS-468.
 - **ADR:** none.
+
+### 2026-12-28 · Seventeen tickets in one pull request (PS-489, 496 to 506, 508 to 512)
+
+- **Decision:** chosen without the user, and worth a review:
+  - A turn the user started by typing in Ensemblr also tells the Concierge Task how it ended. An outcome is lost if Concierge is away or Ensemblr stops before Concierge takes it.
+  - A turn that was told as waiting is still told how it ended, unless it ends with a plan that waits for review.
+  - The Permission mode decides about every command a skill runs while loading, a skill the user typed included, because Claude Code reports an agent's `/skill` as the user's.
+  - Factory triage closes an issue only when no work remains, with evidence from the Base branch. Commenting first stays an instruction of the skill; the daemon doesn't remember it.
+  - After a Move, setup stays pending until its outcome is saved. An interrupted attempt runs again at the next daemon start or Commit, however often it is interrupted. A settled attempt runs no more for that Move; opening the Workspace can retry a failed setup. A script can repeat effects it made before its outcome was saved.
+  - Copying files and removing the old archive after a Move are best effort: a failure is logged and setup still starts.
+  - Stopping a Concierge Task interrupts the Harness at once and releases the Ensemblr token without waiting, so a card can stay up for a moment. Ensemblr checks the token before it takes an Allow.
+  - The Task's sidebar row shows no bell while Ensemblr asks; only the line above the message field says so.
+- **Why:** each ends the fault where it starts with the smallest interface, and nobody was there to ask.
+- **Known limits:** no live run with both apps together, no live tracker write, and no run of Pi or on Linux for the Bridge changes.
+- **How to undo:** revert the ticket's commits.
+- **ADR:** 0301 to 0312.
+
+### 2026-12-29 · The last fixes to the seventeen-ticket pull request
+
+- **Decision:** chosen without the user:
+  - The approval card for an agent's Merge Back keeps a short title and says in its body that ignored files are deleted. On this card the body replaces the general reason.
+  - `~/.claude`, and `~/.codex` unless `CODEX_HOME` moved Codex's home, count as homes the Task writes, so a link at either leaves the startup places in them read-only (Concierge, ADR 0301).
+  - A custom Kaneo column whose slug has the word `triage` between dashes is triage (ADR 0254, amended by 0308). As with Linear's triage, its issues are in neither the Backlog's unstarted list nor the started list.
+  - A Concierge Task is told that a turn waits for the user even after the root's tree wrote to it in that turn, and a plan that waits for review counts as waiting (ADR 0306).
+  - Texts name the CLI's merge command `ensemblr pr merge`.
+- **Why:** each ends the fault where it starts, and nobody was there to ask.
+- **Known limits:** a `~/.config` that is itself a link still loses the startup guard.
+- **How to undo:** revert the `fix` commit for the item.
+- **ADR:** 0254, 0301, 0306, 0308.

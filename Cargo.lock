@@ -3072,6 +3072,7 @@ dependencies = [
 name = "ensemblr-policy"
 version = "0.3.5"
 dependencies = [
+ "ensemblr-base",
  "ensemblr-core",
  "serde_json",
 ]

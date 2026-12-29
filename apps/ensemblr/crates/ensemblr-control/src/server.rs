@@ -55,7 +55,7 @@ const TIMED_OUT: &str = "The call outlasted Ensemblr's deadline and is still run
      effect may still land. Check the state before you retry.";
 
 /// What a request with no live token is told.
-const UNKNOWN_TOKEN: &str = "Unknown or expired control token.";
+const UNKNOWN_TOKEN: &str = "This control token has ended: Ensemblr restarted, or the process it was made for is gone. Your Ensemblr tools come back with your next turn. Finish this one without them and say what is left.";
 
 /// What the server runs with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

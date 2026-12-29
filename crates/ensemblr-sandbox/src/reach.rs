@@ -7,7 +7,8 @@
 //! (Claude Code's, or Codex's home, ADR 0087; Pi's login and session,
 //! ADR 0089), the Scratch and the Project directory. Folder access adds the Task's
 //! Folders, Home access the whole home directory. A Harness installed with npm
-//! also reads the `node_modules` around it (ADR 0298). No level sees secrets,
+//! also reads the `node_modules` around it (ADR 0298), and a program installed
+//! with Homebrew the parts of its prefix (ADR 0311). No level sees secrets,
 //! the daemon's own files, other Tasks' Scratch or other sessions'
 //! transcripts, and no level can change what runs outside the sandbox
 //! later: Claude Code's settings, hooks and plugins, the Project
@@ -30,21 +31,22 @@ use ensemblr_base::{AccessLevel, Grant, Grants, Harness};
 
 use crate::config::Config;
 use crate::lists::{
-    ATTACHMENTS, CACHES, CLAUDE_CONFIGURATION, CLAUDE_FRESH, CLAUDE_HISTORY, CLAUDE_STATE,
-    CODEX_PROJECT_CONFIGURATION, GIT, PI_PROJECT_CONFIGURATION, PLATFORM_CACHES, PLATFORM_SECRETS,
-    PLATFORM_STARTUP, PLATFORM_TOOLS, PRIVATE_SYSTEM, PROJECT_CONFIGURATION, PROTECTED, RUN_LINKS,
-    SECRETS, STARTUP, SYSTEM, TOOLS,
+    CACHES, CLAUDE_STATE, CODEX_PROJECT_CONFIGURATION, PI_PROJECT_CONFIGURATION, PLATFORM_CACHES,
+    PLATFORM_SECRETS, PLATFORM_STARTUP, PLATFORM_TOOLS, PRIVATE_SYSTEM, PROJECT_CONFIGURATION,
+    RUN_LINKS, SECRETS, STARTUP, SYSTEM, TOOLS,
 };
 use crate::network::{HostPattern, NetworkPolicy};
-use crate::places::{Places, claude_projects_entry, is_session_id};
+use crate::places::{Places, holds_home};
 use crate::sandbox::PROXY_PORT;
 use crate::tree::{self, Entry, Rules};
 
+mod claude;
 mod harnesses;
 mod hosts;
 mod packages;
 mod read_only;
 mod roots;
+mod whole;
 
 use hosts::network;
 pub(crate) use hosts::{BROWSER_CONTROL_HOSTS, CLAUDE_TELEMETRY_HOSTS};
@@ -114,6 +116,12 @@ pub struct Reach {
     /// The writable directories a program in the sandbox makes and removes
     /// itself, such as Pi's locks.
     rooms: Vec<PathBuf>,
+    /// What a sandbox that mounts what it shows lays over the directories it
+    /// binds whole ([`Builder::laid_over`]). None at Full access.
+    laid_over: Vec<PathBuf>,
+    /// The directories a sandbox that mounts what it shows builds entry by
+    /// entry and seals. None at Full access.
+    sealed: Vec<PathBuf>,
     network: NetworkPolicy,
     /// Hosts a Task's Connectors reach on one port each, past an
     /// allowlist's own hosts and ports.
@@ -131,7 +139,7 @@ impl Reach {
     /// (ADR 0093).
     ///
     /// It looks at the file system: what exists, what's a link, and the
-    /// entries of `~/.claude`.
+    /// entries of each Claude Code home.
     #[must_use]
     pub fn new(level: AccessLevel, places: &Places, config: &Config) -> Option<Self> {
         if level == AccessLevel::FullAccess {
@@ -188,8 +196,9 @@ impl Reach {
     /// where a later one for the same path wins.
     ///
     /// The Harness's own state goes on after the secrets, which hold `~/.codex`
-    /// and `~/.pi` out of every other Task's reach; Codex's and Pi's state are
-    /// in the daemon's data directory, like the Scratch. What is read only and
+    /// and `~/.pi` out of every other Task's reach and may be where a Claude
+    /// Code home moved to; Codex's and Pi's state are in the daemon's data
+    /// directory, like the Scratch. What is read only and
     /// protected goes on last, so it wins over the home directory, the
     /// workspace and the exceptions.
     fn build(level: AccessLevel, places: &Places, config: &Config) -> Self {
@@ -197,15 +206,12 @@ impl Reach {
         builder.system();
         builder.home(level);
         builder.tools(&places.programs);
-        let claude = places.home.join(".claude");
-        if places.harness == Harness::ClaudeCode && !builder.leads_into_hidden(&claude, places) {
-            builder.claude_state(places);
-        }
-        builder.startup(level, places, config);
+        let written = builder.written_roots(level, places, config);
+        builder.startup(level, &written);
         builder.relative(SECRETS, Show::Omit);
         builder.relative(PLATFORM_SECRETS, Show::Omit);
         match places.harness {
-            Harness::ClaudeCode => {}
+            Harness::ClaudeCode => builder.claude_state(places),
             Harness::Codex => builder.codex_state(places),
             Harness::Pi => builder.pi_state(places),
         }
@@ -224,15 +230,22 @@ impl Reach {
         }
         builder.knowledge(places);
         builder.packages(places.harness_program.as_deref());
+        builder.homebrew(&places.programs, &written);
         builder.workspace(level, places);
+        if places.harness == Harness::ClaudeCode {
+            builder.close_to_file_tools(places);
+        }
         builder.exceptions(places, config);
         builder.read_only(level, places);
         builder.protect(level, places);
+        let (laid_over, sealed) = builder.laid_over(level, places);
         Self {
             level,
             harness: places.harness,
             home: fs::canonicalize(&places.home).unwrap_or_else(|_| places.home.clone()),
             required_read_only: builder.mandatory_state_conflict(places),
+            laid_over,
+            sealed,
             shown: builder.shown,
             editable: builder.editable,
             exceptions: builder.exceptions,
@@ -371,6 +384,10 @@ impl Reach {
         &self.protected
     }
 
+    #[cfg_attr(
+        not(target_os = "macos"),
+        allow(dead_code, reason = "only Seatbelt takes the read-only Folders alone")
+    )]
     pub(crate) fn read_only(&self) -> &[PathBuf] {
         &self.read_only
     }
@@ -383,6 +400,28 @@ impl Reach {
     )]
     pub(crate) fn rooms(&self) -> &[PathBuf] {
         &self.rooms
+    }
+
+    /// What a sandbox that mounts what it shows builds apart from what's
+    /// around it: [`Reach::read_only`] and what it lays over a directory it
+    /// binds whole, in path order, each once.
+    #[cfg_attr(
+        not(target_os = "linux"),
+        allow(dead_code, reason = "only bubblewrap mounts what it shows")
+    )]
+    pub(crate) fn layered(&self) -> Vec<PathBuf> {
+        let paths: BTreeSet<&PathBuf> = self.read_only.iter().chain(&self.laid_over).collect();
+        paths.into_iter().cloned().collect()
+    }
+
+    /// What a sandbox that mounts what it shows seals once everything is in
+    /// it ([`Builder::laid_over`]).
+    #[cfg_attr(
+        not(target_os = "linux"),
+        allow(dead_code, reason = "only bubblewrap seals what it builds")
+    )]
+    pub(crate) fn sealed(&self) -> &[PathBuf] {
+        &self.sealed
     }
 }
 
@@ -519,6 +558,13 @@ impl Builder {
                 show == Show::Empty && private_system(rule) && (own || home.starts_with(rule));
             matches!(show, Show::Omit | Show::Empty) && !open
         })
+    }
+
+    /// Covers each of `names` in `directory` as `show`.
+    fn cover_in(&mut self, directory: &Path, names: &[&str], show: Show) {
+        for name in names {
+            self.cover(&directory.join(name), show);
+        }
     }
 
     /// Shows each of `relative`, under the home directory, as `show`.
@@ -703,92 +749,23 @@ impl Builder {
 
     /// Whether `path` is the home directory or holds it, links resolved.
     fn holds_home(&self, path: &Path) -> bool {
-        let home = fs::canonicalize(&self.home).unwrap_or_else(|_| self.home.clone());
-        fs::canonicalize(path)
-            .is_ok_and(|real| home.starts_with(&real) || self.home.starts_with(&real))
+        holds_home(&self.home, path)
     }
 
     /// Covers each entry of [`STARTUP`], and of this platform's own list,
     /// read-only wherever the home directory around it is writable: at Home
-    /// access, or in a workspace directory that is the home directory or
-    /// holds it, or a `write` path of an MCP server's exception. One that is
-    /// itself such a directory stays writable; the user granted it.
-    fn startup(&mut self, level: AccessLevel, places: &Places, config: &Config) {
+    /// access, or in a directory of `written` ([`Builder::written_roots`]) that is the
+    /// home directory or holds it. One that is itself such a directory stays
+    /// writable; the user granted it.
+    fn startup(&mut self, level: AccessLevel, written: &[PathBuf]) {
         let home = fs::canonicalize(&self.home).unwrap_or_else(|_| self.home.clone());
-        let written = config
-            .servers
-            .iter()
-            .flat_map(|server| server.write.iter().cloned());
-        let roots: Vec<PathBuf> = workspace_roots(level, places)
-            .chain(written)
-            .filter_map(|root| fs::canonicalize(root).ok())
-            .collect();
         for relative in STARTUP.iter().chain(PLATFORM_STARTUP) {
             let path = home.join(relative);
-            let in_root = roots
+            let in_root = written
                 .iter()
                 .any(|root| path != *root && path.starts_with(root));
             if level == AccessLevel::HomeAccess || in_root {
                 self.cover(&self.home.join(relative), Show::Read);
-            }
-        }
-    }
-
-    /// Claude Code's own state is writable, its configuration read-only.
-    /// What other sessions left, or what Claude Code reads back in sessions
-    /// outside the sandbox, the sandbox gets fresh. Its login state comes in
-    /// with the rest, from where it lies; the daemon never opens it.
-    fn claude_state(&mut self, places: &Places) {
-        let claude = self.home.join(".claude");
-        self.show(&claude, Show::Write);
-        for name in CLAUDE_CONFIGURATION {
-            self.cover(&claude.join(name), Show::Read);
-        }
-        for name in CLAUDE_FRESH {
-            self.cover(&claude.join(name), Show::Empty);
-        }
-        self.cover(&claude.join(CLAUDE_HISTORY), Show::Omit);
-        self.transcripts(places);
-        // It also lists the user's own MCP servers.
-        self.show(&self.home.join(".claude.json"), Show::Read);
-        // Claude Code's file tools have no business in either.
-        for path in [claude, self.home.join(".claude.json")] {
-            if let Some(real) = self.real(&path) {
-                self.editable.set(real, false);
-            }
-        }
-    }
-
-    /// `~/.claude/projects` is fresh, except for the working directory's
-    /// own entry, and the Task's session wherever an earlier working
-    /// directory left it: the Scratch, the Project directory, the home
-    /// directory or a Project the Task moved out of.
-    ///
-    /// Every Task that runs in a directory can write its entry, so another
-    /// Task may have put a link where this Task's session would be, or where
-    /// the entry itself was. A link there is left out, so it can't make
-    /// whatever it points at writable.
-    fn transcripts(&mut self, places: &Places) {
-        self.cover(&self.home.join(".claude/projects"), Show::Empty);
-        let here = claude_projects_entry(&self.home, &places.working_directory);
-        if !is_link(&here) {
-            self.show(&here, Show::Write);
-        }
-        let Some(session) = places.session.as_deref().filter(|id| is_session_id(id)) else {
-            return;
-        };
-        let earlier = iter::once(&places.scratch)
-            .chain(&places.project)
-            .chain(iter::once(&places.home))
-            .chain(&places.earlier);
-        for directory in earlier {
-            let entry = claude_projects_entry(&self.home, directory);
-            if entry != here && !is_link(&entry) {
-                for path in [entry.join(format!("{session}.jsonl")), entry.join(session)] {
-                    if !is_link(&path) {
-                        self.show(&path, Show::Write);
-                    }
-                }
             }
         }
     }
@@ -810,24 +787,14 @@ impl Builder {
     }
 
     /// Shows the Scratch, the Project directory and the Folders of a Task at
-    /// `level` writable, and the project configuration in its Project
-    /// directory read-only.
-    ///
-    /// The daemon hands each over without links, so a Scratch or a Project
-    /// directory that is a link, or leads through one, was swapped since: it
-    /// is left out rather than followed. A Folder's link is followed, unless
-    /// it leads into what is hidden ([`Builder::leads_into_hidden`]); the
-    /// daemon refuses to start with one that changed since it was attached.
-    /// The Project's configuration is covered read-only, since the next Task
-    /// in the Project loads it, at Full access too.
+    /// `level` writable, those of them the sandbox follows
+    /// ([`Builder::follows_root`]). In the Project directory only a
+    /// configuration entry that is a link or missing is covered:
+    /// [`Builder::protect`] binds what is there over it, so it stays one. The
+    /// next Task in the Project loads them, at Full access too.
     fn workspace(&mut self, level: AccessLevel, places: &Places) {
         for path in workspace_roots(level, places) {
-            let followed = if places.folders.contains(&path) {
-                !self.leads_into_hidden(&path, places)
-            } else {
-                unlinked(&path)
-            };
-            if !followed {
+            if !self.follows_root(&path, places) {
                 continue;
             }
             self.show(&path, Show::Write);
@@ -837,15 +804,16 @@ impl Builder {
         }
         if let Some(project) = &places.project {
             for name in project_configuration() {
-                self.cover(&project.join(name), Show::Read);
+                let entry = project.join(name);
+                if matches!(tree::entry(&entry), None | Some(Entry::Link(_))) {
+                    self.cover(&entry, Show::Read);
+                }
             }
         }
     }
 
-    /// Shows what the MCP servers' exceptions in `config` name, unless a
-    /// link there leads into what `places` keeps hidden
-    /// ([`Builder::leads_into_hidden`]) or into a startup place
-    /// ([`Builder::leads_into_startup`]).
+    /// Shows what the MCP servers' exceptions in `config` name, those of them
+    /// the sandbox follows ([`Builder::follows_exception`]).
     fn exceptions(&mut self, places: &Places, config: &Config) {
         for server in &config.servers {
             let paths = server
@@ -854,7 +822,7 @@ impl Builder {
                 .map(|path| (path, Show::Read))
                 .chain(server.write.iter().map(|path| (path, Show::Write)));
             for (path, show) in paths {
-                if self.leads_into_hidden(path, places) || self.leads_into_startup(path) {
+                if !self.follows_exception(path, places) {
                     continue;
                 }
                 self.show(path, show);
@@ -863,47 +831,6 @@ impl Builder {
                     self.exceptions.push(real);
                 }
             }
-        }
-    }
-
-    /// Protects the entries of [`PROTECTED`] at the top of each writable
-    /// Folder and of the Project directory, a [`GIT`] there that's a file,
-    /// and the Scratch's own Claude Code, Codex and Pi settings and its
-    /// [`ATTACHMENTS`], which the daemon makes before the sandbox starts.
-    /// Every harness's, whatever the Task runs on: a Claude Code Task could
-    /// otherwise plant what a later Codex or Pi Task in the Project loads.
-    fn protect(&mut self, level: AccessLevel, places: &Places) {
-        let folders = places.folders.iter().filter(|_| level.reaches_folders());
-        for root in places.project.iter().chain(folders) {
-            let Ok(root) = fs::canonicalize(root) else {
-                continue;
-            };
-            let harnesses = CODEX_PROJECT_CONFIGURATION
-                .iter()
-                .chain(PI_PROJECT_CONFIGURATION);
-            for relative in PROTECTED.iter().chain(harnesses) {
-                self.protect_entry(root.join(relative));
-            }
-            let git = root.join(GIT);
-            if fs::symlink_metadata(&git).is_ok_and(|metadata| metadata.is_file()) {
-                self.protect_entry(git);
-            }
-        }
-        if let Ok(scratch) = fs::canonicalize(&places.scratch) {
-            for name in project_configuration().chain([ATTACHMENTS]) {
-                self.protect_entry(scratch.join(name));
-            }
-        }
-    }
-
-    /// Binds `path` read-only over the rest. Only an entry that's there,
-    /// with no link on the way from its root, can be bound over; and only
-    /// one that's otherwise writable needs it.
-    fn protect_entry(&mut self, path: PathBuf) {
-        let writable = self.shown.get(&path) == Show::Write;
-        if unlinked(&path) && writable && !self.protected.contains(&path) {
-            self.editable.set(&path, false);
-            self.protected.push(path);
         }
     }
 }

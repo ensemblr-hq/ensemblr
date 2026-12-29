@@ -1,6 +1,7 @@
 //! [`LinkField`]: the Ensemblr Projects a Concierge Project or Task links,
 //! as a multi-select field (ADR 0186). The links show as chips, each with
-//! its remove button, a Task's Project's links locked among them; under
+//! its remove button, a Task's Project's links locked among them unless the
+//! Task links the same one itself; under
 //! them a search finds the rest of this computer's Ensemblr Projects and
 //! offers a few at a time, a click or Enter linking one. While Ensemblr
 //! isn't running, the field says why no new one can be linked. The
@@ -25,8 +26,8 @@ use gpui_component::{
 };
 
 use crate::model::connectors::ensemblr::links::{
-    FROM_PROJECT, FROM_PROJECT_NOTE, LOADING, LinkRow, NO_MATCH, NO_PROJECTS, NOT_HERE, REFRESH,
-    SEARCH, TRY_AGAIN, UNLINK, more_line, suggestions,
+    BOTH_NOTE, FROM_PROJECT, FROM_PROJECT_NOTE, LOADING, LinkRow, NO_MATCH, NO_PROJECTS, NOT_HERE,
+    REFRESH, SEARCH, TRY_AGAIN, UNLINK, UNLINK_OWN, more_line, suggestions,
 };
 use crate::state::ensemblr_links::{EnsemblrLinksModel, Listing, Owner};
 use crate::ui::settings::parts::{alert, note};
@@ -77,7 +78,7 @@ impl LinkField {
         !state.is_hidden(cx)
             && state.unavailable(cx).is_none()
             && *state.listing() == Listing::Read
-            && state.rows(cx).iter().any(|row| !row.checked)
+            && state.rows(cx).iter().any(|row| !row.checked())
     }
 
     /// Puts the keyboard in the search.
@@ -120,7 +121,7 @@ impl LinkField {
         let key = self.key(cx);
         let chips: Vec<AnyElement> = rows
             .iter()
-            .filter(|row| row.checked)
+            .filter(|row| row.checked())
             .map(|row| chip(&self.links, row, &key, locked, cx))
             .collect();
         (!chips.is_empty()).then(|| {
@@ -147,7 +148,7 @@ impl LinkField {
             .iter()
             .map(|row| offer(&self.links, row, &key, locked, cx))
             .collect();
-        let all_linked = rows.iter().all(|row| row.checked);
+        let all_linked = rows.iter().all(LinkRow::checked);
         let under = if offered.is_empty() && !query.trim().is_empty() {
             Some(note(NO_MATCH, cx).into_any_element())
         } else if hidden > 0 {
@@ -249,8 +250,11 @@ fn refresh_button(model: &Entity<EnsemblrLinksModel>, cx: &App) -> Refresh {
         })
 }
 
-/// One link: its name, that this computer lacks it, and its remove
-/// button, or the note that the Task's Project links it.
+/// The chip of `row`, a link of `links`' picker: its name, a warning badge and
+/// edge when this computer lacks it, as a missing Folder has, the quiet note
+/// that the Task's Project links it, and its remove button when the owner links
+/// it itself, disabled while `locked`. `key` keeps element ids apart and `cx`
+/// reads the theme.
 fn chip(
     links: &Entity<EnsemblrLinksModel>,
     row: &LinkRow,
@@ -260,54 +264,104 @@ fn chip(
 ) -> AnyElement {
     let id = SharedString::from(format!("{key}-chip-{}", row.project.id));
     let theme = cx.theme();
+    let both = row.inherited && row.own;
     let name = div()
+        .id(SharedString::from(format!("{id}-name")))
         .min_w_0()
+        .max_w_full()
         .truncate()
-        .text_color(if row.missing {
-            theme.muted_foreground
-        } else {
-            theme.foreground
-        })
-        .child(row.project.name.clone());
+        .child(row.project.name.clone())
+        .when(both, |name| name.tip(row.project.name.clone()));
+    let words = h_flex()
+        .flex_wrap()
+        .min_w_0()
+        .py_1()
+        .gap_x_2()
+        .gap_y_1()
+        .child(name)
+        .when(row.missing, |words| words.child(missing_badge(cx)))
+        .when(row.inherited, |words| {
+            let source = if both { BOTH_NOTE } else { FROM_PROJECT_NOTE };
+            words.child(note(source, cx).flex_none())
+        });
     let base = h_flex()
         .id(id.clone())
         .max_w_full()
         .min_w_0()
-        .h(px(CHIP_HEIGHT))
+        .min_h(px(CHIP_HEIGHT))
         .pl_2()
         .gap_1()
         .rounded_md()
         .border_1()
-        .border_color(theme.border)
+        .border_color(if row.missing {
+            theme.warning.opacity(0.5)
+        } else {
+            theme.border
+        })
         .bg(Fill::Quiet.color(cx))
         .text_small()
-        .child(name)
-        // In words too, so a missing link doesn't rest on its muted name.
-        .when(row.missing, |chip| chip.child(note(NOT_HERE, cx).flex_none()));
-    let chip = if row.inherited {
-        base.pr_2()
-            .child(note(FROM_PROJECT_NOTE, cx).flex_none())
-            .tip(FROM_PROJECT)
+        .child(words);
+    let chip = if row.own {
+        base.child(remove_button(links, row, &id, locked))
     } else {
-        let removed = links.downgrade();
-        let project = row.project.clone();
-        base.child(
-            Button::new(SharedString::from(format!("{id}-remove")))
-                .ghost()
-                .dense()
-                .icon(IconName::Close)
-                .disabled(locked)
-                .accessibility_label(tr_with(
-                    "connectors-links-unlink-named",
-                    &[("name", row.project.name.as_str().into())],
-                ))
-                .tip(UNLINK)
-                .on_click(move |_, _, cx| {
-                    let _gone = removed.update(cx, |links, cx| links.toggle(&project, false, cx));
-                }),
-        )
+        base.pr_2().tip(FROM_PROJECT)
     };
     chip.into_any_element()
+}
+
+/// The badge of a link this computer's Ensemblr doesn't have, in `cx`'s warning
+/// colours so it reads apart from the name and the source note.
+fn missing_badge(cx: &App) -> AnyElement {
+    let warning = cx.theme().warning;
+    h_flex()
+        .debug_selector(|| "ensemblr-link-missing".to_owned())
+        .flex_none()
+        .max_w_full()
+        .gap_1()
+        .px_1()
+        .rounded_sm()
+        .bg(warning.opacity(0.12))
+        .child(
+            Icon::new(IconName::TriangleAlert)
+                .xsmall()
+                .text_color(warning),
+        )
+        .child(div().min_w_0().truncate().child(NOT_HERE.get()))
+        .into_any_element()
+}
+
+/// The button that drops the owner's own link of `row`, through `links`, on the
+/// chip `id`, disabled while `locked`. On a row the Project links too, its tip
+/// and accessible name say the Project's link stays.
+fn remove_button(
+    links: &Entity<EnsemblrLinksModel>,
+    row: &LinkRow,
+    id: &SharedString,
+    locked: bool,
+) -> Button {
+    let removed = links.downgrade();
+    let project = row.project.clone();
+    let args = [("name", row.project.name.as_str().into())];
+    let (tip, label) = if row.inherited {
+        (
+            UNLINK_OWN,
+            tr_with("connectors-links-unlink-own-named", &args),
+        )
+    } else {
+        (UNLINK, tr_with("connectors-links-unlink-named", &args))
+    };
+    let selector = format!("{id}-remove");
+    Button::new(SharedString::from(selector.clone()))
+        .debug_selector(move || selector)
+        .ghost()
+        .dense()
+        .icon(IconName::Close)
+        .disabled(locked)
+        .accessibility_label(label)
+        .tip(tip)
+        .on_click(move |_, _, cx| {
+            let _gone = removed.update(cx, |links, cx| links.toggle(&project, false, cx));
+        })
 }
 
 /// One Project the search offers, which a click links.

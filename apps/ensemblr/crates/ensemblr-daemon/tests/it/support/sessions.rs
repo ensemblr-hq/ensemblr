@@ -20,7 +20,7 @@ use super::Fixture;
 
 /// The scripts the Session tests play besides the bench's. Each asking one
 /// waits long for its answer, so only the daemon's answer moves it on.
-const SCRIPTS: [(&str, &str); 13] = [
+const SCRIPTS: [(&str, &str); 14] = [
     (
         "no-build",
         concat!(
@@ -48,6 +48,10 @@ const SCRIPTS: [(&str, &str); 13] = [
     (
         "ask-bash",
         r#"{"step":"tool","name":"Bash","input":{"command":"cargo clean"},"result":"ok","permission":{"wait_ms":30000000,"on_timeout":"deny"}}"#,
+    ),
+    (
+        "skill-command",
+        r#"{"step":"skill_command","skill":"probe","command":"touch proof"}"#,
     ),
     (
         "ask-mcp",

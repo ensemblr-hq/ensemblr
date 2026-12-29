@@ -49,6 +49,9 @@ review-dialogs-preparing = 병합 결과를 { $forge ->
 # The discard dialog's title once it couldn't ask: the daemon is gone.
 review-dialogs-discard-failed = 변경 사항을 폐기할 수 없음
 
+# The discard dialog's button while it asks for the counts; keep it short.
+review-dialogs-discard = 폐기
+
 # The merge dialog's title once its summary couldn't be made.
 review-dialogs-merge-failed = 병합 준비 실패
 

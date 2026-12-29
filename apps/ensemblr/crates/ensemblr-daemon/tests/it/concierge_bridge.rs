@@ -616,27 +616,53 @@ async fn poll(file: ControlFile, wait_ms: u32, acks: Vec<Ack>) -> Taken {
 }
 
 /// Has the daemon reached by `file` treat Concierge as listening, by one
-/// short empty poll: a message sent within the grace that follows is kept for
-/// the next poll, however late that one arrives.
+/// short poll with no agent's message in it: a message sent within the grace
+/// that follows is kept for the next poll, however late that one arrives.
 async fn listening(file: &ControlFile) {
     let taken = poll(file.clone(), 1_000, Vec::new()).await;
-    assert!(taken.messages.is_empty(), "{taken:?}");
+    assert!(
+        taken.messages.iter().all(|message| message.automatic),
+        "{taken:?}"
+    );
+}
+
+/// Polls the daemon reached by `file` until an agent's message comes and
+/// returns it, acknowledging on the way what Ensemblr wrote by itself about a
+/// turn (ADR 0306).
+async fn agents_message(file: ControlFile) -> ops::ConciergeMessage {
+    let mut acks = Vec::new();
+    loop {
+        let taken = poll(file.clone(), 10_000, acks).await;
+        let (own, agents): (Vec<_>, Vec<_>) = taken
+            .messages
+            .into_iter()
+            .partition(|message| message.automatic);
+        assert!(agents.len() <= 1, "one message: {agents:?}");
+        if let Some(message) = agents.into_iter().next() {
+            return message;
+        }
+        acks = own
+            .into_iter()
+            .map(|message| Ack {
+                id: message.id,
+                delivered: true,
+                reason: None,
+            })
+            .collect();
+    }
 }
 
 /// The one message `sender` writes with `message_concierge` while the
-/// test polls.
+/// test polls the daemon reached by `file`.
 async fn written_by(file: &ControlFile, sender: control::Endpoint) -> ops::ConciergeMessage {
     listening(file).await;
-    let open = tokio::spawn(poll(file.clone(), 10_000, Vec::new()));
+    let open = tokio::spawn(agents_message(file.clone()));
     let message = json!({"reason": "done", "message": "Linked work is done."});
     let sending =
         tokio::spawn(async move { control::invoke(&sender, "messageConcierge", &message).await });
     let polled = timeout(PATIENCE, open).await.unwrap().unwrap();
     sending.abort();
-    let [message] = polled.messages.as_slice() else {
-        panic!("one message: {polled:?}");
-    };
-    message.clone()
+    polled
 }
 
 #[tokio::test(flavor = "multi_thread")]

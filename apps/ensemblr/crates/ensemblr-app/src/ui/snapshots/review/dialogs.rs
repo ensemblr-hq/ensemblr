@@ -183,6 +183,17 @@ pub(super) fn discard(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
     main.into()
 }
 
+/// The discard dialog before the daemon answered what would go.
+pub(super) fn discard_pending(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
+    let (main, review) = window(chrome, true, PanelTab::Changes, w, cx);
+    let dialog = cx.new(|_| DiscardDialog::asking(review, DiscardScope::AllUncommitted));
+    let title = crate::strings::review::dialogs::discard_title(None);
+    w.defer(cx, move |window, cx| {
+        crate::ui::review::dialogs::show_discard(&dialog, title, window, cx);
+    });
+    main.into()
+}
+
 /// Go to File with a query that matches four files.
 pub(super) fn go_to_file(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
     let found = |path: &str, positions: Vec<u32>| FileMatch {

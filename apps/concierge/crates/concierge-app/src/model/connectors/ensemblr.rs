@@ -38,6 +38,9 @@ pub(crate) const BRIDGE_PICKER_PROBE: &str = "ensemblr-bridge-task";
 /// What the picker says under it while a Task takes the messages.
 pub(crate) const BRIDGE_HINT: Msg = msg("connectors-ensemblr-bridge-hint");
 
+/// Under the picker while the Bridge Task's Ensemblr Connector is Off.
+pub(crate) const BRIDGE_OFF: Msg = msg("connectors-ensemblr-bridge-off");
+
 /// What the picker says under it while no Task does.
 pub(crate) const NO_BRIDGE_HINT: Msg = msg("connectors-ensemblr-no-bridge-hint");
 

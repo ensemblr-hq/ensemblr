@@ -61,6 +61,9 @@ review-dialogs-preparing = 正在向 { $forge ->
 # The discard dialog's title once it couldn't ask: the daemon is gone.
 review-dialogs-discard-failed = 无法丢弃变更
 
+# The discard dialog's button while it asks for the counts; keep it short.
+review-dialogs-discard = 丢弃
+
 # The merge dialog's title once its summary couldn't be made.
 review-dialogs-merge-failed = 无法准备合并
 

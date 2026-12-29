@@ -1,10 +1,12 @@
 //! The directories a Task reaches whole, and what each is to it.
 
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use ensemblr_base::AccessLevel;
 
-use super::Reach;
+use super::{Builder, Reach, unlinked};
+use crate::config::Config;
 use crate::places::Places;
 
 /// A directory a Task reaches whole, and what it is to the Task.
@@ -50,4 +52,56 @@ pub(super) fn workspace_roots(
         .into_iter()
         .filter(|root| root.kind != RootKind::Home)
         .map(|root| root.path)
+}
+
+impl Builder {
+    /// Whether the sandbox shows `path`, a root of the Task in `places`.
+    ///
+    /// The daemon hands each over without links, so a Scratch or a Project
+    /// directory that is a link, or leads through one, was swapped since: it
+    /// is left out rather than followed. A Folder's link is followed, unless
+    /// it leads into what is hidden ([`Builder::leads_into_hidden`]); the
+    /// daemon refuses to start with one that changed since it was attached.
+    pub(super) fn follows_root(&self, path: &Path, places: &Places) -> bool {
+        if places.folders.iter().any(|folder| folder == path) {
+            !self.leads_into_hidden(path, places)
+        } else {
+            unlinked(path)
+        }
+    }
+
+    /// Whether the sandbox shows `path`, which an MCP server's exception
+    /// names, to the Task in `places`: not where a link leads into what is
+    /// hidden ([`Builder::leads_into_hidden`]) or into a startup place
+    /// ([`Builder::leads_into_startup`]).
+    pub(super) fn follows_exception(&self, path: &Path, places: &Places) -> bool {
+        !self.leads_into_hidden(path, places) && !self.leads_into_startup(path)
+    }
+
+    /// The directories the Task in `places` writes whole at `level`, but the
+    /// home directory Home access writes, links resolved and those that
+    /// exist: its workspace, the `write` paths of the MCP servers' exceptions
+    /// in `config` and the homes of the Task's Harness
+    /// ([`Builder::written_homes`]), such as `CLAUDE_CONFIG_DIR=~/.config` or
+    /// a `~/.claude` linked there. One the sandbox doesn't follow is left
+    /// out, since the Task writes nothing there.
+    pub(super) fn written_roots(
+        &self,
+        level: AccessLevel,
+        places: &Places,
+        config: &Config,
+    ) -> Vec<PathBuf> {
+        let workspace =
+            workspace_roots(level, places).filter(|path| self.follows_root(path, places));
+        let excepted = config
+            .servers
+            .iter()
+            .flat_map(|server| server.write.iter().cloned())
+            .filter(|path| self.follows_exception(path, places));
+        workspace
+            .chain(excepted)
+            .chain(self.written_homes(places))
+            .filter_map(|root| fs::canonicalize(root).ok())
+            .collect()
+    }
 }

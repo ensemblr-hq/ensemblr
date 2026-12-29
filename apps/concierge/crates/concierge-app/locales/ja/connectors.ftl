@@ -146,6 +146,12 @@ connectors-ensemblr-bridge-label = Ensemblr からのメッセージの送り先
 # Under the picker while a Task takes the messages.
 connectors-ensemblr-bridge-hint = Ensemblr のエージェントからのメッセージは、そのエージェントのセッションツリーを開始した、または最後に操作したタスクに届きます。Bridge タスクは残りのメッセージだけを、空いているときに受け取り、次のターンを開始します。
 
+# Under the Bridge Task picker while that Task's Ensemblr Connector is Off.
+connectors-ensemblr-bridge-off = このタスクでは Ensemblr コネクタがオフのため、メッセージは届きません。オンにするまで、メッセージは Ensemblr の通知になります。
+
+# Above the Composer while Ensemblr waits for the user to confirm a write.
+connectors-ensemblr-confirming = Ensemblr が確認を求めています。Ensemblr を開いて答えてください。
+
 # Under the picker while no Task takes the messages.
 connectors-ensemblr-no-bridge-hint = Ensemblr のエージェントからのメッセージは、そのエージェントのセッションツリーを開始した、または最後に操作したタスクに届きます。Bridge タスクがない場合、誰も受け取らないメッセージは通知として Ensemblr に保存されます。
 
@@ -239,6 +245,9 @@ connectors-links-from-project = このタスクのプロジェクトがリンク
 # Quiet tag on such a row. Keep it short.
 connectors-links-from-project-note = プロジェクトから
 
+# What a Task's row both it and its Project link says after its name.
+connectors-links-both-note = タスクとプロジェクト
+
 # Shown when nothing is linked.
 connectors-links-no-links = 使うには、Ensemblr プロジェクトをリンクしてください。
 
@@ -271,6 +280,12 @@ connectors-links-unlink = リンクを解除
 
 # Screen reader label of that button. $name is the Project's name.
 connectors-links-unlink-named = { $name } のリンクを解除
+
+# The tip of the remove button on such a row.
+connectors-links-unlink-own = タスクのリンクを削除します。プロジェクトのリンクは残ります。
+
+# The accessible name of that button.
+connectors-links-unlink-own-named = このタスクの { $name } へのリンクを削除
 
 # Under the offered Projects when more match. $count is a number.
 connectors-links-more = { $count ->

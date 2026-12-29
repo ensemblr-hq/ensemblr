@@ -346,6 +346,9 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
 
 - Work an update or an idle restart must not cut off enters through `ensemblr_update::daemon::Updates::admit`, which returns a guard to hold until the daemon's own count shows the work (ADR 0269).
 - A daemon task that keeps no handle and can hold the daemon's state across an `await` is spawned through `ensemblr_socket::tasks::Tasks`, not `tokio::spawn`, so that shutdown can drop it (ADR 0273).
+- Concierge saves a message from Ensemblr in its store before it acknowledges it, and that entry alone says whether the id was seen before (ADR 0302).
+- Ensemblr's own messages to a Concierge Task and its agents' go through the one Bridge mailbox (ADR 0306).
+- The two apps update apart: a new field on the Bridge's results is additive and defaulted, and its requests never get a new key (ADR 0302).
 - Behaviour belongs in the daemon. The UIs only present what it tells them.
   If both UIs would need the same logic, it goes in Rust (ADR 0002, 0003).
 - The app reaches the daemon only through `concierge-client`. Only

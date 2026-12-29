@@ -15,6 +15,7 @@
 //! guess came.
 
 use std::fmt;
+use std::pin::pin;
 use std::sync::{Arc, PoisonError, RwLock, RwLockWriteGuard};
 use std::time::Duration;
 
@@ -23,6 +24,7 @@ use ensemblr_core::control::Lineage;
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId, SessionId, WorkspaceId};
 use ensemblr_policy::Spelling;
 use subtle::{Choice, ConstantTimeEq};
+use tokio::sync::Notify;
 use tokio::time::Instant;
 
 use crate::args::workspace::UpdateAppSettings;
@@ -32,6 +34,8 @@ use crate::origin::{LeaseId, Origin, OriginKind, Token};
 #[derive(Debug, Default)]
 pub struct Registry {
     inner: RwLock<Inner>,
+    /// Wakes whoever watches a Concierge lease: one was released or replaced.
+    revoked: Notify,
 }
 
 #[derive(Debug, Default)]
@@ -157,6 +161,7 @@ impl Registry {
         });
         if let Some(replaced) = replaced {
             inner.permits.retain(|permit| permit.lease != replaced);
+            self.revoked.notify_waiters();
         }
         let concierges = inner
             .live
@@ -241,10 +246,46 @@ impl Registry {
         });
         if let Some(released) = released {
             inner.permits.retain(|permit| permit.lease != released);
+            self.revoked.notify_waiters();
             true
         } else {
             false
         }
+    }
+
+    /// Whether the Concierge Task token behind `lease` is still live.
+    #[must_use]
+    pub fn holds(&self, lease: LeaseId) -> bool {
+        self.expiry(lease).is_some()
+    }
+
+    /// Resolves once the Concierge Task token behind `lease` is released,
+    /// replaced or runs out; a renewal moves that moment.
+    pub async fn lease_ended(&self, lease: LeaseId) {
+        loop {
+            let mut revoked = pin!(self.revoked.notified());
+            revoked.as_mut().enable();
+            let Some(expires) = self.expiry(lease) else {
+                return;
+            };
+            tokio::select! {
+                () = revoked => {}
+                () = tokio::time::sleep_until(expires) => {}
+            }
+        }
+    }
+
+    /// When the lease `lease` runs out, or `None` once its token is no longer
+    /// live.
+    fn expiry(&self, lease: LeaseId) -> Option<Instant> {
+        let now = Instant::now();
+        let inner = self.inner.read().unwrap_or_else(PoisonError::into_inner);
+        inner
+            .live
+            .iter()
+            .find(|entry| concierge_lease(&entry.origin) == Some(lease))
+            .and_then(|entry| entry.expires)
+            .filter(|expires| *expires > now)
     }
 
     /// Starts a live Concierge Task token's 120-second lease again.

@@ -66,7 +66,8 @@ fn create_task(d: &mut Data, clean: &str, body: Option<Value>) -> (StatusCode, V
 }
 
 /// Lists, creates or deletes `d`'s task relations for `method` at `clean`.
-/// A pair already related by the same type, in either direction, is a 409.
+/// A pair already related by the same type, in either direction, is a 409, and
+/// a dropped read or write of relations is a 404.
 fn relations(d: &mut Data, method: &str, clean: &str, body: Option<Value>) -> (StatusCode, Value) {
     let named = clean
         .trim_start_matches("/task-relation")
@@ -77,11 +78,11 @@ fn relations(d: &mut Data, method: &str, clean: &str, body: Option<Value>) -> (S
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    let gone = d
-        .dropped
-        .iter()
-        .any(|op| op == "GET /task-relation/{taskId}");
-    if method == "GET" && gone {
+    let operation = match method {
+        "GET" => "GET /task-relation/{taskId}",
+        _ => "POST /task-relation",
+    };
+    if matches!(method, "GET" | "POST") && d.dropped.iter().any(|op| op == operation) {
         return (
             StatusCode::NOT_FOUND,
             json!({"message":"not found","code":"NOT_FOUND"}),

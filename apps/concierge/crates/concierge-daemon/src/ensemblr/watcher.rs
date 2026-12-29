@@ -1,6 +1,6 @@
 //! Noticing Ensemblr start, stop and restart (ADR 0124): an inotify watch
-//! through `notify` on the control file's directory, never a timer
-//! (ADR 0108). Before Ensemblr first runs the directory may not be there,
+//! through `notify` on the control file's directory, with bounded retries
+//! only while a trusted server is not answering. Before Ensemblr first runs the directory may not be there,
 //! so the watch sits on its nearest ancestor that is, and moves down once
 //! the directory appears, or back up when it goes. Until Release
 //! Ensemblr's data directory is there, a second watch waits for it the same
@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use concierge_protocol::EnsemblrState;
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher as _};
 use tokio::sync::{mpsc, watch};
 use tokio::time::sleep;
@@ -29,12 +30,10 @@ pub(super) async fn run(
     data_dir: Option<PathBuf>,
     mut stopping: watch::Receiver<bool>,
 ) {
-    // One wake is enough: each wake rereads the final file after the burst.
     let (sender, mut changes) = mpsc::channel(1);
     let watched_file = watch_path(&file);
     let toward = watched_file.clone();
     let mut watching = start_watch(sender.clone(), move |path| concerns(path, &toward));
-    // On macOS the data directory is the control file's: one watch does.
     let data_dir = data_dir
         .filter(|dir| Some(dir.as_path()) != file.parent())
         .map(|dir| watch_path(&dir));
@@ -42,6 +41,8 @@ pub(super) async fn run(
         let dir = dir.clone();
         start_watch(sender, move |path| dir.starts_with(path))
     });
+    let mut link = shared.ensemblr.subscribe();
+    let mut retry = FIRST_RETRY;
     loop {
         if let Some(watching) = &mut watching {
             watching.aim(&watched_file);
@@ -53,7 +54,15 @@ pub(super) async fn run(
             }
         }
         super::refresh(&shared).await;
+        let reconnect = reconnects(&link.borrow_and_update().state);
+        if !reconnect {
+            retry = FIRST_RETRY;
+        }
         tokio::select! {
+            _ = link.changed() => {},
+            () = sleep(retry), if reconnect => {
+                retry = longer(retry);
+            },
             _ = stopping.changed() => return,
             change = changes.recv() => {
                 if change.is_none() {
@@ -64,6 +73,21 @@ pub(super) async fn run(
             }
         }
     }
+}
+
+/// How long the watcher first waits before it asks an Ensemblr that doesn't
+/// answer again.
+const FIRST_RETRY: Duration = Duration::from_secs(1);
+
+/// The wait after `wait`: twice as long, and never past 30 s.
+fn longer(wait: Duration) -> Duration {
+    (wait * 2).min(Duration::from_secs(30))
+}
+
+/// Whether `state` is read again on a timer: only an Ensemblr that doesn't
+/// answer can come back without its control file changing.
+fn reconnects(state: &EnsemblrState) -> bool {
+    matches!(state, EnsemblrState::NotAnswering { .. })
 }
 
 /// A watcher that wakes `sender` for an event at a path `concerns` takes,
@@ -150,9 +174,43 @@ fn concerns(path: &Path, file: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::iter::successors;
     use std::path::Path;
 
-    use super::{concerns, watch_path};
+    use concierge_protocol::EnsemblrState;
+
+    use super::{FIRST_RETRY, concerns, longer, reconnects, watch_path};
+
+    #[test]
+    fn the_waits_between_asks_double_up_to_thirty_seconds() {
+        let waits: Vec<u64> = successors(Some(FIRST_RETRY), |wait| Some(longer(*wait)))
+            .take(7)
+            .map(|wait| wait.as_secs())
+            .collect();
+
+        assert_eq!(waits, [1, 2, 4, 8, 16, 30, 30]);
+    }
+
+    #[test]
+    fn only_an_ensemblr_that_does_not_answer_is_asked_again_on_a_timer() {
+        let reason = || "gone".to_owned();
+        for (state, again) in [
+            (EnsemblrState::NotAnswering { reason: reason() }, true),
+            (EnsemblrState::Untrusted { reason: reason() }, false),
+            (EnsemblrState::NotRunning, false),
+            (EnsemblrState::NotInstalled, false),
+            (EnsemblrState::Running, false),
+            (
+                EnsemblrState::VersionMismatch {
+                    ensemblr: "1.0.0".to_owned(),
+                    concierge: "2.0.0".to_owned(),
+                },
+                false,
+            ),
+        ] {
+            assert_eq!(reconnects(&state), again, "{state:?}");
+        }
+    }
 
     #[test]
     fn only_the_files_directory_and_the_way_to_it_concern_the_watch() {

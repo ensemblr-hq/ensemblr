@@ -211,6 +211,12 @@ pub(super) fn failed(origin: &Origin, failure: &Failure) -> Envelope {
             "That conversation's plan waits for the user's review, so it takes no message until \
              they decide. Wait for their decision.",
         ),
+        Failure::CommandUnavailable { command } if command == sessions::USERS_EXPLORE => {
+            denied(format!(
+                "Only the user can start `/{command}` in a running conversation, because it may \
+                 close issues. Ask them to type it there."
+            ))
+        }
         Failure::TurnRunning => Envelope::new(
             Code::Conflict,
             "That conversation is busy with a turn and takes no message until it ends. Wait for \

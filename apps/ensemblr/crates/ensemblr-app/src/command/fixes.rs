@@ -6,10 +6,11 @@
 //! the table's one command.
 
 use ensemblr_core::setup::{FixKind, Program, Way};
-use gpui::{Action, Div, InteractiveElement as _};
+use gpui::{Action, Div, Entity, InteractiveElement as _};
 
 use super::handlers::on;
 use super::{Availability, Command, CommandId, Ctx, DisabledReason, Keys, MenuPlace, Scope};
+use crate::state::layout::Layout;
 use crate::state::prefs::Prefs;
 
 gpui::actions!(
@@ -98,7 +99,11 @@ pub(crate) fn label(command: FixCommand) -> &'static str {
 /// `root` with the handlers of phase 20's actions: the buttons' two, always
 /// (a button shows only where the run can start), and the table's command
 /// while it is live.
-pub(crate) fn attach(root: Div, ctx: &Ctx) -> Div {
+///
+/// `ctx` says which commands are live and `layout` keeps a new sign-in
+/// terminal's Dock tab. Returns `root`.
+pub(crate) fn attach(root: Div, ctx: &Ctx, layout: &Entity<Layout>) -> Div {
+    let layout = layout.clone();
     let root = root
         .on_action(|action: &StartFix, _, cx| {
             let StartFix { program, kind, way } = action.clone();
@@ -106,10 +111,13 @@ pub(crate) fn attach(root: Div, ctx: &Ctx) -> Div {
                 setup.update(cx, |setup, cx| setup.start_fix(program, kind, way, cx));
             }
         })
-        .on_action(|action: &RunInTerminal, _, cx| {
+        .on_action(move |action: &RunInTerminal, window, cx| {
             let command = action.command.clone();
+            let (handle, layout) = (window.window_handle(), layout.clone());
             if let Some(setup) = Prefs::get(cx).map(|prefs| prefs.setup.clone()) {
-                setup.update(cx, |setup, cx| setup.run_in_terminal(command, cx));
+                setup.update(cx, |setup, cx| {
+                    setup.run_in_terminal(command, handle, layout, cx);
+                });
             }
         })
         .on_action(|action: &StopFix, _, cx| {

@@ -22,7 +22,7 @@ use crate::query::{
 };
 use crate::replication;
 use crate::sharing::{self, SharingAccount, TaskSharing};
-use crate::store::read_meta;
+use crate::store::{read_meta, read_meta_with_prefix};
 
 mod files;
 mod streams;
@@ -58,6 +58,15 @@ impl Reader {
     /// [`StoreError::Database`] when SQLite fails.
     pub fn meta(&self, key: &str) -> Result<Option<String>, StoreError> {
         read_meta(&self.connection, key)
+    }
+
+    /// Lists non-reserved metadata pairs whose keys start with `prefix`, ordered by key.
+    ///
+    /// # Errors
+    ///
+    /// Returns the database error if the metadata cannot be read.
+    pub fn meta_with_prefix(&self, prefix: &str) -> Result<Vec<(String, String)>, StoreError> {
+        read_meta_with_prefix(&self.connection, prefix)
     }
 
     /// Runs `read` on one state of the log: no commit of the store lands

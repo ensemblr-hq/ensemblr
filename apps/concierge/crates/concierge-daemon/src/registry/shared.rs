@@ -25,6 +25,8 @@ impl Shared {
         let pi_offered = Offered::cached(store.clone(), options::PI_CACHE_KEY);
         let tasks = Tasks::default();
         let accounts = Accounts::load(layout.accounts(), store.clone(), tasks.clone());
+        let ensemblr =
+            crate::ensemblr::Bridge::load(crate::ensemblr::EnsemblrPlaces::default(), &store, None);
         Self {
             updates: crate::updates::LocalUpdates::load(layout.data()),
             store,
@@ -62,7 +64,7 @@ impl Shared {
             skills: crate::skills::Written::default(),
             moves: crate::sync::Moves::default(),
             tasks,
-            ensemblr: crate::ensemblr::Bridge::default(),
+            ensemblr,
             media: crate::media::Fetches::default(),
             chat_idle: crate::config::CHAT_IDLE,
             tool_gate_hold: ensemblr_harness::TOOL_GATE_HOLD,

@@ -148,6 +148,12 @@ connectors-ensemblr-bridge-label = Nachrichten von Ensemblr gehen an
 # Under the picker while a Task takes the messages.
 connectors-ensemblr-bridge-hint = Nachrichten von Ensemblr-Agenten gehen an die Aufgabe, die den Sitzungsbaum des Agenten gestartet oder zuletzt gesteuert hat. Die Bridge-Aufgabe übernimmt nur den Rest, sobald sie frei ist, und startet dann ihren nächsten Turn.
 
+# Under the Bridge Task picker while that Task's Ensemblr Connector is Off.
+connectors-ensemblr-bridge-off = Der Ensemblr-Connector ist für diese Aufgabe aus, daher bekommt sie keine Nachrichten. Bis Sie ihn einschalten, werden sie zu Benachrichtigungen in Ensemblr.
+
+# Above the Composer while Ensemblr waits for the user to confirm a write.
+connectors-ensemblr-confirming = Ensemblr bittet um Bestätigung. Öffnen Sie Ensemblr, um zu antworten.
+
 # Under the picker while no Task takes the messages.
 connectors-ensemblr-no-bridge-hint = Nachrichten von Ensemblr-Agenten gehen an die Aufgabe, die den Sitzungsbaum des Agenten gestartet oder zuletzt gesteuert hat. Ohne Bridge-Aufgabe wird eine Nachricht, die niemand übernimmt, in Ensemblr als Benachrichtigung gespeichert.
 
@@ -243,6 +249,9 @@ connectors-links-from-project = Vom Projekt dieser Aufgabe verknüpft. Ändern S
 # Quiet tag on such a row. Keep it short.
 connectors-links-from-project-note = Vom Projekt
 
+# What a Task's row both it and its Project link says after its name.
+connectors-links-both-note = Aufgabe und Projekt
+
 # Shown when nothing is linked.
 connectors-links-no-links = Verknüpfen Sie ein Ensemblr-Projekt, um es zu nutzen.
 
@@ -275,6 +284,12 @@ connectors-links-unlink = Verknüpfung lösen
 
 # Screen reader label of that button. $name is the Project's name.
 connectors-links-unlink-named = Verknüpfung mit { $name } lösen
+
+# The tip of the remove button on such a row.
+connectors-links-unlink-own = Verknüpfung der Aufgabe entfernen. Die Verknüpfung des Projekts bleibt.
+
+# The accessible name of that button.
+connectors-links-unlink-own-named = Verknüpfung dieser Aufgabe mit { $name } entfernen
 
 # Under the offered Projects when more match. $count is a number.
 connectors-links-more = { $count ->

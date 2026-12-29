@@ -57,6 +57,17 @@ pub(crate) fn discard_title(name: &str) -> String {
 /// The confirm before a discard: what happens to the work.
 pub(crate) const DISCARD_BODY: Msg = msg("child-worktrees-discard-body");
 
+/// The confirm before a Merge Back: its title, naming the child.
+pub(crate) fn merge_confirm_title(name: &str) -> String {
+    tr_with(
+        "child-worktrees-merge-confirm-title",
+        &[("name", name.into())],
+    )
+}
+
+/// The confirm before a Merge Back: what is deleted and what stays.
+pub(crate) const MERGE_CONFIRM_BODY: Msg = msg("child-worktrees-merge-confirm-body");
+
 /// "3 ahead · 1 behind": nothing while neither count is known, a side at
 /// zero left out, and "Level with the root" when both are zero.
 pub(crate) fn drift(ahead: Option<u32>, behind: Option<u32>) -> Option<String> {
@@ -195,6 +206,13 @@ mod tests {
     use ensemblr_core::worktree::MergeRefusal;
 
     use super::{drift, refusal};
+
+    #[test]
+    fn russian_child_discard_and_change_preview_use_distinct_actions() {
+        let text = |id| crate::strings::catalogue().text_in(ensemblr_lang::Language::Russian, id);
+        assert_eq!(text("child-worktrees-discard"), Some("Удалить"));
+        assert_eq!(text("review-dialogs-discard"), Some("Отменить изменения"));
+    }
 
     fn files(n: usize) -> Vec<String> {
         (0..n).map(|i| format!("src/f{i}.rs")).collect()

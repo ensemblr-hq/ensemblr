@@ -673,6 +673,11 @@ impl Render for Composer {
         let paste = self.paste.clone();
         let warning = unmapped::strip(&self.task, &cx.entity().downgrade(), cx);
         let reach = account_reach::strip(&self.state, cx);
+        let confirming = self
+            .bridge
+            .read(cx)
+            .is_confirming(cx)
+            .then(|| bridge::confirming_line(cx));
         v_flex()
             .relative()
             .w_full()
@@ -690,6 +695,7 @@ impl Render for Composer {
             .children(popup)
             .children(warning)
             .children(reach)
+            .children(confirming)
             .child(self.field_box(cx))
     }
 }

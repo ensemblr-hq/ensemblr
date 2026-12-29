@@ -73,6 +73,15 @@ pub enum ConfirmationKind {
         /// The model id.
         model: String,
     },
+    /// A Concierge Task creating a Workspace.
+    CreateWorkspace {
+        /// The Task's title.
+        task: String,
+        /// The Project's name.
+        project: String,
+        /// The new Workspace's name.
+        name: String,
+    },
 }
 
 /// A confirmation waiting for the user. It waits with no timeout, until
@@ -81,8 +90,9 @@ pub enum ConfirmationKind {
 pub struct PendingConfirmation {
     /// Its id, which [`ControlRequest::AnswerConfirmation`] names.
     pub id: ConfirmationId,
-    /// The Workspace the call acts in.
-    pub workspace: WorkspaceId,
+    /// The Workspace the call acts in; `None` for a call that names none,
+    /// such as a Concierge Task creating one.
+    pub workspace: Option<WorkspaceId>,
     /// The Session that asks; `None` for a Workspace's terminal.
     pub session: Option<SessionId>,
     /// What it asks.
@@ -238,6 +248,10 @@ pub struct ConciergeNotification {
     pub reason: String,
     /// The original message's text.
     pub message: String,
+    /// The Concierge Task this is still to be offered to. Saved rows of the
+    /// last release lack it.
+    #[serde(default)]
+    pub task: Option<String>,
 }
 
 /// The result of opening an issue from Linear's custom script.

@@ -30,8 +30,8 @@ mod probes;
 mod world;
 
 use probes::{
-    append, greets, hard_link, hard_write, link, move_and_write, pair, pid_one, pipes_through,
-    serves_itself, signal, swap, through_proxy,
+    after, append, greets, hard_link, hard_write, link, move_and_write, pair, pid_one,
+    pipes_through, serves_itself, signal, swap, through_proxy,
 };
 use world::{World, lines, transcript, write_file};
 
@@ -75,6 +75,7 @@ fn probe() {
             .is_some_and(|(from, to)| fs::rename(from, to).is_ok()),
         "move" => move_and_write(target),
         "swap" => swap(target),
+        "after" => after(target),
         "link" => link(target),
         "hardlink" => hard_link(target),
         "hardwrite" => hard_write(target),
@@ -120,7 +121,10 @@ macro_rules! world {
     };
 }
 
+mod claude_home;
 mod codex_gate;
+mod folders;
+mod homebrew;
 #[cfg(target_os = "macos")]
 mod keychain;
 mod moved;
@@ -129,6 +133,7 @@ mod npm;
 mod pi;
 mod read_only;
 mod swap;
+mod transcripts;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn ssh_keys_are_out_of_reach_below_full_access() {

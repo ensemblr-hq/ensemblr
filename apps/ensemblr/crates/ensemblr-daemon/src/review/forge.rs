@@ -45,7 +45,7 @@ use gix::ObjectId;
 use tokio::sync::OwnedSemaphorePermit;
 use tokio::time::Instant;
 
-pub(crate) use actions::retarget;
+pub(crate) use actions::{retarget, send};
 pub(in crate::review) use fetch::{failure as gh_failure, pr_merge};
 pub(crate) use refresh::current;
 pub(in crate::review) use refresh::{by_number, forget_repo, refresh, refresh_in, repo};
@@ -133,7 +133,7 @@ pub(crate) async fn handle(
             session,
             new_id,
             action,
-        } => actions::send(shared, workspace, session, new_id, action).await?,
+        } => send(shared, workspace, session, new_id, action, None).await?,
         ReviewRequest::CompareUrl { workspace } => actions::compare_url(shared, workspace).await?,
         ReviewRequest::MarkReady { workspace } => {
             return actions::mark_ready(shared, workspace).await;

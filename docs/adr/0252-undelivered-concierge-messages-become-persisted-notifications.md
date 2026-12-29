@@ -2,6 +2,8 @@
 
 Amends ADR 0112 and ADR 0124 for Ensemblr. Phase 31, PS-424.
 
+> Amended by ADR 0307: a notification that names a Task is offered to it at Concierge's next poll, and a late acknowledgement clears it. The retry rejected below and the last sentence no longer hold.
+
 An Ensemblr Session can need the user when Concierge is absent, has no Bridge Task selected, or cannot acknowledge a message. Refusing that message loses the request on a headless Environment.
 
 ## Decision

@@ -115,3 +115,38 @@ pub(super) async fn set_parent(
     .await?;
     Ok(())
 }
+
+/// Ensures `task` links `original` as related through `account` in `shared`, returning unit.
+/// # Errors
+/// Returns REST failures; an existing relation succeeds without another POST.
+pub(super) async fn duplicate(
+    shared: &Arc<Shared>,
+    account: KaneoAccountId,
+    task: &str,
+    original: &str,
+) -> Result<(), Failure> {
+    let existing: Vec<TaskRelation> = call::request(
+        shared,
+        account,
+        "GET",
+        &format!("/task-relation/{}", call::segment(task)),
+        None,
+    )
+    .await?;
+    if existing.iter().any(|r| {
+        r.relation_type == "related"
+            && ((r.source_task_id == task && r.target_task_id == original)
+                || (r.source_task_id == original && r.target_task_id == task))
+    }) {
+        return Ok(());
+    }
+    call::request::<Value>(
+        shared,
+        account,
+        "POST",
+        "/task-relation",
+        Some(json!({"sourceTaskId":task,"targetTaskId":original,"relationType":"related"})),
+    )
+    .await?;
+    Ok(())
+}

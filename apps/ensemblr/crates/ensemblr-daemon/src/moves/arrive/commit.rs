@@ -7,25 +7,17 @@ use std::sync::Arc;
 
 use ensemblr_core::events::{self, WorkspaceEvent};
 use ensemblr_core::{MoveId, WorkspaceId};
-use ensemblr_event::Subject;
 use ensemblr_protocol::{MoveFailure, Response, SetupState, WorkState, WorkspaceSummary};
 
 use super::created::Created;
+use super::finish::{self, Finish, OldCopy};
 use super::{failed, remove_staging, row_of, staging_dir};
 use crate::moves::ledger::{self, InState, store_failed};
 use crate::moves::state::{self, MovedState};
 use crate::shared::Shared;
 use crate::state::WorkspaceEntry;
-use crate::store::{self, ArchiveRow, WorkspacePlace};
+use crate::store::{self, WorkspacePlace};
 use crate::{sessions, settings, workspaces};
-
-/// What this Machine kept of an earlier copy of the Workspace: a Move back
-/// finds its archived leftovers here, to put the kept files back from and to
-/// remove once the new copy is live.
-struct OldCopy {
-    root: PathBuf,
-    archive: Option<ArchiveRow>,
-}
 
 /// Takes the events and rows in and makes the Workspace live. Idempotent: a
 /// second `Commit` answers the summary again. Commits the arrival `mv` in
@@ -47,43 +39,50 @@ pub(crate) async fn commit(
     let row = row_of(shared, mv)?;
     let workspace = row.manifest.workspace;
     match row.state {
-        InState::Committed => return summary(shared, workspace),
+        InState::Committed => {
+            finish::run(shared, mv).await?;
+            return summary(shared, workspace);
+        }
         InState::Applied => {}
         _ => return Err(failed("this arrival isn't applied")),
     }
-    let created = Created::from_json(&row.created);
-    let (Some(project), Some(chosen)) = (created.project, created.chosen) else {
+    let mut created = Created::from_json(&row.created);
+    let (Some(project), Some(chosen)) = (created.project, created.chosen.clone()) else {
         return Err(failed("the applied arrival lacks its place"));
     };
-    let staged = staging_dir(shared, mv).join("state.json");
-    let moved: MovedState = {
-        let bytes = super::blocking(move || std::fs::read(&staged))
-            .await?
-            .map_err(|error| {
-                tracing::error!(%error, "an applied arrival's state.json is gone");
-                failed("the applied arrival's state.json is gone")
-            })?;
-        serde_json::from_slice(&bytes).map_err(|_| failed("state.json doesn't read"))?
-    };
+    let moved = staged_state(shared, mv).await?;
     let arrived = WorkspaceEvent::Arrived {
         project,
         from: row.manifest.from,
         mv,
     };
-    let old = old_copy(shared, workspace);
-    put_back(old.as_ref(), &chosen.path).await?;
-    record(shared, mv, workspace, &moved, chosen, &arrived)?;
-    if let Some(old) = old {
-        clear_old_copy(shared, workspace, &old).await;
-    }
-    workspaces::arrived(shared, workspace).await;
+    let (old, kept) = old_copy(shared, workspace).unzip();
+    put_back(kept.flatten().as_deref(), &chosen.path).await?;
+    created.finish = Some(Finish::CopyAndClean { old });
+    record(shared, mv, workspace, &moved, chosen, (&arrived, &created))?;
+    #[cfg(test)]
+    workspaces::pause::pause_for_test(shared, workspaces::pause::PauseAt::AfterRecord).await;
+    finish::run(shared, mv).await?;
     remove_staging(shared, mv).await;
     summary(shared, workspace)
 }
 
-/// Records the arrival in the store and the records, under the port choice
-/// lock so no creation or other arrival takes its port block between the
-/// choice and the record.
+/// Reads `mv`'s staged state in `shared`; a missing or unreadable package fails before record.
+async fn staged_state(shared: &Shared, mv: MoveId) -> Result<MovedState, MoveFailure> {
+    let staged = staging_dir(shared, mv).join("state.json");
+    let bytes = super::blocking(move || std::fs::read(&staged))
+        .await?
+        .map_err(|error| {
+            tracing::error!(%error, "an applied arrival's state.json is gone");
+            failed("the applied arrival's state.json is gone")
+        })?;
+    serde_json::from_slice(&bytes).map_err(|_| failed("state.json doesn't read"))
+}
+
+/// Records `mv`'s arrival in the store and the records of `shared`: `moved`,
+/// the `arrived` event, the `chosen` place and `created` as its journal. It
+/// holds the port choice lock, so no creation or other arrival takes the
+/// port block between the choice and the record.
 ///
 /// # Errors
 ///
@@ -95,7 +94,7 @@ fn record(
     workspace: WorkspaceId,
     moved: &MovedState,
     chosen: super::created::Chosen,
-    arrived: &WorkspaceEvent,
+    (arrived, created): (&WorkspaceEvent, &Created),
 ) -> Result<(), MoveFailure> {
     let (_choosing, port) = workspaces::choosing_port(shared, workspace).map_err(|failure| {
         tracing::warn!(?failure, "couldn't choose a port for an arrival");
@@ -110,7 +109,7 @@ fn record(
         .state
         .store()
         .write(|write| {
-            ledger::in_committed(write.sql(), mv)?;
+            ledger::in_committed(write.sql(), mv, &created.to_json())?;
             store::drop_workspace(write.sql(), workspace)?;
             state::import(write, workspace, moved, arrived)?;
             store::put_workspace_place(write.sql(), workspace, &place)?;
@@ -121,21 +120,19 @@ fn record(
     live(shared, workspace, place)
 }
 
-/// The Workspace's place and archive as this Machine held them before, if it
-/// held it archived (a move back).
-fn old_copy(shared: &Shared, workspace: WorkspaceId) -> Option<OldCopy> {
+/// The archive this Machine kept of `workspace`, if it holds it archived (a
+/// Move back), with the folder of the gitignored files that archive kept.
+fn old_copy(shared: &Shared, workspace: WorkspaceId) -> Option<(OldCopy, Option<PathBuf>)> {
     let records = shared.state.records();
     let entry = records.workspaces.get(&workspace)?;
-    let root = records
-        .projects
-        .get(&entry.workspace.project)?
-        .place
-        .path
-        .clone();
-    Some(OldCopy {
-        root,
-        archive: entry.archive.clone(),
-    })
+    let project = records.projects.get(&entry.workspace.project)?;
+    let archive = entry.archive.as_ref()?;
+    let old = OldCopy {
+        root: project.place.path.clone(),
+        directory: archive.directory.clone(),
+        snapshot_ref: archive.snapshot_ref.clone(),
+    };
+    Some((old, archive.files_dir.clone()))
 }
 
 /// Folds the Workspace's events again, now the log holds the arrival, and
@@ -146,25 +143,11 @@ fn live(
     workspace: WorkspaceId,
     place: WorkspacePlace,
 ) -> Result<(), MoveFailure> {
-    let subject = Subject {
-        kind: events::WORKSPACE,
-        id: workspace.uuid(),
-    };
-    let recorded = shared
+    let read = shared
         .state
         .store()
-        .subject_events(subject)
+        .read(|sql| ledger::workspace_events(sql, workspace))
         .map_err(|error| store_failed(&error))?;
-    let read: Vec<WorkspaceEvent> = recorded
-        .iter()
-        .filter_map(|event| {
-            ensemblr_event::from_json(&event.payload)
-                .inspect_err(|error| {
-                    tracing::warn!(%error, "skipping an unreadable Workspace event");
-                })
-                .ok()
-        })
-        .collect();
     let folded = read.iter().fold(None, |state, event| {
         events::fold_workspace(state, workspace, event)
     });
@@ -188,42 +171,19 @@ fn live(
     Ok(())
 }
 
-/// Puts the gitignored files `old` kept into the worktree at `path`, which
-/// Apply made. Nothing to do without an earlier copy that kept any.
+/// Puts the gitignored files an earlier copy kept in `kept` into the worktree
+/// at `path`, which Apply made. Nothing to do without them.
 ///
 /// # Errors
 ///
 /// `Failed` when one can't be placed; the archive is left whole.
-async fn put_back(old: Option<&OldCopy>, path: &Path) -> Result<(), MoveFailure> {
-    let kept = old.and_then(|old| old.archive.as_ref()?.files_dir.as_deref());
+async fn put_back(kept: Option<&Path>, path: &Path) -> Result<(), MoveFailure> {
     let Some(files_dir) = kept else {
         return Ok(());
     };
     workspaces::put_back_kept(path, files_dir)
         .await
         .map_err(|_| failed("couldn't put back the files this computer had kept"))
-}
-
-/// Removes what the archived copy of a move back left: its archive folder,
-/// the gitignored files it kept, its archive ref. The log's events stay.
-async fn clear_old_copy(shared: &Shared, workspace: WorkspaceId, old: &OldCopy) {
-    let Some(archive) = &old.archive else {
-        return;
-    };
-    for folder in std::iter::once(&archive.directory).chain(archive.files_dir.as_ref()) {
-        if let Err(error) = std::fs::remove_dir_all(folder)
-            && error.kind() != std::io::ErrorKind::NotFound
-        {
-            tracing::warn!(%error, path = %folder.display(), "couldn't remove an archived copy's folder");
-        }
-    }
-    let name = archive
-        .snapshot_ref
-        .clone()
-        .unwrap_or_else(|| format!("refs/ensemblr/archived/{workspace}"));
-    if let Err(failure) = crate::git::cli::delete_ref(&shared.config, &old.root, &name).await {
-        tracing::debug!(?failure, name, "an archived copy's ref was already gone");
-    }
 }
 
 /// The Workspace's summary, as every list shows it.

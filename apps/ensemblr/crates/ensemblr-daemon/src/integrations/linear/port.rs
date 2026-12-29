@@ -337,10 +337,100 @@ impl Daemon {
                         .map(|id| json!((!id.is_empty()).then_some(id))),
                 ),
             ]);
+            if let Some(original) = &change.duplicate_of {
+                duplicate(shared, account, wanted, original).await?;
+            }
             let found = reads::write(shared, account, wanted, fields)
                 .await
-                .map_err(Problem::trouble)?;
+                .map_err(|error| {
+                    if change.duplicate_of.is_some() {
+                        Trouble::DuplicateLinkedMoveFailed
+                    } else {
+                        error.trouble()
+                    }
+                })?;
             Ok(issue(shared, &account.to_string(), &found, None))
         })
+    }
+}
+
+/// Ensures `wanted` links `original` through `account` in `shared`, returning unit.
+/// # Errors
+/// Returns a tracker failure before any state update; an existing link succeeds without a write.
+async fn duplicate(
+    shared: &Arc<Shared>,
+    account: LinearAccountId,
+    wanted: &str,
+    original: &str,
+) -> Result<(), Trouble> {
+    let _credentials = accounts::credentials(shared, account).read_owned().await;
+    if has_duplicate(shared, account, wanted, original).await? {
+        return Ok(());
+    }
+    let result: Value = call::run(
+        shared,
+        account,
+        queries::ISSUE_RELATION_CREATE,
+        json!({"input":{"issueId":wanted,"relatedIssueId":original,"type":"duplicate"}}),
+    )
+    .await
+    .map_err(Problem::trouble)?;
+    if result
+        .pointer("/issueRelationCreate/success")
+        .and_then(Value::as_bool)
+        != Some(true)
+    {
+        return Err(Trouble::InvalidRequest);
+    }
+    Ok(())
+}
+
+/// Checks outgoing duplicate relations from `wanted` to `original` through `account` in `shared`.
+/// Returns whether that exact link exists; the caller holds the credential guard.
+/// # Errors
+/// Returns transport failures or malformed pagination rather than risking a repeated mutation.
+async fn has_duplicate(
+    shared: &Arc<Shared>,
+    account: LinearAccountId,
+    wanted: &str,
+    original: &str,
+) -> Result<bool, Trouble> {
+    let mut after: Option<String> = None;
+    loop {
+        let existing: Value = call::run(
+            shared,
+            account,
+            queries::ISSUE_DUPLICATE_RELATIONS,
+            json!({"id":wanted,"after":after}),
+        )
+        .await
+        .map_err(Problem::trouble)?;
+        let relations = existing
+            .pointer("/issue/relations")
+            .ok_or(Trouble::InvalidRequest)?;
+        let nodes = relations["nodes"]
+            .as_array()
+            .ok_or(Trouble::InvalidRequest)?;
+        if nodes.iter().any(|node| {
+            node["type"] == "duplicate"
+                && node.pointer("/relatedIssue/id").and_then(Value::as_str) == Some(original)
+        }) {
+            return Ok(true);
+        }
+        if relations
+            .pointer("/pageInfo/hasNextPage")
+            .and_then(Value::as_bool)
+            != Some(true)
+        {
+            return Ok(false);
+        }
+        let cursor = relations
+            .pointer("/pageInfo/endCursor")
+            .and_then(Value::as_str)
+            .ok_or(Trouble::InvalidRequest)?;
+        if after.as_deref() == Some(cursor) || nodes.is_empty() {
+            return Err(Trouble::InvalidRequest);
+        }
+        after = Some(cursor.to_owned());
     }
 }

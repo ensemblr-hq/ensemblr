@@ -255,3 +255,244 @@ fn a_cache_is_an_overlay_or_else_empty() {
     );
     assert_eq!(mount(cache(), Show::Cache, Entry::Other, false), None);
 }
+
+#[test]
+fn a_hidden_moved_home_in_a_writable_folder_is_covered_and_sealed_never_bound() {
+    let (_root, home) = world();
+    let work = home.join("work");
+    let moved = work.join("claude-home");
+    fs::create_dir_all(&moved).unwrap();
+    fs::write(moved.join(".credentials.json"), "{}").unwrap();
+    let places = Places {
+        harness: Harness::Codex,
+        claude_home: Some(moved.clone()),
+        ..places(&home)
+    };
+    for level in [AccessLevel::FolderAccess, AccessLevel::HomeAccess] {
+        let reach = Reach::new(level, &places, &Config::default()).unwrap();
+
+        let mounts = mounts(&reach, false);
+
+        let found = |wanted: &Mount| mounts.iter().position(|mount| mount == wanted);
+        let over = found(&Mount::Empty(moved.clone()));
+        let bound = mounts.iter().position(
+            |mount| matches!(mount, Mount::Bind { path, .. } if path.starts_with(&moved)),
+        );
+        assert_eq!(bound, None, "{level}: {mounts:?}");
+        assert!(over.is_some(), "{level}: {mounts:?}");
+        assert!(found(&Mount::Seal(moved.clone())).is_some(), "{level}");
+        assert!(!mounts.contains(&Mount::Empty(work.clone())), "{level}");
+        if level == AccessLevel::FolderAccess {
+            let around = found(&Mount::Bind {
+                path: work.clone(),
+                writable: true,
+            });
+            assert!(around < over, "{level}: {mounts:?}");
+        }
+    }
+}
+
+#[test]
+fn a_writable_folder_around_the_tasks_own_moved_home_stays_one_bind() {
+    let (_root, home) = world();
+    let work = home.join("work");
+    let moved = work.join("claude-home");
+    fs::create_dir_all(&moved).unwrap();
+    fs::write(moved.join("settings.json"), "{}").unwrap();
+    let places = Places {
+        claude_home: Some(moved.clone()),
+        ..places(&home)
+    };
+    let reach = Reach::new(AccessLevel::FolderAccess, &places, &Config::default()).unwrap();
+
+    let mounts = mounts(&reach, false);
+
+    assert!(mounts.contains(&Mount::Bind {
+        path: work.clone(),
+        writable: true
+    }));
+    assert!(!mounts.contains(&Mount::Empty(work)), "{mounts:?}");
+    assert!(mounts.contains(&Mount::Bind {
+        path: moved.join("settings.json"),
+        writable: false
+    }));
+    assert!(!mounts.contains(&Mount::Seal(moved)), "{mounts:?}");
+}
+
+#[test]
+fn another_harnesss_home_inside_the_tasks_own_moved_home_is_covered_after_it() {
+    let (_root, home) = world();
+    let moved = home.join("work/claude-home");
+    let codex = moved.join("codex");
+    fs::create_dir_all(&codex).unwrap();
+    fs::write(codex.join("auth.json"), "{}").unwrap();
+    let places = Places {
+        claude_home: Some(moved.clone()),
+        codex_home: Some(codex.clone()),
+        ..places(&home)
+    };
+    let reach = Reach::new(AccessLevel::FolderAccess, &places, &Config::default()).unwrap();
+
+    let mounts = mounts(&reach, false);
+
+    let last = mounts
+        .iter()
+        .rposition(|mount| matches!(mount, Mount::Bind { path, .. } if path.starts_with(&codex)));
+    let over = mounts
+        .iter()
+        .rposition(|mount| *mount == Mount::Empty(codex.clone()));
+    assert!(over.is_some() && over > last, "{mounts:?}");
+    assert!(mounts.contains(&Mount::Seal(codex)), "{mounts:?}");
+}
+
+/// Whether a mount binds `path` itself or something under it.
+fn binds(mounts: &[Mount], path: &Path) -> bool {
+    mounts
+        .iter()
+        .any(|mount| matches!(mount, Mount::Bind { path: bound, .. } if bound.starts_with(path)))
+}
+
+/// A Folder, `work` in the world, that holds below its top a hidden
+/// directory, a hidden file and a link to a hidden file, each the daemon's own.
+fn hidden_in_a_folder() -> (tempfile::TempDir, PathBuf, Places) {
+    let (root, home) = world();
+    let work = home.join("work");
+    for name in [
+        "work/c/data/secret",
+        "work/a/secret.txt",
+        "vault/linked",
+        "work/b/kept",
+    ] {
+        fs::create_dir_all(home.join(name).parent().unwrap()).unwrap();
+        fs::write(home.join(name), "secret").unwrap();
+    }
+    std::os::unix::fs::symlink(home.join("vault/linked"), work.join("b/link")).unwrap();
+    let places = Places {
+        private: vec![
+            work.join("c/data"),
+            work.join("a/secret.txt"),
+            work.join("b/link"),
+        ],
+        ..places(&home)
+    };
+    (root, home, places)
+}
+
+#[test]
+fn what_is_hidden_below_a_folder_is_left_out_of_a_sealed_directory_over_it() {
+    let (_root, home, places) = hidden_in_a_folder();
+    let work = home.join("work");
+    for level in [AccessLevel::FolderAccess, AccessLevel::HomeAccess] {
+        let reach = Reach::new(level, &places, &Config::default()).unwrap();
+
+        let mounts = mounts(&reach, false);
+
+        let found = |wanted: Mount| mounts.iter().position(|mount| *mount == wanted);
+        let whole = found(Mount::Bind {
+            path: work.clone(),
+            writable: true,
+        });
+        assert!(whole.is_some(), "{level}: {mounts:?}");
+        assert!(!mounts.contains(&Mount::Empty(work.clone())), "{level}");
+        for directory in ["a", "b", "c"] {
+            let built = found(Mount::Empty(work.join(directory)));
+            assert!(whole < built, "{level}, {directory}: {mounts:?}");
+            assert!(found(Mount::Seal(work.join(directory))) > built, "{level}");
+        }
+        for hidden in ["c/data", "a/secret.txt", "b/link"] {
+            assert!(!binds(&mounts, &work.join(hidden)), "{level}: {hidden}");
+        }
+        if level == AccessLevel::FolderAccess {
+            assert!(!binds(&mounts, &home.join("vault")), "{mounts:?}");
+        }
+    }
+}
+
+#[test]
+fn a_folder_that_directly_holds_something_hidden_is_built_and_sealed() {
+    let (_root, home) = world();
+    let work = home.join("work");
+    for name in ["data", "kept"] {
+        fs::create_dir_all(work.join(name)).unwrap();
+    }
+    let places = Places {
+        private: vec![work.join("data")],
+        ..places(&home)
+    };
+    for level in [AccessLevel::FolderAccess, AccessLevel::HomeAccess] {
+        let reach = Reach::new(level, &places, &Config::default()).unwrap();
+
+        let mounts = mounts(&reach, false);
+
+        assert!(mounts.contains(&Mount::Empty(work.clone())), "{mounts:?}");
+        assert!(mounts.contains(&Mount::Seal(work.clone())), "{mounts:?}");
+        assert!(!binds(&mounts, &work.join("data")), "{level}");
+        assert!(mounts.contains(&Mount::Bind {
+            path: work.join("kept"),
+            writable: true
+        }));
+    }
+}
+
+#[test]
+fn a_writable_folder_stays_one_bind_whatever_directories_lie_below_it() {
+    let (_root, home) = world();
+    let work = home.join("work");
+    let packages = work.join("app/node_modules");
+    let program = packages.join("tool/bin/tool");
+    fs::create_dir_all(packages.join("tool/bin")).unwrap();
+    fs::write(&program, "").unwrap();
+    let places = Places {
+        folders: vec![work.clone()],
+        read_only: Vec::new(),
+        harness_program: Some(program),
+        ..places(&home)
+    };
+    let reach = Reach::new(AccessLevel::FolderAccess, &places, &Config::default()).unwrap();
+
+    let mounts = mounts(&reach, false);
+
+    let found = |path: &Path, writable| {
+        mounts.iter().position(|mount| {
+            *mount
+                == Mount::Bind {
+                    path: path.to_owned(),
+                    writable,
+                }
+        })
+    };
+    let pinned = found(&work.join("app"), true);
+    let over = found(&packages, false);
+    assert!(found(&work, true).is_some(), "{mounts:?}");
+    assert!(pinned.is_some() && pinned < over, "{mounts:?}");
+    assert!(!mounts.contains(&Mount::Empty(work)), "{mounts:?}");
+}
+
+#[test]
+fn a_home_the_task_only_reads_is_built_unsealed_in_a_writable_folder() {
+    let (_root, home) = world();
+    let shared = home.join("work/agents");
+    fs::create_dir_all(shared.join("auth.json.lock")).unwrap();
+    fs::write(shared.join("settings.json"), "{}").unwrap();
+    for harness in [Harness::Pi, Harness::ClaudeCode] {
+        let places = Places {
+            harness,
+            claude_home: Some(shared.clone()),
+            pi_home: Some(shared.clone()),
+            ..places(&home)
+        };
+        let reach = Reach::new(AccessLevel::FolderAccess, &places, &Config::default()).unwrap();
+
+        let mounts = mounts(&reach, false);
+
+        assert!(mounts.contains(&Mount::Empty(shared.clone())), "{mounts:?}");
+        assert!(
+            !mounts.contains(&Mount::Seal(shared.clone())),
+            "{harness:?}: {mounts:?}"
+        );
+        assert!(
+            mounts.contains(&Mount::Seal(home.join("work"))),
+            "{harness:?}: {mounts:?}"
+        );
+    }
+}

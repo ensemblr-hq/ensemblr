@@ -273,6 +273,14 @@ Plan Mode and Read only refuse a Connector tool they can't show is safe. To vouc
 
 ![The Claude Code tab of the Harnesses pane with an empty Read-only tools list](images/agent-modes-read-only-tools.png)
 
+### Skills that run commands
+
+A Claude Code skill can run a command while it loads, with a line such as `` !`git status` `` or a ` ```! ` block. Ensemblr checks each of these commands the way it checks the agent's own. The rules above can refuse one, and the Permission mode applies to the rest, so Approval required asks you about it whether you typed the skill or the agent loaded it. A refused command doesn't run; the skill still loads, without that output.
+
+Claude Code also checks these commands itself, as it does in a terminal. If it would have to ask about one, the whole skill fails to load, unless the skill's `allowed-tools` or your own Claude Code rules allow that command.
+
+This needs Claude Code 2.1.332 or later. On an older version, a skill that runs a command doesn't load in Ensemblr.
+
 ## The compute queue
 
 Builds, test runs and installs can slow a machine that runs several agents. The compute queue runs these heavy commands through a small number of slots, one at a time by default, so the computer stays usable.

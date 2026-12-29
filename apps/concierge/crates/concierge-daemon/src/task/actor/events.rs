@@ -77,6 +77,7 @@ impl Actor {
     /// Claude's own answer says how full the context window is and
     /// replaces what streamed in.
     async fn on_assistant(&mut self, message: &AssistantMessage) {
+        self.ensemblr_calls(message);
         let own = message.parent_tool_use_id.is_none();
         let wrote_text = message
             .message
@@ -94,13 +95,15 @@ impl Actor {
     }
 
     /// Takes in `message`: a replay of one the user sent, or the results of
-    /// Claude's tool calls, which use up their allowances.
+    /// Claude's tool calls, which use up their allowances and say whether a
+    /// call to Ensemblr failed.
     ///
     /// A replay records nothing, since the send recorded the message already.
     /// It only says Claude took it, with everything written before it, so the
     /// next start resumes the session, unless the Harness refused it and may
     /// keep none yet.
     async fn on_user(&mut self, message: UserMessage) {
+        self.ensemblr_results(&message);
         let task = self.task.id();
         if message.is_replay() {
             if message.parent_tool_use_id.is_none() {
@@ -125,6 +128,7 @@ impl Actor {
         keep_read_pictures(&cache, &message).await;
         self.record_activities(activities).await;
         self.subagents_answered(&message).await;
+        self.tell_ensemblr_restart().await;
     }
 
     /// `activities` with the results of the calls refused in answer to their

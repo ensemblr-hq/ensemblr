@@ -15,7 +15,7 @@ use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::parts::{group, note, row, section, sections, status};
 use crate::model::connectors::ensemblr::{
-    BRIDGE_HINT, BRIDGE_LABEL, BRIDGE_PICKER_PROBE, NO_BRIDGE_HINT, OFF_UNLESS, TITLE,
+    BRIDGE_HINT, BRIDGE_LABEL, BRIDGE_OFF, BRIDGE_PICKER_PROBE, NO_BRIDGE_HINT, OFF_UNLESS, TITLE,
     bridge_choices, bridge_info, bridge_shown, state_status,
 };
 use crate::model::connectors::{SETTINGS, warning};
@@ -172,11 +172,6 @@ fn messages_section(
             }
         },
     );
-    let hint = if current.is_some() {
-        BRIDGE_HINT
-    } else {
-        NO_BRIDGE_HINT
-    };
     let control = h_flex()
         .min_w_0()
         .child(control)
@@ -186,7 +181,7 @@ fn messages_section(
         BRIDGE_LABEL,
         None,
         control,
-        Some(note(hint, cx).into_any_element()),
+        Some(below_the_picker(bridge, cx)),
         cx,
     )];
     v_flex()
@@ -198,6 +193,22 @@ fn messages_section(
             cx,
         ))
         .into_any_element()
+}
+
+/// What stands under the Bridge Task picker, by `bridge`, the report's part
+/// about the Bridge, in `cx`'s theme: that the Task's Ensemblr Connector is Off
+/// while it is, else what the choice means.
+fn below_the_picker(bridge: &EnsemblrBridge, cx: &App) -> AnyElement {
+    if bridge.task.is_none() {
+        return note(NO_BRIDGE_HINT, cx).into_any_element();
+    }
+    if bridge.task_off {
+        return div()
+            .debug_selector(|| "ensemblr-bridge-off".to_owned())
+            .child(warning_line(BRIDGE_OFF.get(), cx))
+            .into_any_element();
+    }
+    note(BRIDGE_HINT, cx).into_any_element()
 }
 
 #[cfg(test)]

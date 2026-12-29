@@ -148,6 +148,12 @@ connectors-ensemblr-bridge-label = Enviar mensajes de Ensemblr a
 # Under the picker while a Task takes the messages.
 connectors-ensemblr-bridge-hint = Los mensajes de los agentes de Ensemblr van a la tarea que inició o dirigió por última vez el árbol de sesiones del agente. La tarea Bridge recibe solo el resto, cuando está libre, e inicia su próximo turno.
 
+# Under the Bridge Task picker while that Task's Ensemblr Connector is Off.
+connectors-ensemblr-bridge-off = El conector de Ensemblr está desactivado en esta tarea, así que no recibe mensajes. Hasta que lo actives, se convierten en notificaciones en Ensemblr.
+
+# Above the Composer while Ensemblr waits for the user to confirm a write.
+connectors-ensemblr-confirming = Ensemblr pide confirmación. Abre Ensemblr para responder.
+
 # Under the picker while no Task takes the messages.
 connectors-ensemblr-no-bridge-hint = Los mensajes de los agentes de Ensemblr van a la tarea que inició o dirigió por última vez el árbol de sesiones del agente. Sin tarea Bridge, un mensaje que nadie recibe se guarda en Ensemblr como notificación.
 
@@ -242,6 +248,9 @@ connectors-links-from-project = Lo vinculó el proyecto de esta tarea. Cámbialo
 # Quiet tag on such a row. Keep it short.
 connectors-links-from-project-note = Del proyecto
 
+# What a Task's row both it and its Project link says after its name.
+connectors-links-both-note = Tarea y proyecto
+
 # Shown when nothing is linked.
 connectors-links-no-links = Vincula un proyecto de Ensemblr para usarlo.
 
@@ -274,6 +283,12 @@ connectors-links-unlink = Desvincular
 
 # Screen reader label of that button. $name is the Project's name.
 connectors-links-unlink-named = Desvincular { $name }
+
+# The tip of the remove button on such a row.
+connectors-links-unlink-own = Quitar el vínculo de la tarea. El vínculo del proyecto se conservará.
+
+# The accessible name of that button.
+connectors-links-unlink-own-named = Quitar el vínculo de esta tarea con { $name }
 
 # Under the offered Projects when more match. $count is a number.
 connectors-links-more = { $count ->

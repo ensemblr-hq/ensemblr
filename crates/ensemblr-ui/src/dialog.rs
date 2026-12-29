@@ -6,6 +6,10 @@
 //! controls. The module owns the rest (ADR 0266), and a source scan holds
 //! both apps to it:
 //!
+//! - A question the user didn't open ([`ask`]) takes nothing by accident:
+//!   Enter and Space on the dialog press nothing, so Tab goes to an answer
+//!   first, and a click beside it doesn't answer. [`when_clear`] holds one
+//!   back while another dialog is open, and [`finish`] withdraws it.
 //! - A fresh Enter belongs to the focused control. Passed field actions and
 //!   dialog focus default only to an idle ready Primary or a search result.
 //!   A focused submit button alone activates other variants on release;
@@ -50,8 +54,7 @@ mod place;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use opening::finish;
-pub use opening::{dismiss, submit, working};
+pub use opening::{dismiss, finish, submit, when_clear, working};
 #[cfg(test)]
 pub(crate) use place::shown;
 pub(crate) use place::{begin_frame, clear_shown as forget_shown};
@@ -233,6 +236,13 @@ pub trait Dialog: Render + Sized {
 /// Opens `view` as a dialog `size` wide, over any already open in `window`.
 pub fn open<V: Dialog>(size: Size, view: &Entity<V>, window: &mut Window, cx: &mut App) {
     opening::open(opening::Shell::Sheet, size, view, window, cx);
+}
+
+/// Opens `view` as an alert the user didn't ask for, over `window` using
+/// `cx`: `view` is its body, [`Dialog::decline`] its refusal and
+/// [`Dialog::button`] its answer. Enter on the dialog itself presses nothing.
+pub fn ask<V: Dialog>(view: &Entity<V>, window: &mut Window, cx: &mut App) {
+    opening::open(opening::Shell::Unasked, Size::Small, view, window, cx);
 }
 
 /// Asks `question`, and calls `act` once if the user presses its button.

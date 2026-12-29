@@ -45,6 +45,8 @@ Concierge keeps each Folder at its real path. If a Folder, or a folder above it,
 
 An agent installed with npm needs more than the folder on your `PATH`: its `package.json` and its dependencies are above it. So below Full access, a Task also reads the outermost `node_modules` folder around the program of the agent it runs, and nothing else of the folder npm installed into. For a global install that is every package installed there. For an agent installed globally with pnpm 11 it reads pnpm's `global/v11` and `store/v11/links` folders, unless one of them is a link. The Task can't change what it reads this way, unless you attach that `node_modules` folder, or a folder inside it, as a Folder. Other programs on your `PATH`, and other agents you have installed, add nothing.
 
+Homebrew is the exception, whichever agent the Task runs. Below Full access, a Task reads the parts of the Homebrew folder its programs need, wherever you installed it, and can't change them. On Linux, and for a Homebrew folder of your own, it doesn't see the data and settings of the services there, unless its level reaches them anyway.
+
 Concierge keeps these out of every level below Full access:
 
 - a fixed list of secrets: keys, tokens and credential stores such as `~/.ssh` and `~/.aws`, and the profiles and sessions of common browsers, mail and chat apps and editors;
@@ -65,7 +67,7 @@ The agent needs its own sign-in and session files, so its sandbox shows them at 
 
 For Claude Code, the same directory means the other Tasks of the Task's Project. A Task outside a Project works in its own Scratch at Sandboxed and Folder access, and shares that with no other Task. At Home access it works in your home directory, and shares transcripts with every other Task there and with the `claude` sessions you started there yourself.
 
-The directories of the other Harnesses are hidden: `~/.claude`, `~/.codex`, and Pi's wherever you keep it. A home you moved with `CODEX_HOME` or `CLAUDE_CONFIG_DIR` is hidden too. On macOS, Claude Code's sign-in is in the login keychain, which only a Claude Code Task's sandbox reaches.
+The directories of the other Harnesses are hidden: `~/.claude`, `~/.codex`, and Pi's wherever you keep it. A home you moved with `CODEX_HOME` or `CLAUDE_CONFIG_DIR` is hidden too. A Claude Code Task gets the same rules for a home you moved with `CLAUDE_CONFIG_DIR` as for `~/.claude`. It can use its sign-in and save its own transcript there, but it can't change the settings, hooks, plugins and skills, or read other sessions' history. On macOS, Claude Code's sign-in is in the login keychain, which only a Claude Code Task's sandbox reaches.
 
 ### What runs later
 
@@ -110,7 +112,7 @@ The two platforms use different sandboxes and differ in a few details.
 | Unix sockets | Blocked, so Docker and SSH agents are out of reach | Blocked, with the same effect |
 | Caches | Readable. Writes go to a layer that disappears when the sandbox stops. Where `bwrap` can't make that layer, caches start empty. | Read-only |
 | `/tmp` | The sandbox's own empty directory | A temporary directory inside the sandbox's session directory |
-| New files | A new file made in your home directory itself or beside a protected entry, such as in `~/.config`, at Home access, or at the top of the Project directory, is gone when the agent stops. Files in the Scratch or a Folder stay. | Kept |
+| New files | A new file made in your home directory itself or beside a protected entry, such as in `~/.config`, at Home access, is gone when the agent stops. In a Folder or the Project directory, a new file stays or fails with an error. It fails where the directory directly holds a link on your `PATH` or something hidden from the agent. | Kept |
 | Keychain | Not applicable | Only a Claude Code Task can reach the login keychain, where Claude Code keeps its sign-in, and can read and change it. An item whose own rules let the `security` command read it is in the agent's reach without a question. macOS asks you about the others. A Codex or Pi sign-in kept there works at Full access only. The other keychains stay out of reach. |
 
 On macOS the secrets list also covers the other keychains and the profiles of apps in `~/Library`.

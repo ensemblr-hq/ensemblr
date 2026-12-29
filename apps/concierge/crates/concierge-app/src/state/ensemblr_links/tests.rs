@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use concierge_client::{EnsemblrProjectInfo, TaskInfo, TaskListEvent, TaskStatus};
 use concierge_core::{AccessLevel, ApprovalMode, ProjectId, TaskId};
-use gpui::{AppContext as _, Entity, TestAppContext};
+use gpui::{AppContext as _, Entity, Modifiers, TestAppContext};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 
@@ -16,6 +16,7 @@ use crate::model::connectors::ensemblr::links::{LinkRow, REFUSED};
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
+use crate::ui::connectors::ensemblr_links::LinkField;
 
 const PROJECT: &str = "0190f0e2-6c1e-7b1a-9f00-0000000001bb";
 const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000cc";
@@ -169,8 +170,8 @@ fn rows(model: &Entity<EnsemblrLinksModel>, cx: &TestAppContext) -> Vec<LinkRow>
 fn row(id: &str, name: &str, checked: bool, inherited: bool) -> LinkRow {
     LinkRow {
         project: info(id, name),
-        checked,
         inherited,
+        own: checked && !inherited,
         missing: false,
     }
 }
@@ -208,7 +209,7 @@ fn checking_a_project_shows_at_once_and_sends_the_whole_list(cx: &mut TestAppCon
 
     model.update(cx, |model, cx| model.toggle(&info("api", "API"), true, cx));
     // It shows at once.
-    assert!(rows(&model, cx)[1].checked);
+    assert!(rows(&model, cx)[1].checked());
     wait_until(cx, |_| fake.requests("set_ensemblr_projects").len() == 1);
     assert_eq!(
         fake.requests("set_ensemblr_projects"),
@@ -325,6 +326,63 @@ fn a_task_shows_its_projects_links_locked_and_sends_only_its_own(cx: &mut TestAp
             "owner": {"type": "task", "id": TASK},
             "projects": [{"id": "api", "name": "API"}],
         })]
+    );
+}
+
+#[gpui::test]
+fn unlink_refusal_restores_both_sources(cx: &mut TestAppContext) {
+    let fake = daemon(running());
+    let own = vec![info("web", "Website"), info("bad", "refuse")];
+    let (_app, model, _runtime) = connected(&fake, Owner::Task(task_id()), own, cx);
+    listed(&model, cx);
+    let dual = |rows: &[LinkRow]| rows[0].inherited && rows[0].own;
+    assert!(dual(&rows(&model, cx)));
+
+    model.update(cx, |model, cx| {
+        model.toggle(&info("web", "Website"), false, cx);
+    });
+    let pending = rows(&model, cx);
+    assert!(pending[0].inherited && !pending[0].own);
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| model.refusal().is_some())
+    });
+
+    assert!(dual(&rows(&model, cx)));
+}
+
+#[gpui::test]
+fn the_remove_button_of_a_chip_linked_twice_leaves_the_projects_link(cx: &mut TestAppContext) {
+    let fake = daemon(running());
+    let own = vec![info("web", "Website")];
+    let (_app, model, _runtime) = connected(&fake, Owner::Task(task_id()), own, cx);
+    listed(&model, cx);
+    cx.update(gpui_component::init);
+    let shown = model.clone();
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let field = cx.new(|cx| LinkField::new(shown, window, cx));
+        gpui::base::Root::new(field, window, cx)
+    });
+    window.run_until_parked();
+    let remove = window
+        .debug_bounds("ensemblr-link-0190f0e2-6c1e-7b1a-9f00-0000000000cc-chip-web-remove")
+        .unwrap();
+
+    window.simulate_click(remove.center(), Modifiers::none());
+
+    wait_until(window, |_| {
+        fake.requests("set_ensemblr_projects").len() == 1
+    });
+    assert_eq!(
+        fake.requests("set_ensemblr_projects")[0]["projects"],
+        json!([])
+    );
+    let left = model.read_with(window, EnsemblrLinksModel::rows);
+    assert!(left[0].inherited && !left[0].own, "{left:?}");
+    window.run_until_parked();
+    assert!(
+        window
+            .debug_bounds("ensemblr-link-0190f0e2-6c1e-7b1a-9f00-0000000000cc-chip-web-remove")
+            .is_none()
     );
 }
 

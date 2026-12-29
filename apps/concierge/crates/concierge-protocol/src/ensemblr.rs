@@ -27,6 +27,12 @@ pub struct EnsemblrBridge {
     /// alone; it never syncs.
     #[serde(default, with = "wire::optional_id")]
     pub task: Option<TaskId>,
+    /// Whether the Bridge Task's Ensemblr Connector is off.
+    #[serde(default)]
+    pub task_off: bool,
+    /// The Tasks Ensemblr is asking the user about.
+    #[serde(default, with = "wire::ids")]
+    pub confirming_tasks: Vec<TaskId>,
 }
 
 /// Whether Ensemblr's control server can be reached on this Machine.
@@ -141,13 +147,17 @@ mod tests {
                 reason: "It isn't private to you.".to_owned(),
             },
             task: Some(task),
+            task_off: false,
+            confirming_tasks: Vec::new(),
         };
         let value = serde_json::to_value(&bridge).unwrap();
         assert_eq!(
             value,
             json!({
                 "state": {"kind": "untrusted", "reason": "It isn't private to you."},
-                "task": task.to_string()
+                "task": task.to_string(),
+                "task_off": false,
+                "confirming_tasks": []
             })
         );
         assert_eq!(
@@ -162,6 +172,38 @@ mod tests {
             serde_json::to_value(EnsemblrState::Running).unwrap(),
             json!({"kind": "running"})
         );
+    }
+
+    #[test]
+    fn task_off_reads_back_and_may_be_absent() {
+        let wire = json!({"state": {"kind": "running"}, "task_off": true});
+        let bridge: EnsemblrBridge = serde_json::from_value(wire).unwrap();
+        assert!(bridge.task_off);
+        assert_eq!(
+            serde_json::to_value(&bridge).unwrap()["task_off"],
+            json!(true)
+        );
+        let older: EnsemblrBridge =
+            serde_json::from_value(json!({"state": {"kind": "running"}})).unwrap();
+        assert!(!older.task_off);
+    }
+
+    #[test]
+    fn confirming_tasks_read_back_and_may_be_absent() {
+        let task = "00000000-0000-0000-0000-000000000007";
+        let wire = json!({"state": {"kind": "running"}, "confirming_tasks": [task]});
+        let bridge: EnsemblrBridge = serde_json::from_value(wire).unwrap();
+        assert_eq!(
+            bridge.confirming_tasks,
+            vec![task.parse::<TaskId>().unwrap()]
+        );
+        assert_eq!(
+            serde_json::to_value(&bridge).unwrap()["confirming_tasks"],
+            json!([task])
+        );
+        let older: EnsemblrBridge =
+            serde_json::from_value(json!({"state": {"kind": "running"}})).unwrap();
+        assert_eq!(older.confirming_tasks, Vec::<TaskId>::new());
     }
 
     #[test]

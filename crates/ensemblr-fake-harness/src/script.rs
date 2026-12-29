@@ -78,6 +78,15 @@ pub enum Step {
     Tasks(Vec<Todo>),
     /// An `Agent` call that runs a Subagent in the background.
     Subagent(Subagent),
+    /// A command a skill runs while it loads, asked about first as Claude
+    /// Code's `PreSkillShellCommand` hook asks. The turn's text then says
+    /// whether it ran.
+    SkillCommand {
+        /// The skill's name.
+        skill: String,
+        /// The command.
+        command: String,
+    },
     /// A background task's lifecycle or progress.
     Background(Background),
     /// A confirmed goal or its absence.
@@ -264,6 +273,10 @@ enum Line {
     },
     Tasks {
         todos: Vec<Todo>,
+    },
+    SkillCommand {
+        skill: String,
+        command: String,
     },
     Subagent {
         description: String,
@@ -517,6 +530,7 @@ fn step(line: Line, inner: bool) -> Result<Step, String> {
             outcome,
         }),
         Line::Pause { ms } => Step::Pause(Duration::from_millis(ms)),
+        Line::SkillCommand { skill, command } => Step::SkillCommand { skill, command },
         Line::RateLimit { resets_in_s } => Step::RateLimit {
             resets_in: resets_in_s.map(Duration::from_secs),
         },

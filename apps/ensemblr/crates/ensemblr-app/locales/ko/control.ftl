@@ -14,6 +14,8 @@ control-title-write = { $who }의 요청 · { $action }
 control-title-peer = { $who }에서 동료 대화 시작을 요청했어요
 # The card's title for a frontier model. $who is the asker, $model the model's name.
 control-title-frontier = { $who }에서 { $model } 모델 사용을 요청했어요
+# The title of the dialog that asks when a Concierge Task creates a Workspace.
+control-title-create-workspace = Concierge를 위한 워크스페이스를 만들까요?
 
 # Why Ensemblr asks, under the title.
 control-why-write = 이 워크스페이스에서는 에이전트가 변경하기 전에 승인을 받아요.
@@ -78,3 +80,10 @@ control-action-kaneo-create-comment = Kaneo 이슈에 댓글 작성
 control-action-kaneo-create-issue = Kaneo 이슈 등록
 control-action-kaneo-update-issue = Kaneo 이슈 업데이트
 control-action-exit-plan-mode = 검토할 계획 제출
+
+# The label of the Task that asks, in the dialog. Keep it short.
+control-create-task = 작업
+# The label of the Project the new Workspace goes into. Keep it short.
+control-create-project = 프로젝트
+# The label of the new Workspace's name. Keep it short.
+control-create-workspace = 새 워크스페이스

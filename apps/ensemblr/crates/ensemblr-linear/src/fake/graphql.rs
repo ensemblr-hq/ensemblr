@@ -16,13 +16,14 @@ use crate::queries::{COMMENTS_PAGE, DETAIL_COMMENTS};
 const COMPLEXITY_RESET_LAG: i64 = 60_000;
 
 /// A team's states: name, workflow type, and the id's suffix.
-const STATES: [(&str, &str, &str); 6] = [
+const STATES: [(&str, &str, &str); 7] = [
     ("Backlog", "backlog", "backlog"),
     ("Todo", "unstarted", "todo"),
     ("In Progress", "started", "in-progress"),
     ("In Review", "started", "in-review"),
     ("Done", "completed", "done"),
     ("Canceled", "canceled", "canceled"),
+    ("Duplicate", "duplicate", "duplicate"),
 ];
 
 /// An organization as the fake keeps it.
@@ -47,6 +48,8 @@ pub(super) struct Held {
     pub(super) archived: bool,
     /// The id of its parent issue.
     pub(super) parent: Option<String>,
+    /// Original linked by a duplicate relation.
+    pub(super) duplicate_of: Option<String>,
 }
 
 impl Org {
@@ -63,6 +66,7 @@ impl Org {
                 comments: Vec::new(),
                 archived: false,
                 parent: None,
+                duplicate_of: None,
             })
             .collect::<Vec<_>>();
         let named: BTreeSet<(String, String)> = issues
@@ -298,10 +302,29 @@ fn dispatch(
         "IssueDetail" | "IssueLookup" => one_issue(org, operation, variables),
         "IssueComments" => data(&comment_list(org, variables)),
         "IssueUpdate" => update(org, variables),
+        "IssueRelationCreate" => relation(org, variables),
+        "IssueDuplicateRelations" => duplicate_relations(org, variables),
         "CommentCreate" => create_comment(org, variables),
         "IssueCreate" => create(org, variables),
         _ => error(StatusCode::BAD_REQUEST, "GRAPHQL_VALIDATION_FAILED"),
     }
+}
+
+/// Returns the `IssueDuplicateRelations` data: the original that `org`'s
+/// issue named by `variables` duplicates, if it duplicates one.
+fn duplicate_relations(org: &Org, variables: &Value) -> Response {
+    let found = variables
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|id| org.find(id));
+    let original = found.and_then(|at| org.issues.get(at)?.duplicate_of.as_deref());
+    let nodes: Vec<Value> = original
+        .map(|id| json!({"type":"duplicate","relatedIssue":{"id":id}}))
+        .into_iter()
+        .collect();
+    data(
+        &json!({"issue":{"relations":{"nodes":nodes,"pageInfo":{"hasNextPage":false,"endCursor":null}}}}),
+    )
 }
 
 /// Returns the `SearchIssues` data: at most `first` of `org`'s issues whose
@@ -661,6 +684,9 @@ fn update(org: &mut Org, variables: &Value) -> Response {
             else {
                 return error(StatusCode::OK, "INVALID_INPUT");
             };
+            if kind == "duplicate" && held.duplicate_of.is_none() {
+                return error(StatusCode::OK, "INVALID_INPUT");
+            }
             held.state_id = Some(state.to_owned());
             kind.clone_into(&mut held.data.state_type);
         }
@@ -731,8 +757,27 @@ fn create(org: &mut Org, variables: &Value) -> Response {
         comments: Vec::new(),
         archived: false,
         parent: None,
+        duplicate_of: None,
     };
     let row = org.row(&held);
     org.issues.push(held);
     data(&json!({"issueCreate": {"success": true, "issue": row}}))
+}
+
+/// Links the duplicate and original ids in `variables` within `org`, returning success or an input refusal.
+fn relation(org: &mut Org, variables: &Value) -> Response {
+    let input = &variables["input"];
+    let source = input["issueId"].as_str().and_then(|id| org.find(id));
+    let target = input["relatedIssueId"].as_str().and_then(|id| org.find(id));
+    match (source, target) {
+        (Some(source), Some(target)) if source != target && input["type"] == "duplicate" => {
+            let original = org.issues.get(target).map(|held| held.data.id.clone());
+            let Some(held) = org.issues.get_mut(source) else {
+                return error(StatusCode::OK, "INVALID_INPUT");
+            };
+            held.duplicate_of = original;
+            data(&json!({"issueRelationCreate": {"success": true}}))
+        }
+        _ => error(StatusCode::OK, "INVALID_INPUT"),
+    }
 }

@@ -63,7 +63,8 @@ pub fn error_chain(error: &dyn Error) -> String {
 /// change how the text around it reads: a control character other than a
 /// newline or a tab, or an invisible formatting character such as a bidi
 /// override, which can make a command look like something else.
-fn is_hidden(character: char) -> bool {
+#[must_use]
+pub fn is_hidden(character: char) -> bool {
     (character.is_control() && character != '\n' && character != '\t')
         || matches!(
             character,

@@ -62,6 +62,9 @@ review-dialogs-preparing = Verifica del merge su { $forge ->
 # The discard dialog's title once it couldn't ask: the daemon is gone.
 review-dialogs-discard-failed = Impossibile scartare le modifiche
 
+# The discard dialog's button while it asks for the counts; keep it short.
+review-dialogs-discard = Scarta
+
 # The merge dialog's title once its summary couldn't be made.
 review-dialogs-merge-failed = Impossibile preparare il merge
 

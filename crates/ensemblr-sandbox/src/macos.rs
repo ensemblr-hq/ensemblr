@@ -337,6 +337,8 @@ fn keep_writable(profile: &mut String, reach: &Reach) -> Result<(), SandboxError
 /// Scratch, the harness's state. Its own rule would let it be moved out or
 /// removed, which changes the read-only Folder (ADR 0093). What's under it
 /// stays writable.
+/// Appends the restrictions for `reach` to `profile`, returning a profile error
+/// if a path cannot be encoded.
 fn pin_writable(profile: &mut String, reach: &Reach) -> Result<(), SandboxError> {
     let folders = reach.read_only();
     let shown = reach.shown();

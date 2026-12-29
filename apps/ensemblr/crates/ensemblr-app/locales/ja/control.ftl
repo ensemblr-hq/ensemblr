@@ -14,6 +14,8 @@ control-title-write = { $who }が次の操作の許可を求めています：{ 
 control-title-peer = { $who }がピアの会話を開始しようとしています
 # The card's title for a frontier model. $who is the asker, $model the model's name.
 control-title-frontier = { $who }が { $model } を使おうとしています
+# The title of the dialog that asks when a Concierge Task creates a Workspace.
+control-title-create-workspace = Concierge のためにワークスペースを作成しますか？
 
 # Why Ensemblr asks, under the title.
 control-why-write = このワークスペースでは、エージェントが何かを変更する前に確認します。
@@ -78,3 +80,10 @@ control-action-kaneo-create-comment = Kaneo の課題にコメントする
 control-action-kaneo-create-issue = Kaneo の課題を作成する
 control-action-kaneo-update-issue = Kaneo の課題を更新する
 control-action-exit-plan-mode = プランをレビューに提出する
+
+# The label of the Task that asks, in the dialog. Keep it short.
+control-create-task = タスク
+# The label of the Project the new Workspace goes into. Keep it short.
+control-create-project = プロジェクト
+# The label of the new Workspace's name. Keep it short.
+control-create-workspace = 新しいワークスペース

@@ -148,6 +148,12 @@ connectors-ensemblr-bridge-label = Τα μηνύματα από το Ensemblr π
 # Under the picker while a Task takes the messages.
 connectors-ensemblr-bridge-hint = Τα μηνύματα των πρακτόρων του Ensemblr πηγαίνουν στην εργασία που ξεκίνησε ή καθοδήγησε τελευταία το δέντρο συνεδριών του πράκτορα. Η εργασία Bridge παίρνει μόνο τα υπόλοιπα, όταν είναι ελεύθερη, και ξεκινά τον επόμενο γύρο της.
 
+# Under the Bridge Task picker while that Task's Ensemblr Connector is Off.
+connectors-ensemblr-bridge-off = Το Connector του Ensemblr είναι ανενεργό για αυτήν την εργασία, οπότε δεν λαμβάνει μηνύματα. Μέχρι να το ενεργοποιήσετε, γίνονται ειδοποιήσεις στο Ensemblr.
+
+# Above the Composer while Ensemblr waits for the user to confirm a write.
+connectors-ensemblr-confirming = Το Ensemblr ζητά επιβεβαίωση. Ανοίξτε το Ensemblr για να απαντήσετε.
+
 # Under the picker while no Task takes the messages.
 connectors-ensemblr-no-bridge-hint = Τα μηνύματα των πρακτόρων του Ensemblr πηγαίνουν στην εργασία που ξεκίνησε ή καθοδήγησε τελευταία το δέντρο συνεδριών του πράκτορα. Χωρίς εργασία Bridge, ένα μήνυμα που δεν το παίρνει κανείς αποθηκεύεται στο Ensemblr ως ειδοποίηση.
 
@@ -242,6 +248,9 @@ connectors-links-from-project = Συνδέθηκε από το έργο αυτή
 # Quiet tag on such a row. Keep it short.
 connectors-links-from-project-note = Από το έργο
 
+# What a Task's row both it and its Project link says after its name.
+connectors-links-both-note = Εργασία και έργο
+
 # Shown when nothing is linked.
 connectors-links-no-links = Συνδέστε ένα έργο Ensemblr για να το χρησιμοποιήσετε.
 
@@ -274,6 +283,12 @@ connectors-links-unlink = Αποσύνδεση
 
 # Screen reader label of that button. $name is the Project's name.
 connectors-links-unlink-named = Αποσύνδεση του { $name }
+
+# The tip of the remove button on such a row.
+connectors-links-unlink-own = Αφαίρεση του συνδέσμου της εργασίας. Ο σύνδεσμος του έργου θα παραμείνει.
+
+# The accessible name of that button.
+connectors-links-unlink-own-named = Αφαίρεση του συνδέσμου αυτής της εργασίας με το { $name }
 
 # Under the offered Projects when more match. $count is a number.
 connectors-links-more = { $count ->

@@ -302,6 +302,7 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     crate::live::started(shared);
     workspaces::children::trust_links(shared);
     crate::plans::started(shared);
+    shared.control.bridge.started.load(shared);
     sessions::started(shared);
     crate::integrations::trackers::started(shared);
     terminals::started(shared);

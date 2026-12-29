@@ -76,6 +76,12 @@ child-worktrees-picker-root = Racine
 # The confirm before a discard: its title. $name is the Child worktree's name.
 child-worktrees-discard-title = Abandonner { $name } ?
 
+# The confirm before a Merge Back: its title. $name is the Child worktree's name.
+child-worktrees-merge-confirm-title = Fusionner { $name } en retour ?
+
+# The confirm before a Merge Back: what is deleted and what stays.
+child-worktrees-merge-confirm-body = Ensemblr supprime le worktree enfant après la fusion. Les fichiers ignorés par git qui s’y trouvent, comme .env, sont supprimés. L’espace de travail garde .context.
+
 # A mark's drift, one part: commits the child is ahead of the root. Parts are joined with ' · '.
 child-worktrees-drift-ahead = { $count } d'avance
 

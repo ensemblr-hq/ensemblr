@@ -15,8 +15,11 @@ use gpui::{AnyView, App, AppContext as _, Window};
 
 use super::chat::{fixtures, timeline};
 use super::fixtures::SELECTED;
+use super::settings::on_settings;
 use super::{Chromes, Scene};
+use crate::model::View;
 use crate::model::chat::timeline::Row;
+use crate::model::settings::Pane;
 use crate::model::workspaces::testing::workspace_id;
 use crate::state::app::Feed;
 use crate::state::chat::timeline::SessionTimeline;
@@ -39,6 +42,15 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("confirm-terminal", case::<3>),
         scene("confirm-other-tab", case::<4>),
         scene("confirm-discard-worktree", case::<5>),
+        scene("confirm-merge-worktree", case::<6>),
+        scene("confirm-create-workspace-empty", create::<0>),
+        scene("confirm-create-workspace-board", create::<1>),
+        scene("confirm-create-workspace-open", create::<2>),
+        scene("confirm-create-workspace-settings", create::<3>),
+        scene("confirm-create-workspace-long", create::<4>),
+        scene("confirm-create-workspace-second", create::<5>),
+        scene("confirm-create-workspace-sending", create::<6>),
+        scene("confirm-create-workspace-failed", create::<7>),
     ]
 }
 
@@ -53,7 +65,7 @@ fn pending(n: u128, session: Option<SessionId>, kind: ConfirmationKind) -> Pendi
         id: ConfirmationId::from_uuid(uuid::Uuid::from_u128(
             0x0197_0000_0000_7000_8000_0000_0000_0c00 + n,
         )),
-        workspace: workspace(),
+        workspace: Some(workspace()),
         session,
         kind,
     }
@@ -120,6 +132,106 @@ fn shown(
     main.into()
 }
 
+/// A Task's creating confirmation `n`, named `task`, `project` and `name`.
+fn creating(n: u128, task: &str, project: &str, name: &str) -> PendingConfirmation {
+    PendingConfirmation {
+        workspace: None,
+        ..pending(
+            n,
+            None,
+            ConfirmationKind::CreateWorkspace {
+                task: task.to_owned(),
+                project: project.to_owned(),
+                name: name.to_owned(),
+            },
+        )
+    }
+}
+
+/// The question of a Task's new Workspace, scene `N`:
+///
+/// 0. on a window with no Project yet;
+/// 1. over the Board;
+/// 2. over the open Workspace;
+/// 3. over Settings;
+/// 4. with long names, over a Workspace whose own card waits;
+/// 5. the second one queued, after the first was withdrawn;
+/// 6. with Allow on its way;
+/// 7. with an answer that didn't reach the daemon.
+fn create<const N: usize>(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let plain = creating(9, "Fix the flaky login test", "ensemblr", "Flaky login");
+    let waiting = match N {
+        4 => vec![
+            creating(
+                10,
+                "Rework the sign-in redirect so deep links survive a session refresh on every platform we ship, the CLI included",
+                "ensemblr-desktop-experimental-renderer-rewrite-with-a-very-long-repository-name",
+                "Sign-in redirect keeps deep links through a session refresh on every platform",
+            ),
+            pending(
+                1,
+                None,
+                ConfirmationKind::ControlWrite {
+                    op: "setWorkspaceStatus".to_owned(),
+                },
+            ),
+        ],
+        5 => vec![
+            plain.clone(),
+            creating(11, "Ship the release notes", "website", "Release notes"),
+        ],
+        _ => vec![plain.clone()],
+    };
+    let second = waiting.last().cloned();
+    let confirmations = Confirmations::showing(waiting, cx);
+    if N == 7 {
+        confirmations.update(cx, |this, cx| this.answer_failed(plain.id, cx));
+    }
+    let view = match N {
+        3 => on_settings(
+            Pane::General,
+            super::settings::snapshot(&super::settings::usual()),
+            |_, _| {},
+            chrome,
+            window,
+            cx,
+        ),
+        _ => window_of(N, chrome, window, cx),
+    };
+    if N == 5 {
+        window.defer(cx, move |window, cx| {
+            window.defer(cx, move |_, cx| {
+                Confirmations::showing(second.into_iter().collect(), cx);
+            });
+        });
+    }
+    if N == 6 {
+        window.defer(cx, |window, cx| {
+            window.defer(cx, ensemblr_ui::dialog::submit);
+        });
+    }
+    view
+}
+
+/// The Main window behind scene `n`: empty, the Board, or a running Session.
+fn window_of(n: usize, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let app = if n == 0 {
+        super::fixtures::empty()
+    } else {
+        timeline::app(SessionState::Running)
+    };
+    let app = cx.new(|cx| {
+        let mut app = app;
+        if n == 1 {
+            app.show(View::Board, cx);
+        }
+        app
+    });
+    let layout = cx.new(|_| Layout::in_memory());
+    cx.new(|cx| MainWindow::new(app, layout, chrome, window, cx))
+        .into()
+}
+
 /// Scene `N` of [`scenes`]: its turn and what waits, in the Main window.
 fn case<const N: usize>(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let (rows, waiting) = setting(N);
@@ -134,7 +246,8 @@ fn case<const N: usize>(chrome: Chrome, window: &mut Window, cx: &mut App) -> An
 /// 2. a named frontier model;
 /// 3. a Workspace's terminal asks: an agent the user started in the dock;
 /// 4. another tab's confirmation, over the tab in front;
-/// 5. a child worktree's discard under Approval required.
+/// 5. a child worktree's discard under Approval required;
+/// 6. a child worktree's Merge Back under Approval required.
 fn setting(n: usize) -> (Vec<Row>, Vec<PendingConfirmation>) {
     let own = Some(fixtures::session());
     let write = |op: &str| ConfirmationKind::ControlWrite { op: op.to_owned() };
@@ -185,6 +298,13 @@ fn setting(n: usize) -> (Vec<Row>, Vec<PendingConfirmation>) {
                 "Discarding the retry worktree.",
             ),
             vec![pending(8, own, write("discardWorktree"))],
+        ),
+        6 => (
+            turn(
+                "The retry experiment works. Bring its worktree back.",
+                "Merging the retry worktree.",
+            ),
+            vec![pending(9, own, write("mergeWorktree"))],
         ),
         _ => {
             let other = timeline::app(SessionState::Running)

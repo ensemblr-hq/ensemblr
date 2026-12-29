@@ -16,6 +16,7 @@ mod review;
 mod settings;
 pub(crate) mod trackers;
 
+pub(crate) use board::{no_project, project_of};
 pub(crate) use settings::validate_update_app_settings;
 
 use std::collections::HashMap;

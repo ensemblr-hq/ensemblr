@@ -61,8 +61,8 @@ pub(super) fn directive(
         format!(" Move it to {} when ready for review.", c.slug)
     });
     let instruction=match (facts.role,facts.modes.plan) {
-        (Role::Root,false) if pickup=>format!("Read the issue with {{tool:kaneo_get_issue}} before changing code. When implementing starts, move it to {start} using {{tool:kaneo_update_issue}}.{review} Never move it to a final or archived column; merging closes it."),
-        (Role::Root,false)=>format!("Read the issue with {{tool:kaneo_get_issue}} before changing code. When implementing starts, move it to {start} and take it using {{tool:kaneo_update_issue}} and the viewer from {{tool:kaneo_get_metadata}}. Comment with {{tool:kaneo_create_comment}} when something is settled.{review} Never move it to a final or archived column; merging closes it."),
+        (Role::Root,false) if pickup=>format!("Read the issue with {{tool:kaneo_get_issue}} before changing code. When implementing starts, move it to {start} using {{tool:kaneo_update_issue}}.{review} Never complete or archive it; merging completes it. Only a `/factory:maintain explore` run may cancel it or mark it duplicate, as that command says."),
+        (Role::Root,false)=>format!("Read the issue with {{tool:kaneo_get_issue}} before changing code. When implementing starts, move it to {start} and take it using {{tool:kaneo_update_issue}} and the viewer from {{tool:kaneo_get_metadata}}. Comment with {{tool:kaneo_create_comment}} when something is settled.{review} Never complete or archive it; merging completes it. Only a `/factory:maintain explore` run may cancel it or mark it duplicate, as that command says."),
         (Role::Root,true) if pickup=>format!("Read with {{tool:kaneo_get_issue}}. Put moving it to {start} and reviewing it in the approved plan. Until approval, do not change it."),
         (Role::Root,true)=>format!("Read with {{tool:kaneo_get_issue}}. Put moving it to {start}, taking it, commenting when settled, and reviewing it in the approved plan. Until approval, do not change it."),
         _=>"Read with {tool:kaneo_get_issue} if needed. Do not change it; report the proposed state and what is settled.".into(),

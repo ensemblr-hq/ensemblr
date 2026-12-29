@@ -1,7 +1,11 @@
-//! Machine-local unread Concierge fallback notifications (ADR 0252).
+//! Machine-local unread Concierge fallback notifications (ADR 0252). One
+//! that names a Task is offered to it at Concierge's next poll, and a late
+//! acknowledgement clears it (ADR 0307). Every change holds
+//! `Control::notifications`, so the Bridge's give-up and its acknowledgement
+//! take turns under the same lock.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, MutexGuard};
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_protocol::{ConciergeNotification, ControlUpdate, Failure, Response};
@@ -59,12 +63,30 @@ pub(super) fn failed(error: &StoreError) -> Failure {
     Failure::Internal
 }
 
+/// The unread notifications that name a Task in `shared`, oldest first;
+/// returns a store error on failure.
+pub(super) fn offered(shared: &Shared) -> Result<Vec<ConciergeNotification>, StoreError> {
+    let mut unread = shared.state.store().read(read)?;
+    unread.retain(|notice| notice.task.is_some());
+    Ok(unread)
+}
+
 /// Saves `notification` in `shared` before publishing it; returns a store error on failure.
 pub(super) fn persist(
     shared: &Arc<Shared>,
     notification: &ConciergeNotification,
 ) -> Result<(), StoreError> {
-    let _serial = lock(&shared.control.notifications);
+    let serial = lock(&shared.control.notifications);
+    persist_held(shared, &serial, notification)
+}
+
+/// [`persist`] for a caller that holds the notifications lock of `shared` as
+/// `_serial`; returns a store error on failure.
+pub(super) fn persist_held(
+    shared: &Arc<Shared>,
+    _serial: &MutexGuard<'_, ()>,
+    notification: &ConciergeNotification,
+) -> Result<(), StoreError> {
     let body = serde_json::to_string(notification)
         .map_err(|error| StoreError::Encode(error.to_string()))?;
     let notifications = shared.state.store().local(|sql| {
@@ -81,26 +103,57 @@ pub(super) fn persist(
 /// Deletes `id` from `shared` idempotently and returns Done after broadcasting the unread snapshot.
 /// Returns an internal failure if persistence cannot complete.
 pub(super) fn clear(shared: &Arc<Shared>, id: &str) -> Result<Response, Failure> {
-    let _serial = lock(&shared.control.notifications);
-    let (workspace, notifications) = shared
-        .state
-        .store()
-        .local(|sql| {
-            let before = read(sql)?;
-            let workspace = before
-                .iter()
-                .find(|notice| notice.id == id)
-                .map(|notice| notice.workspace);
-            sql.execute("DELETE FROM concierge_notifications WHERE id = ?1", [id])?;
-            let notifications = before
-                .into_iter()
-                .filter(|notice| notice.id != id)
-                .collect();
-            Ok((workspace, notifications))
-        })
-        .map_err(|error| failed(&error))?;
-    publish(shared, notifications, workspace);
+    let serial = lock(&shared.control.notifications);
+    clear_held(shared, &serial, id).map_err(|error| failed(&error))?;
     Ok(Response::Done)
+}
+
+/// Deletes the notification `id`, if there is one, and publishes what is left
+/// with its Workspace's mark, for a caller that holds the notifications lock
+/// of `shared` as `_serial`. Returns a store error on failure.
+pub(super) fn clear_held(
+    shared: &Arc<Shared>,
+    _serial: &MutexGuard<'_, ()>,
+    id: &str,
+) -> Result<(), StoreError> {
+    let cleared = shared.state.store().local(|sql| {
+        let mut unread = read(sql)?;
+        let Some(at) = unread.iter().position(|notice| notice.id == id) else {
+            return Ok(None);
+        };
+        sql.execute("DELETE FROM concierge_notifications WHERE id = ?1", [id])?;
+        let gone = unread.remove(at);
+        Ok(Some((gone.workspace, unread)))
+    })?;
+    if let Some((workspace, unread)) = cleared {
+        publish(shared, unread, Some(workspace));
+    }
+    Ok(())
+}
+
+/// Keeps the notification `id` unread but forgets its Task, so it is never
+/// offered again; does nothing when there is none. The caller holds the
+/// notifications lock of `shared` as `_serial`. Returns a store error on
+/// failure.
+pub(super) fn withhold_held(
+    shared: &Shared,
+    _serial: &MutexGuard<'_, ()>,
+    id: &str,
+) -> Result<(), StoreError> {
+    shared.state.store().local(|sql| {
+        let found = read(sql)?.into_iter().find(|notice| notice.id == id);
+        let Some(mut notice) = found else {
+            return Ok(());
+        };
+        notice.task = None;
+        let body = serde_json::to_string(&notice)
+            .map_err(|error| StoreError::Encode(error.to_string()))?;
+        sql.execute(
+            "UPDATE concierge_notifications SET body = ?2 WHERE id = ?1",
+            params![id, body],
+        )?;
+        Ok(())
+    })
 }
 
 /// Restores `shared`'s unread Workspace marks at startup; logs a database failure.

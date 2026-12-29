@@ -8,6 +8,9 @@ use serde_json::json;
 
 use crate::control::ops::workspace::tests::fixture::Fixture;
 
+/// How long the tests' polls wait.
+const SHORT: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// Sends a message through `fixture`'s dispatcher as `origin`, returning its public reply.
 async fn send(fixture: &Fixture, origin: &ensemblr_control::Origin) -> ensemblr_control::Reply {
     let args = ensemblr_control::args::parse(
@@ -120,23 +123,13 @@ async fn acknowledged(delivered: bool) -> (String, usize) {
     let origin = fixture.root(SessionModes::default());
     let mailbox = &fixture.shared.control.bridge.mailbox;
     let receive = async {
-        let taken = mailbox
-            .take(&ensemblr_bridge::ops::TakeConciergeMessages {
-                wait_ms: Some(1000),
-                acks: vec![],
-            })
-            .await;
+        let taken = mailbox.take(SHORT).await;
         assert_eq!(taken.messages.len(), 1);
-        mailbox
-            .take(&ensemblr_bridge::ops::TakeConciergeMessages {
-                wait_ms: Some(1000),
-                acks: vec![ensemblr_bridge::ops::Ack {
-                    id: taken.messages[0].id.clone(),
-                    delivered,
-                    reason: None,
-                }],
-            })
-            .await;
+        mailbox.acknowledge(&ensemblr_bridge::ops::Ack {
+            id: taken.messages[0].id.clone(),
+            delivered,
+            reason: None,
+        });
     };
     let ((), reply) = tokio::join!(receive, send(&fixture, &origin));
     (
@@ -163,11 +156,7 @@ async fn no_acknowledgement_persists_a_notification() {
     let fixture = Fixture::new().await;
     let origin = fixture.root(SessionModes::default());
     tokio::time::pause();
-    let poll = ensemblr_bridge::ops::TakeConciergeMessages {
-        wait_ms: Some(1000),
-        acks: vec![],
-    };
-    let receive = fixture.shared.control.bridge.mailbox.take(&poll);
+    let receive = fixture.shared.control.bridge.mailbox.take(SHORT);
     let (_taken, reply) = tokio::join!(receive, send(&fixture, &origin));
     assert_eq!(reply.unwrap()["delivered"], "notification");
     assert_eq!(super::unread(&fixture.shared).unwrap().len(), 1);
@@ -197,6 +186,26 @@ async fn fallback_notifications_keep_ten_per_session_limit() {
     assert_eq!(super::unread(&fixture.shared).unwrap().len(), 10);
 }
 
+/// A message numbered `n` that fills a place in the mailbox.
+fn held(n: usize) -> ensemblr_bridge::ops::ConciergeMessage {
+    ensemblr_bridge::ops::ConciergeMessage {
+        id: format!("held-{n}"),
+        task: None,
+        task_only: false,
+        automatic: false,
+        reason: "progress".into(),
+        message: "held".into(),
+        sender: ensemblr_bridge::ops::Sender {
+            workspace_id: "workspace".into(),
+            workspace_name: "workspace".into(),
+            project_id: "project".into(),
+            project_name: "project".into(),
+            session_id: None,
+            session_title: None,
+        },
+    }
+}
+
 /// Verifies full mailbox still refuses without a notification.
 #[tokio::test]
 async fn full_mailbox_still_refuses_without_a_notification() {
@@ -204,44 +213,14 @@ async fn full_mailbox_still_refuses_without_a_notification() {
     let origin = fixture.root(SessionModes::default());
     let mailbox = &fixture.shared.control.bridge.mailbox;
     let fill = async {
-        let mut posted = Vec::new();
-        for _ in 0..ensemblr_bridge::ops::PENDING_MAX {
-            let shared = fixture.shared.clone();
-            posted.push(tokio::spawn(async move {
-                shared
-                    .control
-                    .bridge
-                    .mailbox
-                    .deliver(
-                        None,
-                        "progress".into(),
-                        "held".into(),
-                        ensemblr_bridge::ops::Sender {
-                            workspace_id: "workspace".into(),
-                            workspace_name: "workspace".into(),
-                            project_id: "project".into(),
-                            project_name: "project".into(),
-                            session_id: None,
-                            session_title: None,
-                        },
-                    )
-                    .await
-            }));
-        }
-        while mailbox.pending() < ensemblr_bridge::ops::PENDING_MAX {
-            tokio::task::yield_now().await;
-        }
+        let posted: Vec<_> = (0..ensemblr_bridge::ops::PENDING_MAX)
+            .map(|n| mailbox.post(held(n)).unwrap())
+            .collect();
         let reply = send(&fixture, &origin).await;
-        for task in posted {
-            task.abort();
-        }
+        drop(posted);
         reply
     };
-    let poll = ensemblr_bridge::ops::TakeConciergeMessages {
-        wait_ms: Some(1000),
-        acks: vec![],
-    };
-    let receive = mailbox.take(&poll);
+    let receive = mailbox.take(SHORT);
     let (_taken, reply) = tokio::join!(receive, fill);
     assert_eq!(reply.unwrap_err().code, Code::DeniedRate);
     assert_eq!(
@@ -376,6 +355,7 @@ async fn a_notification_snapshot_is_bounded_to_the_newest_and_older_ones_return_
             session: None,
             reason: "need_decision".to_owned(),
             message: "Please review".to_owned(),
+            task: None,
         };
         super::persist(&fixture.shared, &notification).unwrap();
     }

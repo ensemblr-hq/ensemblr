@@ -347,3 +347,118 @@ async fn a_late_refund_cannot_erase_a_reset_marker_that_took_its_row_id() {
     );
     shared.close();
 }
+
+#[tokio::test]
+async fn late_refund_preserves_same_key_terminal_and_queue_spends() {
+    for spend in [Spend::Terminal, Spend::Queue] {
+        let temp = tempfile::tempdir().unwrap();
+        let shared = open(temp.path());
+        let budget = ask(spend, "same-key");
+        let old = code(&shared, budget, T0).unwrap();
+        let later = T0 + WINDOW_MS;
+        let replacement = code(&shared, budget, later).unwrap();
+        settle(&shared, replacement);
+        refund(&shared, old);
+        let counts = shared
+            .state
+            .store()
+            .read(|sql| super::counts(sql, spend, "same-key", later))
+            .unwrap();
+        assert_eq!(counts, (1, 1), "late refund erased {spend:?}");
+        assert!(lock(&shared.control.policy.ledger.held).is_empty());
+        shared.close();
+    }
+}
+
+#[tokio::test]
+async fn ids_increase_across_reset_refund_and_reopen() {
+    let temp = tempfile::tempdir().unwrap();
+    let shared = open(temp.path());
+    let budget = ask(Spend::Terminal, "root");
+    let first = code(&shared, budget, T0).unwrap();
+    let first_id = first.row;
+    refund(&shared, first);
+    reset_lifetime_at(&shared, Spend::Terminal, "root", T0);
+    reset_lifetime_at(&shared, Spend::Terminal, "root", T0 + WINDOW_MS);
+    let marker: i64 = shared
+        .state
+        .store()
+        .read(|sql| Ok(sql.query_row("SELECT MAX(id) FROM control_ledger", [], |row| row.get(0))?))
+        .unwrap();
+    assert!(marker > first_id + 1);
+    let second = code(&shared, budget, T0 + WINDOW_MS).unwrap();
+    assert!(second.row > marker);
+    let second_id = second.row;
+    refund(&shared, second);
+    shared.close();
+    drop(shared);
+    let shared = open(temp.path());
+    let third = code(&shared, budget, T0 + 2 * WINDOW_MS).unwrap();
+    assert!(third.row > second_id);
+    refund(&shared, third);
+    shared.close();
+}
+
+#[tokio::test]
+async fn failed_allocation_rolls_back() {
+    for saved in ["malformed", "9223372036854775807"] {
+        let temp = tempfile::tempdir().unwrap();
+        let shared = open(temp.path());
+        let budget = ask(Spend::Queue, "root");
+        settle(&shared, code(&shared, budget, T0).unwrap());
+        shared
+            .state
+            .store()
+            .local(|sql| crate::store::put_local_setting(sql, super::LAST_ID, Some(saved)))
+            .unwrap();
+        assert_eq!(
+            code(&shared, budget, T0 + WINDOW_MS).err(),
+            Some(Some(Code::Internal))
+        );
+        let counts = shared
+            .state
+            .store()
+            .read(|sql| super::counts(sql, Spend::Queue, "root", T0))
+            .unwrap();
+        assert_eq!(counts, (1, 1));
+        assert!(lock(&shared.control.policy.ledger.held).is_empty());
+        let setting = shared
+            .state
+            .store()
+            .read(|sql| crate::store::local_setting(sql, super::LAST_ID))
+            .unwrap();
+        assert_eq!(setting.as_deref(), Some(saved));
+        shared.close();
+    }
+}
+
+#[tokio::test]
+async fn table_maximum_and_insert_failure_preserve_high_water() {
+    let temp = tempfile::tempdir().unwrap();
+    let shared = open(temp.path());
+    shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute(
+                "INSERT INTO control_ledger VALUES (500, 'terminal', 'old', ?1)",
+                [T0],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let budget = ask(Spend::Terminal, "root");
+    let reservation = code(&shared, budget, T0 + WINDOW_MS).unwrap();
+    assert_eq!(reservation.row, 501);
+    refund(&shared, reservation);
+    let failed = shared.state.store().local(|sql| {
+        let row = super::allocate(sql)?;
+        super::insert(sql, row, "terminal", "root", T0)?;
+        super::insert(sql, row, "terminal", "root", T0)
+    });
+    assert!(failed.is_err());
+    let reservation = code(&shared, budget, T0 + WINDOW_MS).unwrap();
+    assert_eq!(reservation.row, 502);
+    refund(&shared, reservation);
+    shared.close();
+}

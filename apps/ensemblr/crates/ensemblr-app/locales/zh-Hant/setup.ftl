@@ -137,6 +137,8 @@ setup-managed-list = { $rest } 和 { $last }
 
 # A fix's button: runs a command the user copies. Keep it short.
 setup-fix-run-in-terminal = 在終端機執行
+# Says where a sign-in's terminal opened. $workspace is the Workspace's name.
+setup-fix-terminal-started = 在「{ $workspace }」中開啟底部面板，以完成登入。
 # A fix's button: opens a page of instructions. Keep it short.
 setup-fix-open-instructions = 開啟說明
 # A fix's button; $pane is a Settings pane's name. Keep it short.

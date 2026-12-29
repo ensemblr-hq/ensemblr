@@ -24,6 +24,12 @@ pub(crate) const FROM_PROJECT: Msg = msg("connectors-links-from-project");
 /// What a Task's row its Project links says after its name.
 pub(crate) const FROM_PROJECT_NOTE: Msg = msg("connectors-links-from-project-note");
 
+/// What a Task's row both it and its Project link says after its name.
+pub(crate) const BOTH_NOTE: Msg = msg("connectors-links-both-note");
+
+/// The tip of the remove button on a row both the Task and its Project link.
+pub(crate) const UNLINK_OWN: Msg = msg("connectors-links-unlink-own");
+
 /// What the Ensemblr Connector's row says on a Task that links none.
 pub(crate) const NO_LINKS: Msg = msg("connectors-links-no-links");
 
@@ -67,7 +73,7 @@ pub(crate) fn suggestions(rows: &[LinkRow], search: &str) -> (Vec<LinkRow>, usiz
     let search = search.trim().to_lowercase();
     let mut matching: Vec<LinkRow> = rows
         .iter()
-        .filter(|row| !row.checked && row.project.name.to_lowercase().contains(&search))
+        .filter(|row| !row.checked() && row.project.name.to_lowercase().contains(&search))
         .cloned()
         .collect();
     matching.sort_by_cached_key(|row| row.project.name.to_lowercase() != search);
@@ -90,12 +96,20 @@ pub(crate) struct LinkRow {
     /// The Ensemblr Project, under the name Ensemblr has for it now when
     /// this Machine lists it, or the one the link keeps.
     pub(crate) project: EnsemblrProjectInfo,
-    /// It is linked.
-    pub(crate) checked: bool,
     /// The Task's Project links it: it shows checked and changes there.
     pub(crate) inherited: bool,
+    /// The owner links it itself, so it can be unlinked here, whatever the
+    /// Project does.
+    pub(crate) own: bool,
     /// This Machine's Ensemblr listed its Projects and this isn't one.
     pub(crate) missing: bool,
+}
+
+impl LinkRow {
+    /// Whether it is linked, by the Project or by the owner.
+    pub(crate) const fn checked(&self) -> bool {
+        self.inherited || self.own
+    }
 }
 
 /// Resolves `link` in `listed` by id first, then by normalised origin.
@@ -111,8 +125,11 @@ fn here<'a>(
     })
 }
 
-/// Returns inherited, own and offered picker rows for `listed`, each resolved id once.
-/// Without a list, stored links remain visible without a missing warning.
+/// The picker's rows for `inherited` (the Task's Project's links) and `own`
+/// (the owner's), each resolved id once, then those on offer from `listed`,
+/// this Machine's Ensemblr Projects when it has read them. A link both keep is
+/// one row with both sources, in the place the first gave it. Without a list,
+/// stored links stay, with no missing warning.
 pub(crate) fn link_rows(
     inherited: &[EnsemblrProjectInfo],
     own: &[EnsemblrProjectInfo],
@@ -122,17 +139,29 @@ pub(crate) fn link_rows(
         .iter()
         .map(|link| (link, true))
         .chain(own.iter().map(|link| (link, false)))
-        .fold(Vec::<LinkRow>::new(), |rows, (link, inherited)| {
+        .fold(Vec::<LinkRow>::new(), |rows, (link, from_project)| {
             let resolved = listed.and_then(|list| here(link, list));
             let project = resolved.unwrap_or(link).clone();
             if rows.iter().any(|row| row.project.id == project.id) {
-                return rows;
+                return rows
+                    .into_iter()
+                    .map(|row| {
+                        if row.project.id != project.id {
+                            return row;
+                        }
+                        LinkRow {
+                            inherited: row.inherited || from_project,
+                            own: row.own || !from_project,
+                            ..row
+                        }
+                    })
+                    .collect();
             }
             rows.into_iter()
                 .chain(std::iter::once(LinkRow {
                     project,
-                    checked: true,
-                    inherited,
+                    inherited: from_project,
+                    own: !from_project,
                     missing: listed.is_some() && resolved.is_none(),
                 }))
                 .collect()
@@ -143,8 +172,8 @@ pub(crate) fn link_rows(
         .filter(|known| rows.iter().all(|row| row.project.id != known.id))
         .map(|known| LinkRow {
             project: known.clone(),
-            checked: false,
             inherited: false,
+            own: false,
             missing: false,
         });
     rows.iter().cloned().chain(offers).collect()

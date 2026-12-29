@@ -14,6 +14,8 @@ control-title-write = { $who }想要{ $action }
 control-title-peer = { $who }想要開啟同層對話
 # The card's title for a frontier model. $who is the asker, $model the model's name.
 control-title-frontier = { $who }想要使用 { $model }
+# The title of the dialog that asks when a Concierge Task creates a Workspace.
+control-title-create-workspace = 要為 Concierge 建立工作區嗎？
 
 # Why Ensemblr asks, under the title.
 control-why-write = 此工作區會在代理程式變更任何內容前詢問你。
@@ -78,3 +80,10 @@ control-action-kaneo-create-comment = 在 Kaneo 議題留言
 control-action-kaneo-create-issue = 建立 Kaneo 議題
 control-action-kaneo-update-issue = 更新 Kaneo 議題
 control-action-exit-plan-mode = 提交計畫供審查
+
+# The label of the Task that asks, in the dialog. Keep it short.
+control-create-task = 任務
+# The label of the Project the new Workspace goes into. Keep it short.
+control-create-project = 專案
+# The label of the new Workspace's name. Keep it short.
+control-create-workspace = 新工作區

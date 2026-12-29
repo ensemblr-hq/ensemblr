@@ -113,7 +113,13 @@ pub(crate) const CACHES: &[&str] = &[
 /// Entries of `~/.claude` that configure Claude Code rather than record its
 /// state. A sandbox that could write them could plant a hook, a plugin or
 /// a scheduled job that runs unsandboxed the next time Claude Code starts.
+///
+/// `.claude.json` and `.config.json` list the user's MCP servers, which are
+/// commands: Claude Code reads the one in a moved home, and `.config.json`
+/// in any home in place of it.
 pub(crate) const CLAUDE_CONFIGURATION: &[&str] = &[
+    ".claude.json",
+    ".config.json",
     "CLAUDE.md",
     "agents",
     "commands",
@@ -155,6 +161,12 @@ pub(crate) const CLAUDE_FRESH: &[&str] = &[
     "shell-snapshots",
     "todos",
 ];
+
+/// The file in Claude Code's home that holds its sign-in on Linux.
+pub(crate) const CLAUDE_CREDENTIALS: &str = ".credentials.json";
+
+/// The directory in Codex's home that holds its threads' rollouts.
+pub(crate) const CODEX_SESSIONS: &str = "sessions";
 
 /// The prompt history of every session, in `~/.claude`.
 pub(crate) const CLAUDE_HISTORY: &str = "history.jsonl";

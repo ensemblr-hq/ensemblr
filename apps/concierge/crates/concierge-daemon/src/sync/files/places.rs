@@ -93,18 +93,24 @@ impl FolderMap {
     }
 
     /// The Folders of a Project and of a Task, a Folder both attached
-    /// once.
-    fn merged(project: Vec<Stored>, own: Vec<Stored>) -> Self {
+    /// once, in the Project's place. The Project's entry wins unless this
+    /// Machine has no place for it and has one for the Task's.
+    pub(crate) fn merged(project: Vec<Stored>, own: Vec<Stored>) -> Self {
         let mut folders: Vec<Placed> = Vec::new();
         for place in project.into_iter().chain(own) {
-            if folders.iter().any(|placed| placed.attached == place.folder) {
-                continue;
-            }
-            folders.push(Placed {
+            let placed = Placed {
                 attached: place.folder,
                 attached_on: place.attached_on,
                 here: place.path,
-            });
+            };
+            match folders
+                .iter_mut()
+                .find(|kept| kept.attached == placed.attached)
+            {
+                Some(kept) if kept.here.is_none() && placed.here.is_some() => *kept = placed,
+                Some(_) => {}
+                None => folders.push(placed),
+            }
         }
         Self(folders)
     }
@@ -325,6 +331,27 @@ mod tests {
             attached,
             vec![std::path::Path::new("/a"), std::path::Path::new("/b")]
         );
+    }
+
+    #[test]
+    fn mapped_task_folder_fills_only_an_unmapped_project_slot() {
+        for (projects, tasks, attached_on, here) in [
+            (Some("/p"), Some("/t"), HERE, Some("/p")),
+            (Some("/p"), None, HERE, Some("/p")),
+            (None, Some("/t"), THERE, Some("/t")),
+            (None, None, HERE, None),
+        ] {
+            let map = FolderMap::merged(
+                vec![stored("/a", HERE, projects), stored("/b", HERE, Some("/b"))],
+                vec![stored("/c", HERE, Some("/c")), stored("/a", THERE, tasks)],
+            );
+
+            let placed = map.placed();
+            let attached: Vec<_> = placed.iter().map(|placed| placed.attached.path()).collect();
+            assert_eq!(attached, ["/a", "/b", "/c"].map(std::path::Path::new));
+            assert_eq!(placed[0].attached_on, attached_on);
+            assert_eq!(placed[0].here, here.map(folder));
+        }
     }
 
     #[test]

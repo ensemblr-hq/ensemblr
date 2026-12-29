@@ -46,6 +46,7 @@ use crate::workspaces;
 // Continue (ADR 0156) reads the merged pull request and leaves it behind.
 pub(crate) use forge::{
     current as current_pr, left_branch, open_in_an_app, request_commits, retarget,
+    send as send_action,
 };
 
 /// Invalidates the cached forge answer and review presentation, and schedules

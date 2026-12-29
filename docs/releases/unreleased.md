@@ -9,6 +9,7 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 ## New in Concierge
 
 - On macOS, you can share files, pages, text and pictures to Concierge from any app with a Share menu. macOS leaves it off, so turn on **Concierge** in **System Settings → General → Login Items & Extensions → Sharing** (on macOS 14, under **Privacy & Security → Extensions**).
+- A Task hears by itself from Ensemblr when a Session it started or steered finishes, fails or is stopped without reporting back, and when it waits for your answer or approval. You hear that it waits even if it already sent the Task a progress note.
 
 ## Changes in Concierge
 
@@ -17,6 +18,9 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 - A Codex Task needs Codex 0.166 or later. On an older one it fails and says which version to install.
 - On macOS, only a Claude Code Task can reach the login keychain below Full access. In a Codex or Pi Task, a sign-in kept there, Git's keychain helper and a `gh` token in the keychain work at Full access only.
 - If detaching a Folder, from a Task or its Project, takes it away from a working Task, the agent stops at once and the history offers **Continue**.
+- While Ensemblr waits for you to confirm a Task's write, the Task says so above its message field.
+- A linked Ensemblr Project that both a Task and its Project link shows as one chip marked **Task and Project**, and you can remove the Task's own link.
+- A Bridge Task gets messages from Ensemblr only while its Ensemblr Connector is on. While it is Off, they become notifications in Ensemblr, and Settings says so.
 
 ## Fixes in Concierge
 
@@ -31,10 +35,19 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 - The Access level list no longer says that a Sandboxed Task has no shell and only its Scratch. It says the Task reaches files only in its Scratch and its Project's own directory and Memory.
 - **Settings → Defaults** names the Grants a lower Access level switches off in your language, not in English.
 - An Automation's trigger choices wrap onto a second row in languages with long names, such as Spanish, instead of running off the page.
+- Messages from Ensemblr's agents are saved, so those still waiting survive a restart or update and a repeated one starts no second turn. One that became a notification while Concierge was away reaches its Task when Concierge comes back, unless you opened it first.
+- Concierge connects to Ensemblr again after an outage, and a Task whose turn Ensemblr's restart cut off from its tools is told when they return.
+- A Task loses a Project's Linked Ensemblr Projects as soon as it leaves that Project. When Ensemblr doesn't answer, the Task is told which links it can't reach and Concierge asks again on the next turn.
+- A Folder attached to both a Task and its Project no longer shows as missing when either copy has a path on this computer.
+- A Claude Code Task below Full access can no longer change the settings or hooks in a home you moved with `CLAUDE_CONFIG_DIR`, and it can resume there.
+- If `~/.claude` or `~/.codex` is a link to a folder such as `~/.config`, an agent below Full access can no longer change the shell, Git or autostart settings in it. A link at `~/.claude`, `~/.codex` or `~/.pi/agent` that leads into your shell startup or autostart folders no longer lets one write there either.
+- On Linux, programs installed with Homebrew run in a sandboxed Task.
+- On Linux, a new file at the top of a Folder no longer disappears when the agent stops. Where a Folder can't keep one, creating it fails with an error.
+- The Composer's Ensemblr Bridge menu no longer cuts off or overflows its rows in Greek and Russian.
 
 ## Changes in Ensemblr
 
-- Merging a pull request now also closes the Linear and Kaneo issues that lines such as `Closes ENG-12` in its description name, when the repository's Issue links take them or they are sub-issues of the Workspace's issue. The merge dialog and `ensemblr merge` name them first and say why any stays open.
+- Merging a pull request now also closes the Linear and Kaneo issues that lines such as `Closes ENG-12` in its description name, when the repository's Issue links take them or they are sub-issues of the Workspace's issue. The merge dialog and `ensemblr pr merge` name them first and say why any stays open.
 - **Move from Ensemblr 0.2…** and `ensemblr cutover` are gone. A root folder that already came over from 0.2 still works as before.
 - On macOS, `Ensemblr.app/Contents/MacOS/ensemblr` now starts the app, not the command-line tool, although the 0.3.2 notes said it would keep working. Replace your own symlinks with an alias in your shell's startup file: `alias ensemblr=/Applications/Ensemblr.app/Contents/MacOS/ensemblr-cli`. If Linear's Custom script still uses the old path, click **Update** in **Settings → Integrations → Linear**.
 - Picking a file in the command palette opens it, and the palette no longer lists folders under **Files**.
@@ -42,6 +55,9 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 - The **Discard** and **Archive** dialogs say that files git ignores are deleted.
 - A merge that leaves its Linear or Kaneo issue open because no account is connected says so.
 - A pickup's **Choose** menu lists only open statuses, and a pickup set to a closed one starts nothing.
+- **Merge Back** asks before it merges and says that files git ignores in the Child worktree, such as `.env`, are deleted. The approval card for an agent's merge says so too.
+- Factory triage cancels or closes an untouched issue that leaves nothing to build or is out of scope, and marks a duplicate with a link to its original. Agents still can't complete an issue. A merge no longer moves a Kaneo issue into a Canceled or Duplicate column.
+- **Run in a terminal** says which Workspace's Dock the sign-in terminal is in.
 
 ## Fixes in Ensemblr
 
@@ -62,6 +78,13 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 - On a Mac, the `ensemblr` command run through a symbolic link starts Ensemblr's daemon, and `ensemblr linear open` opens the app. Before, it could find neither.
 - When Ensemblr refuses a folder, the message says it belongs to another app, such as Concierge. It no longer names Ensemblr 0.2.
 - When Ensemblr refuses an MCP call from Codex, the timeline names the tool Codex reported instead of "Codex MCP tool".
+- At **Approval required**, a Concierge Task can create a Workspace: Ensemblr asks you in a dialog. A question nobody answers is withdrawn after about two minutes instead of holding the Task.
+- Claude Code skills that run a command while they load now load, on Claude Code 2.1.332 or later. Ensemblr checks each command, so Approval required asks you about it. It also asks about shell commands when Claude Code's own sandbox is set to auto-allow them.
+- A Concierge Task still hears from the Sessions it started or steered after Ensemblr restarts, and a review it opens reports back.
+- An agent waiting for a follow-up gets the turn that took that message, and two agents can no longer take the same empty tab.
+- A Workspace Move cut off by a restart now finishes: it copies the files, removes the old archive and runs setup.
+- In Russian, the button that discards a Child worktree says **Удалить**, like its title.
+- A Kaneo column with the word triage in its name, such as **Needs triage**, now counts as triage. Starting work never moves an issue into it, factory triage can close an issue that waits there, and such an issue no longer shows among the started ones.
 
 ## Both apps
 

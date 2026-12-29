@@ -34,7 +34,7 @@ pub(super) async fn ingested(
     let connectors = ingested.recorded.iter().any(|recorded| {
         matches!(
             recorded.event,
-            Event::Task(TaskEvent::ConnectorsChanged { .. })
+            Event::Task(TaskEvent::ConnectorsChanged { .. } | TaskEvent::Moved { .. })
                 | Event::Project(ProjectEvent::ConnectorsChanged { .. })
                 | Event::Automation(AutomationEvent::ConnectorsChanged { .. })
         )

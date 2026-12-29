@@ -583,8 +583,13 @@ pub(crate) fn check_agent_message(message: &Message) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Delivers an agent-authored prompt through the normal send checks. A
-/// Concierge Task's to a root it steers carries `claim`, which the root's
+/// The command only the user may send to a running Session: it lets that
+/// Session close tracker issues.
+pub(crate) const USERS_EXPLORE: &str = "factory:maintain explore";
+
+/// Delivers `message` from an agent to `session` in `shared` with `how` and `claim`,
+/// returning the send response. Refuses factory explore, which grants tracker closing.
+/// A Concierge Task's message to a root it steers carries `claim`, which the root's
 /// Session actor commits when the message reaches the Harness, so a caller
 /// that goes away after the enqueue changes nothing and one that goes away
 /// before it records nothing.
@@ -595,12 +600,38 @@ pub(crate) async fn send_agent(
     how: SendHow,
     claim: Option<Claim>,
 ) -> Result<Response, Failure> {
+    send_agent_prompt(shared, session, message, how, claim, None).await
+}
+
+/// Sends an agent `message` with `how`, `claim` and stable `prompt_id` to `session`.
+/// Returns its disposition.
+///
+/// # Errors
+/// Returns the validation, start or delivery failure.
+pub(crate) async fn send_agent_prompt(
+    shared: &Arc<Shared>,
+    session: SessionId,
+    message: Message,
+    how: SendHow,
+    claim: Option<Claim>,
+    prompt_id: Option<PromptId>,
+) -> Result<Response, Failure> {
     check_agent_message(&message)?;
+    if message
+        .text
+        .split_whitespace()
+        .take(2)
+        .eq(["/factory:maintain", "explore"])
+    {
+        return Err(Failure::CommandUnavailable {
+            command: USERS_EXPLORE.to_owned(),
+        });
+    }
     send_message(
         shared,
         session,
         message,
-        Delivery::Prompt(how, None, claim),
+        Delivery::Prompt(how, prompt_id, claim),
         None,
     )
     .await

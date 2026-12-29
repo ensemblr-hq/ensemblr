@@ -148,6 +148,12 @@ connectors-ensemblr-bridge-label = Destinazione dei messaggi di Ensemblr
 # Under the picker while a Task takes the messages.
 connectors-ensemblr-bridge-hint = I messaggi degli agenti Ensemblr vanno all’attività che ha avviato o guidato per ultima l’albero di sessioni dell’agente. L’attività Bridge riceve solo il resto, quando è libera, e avvia il turno successivo.
 
+# Under the Bridge Task picker while that Task's Ensemblr Connector is Off.
+connectors-ensemblr-bridge-off = Il connettore Ensemblr è disattivato per questa attività, quindi non riceve messaggi. Finché non lo attivi, diventano notifiche in Ensemblr.
+
+# Above the Composer while Ensemblr waits for the user to confirm a write.
+connectors-ensemblr-confirming = Ensemblr chiede conferma. Apri Ensemblr per rispondere.
+
 # Under the picker while no Task takes the messages.
 connectors-ensemblr-no-bridge-hint = I messaggi degli agenti Ensemblr vanno all’attività che ha avviato o guidato per ultima l’albero di sessioni dell’agente. Senza un’attività Bridge, un messaggio che nessuno riceve viene salvato in Ensemblr come notifica.
 
@@ -243,6 +249,9 @@ connectors-links-from-project = Collegato dal progetto dell’attività. Modific
 # Quiet tag on such a row. Keep it short.
 connectors-links-from-project-note = Dal progetto
 
+# What a Task's row both it and its Project link says after its name.
+connectors-links-both-note = Attività e progetto
+
 # Shown when nothing is linked.
 connectors-links-no-links = Collega un progetto Ensemblr per usarlo.
 
@@ -275,6 +284,12 @@ connectors-links-unlink = Scollega
 
 # Screen reader label of that button. $name is the Project's name.
 connectors-links-unlink-named = Scollega { $name }
+
+# The tip of the remove button on such a row.
+connectors-links-unlink-own = Rimuovi il collegamento dell’attività. Il collegamento del progetto resterà.
+
+# The accessible name of that button.
+connectors-links-unlink-own-named = Rimuovi il collegamento di questa attività a { $name }
 
 # Under the offered Projects when more match. $count is a number.
 connectors-links-more = { $count ->

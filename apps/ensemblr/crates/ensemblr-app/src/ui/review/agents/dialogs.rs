@@ -293,8 +293,11 @@ impl Dialog for PickChild {
     }
 }
 
-/// Does `choice` to `child`: a merge at once, a discard after its confirm, a
+/// Does `choice` to `child`: a merge or a discard after its confirm, a
 /// terminal or a reveal where the daemon says its folder is.
+///
+/// `app` and `review` hold what it acts on, `workspace` and `child` name the
+/// Child worktree, and `window` and `cx` show the confirm.
 pub(crate) fn act(
     choice: Choice,
     (app, review): (&Entity<AppState>, &Entity<ReviewState>),
@@ -304,13 +307,7 @@ pub(crate) fn act(
     cx: &mut App,
 ) {
     match choice {
-        Choice::Merge => {
-            let handle = Some(window.window_handle());
-            let id = child.id;
-            review.update(cx, |review, cx| {
-                review.merge_worktree(workspace, id, handle, cx);
-            });
-        }
+        Choice::Merge => confirm_merge(review.clone(), workspace, child, window, cx),
         Choice::Discard => confirm_discard(review.clone(), workspace, child, window, cx),
         Choice::Terminal => open_terminal(app, workspace, &child.branch, window, cx),
         Choice::Reveal => reveal(app, workspace, &child.branch, cx),
@@ -343,6 +340,37 @@ fn reveal(app: &Entity<AppState>, workspace: WorkspaceId, branch: &str, cx: &mut
     }
 }
 
+/// Asks before merging `child` back: Ensemblr removes its folder after the
+/// merge, and the files git ignores there go with it.
+///
+/// `review` sends the merge, `workspace` and `child` name it, and `window`
+/// and `cx` show the question.
+fn confirm_merge(
+    review: Entity<ReviewState>,
+    workspace: WorkspaceId,
+    child: &Pick,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let id = child.id;
+    let handle = Some(window.window_handle());
+    dialog::confirm(
+        Question {
+            title: words::merge_confirm_title(&child.name).into(),
+            description: words::MERGE_CONFIRM_BODY.into(),
+            ok: words::ROW_MERGE.into(),
+            variant: ButtonVariant::Primary,
+        },
+        move |cx| {
+            review.update(cx, |review, cx| {
+                review.merge_worktree(workspace, id, handle, cx);
+            });
+        },
+        window,
+        cx,
+    );
+}
+
 /// Asks before discarding `child`: its Sessions close and its folder goes,
 /// and its work stays as a snapshot ref.
 pub(crate) fn confirm_discard(
@@ -370,3 +398,6 @@ pub(crate) fn confirm_discard(
         cx,
     );
 }
+
+#[cfg(test)]
+mod tests;

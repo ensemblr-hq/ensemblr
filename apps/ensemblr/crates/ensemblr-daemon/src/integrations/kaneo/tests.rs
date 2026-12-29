@@ -758,6 +758,7 @@ async fn writes_update_the_cached_rows() {
         title: Some("Renamed work".into()),
         description: None,
         parent_id: None,
+        duplicate_of: None,
     };
     Implementation
         .update(shared, account.into(), &created.id, &change)
@@ -779,6 +780,53 @@ async fn writes_update_the_cached_rows() {
     let updated = rows.iter().find(|r| r.title == "Renamed work").unwrap();
     assert_eq!(updated.priority, 3);
     assert_eq!(updated.state, IssueState::Started);
+}
+
+/// Verifies a duplicate is linked before it moves to the Duplicate column, and
+/// that a refused link leaves it where it was.
+#[tokio::test]
+async fn a_duplicate_is_linked_before_it_moves_and_stays_when_the_link_is_refused() {
+    use crate::control::ops::workspace::trackers::Change;
+    for refused in [false, true] {
+        let fake = fake().await;
+        fake.set("/column/project", json!([
+            {"id":"todo","projectId":"project","name":"To do","slug":"to-do","position":0,"isFinal":false,"createdAt":"x","updatedAt":"x"},
+            {"id":"twin","projectId":"project","name":"Duplicate","slug":"duplicate","position":1,"isFinal":false,"createdAt":"x","updatedAt":"x"}
+        ]));
+        let fixture = Fixture::with_config(|_| {}).await;
+        let shared = &fixture.shared;
+        let account = connect(shared, &fake).await;
+        sync::refresh(shared, account, true).await.unwrap();
+        if refused {
+            fake.drop_operation("POST", "/task-relation");
+        }
+        let before = fake.requests().len();
+        let change = Change {
+            state_id: Some("twin".into()),
+            duplicate_of: Some("original".into()),
+            ..Change::default()
+        };
+
+        let moved = Implementation
+            .update(shared, account.into(), "issue", &change)
+            .await;
+
+        let writes: Vec<String> = fake.requests()[before..]
+            .iter()
+            .filter(|request| !request.starts_with("GET "))
+            .cloned()
+            .collect();
+        let column = fake.column_of("issue");
+        if refused {
+            assert!(moved.is_err(), "{moved:?}");
+            assert_eq!(writes, ["POST /task-relation"]);
+            assert_eq!(column.as_deref(), Some("to-do"));
+        } else {
+            assert!(moved.is_ok(), "{moved:?}");
+            assert_eq!(writes, ["POST /task-relation", "PATCH /task/issue"]);
+            assert_eq!(column.as_deref(), Some("duplicate"));
+        }
+    }
 }
 
 /// Verifies the five-minute full-sync boundary overrides a recent delta with paused Tokio time.
@@ -961,7 +1009,7 @@ async fn an_issue_two_kaneo_accounts_match_is_left_open_for_want_of_one() {
 }
 
 #[tokio::test]
-async fn a_column_is_closed_and_skipped_by_being_final_and_never_by_its_name() {
+async fn terminal_column_choices_are_closed_even_without_a_final_flag() {
     let fixture = Fixture::new().await;
     let shared = &fixture.shared;
     let fake = fake().await;
@@ -973,7 +1021,8 @@ async fn a_column_is_closed_and_skipped_by_being_final_and_never_by_its_name() {
         "/column/project",
         json!([
             column("done", "Done", false),
-            column("shipped", "Shipped", true)
+            column("shipped", "Shipped", true),
+            column("canceled", "Canceled", false)
         ]),
     );
     fake.set(
@@ -996,7 +1045,10 @@ async fn a_column_is_closed_and_skipped_by_being_final_and_never_by_its_name() {
         .iter()
         .map(|state| (state.name.as_str(), state.closed))
         .collect();
-    assert_eq!(closed, [("Done", false), ("Shipped", true)]);
+    assert_eq!(
+        closed,
+        [("Done", true), ("Shipped", true), ("Canceled", true)]
+    );
 
     let links = crate::integrations::links::Links {
         kaneo: Some(vec![crate::integrations::links::tests::container(

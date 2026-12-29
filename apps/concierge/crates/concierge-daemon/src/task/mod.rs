@@ -36,6 +36,8 @@ use crate::connection::{ConnectionId, Subscriber};
 use crate::registry::unknown_task;
 use crate::sync::turns::{Claim, Holder};
 
+pub(crate) use actor::{archived, bridge_admission};
+
 pub(crate) use actor::{Conversation, Initial, Warm, spawn};
 pub(crate) use sandbox::{Sandboxed, Sandboxing};
 
@@ -67,12 +69,6 @@ enum Command {
     },
     Interrupt {
         reply: Reply<()>,
-    },
-    /// A message from an Ensemblr agent for the Bridge Task (ADR 0124):
-    /// sent now, or held until the Task is free.
-    Deliver {
-        text: String,
-        reply: Reply<Sent>,
     },
     /// The Task is free: the oldest message from Ensemblr it holds goes.
     ReleaseBridge,
@@ -316,11 +312,11 @@ impl TaskHandle {
         })
     }
 
-    /// Hands the Task a message from an Ensemblr agent, `text` with its
-    /// header (ADR 0124). It goes now when the Task is free, and is held
-    /// otherwise, then goes one per turn.
-    pub(crate) fn deliver(&self, text: String) -> Pending<Sent> {
-        self.enqueue(|reply| Command::Deliver { text, reply })
+    /// Nudges delivery of this Task's durable Ensemblr queue without waiting for the actor.
+    pub(crate) fn release_bridge(&self) -> Result<(), Failure> {
+        self.commands
+            .send(Command::ReleaseBridge)
+            .map_err(|_| self.gone.failure())
     }
 
     /// Stops the turn in progress.

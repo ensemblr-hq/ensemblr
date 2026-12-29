@@ -186,11 +186,11 @@ fn lookup_failure(identifier: &str, why: &IssueLookupFailure) -> Failure {
             }
         }
         IssueLookupFailure::Backend(Trouble::Network) => IntegrationsFailure::LinearUnreachable,
-        IssueLookupFailure::Backend(Trouble::InvalidRequest) => {
-            IntegrationsFailure::LinearInvalid {
-                field: "identifier".to_owned(),
-            }
-        }
+        IssueLookupFailure::Backend(
+            Trouble::InvalidRequest | Trouble::DuplicateLinkedMoveFailed,
+        ) => IntegrationsFailure::LinearInvalid {
+            field: "identifier".to_owned(),
+        },
     };
     Failure::Integrations(problem)
 }

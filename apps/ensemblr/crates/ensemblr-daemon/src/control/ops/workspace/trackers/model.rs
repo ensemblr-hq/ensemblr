@@ -119,6 +119,8 @@ pub(crate) struct NewIssue {
 /// What an update changes.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Change {
+    /// Resolved id of the original issue; linked before moving this issue.
+    pub(crate) duplicate_of: Option<String>,
     pub(crate) state_id: Option<String>,
     pub(crate) assignee_id: Option<String>,
     pub(crate) priority: Option<u8>,
@@ -131,6 +133,8 @@ pub(crate) struct Change {
 /// Why the backend couldn't answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Trouble {
+    /// The duplicate relation succeeded, but the following move failed.
+    DuplicateLinkedMoveFailed,
     /// The account isn't connected, or must be authorized again.
     NotConnected,
     /// What was named isn't there.
