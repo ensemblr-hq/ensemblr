@@ -46,7 +46,7 @@ use crate::model::review::files::FileRow;
 use crate::state::review::ReviewState;
 use crate::strings::review::panel as words;
 use crate::ui::sidebar::menu::OpenMenu;
-use crate::ui::sidebar::nav::tip_with_keys;
+use crate::ui::sidebar::nav::{chord_of, tip_with_keys};
 
 /// How far a level indents.
 const INDENT: f32 = 14.;
@@ -448,8 +448,11 @@ impl Render for FilesTab {
             .track_focus(self.keys.list())
             .on_key_down(cx.listener(Self::arrow))
             .when(empty, |tab| {
-                tab.when_some(room, gpui::Styled::pt)
-                    .child(parts::quiet(words::EMPTY_WORKTREE, cx).pt_3())
+                tab.when_some(
+                    parts::padded_tools_room(self.review.read(cx)),
+                    gpui::Styled::pt,
+                )
+                .child(parts::quiet(words::EMPTY_WORKTREE, cx).pt_3())
             })
             .when(!empty, |tab| {
                 tab.child(
@@ -471,7 +474,12 @@ impl Render for FilesTab {
                             .when_some(room, gpui::Styled::pt)
                             .pr(px(scrollbars::GUTTER)),
                         )
-                        .child(scrollbars::pane_edge(&self.scroll)),
+                        .children(parts::island_shade(
+                            self.scroll.0.borrow().base_handle.offset().y,
+                            room,
+                            cx,
+                        ))
+                        .child(parts::pane_bar(&self.scroll, room)),
                 )
             })
             .children(self.menu.as_ref().map(OpenMenu::render))
@@ -487,18 +495,51 @@ pub(crate) fn tools(tab: &Entity<FilesTab>, floating: bool, cx: &App) -> AnyElem
     let picker = review.read(cx).shown().workspace.and_then(|workspace| {
         worktree_picker::picker("files-worktree", &review, workspace, floating, cx)
     });
+    let search = Button::new("files-go-to-file")
+        .probe("files-go-to-file")
+        .ghost()
+        .dense()
+        .icon(IconName::Search)
+        .on_click(move |_, window, cx| commands::run(command, &review, window, cx));
+    if !floating {
+        return h_flex()
+            .min_w_0()
+            .gap_1()
+            .children(picker)
+            .child(search.tip(tip_with_keys(words::GO_TO_FILE, CommandId::Review(command))))
+            .into_any_element();
+    }
+    let muted = cx.theme().muted_foreground;
+    let field = search
+        .flex_1()
+        .min_w_0()
+        .accessibility_label(words::GO_TO_FILE)
+        .child(
+            h_flex()
+                .flex_grow(1.)
+                .min_w_0()
+                .gap_2()
+                .text_color(muted)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_left()
+                        .child(words::GO_TO_FILE),
+                )
+                .children(
+                    chord_of(CommandId::Review(command))
+                        .map(|keys| ensemblr_ui::parts::keycap(keys, cx)),
+                ),
+        );
+    let divider = picker.is_some().then(|| parts::island_divider(cx));
     h_flex()
+        .w_full()
         .min_w_0()
         .gap_1()
         .children(picker)
-        .child(
-            Button::new("files-go-to-file")
-                .probe("files-go-to-file")
-                .ghost()
-                .dense()
-                .icon(IconName::Search)
-                .tip(tip_with_keys(words::GO_TO_FILE, CommandId::Review(command)))
-                .on_click(move |_, window, cx| commands::run(command, &review, window, cx)),
-        )
+        .children(divider)
+        .child(field)
         .into_any_element()
 }

@@ -351,7 +351,7 @@ impl Render for ChecksTab {
         let below = more_below(&self.list);
         self.below.set(below);
         let head = head(&self.review, cx);
-        let room = parts::tools_room(self.review.read(cx));
+        let room = parts::padded_tools_room(self.review.read(cx));
         let top_room = room.filter(|_| head.is_none());
         self.keep_top_room(top_room);
         v_flex()
@@ -387,7 +387,12 @@ impl Render for ChecksTab {
                     .when(below, |area| {
                         area.child(ensemblr_ui::chrome::fade_into(cx.theme().background).bottom_0())
                     })
-                    .child(ensemblr_ui::scrollbars::pane_edge(&self.list)),
+                    .children(parts::island_shade(
+                        self.list.scroll_px_offset_for_scrollbar().y,
+                        top_room,
+                        cx,
+                    ))
+                    .child(parts::pane_bar(&self.list, top_room)),
             )
             .children(self.menu.as_ref().map(OpenMenu::render))
     }

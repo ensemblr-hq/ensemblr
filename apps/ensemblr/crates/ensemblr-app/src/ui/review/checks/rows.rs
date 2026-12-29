@@ -131,8 +131,8 @@ pub(super) fn button(
 }
 
 /// The tools while Checks shows.
-pub(crate) fn tools(tab: &Entity<ChecksTab>, cx: &App) -> Option<AnyElement> {
-    head::tools(&tab.read(cx).review, cx)
+pub(crate) fn tools(tab: &Entity<ChecksTab>, floating: bool, cx: &App) -> Option<AnyElement> {
+    head::tools(&tab.read(cx).review, floating, cx)
 }
 
 /// The forge's mark before a check or a thread: on GitHub a filled disc in
@@ -199,7 +199,7 @@ fn fold_row(tab: &Entity<ChecksTab>, fold: Fold, cx: &App) -> AnyElement {
 fn editor(inputs: &Inputs<'_>) -> AnyElement {
     v_flex()
         .w_full()
-        .px_3()
+        .px_2()
         .pt_2()
         .gap_1()
         .child(Input::new(inputs.title).dense().w_full())

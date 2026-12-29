@@ -22,6 +22,7 @@ use gpui::{
     IntoElement, ParentElement as _, Pixels, SharedString, Styled as _, Subscription, div, px,
 };
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
+use gpui_component::scroll::ScrollbarHandle;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex};
 
 use super::palette;
@@ -322,11 +323,19 @@ const FLOAT_PAD: f32 = 3.;
 /// surface's edges.
 const FLOAT_HEIGHT: f32 = DENSE_CONTROL + 2. * FLOAT_PAD + 2.;
 
-/// The room above and below the floating tools.
-const FLOAT_GAP: f32 = space::TIGHT;
+/// The room on every side of the island: above it, beside it, and below it
+/// to the first row.
+const FLOAT_GAP: f32 = space::INLINE;
 
 /// The room a tab's content keeps at its top while its tools float there.
 const FLOAT_ROOM: f32 = FLOAT_HEIGHT + 2. * FLOAT_GAP;
+
+/// How far down [`FLOAT_ROOM`] the shade under the island stays solid: past
+/// its middle, so a row is gone before it would show above the island.
+const SHADE_SOLID: f32 = 0.6;
+
+/// How tall the line between two of the island's controls is.
+const DIVIDER: f32 = 16.;
 
 /// The room the shown tab's content keeps at its top, in px: the floating
 /// tools' while `review`'s tools float, none while they sit in the tab strip.
@@ -334,15 +343,74 @@ pub(crate) fn tools_room(review: &ReviewState) -> Option<Pixels> {
     review.tools_float().then_some(px(FLOAT_ROOM))
 }
 
-/// A named tool, a chip or a picker: outlined in the tab strip, and without
-/// an edge of its own while the tools are `floating` on a surface that has
-/// one.
-pub(crate) fn tool_edge(tool: Button, floating: bool) -> Button {
-    if floating {
-        tool.ghost()
-    } else {
-        tool.outline()
-    }
+/// [`tools_room`] for content that brings its own padding at its top, a
+/// banner, a line or the pull request's title: that much less, so it starts
+/// as far under the island as a list's first row does.
+pub(crate) fn padded_tools_room(review: &ReviewState) -> Option<Pixels> {
+    tools_room(review).map(|room| room - px(space::INLINE))
+}
+
+/// The bar of a tab's pane that scrolls `handle`, starting under the island
+/// while the pane keeps `room` for it, so its thumb is never behind it.
+#[track_caller]
+pub(crate) fn pane_bar<H: ScrollbarHandle + Clone>(handle: &H, room: Option<Pixels>) -> Div {
+    scrollbars::pane_edge(handle).when_some(room, |bar, room| bar.top(room - px(FLOAT_GAP)))
+}
+
+/// The shade a pane scrolled to `offset` lays behind the island: rows fade
+/// out as they pass under it rather than showing again above it. None at the
+/// top, where nothing is under it, or without `room` for the island. It takes
+/// the pointer from the rows it hides but lets the wheel through.
+pub(crate) fn island_shade(offset: Pixels, room: Option<Pixels>, cx: &App) -> Option<Div> {
+    let room = room.filter(|_| offset < px(0.))?;
+    let background = cx.theme().background;
+    Some(
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .h(room)
+            .block_mouse_except_scroll()
+            .bg(gpui::linear_gradient(
+                180.,
+                gpui::linear_color_stop(background, SHADE_SOLID),
+                gpui::linear_color_stop(background.opacity(0.), 1.),
+            )),
+    )
+}
+
+/// The island's one row, the same on every tab: `context`, what the tab
+/// shows, takes the room there is, and `actions`, what can be done to it, sit
+/// at the end.
+pub(crate) fn island_row(context: impl IntoElement, actions: Vec<AnyElement>) -> Div {
+    h_flex()
+        .w_full()
+        .min_w_0()
+        .gap_1()
+        .child(h_flex().flex_1().min_w_0().gap_1().child(context))
+        .children(actions)
+}
+
+/// A line of the island's that says how things stand and does nothing.
+pub(crate) fn island_note(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .px_2()
+        .truncate()
+        .text_body()
+        .text_color(cx.theme().muted_foreground)
+        .child(text.into())
+}
+
+/// The line between two of the island's controls that would read as one.
+pub(crate) fn island_divider(cx: &App) -> Div {
+    div()
+        .flex_none()
+        .w(px(1.))
+        .h(px(DIVIDER))
+        .bg(cx.theme().border)
 }
 
 /// A tab's `tools` after the tab strip, on a line with it.
@@ -356,13 +424,13 @@ pub(crate) fn strip_tools(tools: AnyElement, cx: &App) -> Div {
         .child(tools)
 }
 
-/// A tab's `tools` floating over the top of its content (ADR 0291), at the
-/// right edge and clear of the scrollbar's strip: an opaque raised surface as
-/// wide as they are, cut before the panel's other edge. Rows scroll under it.
-/// It keeps the pointer from the row beneath it but lets the wheel through,
-/// and the room beside it is the content's.
+/// The island (ADR 0313): a tab's `tools` floating over the top of its content, on one
+/// opaque raised surface as wide as the panel, the same size and in the same
+/// place on every tab. Rows scroll under it. It keeps the pointer from the row
+/// beneath it but lets the wheel through.
 pub(crate) fn floating_tools(tools: AnyElement, cx: &App) -> Div {
     let surface = h_flex()
+        .w_full()
         .min_w_0()
         .h(px(FLOAT_HEIGHT))
         .p(px(FLOAT_PAD))
@@ -378,8 +446,7 @@ pub(crate) fn floating_tools(tools: AnyElement, cx: &App) -> Div {
         .absolute()
         .top(px(FLOAT_GAP))
         .left(px(FLOAT_GAP))
-        .right(px(scrollbars::GUTTER))
-        .justify_end()
+        .right(px(FLOAT_GAP))
         .child(ensemblr_ui::chrome::floating(surface, cx))
 }
 

@@ -42,6 +42,15 @@ review-checks-resolve = 解決衝突
 # Ask GitHub now.
 review-checks-refresh = 重新整理
 
+# When the forge last answered; $ago is a time such as "2 min ago".
+review-checks-updated = { $ago }更新
+
+# The same place while the forge is being asked.
+review-checks-updating = 正在更新…
+
+# The same place for a repository on neither GitHub nor GitLab.
+review-checks-nothing = 沒有檢查
+
 review-checks-edit-pr = 編輯標題和說明
 # The pull request on its forge, as a tooltip and as a menu row. $forge is github, gitlab or other.
 review-checks-open-on-forge = 在 { $forge ->

@@ -30,6 +30,18 @@ review-panel-show-closed-agents = 閉じたエージェントを表示
 # The Agents tab's toggle, while closed agents show.
 review-panel-hide-closed-agents = 閉じたエージェントを隠す
 
+# The same toggle beside the count of closed agents: hides them.
+review-panel-hide = 隠す
+
+# The same toggle beside the count of closed agents: shows them.
+review-panel-show = 表示
+
+# How many of the Workspace's agents are closed.
+review-panel-closed-agents = { $count ->
+    [0] 閉じたエージェントはありません
+   *[other] 閉じたエージェント: { $count }
+}
+
 # What the banner offers.
 review-panel-operation-next = 競合を解消して続行するか、エージェントに依頼してください。
 

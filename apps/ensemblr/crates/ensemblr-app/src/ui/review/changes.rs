@@ -384,12 +384,20 @@ impl Render for ChangesTab {
                     .when_some(room.filter(|_| scrolls), gpui::Styled::pt)
                     .pr(px(scrollbars::GUTTER)),
                 )
-                .child(scrollbars::pane_edge(&self.scroll))
+                .children(parts::island_shade(
+                    self.scroll.0.borrow().base_handle.offset().y,
+                    room.filter(|_| scrolls),
+                    cx,
+                ))
+                .child(parts::pane_bar(&self.scroll, room.filter(|_| scrolls)))
                 .into_any_element(),
         };
         v_flex()
             .size_full()
-            .when_some(room.filter(|_| !scrolls), gpui::Styled::pt)
+            .when_some(
+                parts::padded_tools_room(self.review.read(cx)).filter(|_| !scrolls),
+                gpui::Styled::pt,
+            )
             .track_focus(self.keys.list())
             .on_key_down(cx.listener(Self::arrow))
             .children(notes)

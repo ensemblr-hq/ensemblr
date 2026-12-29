@@ -49,7 +49,7 @@ pub(crate) fn head(review: &Entity<ReviewState>, cx: &App) -> Option<AnyElement>
                 head.child(parts::quiet(quiet, cx).pt_3())
             })
             .when(!banners.is_empty(), |head| {
-                head.child(v_flex().px_3().pt_3().gap_2().children(banners))
+                head.child(v_flex().px_2().pt_3().gap_2().children(banners))
             })
             .into_any_element(),
     )
@@ -121,26 +121,42 @@ fn refresh_failed(checks: &ChecksView, cx: &App) -> Option<AnyElement> {
 }
 
 /// The tool while Checks shows on a forge, or after a refresh that failed:
-/// Refresh. The band's chip opens the pull request on GitHub.
-pub(crate) fn tools(review: &Entity<ReviewState>, cx: &App) -> Option<AnyElement> {
-    let checks = review.read(cx).shown().checks.clone()?;
+/// Refresh. `floating`, it comes after when the forge last answered, and the
+/// island stays without it, before the forge answered and on none, so the
+/// tab's content starts where every other's does. The band's chip opens the
+/// pull request on GitHub.
+pub(crate) fn tools(review: &Entity<ReviewState>, floating: bool, cx: &App) -> Option<AnyElement> {
+    let note = |text: SharedString| {
+        floating.then(|| parts::island_row(parts::island_note(text, cx), vec![]).into_any_element())
+    };
+    let Some(checks) = review.read(cx).shown().checks.clone() else {
+        return note(words::UPDATING.into());
+    };
     if !on_forge(&checks) && checks.failure.is_none() {
-        return None;
+        return note(words::NOTHING_TO_CHECK.into());
     }
     let refreshing = review.read(cx).refreshing();
     let review = review.clone();
-    Some(
-        Refresh::new("pr-refresh", refreshing)
-            .map(|button| {
-                button
-                    .probe("pr-refresh")
-                    .ghost()
-                    .dense()
-                    .tip(words::REFRESH)
-            })
-            .on_click(move |_, window, cx| {
-                commands::run(ReviewCommand::RefreshChecks, &review, window, cx);
-            })
-            .into_any_element(),
-    )
+    let refresh = Refresh::new("pr-refresh", refreshing)
+        .map(|button| {
+            button
+                .probe("pr-refresh")
+                .ghost()
+                .dense()
+                .tip(words::REFRESH)
+        })
+        .on_click(move |_, window, cx| {
+            commands::run(ReviewCommand::RefreshChecks, &review, window, cx);
+        })
+        .into_any_element();
+    if !floating {
+        return Some(refresh);
+    }
+    let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
+    let updated: SharedString = match checks.fetched_at {
+        Some(then) if !refreshing => words::updated(&review_words::ago(then, now)).into(),
+        None if !refreshing => SharedString::default(),
+        _ => words::UPDATING.into(),
+    };
+    Some(parts::island_row(parts::island_note(updated, cx), vec![refresh]).into_any_element())
 }

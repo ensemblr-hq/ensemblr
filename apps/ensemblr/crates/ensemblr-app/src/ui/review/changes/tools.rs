@@ -5,7 +5,7 @@
 use ensemblr_client::DiscardScope;
 use ensemblr_core::review::DiffSource;
 use ensemblr_ui::menu::{Menu, Row};
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::{Dense as _, MenuCaret as _};
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
@@ -34,10 +34,13 @@ pub(crate) fn tools(tab: &Entity<ChangesTab>, floating: bool, cx: &App) -> Optio
     let state = review.read(cx);
     let workspace = state.shown().workspace?;
     let (grouping, source) = (state.view().grouping, state.view().source);
+    if floating {
+        return Some(island(&review, workspace, grouping, cx));
+    }
     let source_tool = if source == DiffSource::AllChanges {
         source_menu(&review, workspace, cx).into_any_element()
     } else {
-        chip(&review, workspace, source, floating, cx)
+        chip(&review, workspace, source, cx)
     };
     Some(
         h_flex()
@@ -54,6 +57,97 @@ pub(crate) fn tools(tab: &Entity<ChangesTab>, floating: bool, cx: &App) -> Optio
             .child(source_tool)
             .into_any_element(),
     )
+}
+
+/// The tools on the island: the worktree picker while there is one to pick,
+/// the source as a picker that names it, then the lines the list adds and
+/// removes and the grouping toggle. The lines and a commit's subject give way
+/// to the worktree picker.
+fn island(
+    review: &Entity<ReviewState>,
+    workspace: ensemblr_core::WorkspaceId,
+    grouping: Grouping,
+    cx: &App,
+) -> AnyElement {
+    let worktree = worktree_picker::picker("changes-worktree", review, workspace, true, cx);
+    let alone = worktree.is_none();
+    let divider = worktree.is_some().then(|| parts::island_divider(cx));
+    let totals = review
+        .read(cx)
+        .shown()
+        .changes
+        .as_ref()
+        .filter(|list| alone && !list.files.is_empty())
+        .and_then(|list| parts::change_stats_in_color(Some(&list.totals), cx))
+        .map(|stats| stats.px_1().into_any_element());
+    let context = h_flex()
+        .flex_1()
+        .min_w_0()
+        .gap_1()
+        .children(worktree)
+        .children(divider)
+        .child(source_picker(review, workspace, alone, cx));
+    let toggle = grouping_toggle(review, workspace, grouping).into_any_element();
+    parts::island_row(context, totals.into_iter().chain([toggle]).collect()).into_any_element()
+}
+
+/// The source on the island: a button named for the one shown, a commit by
+/// its id and, while the picker is `alone`, its subject, that opens the source
+/// menu.
+fn source_picker(
+    review: &Entity<ReviewState>,
+    workspace: ensemblr_core::WorkspaceId,
+    alone: bool,
+    cx: &App,
+) -> AnyElement {
+    let state = review.read(cx);
+    let source = state.view().source;
+    let probe = match source {
+        DiffSource::AllChanges => "changes-source",
+        DiffSource::Uncommitted => "changes-source-uncommitted",
+        DiffSource::Commit { .. } => "changes-source-commit",
+    };
+    let name = div().min_w_0().truncate().text_left();
+    let name = match source {
+        DiffSource::AllChanges => name.child(words::ALL_CHANGES),
+        DiffSource::Uncommitted => name.child(words::UNCOMMITTED_SHORT),
+        DiffSource::Commit { commit } => {
+            let subject = state
+                .shown()
+                .commits
+                .iter()
+                .find(|info| alone && info.id == commit)
+                .map(words::commit_subject);
+            name.flex()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_none()
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_color(cx.theme().muted_foreground)
+                        .child(words::commit_id(commit)),
+                )
+                .children(subject.map(|subject| div().min_w_0().truncate().child(subject)))
+        }
+    };
+    let button = Button::new("changes-source")
+        .probe(probe)
+        .ghost()
+        .dense()
+        .max_w_full()
+        .child(name)
+        .menu_caret(false)
+        .tip(words::CHOOSE_SOURCE);
+    div()
+        .min_w_0()
+        .child(with_source_menu(
+            button,
+            Anchor::TopLeft,
+            review,
+            workspace,
+            cx,
+        ))
+        .into_any_element()
 }
 
 /// A click that sets the view's source to `source`.
@@ -111,7 +205,6 @@ fn chip(
     review: &Entity<ReviewState>,
     workspace: ensemblr_core::WorkspaceId,
     source: DiffSource,
-    floating: bool,
     cx: &App,
 ) -> AnyElement {
     let (label, mono, probe): (SharedString, bool, &str) = match source {
@@ -129,7 +222,7 @@ fn chip(
     let mono_font = cx.theme().mono_font_family.clone();
     let button = Button::new("changes-source")
         .probe(probe)
-        .map(|chip| parts::tool_edge(chip, floating))
+        .outline()
         .dense()
         .max_w_full()
         .icon(Icon::new(IconName::Close).size_3())
@@ -152,50 +245,61 @@ fn chip(
         .into_any_element()
 }
 
-/// The source menu: All changes, Uncommitted, the branch's commits, and
-/// Discard all uncommitted….
+/// The source menu behind ⋮, in the tab strip.
 fn source_menu(
     review: &Entity<ReviewState>,
     workspace: ensemblr_core::WorkspaceId,
     cx: &App,
 ) -> impl IntoElement {
-    let state = review.read(cx);
-    let commits = state.shown().commits.clone();
-    let source = state.view().source;
-    let review = review.clone();
-    Button::new("changes-source")
+    let button = Button::new("changes-source")
         .probe("changes-source")
         .ghost()
         .dense()
         .icon(IconName::EllipsisVertical)
-        .tip(words::CHOOSE_SOURCE)
-        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
-            let set = |source| set_source(&review, workspace, source);
-            let mut rows = Menu::new()
-                .row(
-                    Row::new(words::ALL_CHANGES)
-                        .checked(source == DiffSource::AllChanges)
-                        .on_click(set(DiffSource::AllChanges)),
-                )
-                .row(
-                    Row::new(words::UNCOMMITTED)
-                        .checked(source == DiffSource::Uncommitted)
-                        .on_click(set(DiffSource::Uncommitted)),
+        .tip(words::CHOOSE_SOURCE);
+    with_source_menu(button, Anchor::TopRight, review, workspace, cx)
+}
+
+/// `button` opening the source menu from `anchor`: All changes, Uncommitted,
+/// the branch's commits, and Discard all uncommitted….
+fn with_source_menu(
+    button: Button,
+    anchor: Anchor,
+    review: &Entity<ReviewState>,
+    workspace: ensemblr_core::WorkspaceId,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    let state = review.read(cx);
+    let commits = state.shown().commits.clone();
+    let source = state.view().source;
+    let review = review.clone();
+    button.dropdown_menu_with_anchor(anchor, move |menu, window, cx| {
+        let set = |source| set_source(&review, workspace, source);
+        let mut rows = Menu::new()
+            .row(
+                Row::new(words::ALL_CHANGES)
+                    .checked(source == DiffSource::AllChanges)
+                    .on_click(set(DiffSource::AllChanges)),
+            )
+            .row(
+                Row::new(words::UNCOMMITTED)
+                    .checked(source == DiffSource::Uncommitted)
+                    .on_click(set(DiffSource::Uncommitted)),
+            );
+        if !commits.is_empty() {
+            rows = rows.heading(words::COMMITS);
+            for info in &commits {
+                let commit = DiffSource::Commit { commit: info.id };
+                rows = rows.row(
+                    Row::new(words::commit_subject(info))
+                        .badge(words::commit_id(info.id))
+                        .checked(source == commit)
+                        .on_click(set(commit)),
                 );
-            if !commits.is_empty() {
-                rows = rows.heading(words::COMMITS);
-                for info in &commits {
-                    let commit = DiffSource::Commit { commit: info.id };
-                    rows = rows.row(
-                        Row::new(words::commit_subject(info))
-                            .badge(words::commit_id(info.id))
-                            .checked(source == commit)
-                            .on_click(set(commit)),
-                    );
-                }
             }
-            rows.row(discard_row(&review, cx)).build(menu, window, cx)
-        })
+        }
+        rows.row(discard_row(&review, cx)).build(menu, window, cx)
+    })
 }
 
 /// Discard all uncommitted…, live only while there is something to

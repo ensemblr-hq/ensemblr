@@ -30,6 +30,18 @@ review-panel-show-closed-agents = 显示已关闭的智能体
 # The Agents tab's toggle, while closed agents show.
 review-panel-hide-closed-agents = 隐藏已关闭的智能体
 
+# The same toggle beside the count of closed agents: hides them.
+review-panel-hide = 隐藏
+
+# The same toggle beside the count of closed agents: shows them.
+review-panel-show = 显示
+
+# How many of the Workspace's agents are closed.
+review-panel-closed-agents = { $count ->
+    [0] 没有已关闭的智能体
+   *[other] { $count } 个已关闭的智能体
+}
+
 # What the banner offers.
 review-panel-operation-next = 请解决冲突后继续，或让智能体处理。
 

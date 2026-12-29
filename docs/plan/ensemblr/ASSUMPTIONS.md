@@ -5010,3 +5010,14 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** a `~/.config` that is itself a link still loses the startup guard.
 - **How to undo:** revert the `fix` commit for the item.
 - **ADR:** 0254, 0301, 0306, 0308.
+
+### 2026-12-29 · The right panel's tools on one island
+
+- **Decided by the user:** one island of the same width on every tab, whose controls follow the tab, and its look from the rendered screens.
+- **Decision:** chosen without the user:
+  - The island is for the floating tools only. On a wide panel they still go to the end of the tab strip (ADR 0291); the user was asked and hasn't said.
+  - The island stays on Checks before the forge answers and on no forge, so its content doesn't move.
+  - A commit's subject and the line totals give way to the worktree picker.
+- **Why:** the user approved the screens, which show each of these.
+- **How to undo:** `parts::floating_tools` draws the island, and each tab's `tools` fills it.
+- **ADR:** 0313.

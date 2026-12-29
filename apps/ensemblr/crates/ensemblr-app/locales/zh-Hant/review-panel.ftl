@@ -30,6 +30,18 @@ review-panel-show-closed-agents = 顯示已關閉的代理程式
 # The Agents tab's toggle, while closed agents show.
 review-panel-hide-closed-agents = 隱藏已關閉的代理程式
 
+# The same toggle beside the count of closed agents: hides them.
+review-panel-hide = 隱藏
+
+# The same toggle beside the count of closed agents: shows them.
+review-panel-show = 顯示
+
+# How many of the Workspace's agents are closed.
+review-panel-closed-agents = { $count ->
+    [0] 沒有已關閉的代理程式
+   *[other] { $count } 個已關閉的代理程式
+}
+
 # What the banner offers.
 review-panel-operation-next = 請自行解決衝突，或請代理程式處理，再繼續作業。
 

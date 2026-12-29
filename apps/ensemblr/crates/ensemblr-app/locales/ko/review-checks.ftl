@@ -40,6 +40,15 @@ review-checks-resolve = 충돌 해결
 # Ask GitHub now.
 review-checks-refresh = 새로고침
 
+# When the forge last answered; $ago is a time such as "2 min ago".
+review-checks-updated = { $ago } 업데이트됨
+
+# The same place while the forge is being asked.
+review-checks-updating = 업데이트 중…
+
+# The same place for a repository on neither GitHub nor GitLab.
+review-checks-nothing = 검사 없음
+
 review-checks-edit-pr = 제목 및 설명 편집
 
 # The status band's menu of the actions its button doesn't show.

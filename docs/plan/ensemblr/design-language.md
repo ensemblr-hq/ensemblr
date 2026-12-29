@@ -365,9 +365,10 @@ the OS (§6 Q7). Reduce transparency is already read on macOS by `background_blu
   and the panel then insets 6 on the left too. Below 252 the change stats leave workspace rows.
 - **Right panel:** 30% of (window − sidebar) below 1920 wide, 40% from 1920, clamped to 320 to 960;
   drag to resize; ⌥⌘B toggles it. Up to 560 its tabs fill the strip and the shown tab's tools float
-  over the top of the content, 4 below the strip and 16 from the edge, on one raised surface; the
-  content starts below them and scrolls under them. Wider, the tabs keep to the left, and the tools
-  sit at the strip's end once every label and all of them fit (ADR 0291).
+  over the top of the content on one island, 36 tall and as wide as the panel, 8 from the strip and
+  both edges, the same on every tab: what the tab shows on the left, what can be done on the right.
+  The content starts 8 below it and fades out under it (ADR 0313). Wider, the tabs keep to the left,
+  and the tools sit at the strip's end once every label and all of them fit (ADR 0291).
 - **Centre:** never narrower than 520. Below 1101 px wide (252 + 6 + 2 + 320 + 1 + 520) the sidebar
   and the right panel take turns: opening one closes the other. No overlays, no drawers.
 - **Timeline column:** ≤ 720 wide, centred, 24 padding; the composer matches it. A short session

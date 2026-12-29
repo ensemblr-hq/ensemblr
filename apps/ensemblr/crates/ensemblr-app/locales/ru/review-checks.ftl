@@ -44,6 +44,15 @@ review-checks-resolve = Разрешить конфликты
 # Ask GitHub now.
 review-checks-refresh = Обновить
 
+# When the forge last answered; $ago is a time such as "2 min ago".
+review-checks-updated = Обновлено { $ago }
+
+# The same place while the forge is being asked.
+review-checks-updating = Обновление…
+
+# The same place for a repository on neither GitHub nor GitLab.
+review-checks-nothing = Здесь нет проверок
+
 review-checks-edit-pr = Изменить название и описание
 
 # The pull request on its forge, as a tooltip and as a menu row. $forge is github, gitlab or other.

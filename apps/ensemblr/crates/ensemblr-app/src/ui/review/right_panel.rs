@@ -9,8 +9,9 @@
 //!
 //! `model::review::strip` lays the strip out for the width the Main window
 //! gives the panel (ADR 0291). Up to 560 px the tabs fill the strip and the
-//! shown tab's tools float over the top of its content, which starts below
-//! them and scrolls under them. On a wider panel the tabs keep to the left,
+//! shown tab's tools float over the top of its content on one island, the
+//! same size and in the same place on every tab (ADR 0313); the content
+//! starts below it and scrolls under it. On a wider panel the tabs keep to the left,
 //! and the tools sit at the strip's end once every label and all of them
 //! fit. While the labels don't fit, the tabs behind keep their icon and what
 //! trails it, named in a tooltip, and the shown tab keeps its label.
@@ -53,8 +54,9 @@ pub(crate) struct RightPanel {
     /// The panel's width, as the Main window gives it before the panel
     /// draws.
     width: f32,
-    /// The Agents tab's count as the strip last drew it.
-    agents_count: usize,
+    /// The Agents tab's open and closed counts as the strip and the tools last
+    /// drew them.
+    agents_count: (usize, usize),
     _subscriptions: Vec<Subscription>,
 }
 
@@ -77,14 +79,15 @@ impl RightPanel {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let agents = cx.new(|cx| AgentsTab::new(review.clone(), chat, cx));
-        let agents_count = agents.read(cx).open_count();
+        let counts = |agents: &AgentsTab| (agents.open_count(), agents.closed_count());
+        let agents_count = counts(agents.read(cx));
         let files = cx.new(|cx| FilesTab::new(review.clone(), cx));
         let changes = cx.new(|cx| ChangesTab::new(review.clone(), cx));
         let checks = cx.new(|cx| ChecksTab::new(review.clone(), cx));
         let subscriptions = vec![
             cx.observe(&review, |_, _, cx| cx.notify()),
-            cx.observe(&agents, |this, agents, cx| {
-                let count = agents.read(cx).open_count();
+            cx.observe(&agents, move |this, agents, cx| {
+                let count = counts(agents.read(cx));
                 if this.agents_count != count {
                     this.agents_count = count;
                     cx.notify();
@@ -116,8 +119,8 @@ impl RightPanel {
     fn tools(&self, shown: PanelTab, floating: bool, cx: &App) -> Option<AnyElement> {
         match shown {
             PanelTab::Changes => super::changes::tools(&self.changes, floating, cx),
-            PanelTab::Checks => super::checks::tools(&self.checks, cx),
-            PanelTab::Agents => super::agents::tools(&self.agents, cx),
+            PanelTab::Checks => super::checks::tools(&self.checks, floating, cx),
+            PanelTab::Agents => super::agents::tools(&self.agents, floating, cx),
             PanelTab::AllFiles => Some(super::files::tools(&self.files, floating, cx)),
         }
     }
