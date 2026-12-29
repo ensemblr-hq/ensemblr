@@ -55,6 +55,7 @@ use crate::outbox::{ConnectionId, Subscriber};
 use crate::review::feeds::Topic;
 use crate::review::merge;
 use crate::shared::Shared;
+use crate::state::lock;
 use crate::watch::Batch;
 
 /// How old a snapshot may be when the Checks tab opens before it is asked
@@ -87,8 +88,10 @@ impl Monitor {
         self.permit(Forge::Github, "github.com", false).await
     }
 
-    /// A lane of `host`, held until the permit drops: with `waited` one of
-    /// those kept for a request the user waits on, else a background one.
+    /// A lane of `host` for one CLI call, held until the permit drops: with
+    /// `waited` one of those kept for a request the user waits on, else a
+    /// background one. A GitLab call counts against the host's budget, since
+    /// GitLab limits all of a user's requests a minute together.
     pub(crate) async fn permit(
         &self,
         forge: Forge,
@@ -100,7 +103,12 @@ impl Monitor {
         } else {
             lanes::Lane::Background
         };
-        self.inner.lanes.lane(forge, host, lane).await
+        let permit = self.inner.lanes.lane(forge, host, lane).await;
+        if forge == Forge::Gitlab {
+            let host = self.inner.lanes.of(forge, host);
+            lock(&host.budget).charge(Instant::now());
+        }
+        permit
     }
 }
 
@@ -419,7 +427,7 @@ pub(crate) fn observe(shared: &Arc<Shared>, workspace: WorkspaceId, batch: &Batc
 /// again.
 pub(crate) fn base_moved(shared: &Shared, project: ProjectId, base: &str) {
     let inner = &shared.review.forge.inner;
-    let mut state = crate::state::lock(&inner.state);
+    let mut state = lock(&inner.state);
     let now = Instant::now();
     let key = (project, base.to_owned());
     if state

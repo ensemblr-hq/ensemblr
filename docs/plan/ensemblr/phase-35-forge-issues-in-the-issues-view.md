@@ -47,7 +47,7 @@ Open:
 - Search does not find an issue by its number.
 - GitHub search lags, finds a renamed repository only after a list has shown its new name, and silently skips a repository the user can't read.
 - The daemon learns of a rename only from what a forge answered since it started.
-- The view's GitLab calls don't count against the daemon's requests-per-minute budget.
+- The view's GitLab calls count against the daemon's 75 requests a minute per host, so merge request probes slow down while the view reads many projects.
 - A GitLab description line such as `/close` is expected to run as a quick action, as on the web. This is from GitLab's documentation and was not tried.
 
 ## Out of scope

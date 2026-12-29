@@ -5,7 +5,8 @@
 //! refresh, so a hung background call can't delay an interactive one. The
 //! probes also draw on the host's budget of requests a minute, which
 //! stretches their intervals, and stop while the forge's remaining rate
-//! limit is under [`RATE_FLOOR_PERCENT`].
+//! limit is under [`RATE_FLOOR_PERCENT`]. On GitLab the Issues view's calls
+//! draw on it too.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -50,7 +51,7 @@ pub(in crate::review) enum Lane {
 pub(super) struct Budget {
     /// The requests a minute the daemon allows itself.
     per_minute: u32,
-    /// When each probe request of the last minute was made.
+    /// When each counted request of the last minute was made.
     window: VecDeque<Instant>,
     /// Probes pause until then.
     paused_until: Option<Instant>,
@@ -66,13 +67,8 @@ impl Budget {
         }
     }
 
-    /// Whether `requests` more may be made at `now`, which they then count
-    /// as having been. A probe that isn't admitted waits for the next tick,
-    /// so intervals stretch to fit the budget.
-    pub(super) fn admit(&mut self, now: Instant, requests: u32) -> bool {
-        if self.paused_until.is_some_and(|until| now < until) {
-            return false;
-        }
+    /// Forgets the requests made more than a [`WINDOW`] before `now`.
+    fn forget_old(&mut self, now: Instant) {
         while self
             .window
             .front()
@@ -80,6 +76,23 @@ impl Budget {
         {
             self.window.pop_front();
         }
+    }
+
+    /// Counts a request made at `now` that isn't a probe. It is never held
+    /// back: the probes stretch around it.
+    pub(super) fn charge(&mut self, now: Instant) {
+        self.forget_old(now);
+        self.window.push_back(now);
+    }
+
+    /// Whether `requests` more may be made at `now`, which they then count
+    /// as having been. A probe that isn't admitted waits for the next tick,
+    /// so intervals stretch to fit the budget.
+    pub(super) fn admit(&mut self, now: Instant, requests: u32) -> bool {
+        if self.paused_until.is_some_and(|until| now < until) {
+            return false;
+        }
+        self.forget_old(now);
         let used = u32::try_from(self.window.len()).unwrap_or(u32::MAX);
         if used.saturating_add(requests) > self.per_minute {
             return false;
@@ -189,8 +202,13 @@ mod tests {
 
     use tokio::time::Instant;
 
-    use super::{Budget, INTERACTIVE_LANES, Lane, Lanes};
+    use super::{
+        Budget, GITHUB_PROBES_PER_MIN, GITLAB_REQUESTS_PER_MIN, INTERACTIVE_LANES, Lane, Lanes,
+        WINDOW,
+    };
     use crate::forge::api::RateHeaders;
+    use crate::review::forge::Monitor;
+    use crate::state::lock;
     use ensemblr_core::forge::Forge;
 
     #[tokio::test(start_paused = true)]
@@ -203,6 +221,35 @@ mod tests {
         assert!(budget.admit(start + Duration::from_secs(10), 1));
         assert!(!budget.admit(start + Duration::from_secs(59), 1));
         assert!(budget.admit(start + Duration::from_secs(61), 2));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_gitlab_call_outside_the_probes_leaves_them_one_request_less() {
+        let monitor = Monitor::new();
+        let admits = |forge, host, requests| {
+            let host = monitor.inner.lanes.of(forge, host);
+            lock(&host.budget).admit(Instant::now(), requests)
+        };
+
+        drop(monitor.permit(Forge::Gitlab, "gitlab.com", true).await);
+        drop(monitor.permit(Forge::Github, "github.com", true).await);
+
+        assert!(!admits(
+            Forge::Gitlab,
+            "gitlab.com",
+            GITLAB_REQUESTS_PER_MIN
+        ));
+        assert!(admits(
+            Forge::Gitlab,
+            "gitlab.com",
+            GITLAB_REQUESTS_PER_MIN - 1
+        ));
+        assert!(
+            admits(Forge::Github, "github.com", GITHUB_PROBES_PER_MIN),
+            "GitHub's budget is its probes' alone"
+        );
+        tokio::time::advance(WINDOW).await;
+        assert!(admits(Forge::Gitlab, "gitlab.com", GITLAB_REQUESTS_PER_MIN));
     }
 
     #[tokio::test(start_paused = true)]
