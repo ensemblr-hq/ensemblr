@@ -5,8 +5,9 @@
 //! under the worktree's store, so it opens too. A folder has nothing a
 //! preview tab can show: it shows in the file manager instead. A Linear
 //! issue opens in the Issues view through the account of its organization,
-//! or in the browser when no account here reaches it; a GitHub issue or a
-//! pull request opens in the browser. A Session's brings its tab to the
+//! or in the browser when no account here reaches it; a GitHub or GitLab
+//! issue opens there too when a Project has its repository, else in the
+//! browser, as a pull or merge request always does. A Session's brings its tab to the
 //! front, while it is open. A terminal's, from the composer's `!`, shows it
 //! in the Dock. A link in a chat's text that names a file opens it in a
 //! preview tab the same way ([`on_link`]).
@@ -17,7 +18,7 @@ use ensemblr_client::FileRef;
 use ensemblr_client::SessionState;
 use ensemblr_client::WorktreeSummary;
 use ensemblr_core::WorktreeId;
-use ensemblr_core::attachment::AttachmentKind;
+use ensemblr_core::attachment::{Attachment, AttachmentKind};
 use ensemblr_core::terminal::TerminalId;
 use ensemblr_core::worktree::WorktreeState;
 use ensemblr_core::{RepoPath, SessionId, WorkspaceId};
@@ -42,6 +43,8 @@ pub(crate) enum ChipClick {
     Linear,
     /// Opens its Kaneo page in the browser.
     Kaneo,
+    /// Opens its GitHub or GitLab issue in the Issues view.
+    ForgeIssue,
     /// Opens its page in the browser.
     Browser,
     /// Brings its Session's tab to the front.
@@ -64,13 +67,27 @@ impl ChipClick {
             | AttachmentKind::Issue => Self::Preview,
             AttachmentKind::LinearIssue => Self::Linear,
             AttachmentKind::KaneoIssue => Self::Kaneo,
-            AttachmentKind::GithubIssue
-            | AttachmentKind::PullRequest
-            | AttachmentKind::GitlabIssue
-            | AttachmentKind::MergeRequest => Self::Browser,
+            AttachmentKind::GithubIssue | AttachmentKind::GitlabIssue => Self::ForgeIssue,
+            AttachmentKind::PullRequest | AttachmentKind::MergeRequest => Self::Browser,
             AttachmentKind::Session => Self::Chat,
             AttachmentKind::Terminal => Self::Terminal,
         }
+    }
+
+    /// Returns the click action for a chip of `kind` whose target is `path`,
+    /// as `app` can carry it out: a GitHub or GitLab issue whose repository no
+    /// Project has opens in the browser.
+    pub(crate) fn of_chip(kind: AttachmentKind, path: &Path, app: &AppState) -> Self {
+        match Self::of(kind) {
+            Self::ForgeIssue if !app.lists_issue_page(&path.to_string_lossy()) => Self::Browser,
+            click => click,
+        }
+    }
+
+    /// Returns the tooltip of the chip for `attachment`, as `app` can carry
+    /// its click out.
+    pub(crate) fn tip_of(attachment: &Attachment, app: &AppState) -> String {
+        Self::of_chip(attachment.kind, &attachment.path, app).tip_text(&attachment.name)
     }
 
     /// The chip's tooltip: what a click does, naming the file.
@@ -80,6 +97,7 @@ impl ChipClick {
             Self::Reveal => words::reveal_attachment(name),
             Self::Linear => words::open_in_linear(name),
             Self::Kaneo => words::open_in_kaneo(name),
+            Self::ForgeIssue => words::open_in_issues(name),
             Self::Browser => words::open_in_browser(name),
             Self::Chat => words::show_chat(name),
             Self::Terminal => words::show_terminal(name),
@@ -160,7 +178,7 @@ pub(crate) fn click(
     window: AnyWindowHandle,
     cx: &mut App,
 ) {
-    match ChipClick::of(kind) {
+    match ChipClick::of_chip(kind, path, app.read(cx)) {
         ChipClick::Preview => {
             let worktree = session.and_then(|session| worktree_for(app.read(cx), session, path));
             open(workspace, worktree, path, window, cx);
@@ -173,6 +191,7 @@ pub(crate) fn click(
             }
         }
         ChipClick::Linear => open_linear(app, &path.to_string_lossy(), cx),
+        ChipClick::ForgeIssue => open_forge(app, path.to_string_lossy().into_owned(), cx),
         ChipClick::Kaneo | ChipClick::Browser => browse(&path.to_string_lossy(), cx),
         ChipClick::Chat => show_chat(app, &path.to_string_lossy(), cx),
         ChipClick::Terminal => show_terminal(workspace, &path.to_string_lossy(), window, cx),
@@ -257,6 +276,15 @@ fn open_linear(app: &Entity<AppState>, url: &str, cx: &mut App) {
         app.update(cx, |app, cx| {
             app.reveal_issue(Some(account.into()), identifier, cx);
         });
+    });
+}
+
+/// Opens the GitHub or GitLab issue whose page is `url` in the Issues view of
+/// `app`. Deferred past `cx`'s current update, as a Linear chip is.
+fn open_forge(app: &Entity<AppState>, url: String, cx: &mut App) {
+    let app = app.clone();
+    cx.defer(move |cx| {
+        app.update(cx, |app, cx| app.reveal_issue(None, url, cx));
     });
 }
 

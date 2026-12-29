@@ -244,3 +244,4 @@ chat-composer-send-tip = { $does } · { $hint }
 chat-composer-with-reason = { $sentence }：{ $reason }
 
 chat-composer-open-in-kaneo = 在 Kaneo 中打开 { $name }
+chat-composer-open-in-issues = 在事项视图中打开 { $name }

@@ -160,7 +160,7 @@ pub(super) fn nav(app: &AppState, cx: &App) -> impl IntoElement {
             ShowHistory.boxed_clone(),
             cx,
         ))
-        .when(app.issues().connected(), |nav| {
+        .when(app.has_issue_sources(), |nav| {
             nav.child(nav_row(
                 "nav-issues",
                 Icon::default().path("icons/circle-dot.svg"),

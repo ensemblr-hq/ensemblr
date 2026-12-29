@@ -56,6 +56,12 @@ pub(crate) fn open_in_linear(name: &str) -> String {
 pub(crate) fn open_in_kaneo(name: &str) -> String {
     tr_with("chat-composer-open-in-kaneo", &[("name", name.into())])
 }
+/// Returns the tooltip of a forge issue's chip that opens `name` in the Issues
+/// view.
+pub(crate) fn open_in_issues(name: &str) -> String {
+    tr_with("chat-composer-open-in-issues", &[("name", name.into())])
+}
+
 /// A GitHub issue's or pull request's chip's tooltip.
 pub(crate) fn open_in_browser(name: &str) -> String {
     tr_with("chat-composer-open-in-browser", &[("name", name.into())])

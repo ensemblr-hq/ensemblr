@@ -192,8 +192,11 @@ pub(super) fn token_renderer(
         let opens = attachment
             .as_ref()
             .map_or(Err(words::STILL_ATTACHING), |attachment| {
-                let click = crate::ui::chat::attachment::ChipClick::of(attachment.kind);
-                Ok(SharedString::from(click.tip_text(&attachment.name)))
+                let tip = crate::ui::chat::attachment::ChipClick::tip_of(
+                    attachment,
+                    composer.app().read(cx),
+                );
+                Ok(SharedString::from(tip))
             });
         let muted = cx.theme().muted;
         h_flex()
@@ -301,8 +304,10 @@ pub(super) fn tray(
                     .cursor_pointer()
                     .hover(|card| card.bg(hover))
                     .tip(SharedString::from(
-                        crate::ui::chat::attachment::ChipClick::of(attachment.kind)
-                            .tip_text(&attachment.name),
+                        crate::ui::chat::attachment::ChipClick::tip_of(
+                            &attachment,
+                            state.read(cx).app().read(cx),
+                        ),
                     ))
                     .on_click(move |_, window, cx| tray_click(&composer, &attachment, window, cx)),
                 None => card.tip(words::STILL_ATTACHING),

@@ -23,10 +23,6 @@ fn lost(error: &ClientError) -> bool {
 impl AppState {
     /// Returns whether the Issues view has anything to list: an account, or a
     /// Project with a GitHub or GitLab repository on a connected Environment.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the sidebar row and empty state read it")
-    )]
     pub(crate) fn has_issue_sources(&self) -> bool {
         self.issues.connected()
             || self
@@ -37,7 +33,6 @@ impl AppState {
 
     /// Returns whether an Environment lists the repository of the issue page
     /// `url`, so the Issues view can open it and no browser is needed.
-    #[cfg_attr(not(test), expect(dead_code, reason = "issue chips read it"))]
     pub(crate) fn lists_issue_page(&self, url: &str) -> bool {
         let Some(page) = parse_issue_url(url) else {
             return false;
@@ -317,7 +312,6 @@ impl AppState {
     }
 
     /// Opens or closes the open forge issue; closing it means completed.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the state picker calls it"))]
     pub(crate) fn set_forge_issue_open(&mut self, open: bool, cx: &mut Context<'_, Self>) {
         let patch = ForgeIssuePatch {
             open: Some(open),
@@ -328,7 +322,6 @@ impl AppState {
 
     /// Gives the open forge issue to the person `id`, or takes it off them;
     /// nobody else is touched.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the assignee picker calls it"))]
     pub(crate) fn tick_forge_assignee(
         &mut self,
         id: String,

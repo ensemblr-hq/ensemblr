@@ -244,3 +244,4 @@ chat-composer-send-tip = { $does } · { $hint }
 # A problem strip's sentence with the Harness's reason after it. $sentence has no final full stop.
 chat-composer-with-reason = { $sentence }: { $reason }
 chat-composer-open-in-kaneo = Άνοιγμα { $name } στο Kaneo
+chat-composer-open-in-issues = Άνοιγμα του { $name } στην προβολή Ζητήματα
