@@ -14,6 +14,10 @@ The Issues view listed the issues of Tracker accounts only. ADR 0253 left the fo
 
 **A source is one repository.** It is resolved as Issue pickup resolves it (the configured remote, `git.forge`, an SSH alias, a fork's upstream) and grouped by host and path, so two clones are read once. One repository that fails keeps its last rows and hides no other. A repository is read again once its rows are five minutes old while the view shows, or on Refresh.
 
+**A slow source holds no other back.** Naming a repository, asking who is signed in and reading a list are separate tasks, and no lock is held while `git`, `gh` or `glab` runs. A list answers within a couple of seconds with what it has and marks the rest `refreshing`. Asking again while something is still being read waits for the next piece to arrive, so the app can ask at once without busy-looping.
+
+**What a failure keeps.** If a repository can't be named for a while and its settings and remote haven't changed, it keeps its rows, shows the failure and is tried again on the next request. After a change, or when nothing says which forge the remote is on, nothing is written to it and no picture is fetched from it. A signed-out or switched account clears its rows at once. A sign-in check that fails for another reason keeps them, and the source's failure says which of the two happened.
+
 **The daemon acts only on the repositories of its own Projects.** A page from anywhere else is refused, for reads, writes and pictures. Pictures are fetched with the user's sign-in, so only an upload of the issue's own repository is.
 
 **An issue is its forge's own id** (ADR 0271). A row carries it and an edit sends it back. A request for a Workspace may send it too, and then a different issue under the same number is refused. The Workspace's summary names the page and id of the issue it was made from.
@@ -32,7 +36,8 @@ The Issues view listed the issues of Tracker accounts only. ADR 0253 left the fo
 ## Consequences
 
 - A change made on GitHub or GitLab shows within about five minutes, or on Refresh.
-- A list holds each repository's 100 most recently updated open issues, and 8,000 in all. It says when there are more, and search finds them.
+- A list holds each repository's 100 most recently updated open issues, and at most 8,000 in all, or fewer when the text would not fit one message. A search has the same limit. Both say which repositories have more.
+- A search runs in the background lanes, so it can't delay opening or saving an issue.
 - Two people saving in the same second can still overwrite each other. Comparing first narrows that gap and can't close it.
 - Only the Projects' repositories are shown, and comments are read, not written.
 - The protocol version is 103. `EVENT_FORMAT` and the store's `user_version` don't change, so a rollback still works.

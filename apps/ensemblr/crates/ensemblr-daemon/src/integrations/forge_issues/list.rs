@@ -5,20 +5,21 @@
 //! Backlog but the background lane: neither is derived from the other.
 
 use std::collections::{BTreeSet, HashMap};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 
+use ensemblr_core::ProjectId;
 use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{ContainerId, IssueState};
 use ensemblr_protocol::{
     ForgeIssueList, ForgeIssueRow, SourceFreshness, SourceProblem, TrackerSource,
 };
-use tokio::task::JoinSet;
 
-use super::call::{Ask, Miss, Viewer};
+use super::call::{self, Ask, Miss};
 use super::index::{self, Index, Repository};
+use super::refresh::Snapshot;
 use super::rows::{self, GhListed, GitlabIssue, Issue};
-use crate::integrations::trackers::{Flight, gh_problem, now_ms, single_flight};
+use crate::integrations::trackers::{gh_problem, now_ms};
 use crate::review::run::{READ_PATIENCE, gh_ran_within};
 use crate::shared::Shared;
 use crate::state::lock;
@@ -29,9 +30,12 @@ pub(super) const STALE_MS: i64 = 5 * 60 * 1000;
 /// How many rows one repository lists.
 const PER_REPOSITORY: usize = 100;
 
-/// The most rows one answer carries, which keeps it well under the socket's
-/// 16 MiB frame however many repositories there are.
+/// The most rows one answer carries.
 const MOST_ROWS: usize = 8_000;
+
+/// The most bytes of rows one answer carries, which leaves the socket's 16 MiB
+/// frame room for the rest of it.
+const MOST_BYTES: usize = 12 * 1024 * 1024;
 
 /// What `gh issue list` asks for.
 const FIELDS: &str = "number,id,title,url,updatedAt,assignees";
@@ -39,17 +43,10 @@ const FIELDS: &str = "number,id,title,url,updatedAt,assignees";
 /// The lists of every repository.
 #[derive(Debug, Default)]
 pub(super) struct Lists {
-    listings: Mutex<HashMap<ContainerId, Arc<Listing>>>,
+    listings: Mutex<HashMap<ContainerId, Held>>,
     /// Counts the edits saved, so a read knows which of them came after it
     /// started.
     writes: AtomicU64,
-}
-
-/// One repository's list.
-#[derive(Debug, Default)]
-struct Listing {
-    flight: Flight,
-    held: Mutex<Held>,
 }
 
 /// What a list holds.
@@ -89,7 +86,7 @@ impl Held {
 }
 
 /// Whether `problem` means nobody can be named whose rows may be shown.
-fn signs_out(problem: &SourceProblem) -> bool {
+pub(super) fn signs_out(problem: &SourceProblem) -> bool {
     matches!(
         problem,
         SourceProblem::GhMissing
@@ -128,156 +125,37 @@ fn overlay(
     });
 }
 
-/// Where each of `repository`'s Projects stands.
-pub(super) fn freshness(
+/// The source of `project` that reads `repository`.
+pub(super) fn source_of(repository: &Repository, project: ProjectId) -> TrackerSource {
+    let repo = &repository.repo;
+    match repo.forge {
+        Forge::Github => TrackerSource::Github {
+            project,
+            repo: Some(repo.path.clone()),
+        },
+        Forge::Gitlab => TrackerSource::Gitlab {
+            project,
+            repo: Some(repo.host_path()),
+        },
+    }
+}
+
+/// What the forge of `repository` answers with for its open issues; `None` when
+/// no checkout is left to ask in.
+pub(super) async fn fetch(
+    shared: &Shared,
     repository: &Repository,
-    fetched_at: Option<i64>,
-    failure: Option<&SourceProblem>,
-    failure_since: Option<i64>,
-) -> impl Iterator<Item = SourceFreshness> {
-    repository.projects.iter().map(move |&project| {
-        let repo = &repository.repo;
-        SourceFreshness {
-            source: match repo.forge {
-                Forge::Github => TrackerSource::Github {
-                    project,
-                    repo: Some(repo.path.clone()),
-                },
-                Forge::Gitlab => TrackerSource::Gitlab {
-                    project,
-                    repo: Some(repo.host_path()),
-                },
-            },
-            fetched_at,
-            refreshing: false,
-            failure: failure.cloned(),
-            failure_since,
-        }
+) -> Option<Result<(Vec<Issue>, bool), SourceProblem>> {
+    let dir = index::checkout(shared, repository)?;
+    let ask = Ask {
+        shared,
+        dir: &dir,
+        waited: false,
+    };
+    Some(match repository.repo.forge {
+        Forge::Github => github(ask, repository).await,
+        Forge::Gitlab => gitlab(ask, repository).await,
     })
-}
-
-/// The sources of the Projects whose repository couldn't be named.
-pub(super) fn unread(index: &Index) -> impl Iterator<Item = SourceFreshness> {
-    index
-        .unread()
-        .iter()
-        .map(|(source, problem)| SourceFreshness {
-            source: source.clone(),
-            fetched_at: None,
-            refreshing: false,
-            failure: Some(problem.clone()),
-            failure_since: None,
-        })
-}
-
-/// Every repository's open issues, each read again first when it is due or
-/// `force` says so.
-pub(super) async fn answer(shared: &Arc<Shared>, force: bool) -> ForgeIssueList {
-    let index = index::current(shared, force).await;
-    let lists = &shared.integrations.forge_issues.lists;
-    lists.keep(&index);
-    let viewers = super::viewers(shared, index.repositories()).await;
-    let mut runs = JoinSet::new();
-    for repository in index.repositories() {
-        let Some(viewer) = viewers.get(&repository.repo.host) else {
-            continue;
-        };
-        let (shared, repository) = (Arc::clone(shared), repository.clone());
-        let viewer = viewer.clone();
-        runs.spawn(async move { refresh(&shared, &repository, viewer, force).await });
-    }
-    while runs.join_next().await.is_some() {}
-    lists.compose(&index)
-}
-
-/// Reads `repository`'s list again when it is due, one read at a time.
-async fn refresh(
-    shared: &Arc<Shared>,
-    repository: &Repository,
-    viewer: Result<Viewer, SourceProblem>,
-    force: bool,
-) {
-    let listing = shared
-        .integrations
-        .forge_issues
-        .lists
-        .listing(&repository.id());
-    let due = {
-        let mut held = lock(&listing.held);
-        match &viewer {
-            Err(problem) if signs_out(problem) => {
-                held.forget(problem.clone());
-                false
-            }
-            Err(problem) => {
-                held.fail(problem.clone());
-                false
-            }
-            Ok(viewer) => {
-                if held.viewer.as_ref() != Some(&viewer.login) {
-                    *held = Held {
-                        viewer: Some(viewer.login.clone()),
-                        ..Held::default()
-                    };
-                }
-                force
-                    || held
-                        .fetched_at
-                        .is_none_or(|fetched| now_ms() - fetched > STALE_MS)
-            }
-        }
-    };
-    if let Ok(viewer) = viewer
-        && due
-    {
-        single_flight(&listing.flight, read(shared, repository, &viewer, &listing)).await;
-    }
-}
-
-/// Asks the forge for `repository`'s open issues and keeps what it says for
-/// `viewer`.
-async fn read(shared: &Arc<Shared>, repository: &Repository, viewer: &Viewer, listing: &Listing) {
-    let writes = &shared.integrations.forge_issues.lists.writes;
-    let started = writes.load(Ordering::SeqCst);
-    let listed = match index::checkout(shared, repository) {
-        Some(dir) => {
-            let ask = Ask {
-                shared,
-                dir: &dir,
-                waited: false,
-            };
-            match repository.repo.forge {
-                Forge::Github => github(ask, repository).await,
-                Forge::Gitlab => gitlab(ask, repository).await,
-            }
-        }
-        None => return,
-    };
-    if let Ok((issues, _)) = &listed {
-        for issue in issues {
-            super::learn(shared, repository, &issue.url, issue.number);
-        }
-    }
-    let mut held = lock(&listing.held);
-    if held.viewer.as_ref() != Some(&viewer.login) {
-        return;
-    }
-    match listed {
-        Ok((issues, cut)) => {
-            let mut rows: Vec<_> = issues
-                .iter()
-                .map(|issue| issue.row(repository, &viewer.login))
-                .collect();
-            overlay(&mut rows, &mut held.written, started);
-            held.rows = rows;
-            held.cut = cut;
-            held.fetched_at = Some(now_ms());
-            held.failure = None;
-            held.failure_since = None;
-        }
-        Err(problem) if signs_out(&problem) => held.forget(problem),
-        Err(problem) => held.fail(problem),
-    }
 }
 
 /// GitHub's open issues of `repository`, the most recently updated first, and
@@ -363,14 +241,68 @@ async fn issues_off(ask: Ask<'_>, host: &str, project: &str) -> bool {
 }
 
 impl Lists {
-    /// The list of the repository `id`, made when first asked for.
-    fn listing(&self, id: &str) -> Arc<Listing> {
-        Arc::clone(lock(&self.listings).entry(id.to_owned()).or_default())
+    /// Drops the list of every repository `index` no longer has.
+    pub(super) fn keep(&self, index: &Index) {
+        lock(&self.listings).retain(|id, _| index.repository(id).is_some());
     }
 
-    /// Drops the list of every repository `index` no longer has.
-    fn keep(&self, index: &Index) {
-        lock(&self.listings).retain(|id, _| index.repository(id).is_some());
+    /// Takes in who the host of the repository `id` says is signed in.
+    pub(super) fn checked(&self, id: &str, viewer: &Result<String, SourceProblem>) {
+        let mut listings = lock(&self.listings);
+        let held = listings.entry(id.to_owned()).or_default();
+        match viewer {
+            Err(problem) if signs_out(problem) => held.forget(problem.clone()),
+            Err(problem) => held.fail(problem.clone()),
+            Ok(login) if held.viewer.as_ref() != Some(login) => {
+                *held = Held {
+                    viewer: Some(login.clone()),
+                    ..Held::default()
+                };
+            }
+            Ok(_) => {}
+        }
+    }
+
+    /// Whether the list of the repository `id` was never read or is old.
+    pub(super) fn due(&self, id: &str) -> bool {
+        let listings = lock(&self.listings);
+        let fetched = listings.get(id).and_then(|held| held.fetched_at);
+        fetched.is_none_or(|fetched| now_ms() - fetched > STALE_MS)
+    }
+
+    /// Takes in what a read of `repository`'s list as `viewer` gave, which
+    /// began after `started` edits. A list that is another user's by now keeps
+    /// none of it.
+    pub(super) fn apply(
+        &self,
+        repository: &Repository,
+        viewer: &str,
+        started: u64,
+        listed: Result<(Vec<Issue>, bool), SourceProblem>,
+    ) {
+        let mut listings = lock(&self.listings);
+        let Some(held) = listings.get_mut(&repository.id()) else {
+            return;
+        };
+        if held.viewer.as_deref() != Some(viewer) {
+            return;
+        }
+        match listed {
+            Ok((issues, cut)) => {
+                let mut rows: Vec<_> = issues
+                    .iter()
+                    .map(|issue| issue.row(repository, viewer))
+                    .collect();
+                overlay(&mut rows, &mut held.written, started);
+                held.rows = rows;
+                held.cut = cut;
+                held.fetched_at = Some(now_ms());
+                held.failure = None;
+                held.failure_since = None;
+            }
+            Err(problem) if signs_out(&problem) => held.forget(problem),
+            Err(problem) => held.fail(problem),
+        }
     }
 
     /// How many edits were saved until now, for [`Lists::current`].
@@ -381,8 +313,8 @@ impl Lists {
     /// Takes in an edit saved to `row` of the repository `id`.
     pub(super) fn wrote(&self, id: &str, row: &ForgeIssueRow) {
         let count = self.writes.fetch_add(1, Ordering::SeqCst) + 1;
-        let listing = self.listing(id);
-        let mut held = lock(&listing.held);
+        let mut listings = lock(&self.listings);
+        let held = listings.entry(id.to_owned()).or_default();
         if held.viewer != row.issue.viewer {
             return;
         }
@@ -393,13 +325,10 @@ impl Lists {
     /// `found`, a search's row of the repository `id` asked after `mark`
     /// edits, or the edited row when the search is behind it.
     pub(super) fn current(&self, id: &str, found: ForgeIssueRow, mark: u64) -> ForgeIssueRow {
-        let listing = lock(&self.listings).get(id).cloned();
-        let Some(listing) = listing else {
-            return found;
-        };
-        let held = lock(&listing.held);
-        match held.written.get(&rows::number(&found)) {
-            Some((count, row))
+        let listings = lock(&self.listings);
+        let held = listings.get(id);
+        match held.and_then(|held| Some((held, held.written.get(&rows::number(&found))?))) {
+            Some((held, (count, row)))
                 if held.viewer == found.issue.viewer
                     && (*count > mark || found.issue.updated_at < row.issue.updated_at) =>
             {
@@ -409,16 +338,17 @@ impl Lists {
         }
     }
 
-    /// The lists of `index`'s repositories as one answer.
-    fn compose(&self, index: &Index) -> ForgeIssueList {
+    /// The lists of `snapshot`'s repositories as one answer.
+    pub(super) fn compose(&self, snapshot: &Snapshot) -> ForgeIssueList {
         let mut rows = Vec::new();
         let mut sources = Vec::new();
         let mut repositories = Vec::new();
         let mut cut = BTreeSet::new();
-        for repository in index.repositories() {
+        let listings = lock(&self.listings);
+        let unread = Held::default();
+        for repository in snapshot.index.repositories() {
             let id = repository.id();
-            let listing = self.listing(&id);
-            let held = lock(&listing.held);
+            let held = listings.get(&id).unwrap_or(&unread);
             repositories.push(repository.listed(held.viewer.clone()));
             rows.extend(held.rows.iter().map(|row| {
                 let mut row = row.clone();
@@ -426,26 +356,29 @@ impl Lists {
                 row
             }));
             if held.cut {
-                cut.insert(id);
+                cut.insert(id.clone());
             }
-            sources.extend(freshness(
-                repository,
-                held.fetched_at,
-                held.failure.as_ref(),
-                held.failure_since,
-            ));
+            for &project in &repository.projects {
+                let named = snapshot.failed.get(&project).map(|(problem, since)| {
+                    let problem = problem.clone();
+                    let problem = problem.unwrap_or_else(|| call::failed(repository.repo.forge));
+                    (problem, Some(*since))
+                });
+                let listed = held.failure.clone();
+                let listed = listed.map(|problem| (problem, held.failure_since));
+                let (failure, failure_since) = named.or(listed).unzip();
+                sources.push(SourceFreshness {
+                    source: source_of(repository, project),
+                    fetched_at: held.fetched_at,
+                    refreshing: snapshot.naming.contains(&project)
+                        || snapshot.reading.contains(&id),
+                    failure,
+                    failure_since: failure_since.flatten(),
+                });
+            }
         }
-        sources.extend(unread(index));
-        newest_first(&mut rows);
-        if rows.len() > MOST_ROWS {
-            let dropped = rows.split_off(MOST_ROWS);
-            cut.extend(
-                dropped
-                    .into_iter()
-                    .filter_map(|row| row.issue.container)
-                    .map(|container| container.id),
-            );
-        }
+        sources.extend(snapshot.unnamed.iter().cloned());
+        bounded(&mut rows, &mut cut);
         ForgeIssueList {
             rows,
             sources,
@@ -455,9 +388,21 @@ impl Lists {
     }
 }
 
-/// Orders `rows` by their update, the newest first.
-pub(super) fn newest_first(rows: &mut [ForgeIssueRow]) {
+/// Orders `rows` by their update, the newest first, drops what one answer can't
+/// carry and names in `cut` each repository that lost a row.
+pub(super) fn bounded(rows: &mut Vec<ForgeIssueRow>, cut: &mut BTreeSet<ContainerId>) {
     rows.sort_by(|a, b| b.issue.updated_at.cmp(&a.issue.updated_at));
+    let mut size = 0;
+    let fit = rows
+        .iter()
+        .take(MOST_ROWS)
+        .take_while(|row| {
+            size += serde_json::to_vec(row).map_or(MOST_BYTES, |bytes| bytes.len() + 1);
+            size <= MOST_BYTES
+        })
+        .count();
+    let dropped = rows.drain(fit..).filter_map(|row| row.issue.container);
+    cut.extend(dropped.map(|container| container.id));
 }
 
 #[cfg(test)]

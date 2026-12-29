@@ -125,9 +125,9 @@ async fn viewer(shared: &Arc<Shared>, target: &Target) -> Option<String> {
         dir: &target.dir,
         waited: true,
     };
-    let viewer = call::viewer(ask, repo.forge, &repo.host).await.ok()?;
-    super::signed_in(shared, &repo.host, &viewer.login);
-    Some(viewer.login)
+    let viewer = call::viewer(ask, repo.forge, &repo.host).await;
+    super::refresh::checked(shared, &repo.host, &viewer);
+    Some(viewer.ok()?.login)
 }
 
 /// The bytes at `source`, asked of the CLI of `target`'s forge.

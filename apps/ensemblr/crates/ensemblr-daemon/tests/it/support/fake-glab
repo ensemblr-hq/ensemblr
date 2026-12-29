@@ -6,7 +6,9 @@
 # `auth status` prints `auth-status.json` (or fails like a signed-out glab)
 # and `api` answers like `gh`'s fake, see `fake_api` below. Anything else
 # goes to `more` in the same folder, if a test put one there. For the Issues
-# view (ADR 0314) `--input` appends the standard input to `stdin.log`,
+# view (ADR 0314) `--input` appends the standard input to `stdin.log`, a `PUT`
+# of an issue without it or without its JSON header fails, a FIFO
+# `<path>.hold` or `search.hold` holds the call until it is written or closed,
 # `<path>.search.json` answers a query with `search=`, and an upload prints
 # `<path>.bin` as it is.
 state="$(cd "$(dirname "$0")/.." && pwd)/glab"
@@ -27,20 +29,23 @@ done
 # which without that file answers `[]`. A path without a file answers 404. Like the real CLI, it exits 1
 # for any status of 300 or more.
 fake_api() {
-    include="" method=GET match="" path=""
+    include="" method=GET match="" path="" json="" input=""
     while [ $# -gt 0 ]; do
         case "$1" in
         --include | -i) include=1 ;;
         --method | -X) method="$2"; shift ;;
         -H | --header)
-            case "$2" in "If-None-Match: "*) match=${2#If-None-Match: } ;; esac
+            case "$2" in
+            "If-None-Match: "*) match=${2#If-None-Match: } ;;
+            "Content-Type: application/json") json=1 ;;
+            esac
             shift
             ;;
         --hostname) case "$2" in *:*) echo "invalid hostname" >&2; exit 1 ;; esac; shift ;;
         -f | -F | --field | --raw-field) shift ;;
         --input)
-            cat >> "$state/stdin.log"
-            printf '\n' >> "$state/stdin.log"
+            input=$(cat)
+            printf '%s\n' "$input" >> "$state/stdin.log"
             shift
             ;;
         -*) ;;
@@ -48,6 +53,17 @@ fake_api() {
         esac
         shift
     done
+    case "$method $path" in
+    "PUT projects/"*"/issues/"*)
+        if [ -z "$json" ] || [ -z "$input" ]; then
+            echo "fake glab: a write without a JSON body: $path" >&2
+            exit 1
+        fi
+        ;;
+    esac
+    case "$path" in
+    *[?\&]search=*) if [ -p "$state/search.hold" ]; then read -r _ < "$state/search.hold"; fi ;;
+    esac
     file=$(printf '%s' "${path%%\?*}" | tr '/' '_')
     base="$state/api/$method/${file#_}"
     level=$(printf '%s' "$path" | sed -n 's/.*[?&]min_access_level=\([0-9]*\).*/\1/p')
@@ -57,6 +73,7 @@ fake_api() {
     *[?\&]search=*) if [ -f "$base.search.json" ]; then base="$base.search"; fi ;;
     */uploads/*) exec cat "$base.bin" ;;
     esac
+    if [ -p "$base.hold" ]; then read -r _ < "$base.hold"; fi
     status=200 body='{"message":"404 Not Found"}' missing=404
     if [ -n "$page" ] && [ "$page" -gt 1 ]; then base="$base.page$page" body='[]' missing=200; fi
     if [ -f "$base.json" ]; then body=$(cat "$base.json"); else status=$missing; fi

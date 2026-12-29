@@ -30,6 +30,8 @@
 # one; a picture's address prints `assets/<uuid>`; and `login.fail` signs `gh`
 # out.
 # Anything else goes to `more` in the same folder, if a test put one there.
+# A FIFO `<path>.hold`, `login.hold` or `issues-<o>-<n>.hold` holds the call it
+# names until it is written or closed.
 state="$(cd "$(dirname "$0")/.." && pwd)/gh"
 printf '%s\n' "$*" >> "$state/log"
 env > "$state/env"
@@ -67,6 +69,7 @@ fake_api() {
             jq -r '.variables | "\(.owner)_\(.name)_\(.number)\(if .after then "_" + .after else "" end)"')
         if [ -f "$base""_$named.json" ]; then base="$base""_$named"; fi
     fi
+    if [ -p "$base.hold" ]; then read -r _ < "$base.hold"; fi
     status=200 body='{"message":"404 Not Found"}'
     if [ -f "$base.json" ]; then body=$(cat "$base.json"); else status=404; fi
     if [ -f "$base.status" ]; then status=$(cat "$base.status"); fi
@@ -128,6 +131,7 @@ case "$1 $2" in
     exit 1
     ;;
 "api user")
+    if [ -p "$state/login.hold" ]; then read -r _ < "$state/login.hold"; fi
     if [ -f "$state/login.fail" ]; then cat "$state/login.fail" >&2; exit 4; fi
     exec cat "$state/login"
     ;;
@@ -167,6 +171,7 @@ case "$1 $2" in
         esac
     fi
     name=$(printf '%s' "$repo" | tr '/' '-')
+    if [ -p "$state/issues-$name.hold" ]; then read -r _ < "$state/issues-$name.hold"; fi
     if [ -f "$state/disabled" ] && grep -qxF "$repo" "$state/disabled"; then
         echo "the '$repo' repository has disabled issues" >&2
         exit 1

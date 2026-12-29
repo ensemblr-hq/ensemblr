@@ -7,11 +7,13 @@ use ensemblr_core::integrations::TrackerKey;
 use ensemblr_core::layers::PersonalSettings;
 use ensemblr_core::{Project, ProjectId, ProjectName};
 
-use super::{Index, read};
+use super::Index;
 use crate::control::ops::workspace::tests::open_harnessless;
 use crate::git::read::tests::git;
+use crate::integrations::forge_issues::refresh::named;
 use crate::shared::Shared;
 use crate::state::ProjectEntry;
+use crate::state::lock;
 use crate::store::ProjectPlace;
 
 /// The Project numbered `n`.
@@ -22,17 +24,14 @@ fn project(n: u128) -> ProjectId {
 /// Two clones of one GitHub repository and a GitLab one in a subgroup.
 fn index() -> Index {
     let github = |path| ForgeRepo::new(Forge::Github, "github.com", path);
-    Index::new(
-        [
-            (project(2), github("Acme/Widgets")),
-            (project(1), github("acme/widgets")),
-            (
-                project(3),
-                ForgeRepo::new(Forge::Gitlab, "git.example.test", "acme/tools/api"),
-            ),
-        ],
-        Vec::new(),
-    )
+    Index::new([
+        (project(2), github("Acme/Widgets")),
+        (project(1), github("acme/widgets")),
+        (
+            project(3),
+            ForgeRepo::new(Forge::Gitlab, "git.example.test", "acme/tools/api"),
+        ),
+    ])
 }
 
 #[test]
@@ -63,7 +62,7 @@ fn clones_of_one_repository_are_one_with_all_their_projects() {
 fn a_github_repository_off_github_com_is_left_out() {
     let enterprise = ForgeRepo::new(Forge::Github, "github.example.test", "acme/widgets");
 
-    let index = Index::new([(project(1), enterprise)], Vec::new());
+    let index = Index::new([(project(1), enterprise)]);
 
     assert_eq!(index.repositories(), []);
     let page = "https://github.example.test/acme/widgets/issues/1";
@@ -198,7 +197,19 @@ async fn every_projects_remote_is_read() {
     );
     add(&shared, top, 4, "alone", None);
 
-    let index = read(&shared).await;
+    let page = "https://github.com/acme/renamed/issues/7";
+    lock(&shared.integrations.forge_issues.aliases).insert(
+        "https://github.com/acme/renamed".to_owned(),
+        "github.com/acme/widgets".to_owned(),
+    );
+
+    let index = named(&shared, |_| false).await;
+    assert!(
+        index.issue(page).is_some(),
+        "a fresh naming takes the alias"
+    );
+    let index = named(&shared, |_| false).await;
+    assert!(index.issue(page).is_some(), "so does a held one");
 
     let found: Vec<_> = index
         .repositories()
@@ -215,5 +226,4 @@ async fn every_projects_remote_is_read() {
             ("gitlab.com/acme/tools/api".to_owned(), vec![project(3)]),
         ]
     );
-    assert_eq!(index.unread(), []);
 }

@@ -10,6 +10,7 @@
 
 mod detail;
 mod edit;
+mod refresh;
 
 use std::fs;
 use std::io::Write as _;
@@ -25,7 +26,7 @@ use ensemblr_client::{Client, ClientError};
 use ensemblr_core::ProjectId;
 use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{IssueContainer, IssueState, TrackerKey};
-use ensemblr_daemon::Daemon;
+use ensemblr_daemon::{Config, Daemon};
 use ensemblr_protocol::{AssigneeTick, BlobPlace, Edit, Failure};
 use serde_json::{Value, json};
 
@@ -34,9 +35,14 @@ use crate::support::{Fixture, PATIENCE, git, path};
 /// A daemon on `fixture`, its GitHub user `mona` and GitLab user `tanuki`,
 /// and a client of it through the socket.
 async fn daemon(fixture: &Fixture) -> (Daemon, Client) {
+    started(fixture, fixture.config()).await
+}
+
+/// [`daemon`] with `config`.
+async fn started(fixture: &Fixture, config: Config) -> (Daemon, Client) {
     fs::write(fixture.gh.join("login"), "mona\n").unwrap();
     fixture.gitlab_get("user", r#"{"id":7,"username":"tanuki"}"#);
-    let daemon = Daemon::start(fixture.config()).await.unwrap();
+    let daemon = Daemon::start(config).await.unwrap();
     let client = Client::connect(daemon.socket(), "forge issue tests")
         .await
         .unwrap();

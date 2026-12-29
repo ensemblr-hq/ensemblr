@@ -11,9 +11,9 @@ use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::Person;
 use ensemblr_protocol::{Failure, ForgeIssueDetail, ForgeIssueRefusal};
 
-use super::call::Ask;
+use super::call::{Ask, Viewer};
 use super::index::{self, Repository};
-use super::refused;
+use super::{refresh, refused};
 use crate::shared::Shared;
 
 /// The most pages of comments one issue reads, a hundred a page.
@@ -43,7 +43,7 @@ pub(super) struct Read {
 ///
 /// [`ForgeIssueRefusal::UnknownRepository`] for any other address.
 pub(super) async fn target(shared: &Arc<Shared>, url: &str) -> Result<Target, Failure> {
-    let index = index::current(shared, false).await;
+    let index = refresh::named(shared, |index| index.issue(url).is_some()).await;
     let unknown = || refused(ForgeIssueRefusal::UnknownRepository);
     let (repository, number) = index.issue(url).ok_or_else(unknown)?;
     let dir = index::checkout(shared, repository).ok_or_else(unknown)?;
@@ -71,8 +71,9 @@ pub(super) async fn read(shared: &Arc<Shared>, target: &Target) -> Result<Read, 
     };
     let issue = &read.detail.row.issue;
     super::learn(shared, &target.repository, &issue.url, target.number);
-    if let Some(viewer) = &issue.viewer {
-        super::signed_in(shared, &target.repository.repo.host, viewer);
+    if let Some(login) = issue.viewer.clone() {
+        let viewer = Viewer { login, id: None };
+        refresh::checked(shared, &target.repository.repo.host, &Ok(viewer));
     }
     Ok(read)
 }

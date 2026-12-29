@@ -2,16 +2,18 @@
 //! search over its repositories, one GitLab call per project. A source that
 //! fails keeps the others' hits and says so. Nothing found is kept.
 
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use ensemblr_core::forge::Forge;
-use ensemblr_protocol::{ForgeIssueList, SourceProblem};
+use ensemblr_protocol::{ForgeIssueList, SourceFreshness, SourceProblem, TrackerSource};
 use serde::Deserialize;
 use tokio::task::JoinSet;
 
-use super::call::{self, Ask, Miss, Viewer};
+use super::call::{self, Ask, Miss};
 use super::index::{self, Index, Repository};
-use super::list::{freshness, newest_first, unread};
+use super::list::{bounded, signs_out, source_of};
+use super::refresh;
 use super::rows::{GhRest, GitlabIssue, Issue};
 use crate::shared::Shared;
 
@@ -51,7 +53,7 @@ pub(super) async fn answer(
     forge: Option<Forge>,
     repository: Option<&str>,
 ) -> ForgeIssueList {
-    let index = index::current(shared, false).await;
+    let (index, snapshot) = refresh::settled(shared).await;
     let asked: Vec<Repository> = index
         .repositories()
         .iter()
@@ -64,8 +66,7 @@ pub(super) async fn answer(
         ..ForgeIssueList::default()
     };
     if repository.is_none() {
-        let wanted = |listed: &ensemblr_protocol::SourceFreshness| {
-            use ensemblr_protocol::TrackerSource;
+        let wanted = |listed: &&SourceFreshness| {
             forge.is_none_or(|forge| {
                 matches!(
                     (forge, &listed.source),
@@ -74,7 +75,8 @@ pub(super) async fn answer(
                 )
             })
         };
-        list.sources.extend(unread(&index).filter(wanted));
+        let unnamed = snapshot.unnamed.iter().filter(wanted);
+        list.sources.extend(unnamed.cloned());
     }
     if term.trim().is_empty() {
         return list;
@@ -82,11 +84,19 @@ pub(super) async fn answer(
     let lists = &shared.integrations.forge_issues.lists;
     let mark = lists.mark();
     let viewers = super::viewers(shared, &asked).await;
+    let logins: HashMap<String, String> = viewers
+        .iter()
+        .filter_map(|(host, viewer)| {
+            let login = match viewer {
+                Ok(viewer) => Some(viewer.login.clone()),
+                Err(problem) if signs_out(problem) => None,
+                Err(_) => super::known_viewer(shared, host),
+            };
+            Some((host.clone(), login?))
+        })
+        .collect();
     for (listed, held) in list.repositories.iter_mut().zip(&asked) {
-        let viewer = viewers.get(&held.repo.host);
-        listed.viewer = viewer
-            .and_then(|viewer| viewer.as_ref().ok())
-            .map(|viewer| viewer.login.clone());
+        listed.viewer = logins.get(&held.repo.host).cloned();
     }
     let index = Arc::new(index);
     let (github, gitlab): (Vec<_>, Vec<_>) = asked
@@ -102,6 +112,7 @@ pub(super) async fn answer(
         let (shared, term) = (Arc::clone(shared), term.to_owned());
         calls.spawn(async move { search_gitlab(&shared, held, &term).await });
     }
+    let mut cut = BTreeSet::new();
     while let Some(found) = calls.join_next().await {
         let Ok(found) = found else {
             continue;
@@ -111,19 +122,27 @@ pub(super) async fn answer(
                 (Some(Err(problem)), _) | (_, Err(problem)) => Some(problem),
                 _ => None,
             };
-            list.sources.extend(freshness(held, None, problem, None));
+            list.sources
+                .extend(held.projects.iter().map(|&project| SourceFreshness {
+                    source: source_of(held, project),
+                    fetched_at: None,
+                    refreshing: false,
+                    failure: problem.cloned(),
+                    failure_since: None,
+                }));
             if found.cut {
-                list.cut.push(held.id());
+                cut.insert(held.id());
             }
         }
         for (held, issue) in found.hits.into_iter().flatten() {
-            if let Some(Ok(Viewer { login, .. })) = viewers.get(&held.repo.host) {
+            if let Some(login) = logins.get(&held.repo.host) {
                 let row = issue.row(&held, login);
                 list.rows.push(lists.current(&held.id(), row, mark));
             }
         }
     }
-    newest_first(&mut list.rows);
+    bounded(&mut list.rows, &mut cut);
+    list.cut = cut.into_iter().collect();
     list
 }
 
@@ -192,7 +211,7 @@ async fn search_github(
     let ask = Ask {
         shared,
         dir: &dir,
-        waited: true,
+        waited: false,
     };
     let read = ask
         .github("GET", &path, None)
@@ -266,7 +285,7 @@ async fn search_gitlab(shared: &Arc<Shared>, held: Repository, term: &str) -> Fo
     let ask = Ask {
         shared,
         dir: &dir,
-        waited: true,
+        waited: false,
     };
     let read = gitlab_hits(ask, &held, term).await;
     let cut = read.as_ref().is_ok_and(|(_, cut)| *cut);

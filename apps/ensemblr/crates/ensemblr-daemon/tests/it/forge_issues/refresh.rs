@@ -1,0 +1,478 @@
+//! What is read apart, what a failure and a switched account keep, the names a
+//! repository goes by and the lanes a search takes.
+
+use std::time::Duration;
+
+use ensemblr_client::integrations::ForgeIssueList;
+
+use super::*;
+use crate::support::Gate;
+
+/// A daemon whose list answers with what it holds almost at once, so a held
+/// call shows what is answered without it.
+async fn hasty(fixture: &Fixture) -> (Daemon, Client) {
+    let config = Config {
+        forge_issues_wait: Duration::from_millis(100),
+        ..fixture.config()
+    };
+    started(fixture, config).await
+}
+
+/// Asserts that a call still waits at the gate `held` was taken from, so what
+/// was answered didn't wait for it, and lets it go on.
+fn still(mut held: &fs::File) {
+    let written = held.write_all(b"\n");
+    assert!(written.is_ok(), "the call still waits: {written:?}");
+}
+
+/// Asks the list again and again, as the app does while a source is being read,
+/// until `holds` of it.
+async fn until(client: &Client, holds: impl Fn(&ForgeIssueList) -> bool) -> ForgeIssueList {
+    let asked = async {
+        loop {
+            let list = client.forge_issues(false).await.unwrap();
+            if holds(&list) {
+                return list;
+            }
+        }
+    };
+    tokio::time::timeout(PATIENCE, asked).await.unwrap()
+}
+
+/// Whether no source of `list` is still being read.
+fn read(list: &ForgeIssueList) -> bool {
+    list.sources.iter().all(|source| !source.refreshing)
+}
+
+/// Whether `list` has the rows of exactly `wanted`, in that order.
+fn shows(list: &ForgeIssueList, wanted: &[(&str, u64)]) -> bool {
+    let found = numbers(list);
+    let found = found.iter().map(|(id, number)| (id.as_str(), *number));
+    found.eq(wanted.iter().copied())
+}
+
+/// The demo repository's one issue, listed and readable in full.
+fn demo_issue(fixture: &Fixture) {
+    let rows = [row("octocat/demo", 1, "Demo's", &[], 3)];
+    listed(fixture, "octocat/demo", &rows);
+    graphql(fixture, "octocat_demo_1", &github_issue(1, "Text", &[], 3));
+}
+
+/// A GitLab checkout of `group/proj` and its one listed issue.
+fn lab(fixture: &Fixture) -> PathBuf {
+    let lab = clone(fixture, "lab", "https://gitlab.com/group/proj.git");
+    let rows = json!([gitlab_row(42, "Lab's", "issue", "opened", 2)]);
+    fixture.gitlab_get("projects/group%2Fproj/issues", &rows.to_string());
+    lab
+}
+
+const DEMO: (&str, u64) = ("github.com/octocat/demo", 1);
+const LAB: (&str, u64) = ("gitlab.com/group/proj", 42);
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_sign_in_check_hides_no_other_host() {
+    let fixture = Fixture::new();
+    demo_issue(&fixture);
+    let checkout = lab(&fixture);
+    let (daemon, client) = hasty(&fixture).await;
+    let demo = client.add_project(fixture.root.clone()).await.unwrap().id;
+    let lab = client.add_project(checkout).await.unwrap().id;
+    let gate = Gate::new(fixture.glab.join("api/GET/user.hold"));
+
+    let held = until(&client, |list| shows(list, &[DEMO])).await;
+    let waiting = gate.reached().await;
+
+    assert!(source_of(&held.sources, lab).refreshing);
+    assert!(!source_of(&held.sources, demo).refreshing);
+    client.forge_issue(&page(1)).await.unwrap();
+    drop(waiting);
+    let all = until(&client, read).await;
+    assert!(shows(&all, &[DEMO, LAB]), "{:?}", numbers(&all));
+    daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_list_hides_no_other_repository_and_a_long_poll_asks_nothing_anew() {
+    let fixture = Fixture::new();
+    demo_issue(&fixture);
+    let slow = clone(&fixture, "slow", "https://github.com/octocat/slow.git");
+    listed(
+        &fixture,
+        "octocat/slow",
+        &[row("octocat/slow", 2, "Late", &[], 1)],
+    );
+    let (daemon, client) = hasty(&fixture).await;
+    let demo = client.add_project(fixture.root.clone()).await.unwrap().id;
+    let slow = client.add_project(slow).await.unwrap().id;
+    let gate = Gate::new(fixture.gh.join("issues-octocat-slow.hold"));
+
+    let held = until(&client, |list| shows(list, &[DEMO])).await;
+    let waiting = gate.reached().await;
+    for _ in 0..3 {
+        client.forge_issues(false).await.unwrap();
+    }
+
+    assert!(source_of(&held.sources, slow).refreshing);
+    assert!(!source_of(&held.sources, demo).refreshing);
+    client.forge_issue(&page(1)).await.unwrap();
+    assert_eq!(calls(&fixture, Forge::Github, "api user").len(), 1);
+    drop(waiting);
+    let all = until(&client, read).await;
+    let late = ("github.com/octocat/slow", 2);
+    assert!(shows(&all, &[DEMO, late]), "{:?}", numbers(&all));
+    daemon.shutdown().await;
+}
+
+/// The GitLab project `group/proj` as a fork of `upstream/proj`, which has one
+/// issue, in a checkout that shows the upstream's issues.
+fn fork(fixture: &Fixture) -> PathBuf {
+    let checkout = clone(fixture, "lab", "https://gitlab.com/group/proj.git");
+    let settings = checkout.join(".ensemblr/settings.toml");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    fs::write(&settings, "[git]\nshow_upstream_issues = true\n").unwrap();
+    fixture.gitlab_get(
+        "projects/group%2Fproj",
+        r#"{"id":5,"path_with_namespace":"group/proj","forked_from_project":{"id":1}}"#,
+    );
+    fixture.gitlab_get(
+        "projects/1",
+        r#"{"id":1,"path_with_namespace":"upstream/proj"}"#,
+    );
+    let mut issue = gitlab_row(2, "Theirs", "issue", "opened", 2);
+    issue["web_url"] = json!("https://gitlab.com/upstream/proj/-/issues/2");
+    fixture.gitlab_get(
+        "projects/upstream%2Fproj/issues",
+        &json!([issue]).to_string(),
+    );
+    checkout
+}
+
+const UPSTREAM: (&str, u64) = ("gitlab.com/upstream/proj", 2);
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_naming_hides_no_other_repository() {
+    let fixture = Fixture::new();
+    demo_issue(&fixture);
+    let checkout = fork(&fixture);
+    let (daemon, client) = hasty(&fixture).await;
+    let demo = client.add_project(fixture.root.clone()).await.unwrap().id;
+    let lab = client.add_project(checkout).await.unwrap().id;
+    let named = fixture.api_answer(Forge::Gitlab, "GET", "projects/group%2Fproj");
+    let gate = Gate::new(format!("{}.hold", named.display()));
+
+    let held = until(&client, |list| shows(list, &[DEMO])).await;
+    let waiting = gate.reached().await;
+
+    assert!(source_of(&held.sources, lab).refreshing);
+    assert!(!source_of(&held.sources, demo).refreshing);
+    client.forge_issue(&page(1)).await.unwrap();
+    drop(waiting);
+    let all = until(&client, read).await;
+    assert!(shows(&all, &[DEMO, UPSTREAM]), "{:?}", numbers(&all));
+    daemon.shutdown().await;
+}
+
+/// The daemon's first request is one that waits for a held naming.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_asked_while_a_naming_is_waited_for_reads_its_lists() {
+    let fixture = Fixture::new();
+    demo_issue(&fixture);
+    let checkout = fork(&fixture);
+    let (daemon, client) = hasty(&fixture).await;
+    client.add_project(fixture.root.clone()).await.unwrap();
+    client.add_project(checkout).await.unwrap();
+    let named = fixture.api_answer(Forge::Gitlab, "GET", "projects/group%2Fproj");
+    let gate = Gate::new(format!("{}.hold", named.display()));
+    let other = client.clone();
+    let taking = tokio::spawn(async move {
+        let key = TrackerKey::Gitlab {
+            repo: "gitlab.com/upstream/proj".to_owned(),
+            iid: 2,
+        };
+        other.issue_takers(key, no_container()).await
+    });
+    let waiting = gate.reached().await;
+
+    until(&client, |list| shows(list, &[DEMO])).await;
+
+    still(&waiting);
+    assert_eq!(taking.await.unwrap().unwrap().len(), 1);
+    daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_out_clears_a_list_that_is_still_being_read() {
+    let fixture = Fixture::new();
+    demo_issue(&fixture);
+    let (daemon, client) = daemon(&fixture).await;
+    client.add_project(fixture.root.clone()).await.unwrap();
+    client.forge_issues(false).await.unwrap();
+    let gate = Gate::new(fixture.gh.join("issues-octocat-demo.hold"));
+    let other = client.clone();
+    let reading = tokio::spawn(async move { other.forge_issues(true).await.unwrap() });
+    let waiting = gate.reached().await;
+
+    let failing = fixture.gh.join("login.fail");
+    fs::write(failing, "please run:  gh auth login\n").unwrap();
+    let asked = client.forge_issues(true);
+    let out = tokio::time::timeout(PATIENCE, asked).await;
+    let out = out.unwrap().unwrap();
+
+    assert!(out.rows.is_empty(), "{:?}", numbers(&out));
+    assert!(read(&out), "{:?}", out.sources);
+    still(&waiting);
+    assert_eq!(numbers(&reading.await.unwrap()), []);
+    daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_parent_lookup_keeps_the_rows_until_it_recovers_or_the_remote_changes() {
+    let fixture = Fixture::new();
+    let checkout = fork(&fixture);
+    let (daemon, client) = daemon(&fixture).await;
+    let lab = client.add_project(checkout.clone()).await.unwrap().id;
+    let parent = fixture.api_answer(Forge::Gitlab, "GET", "projects/1");
+    let failing = format!("{}.status", parent.display());
+    let takers = || {
+        let key = TrackerKey::Gitlab {
+            repo: "gitlab.com/upstream/proj".to_owned(),
+            iid: 2,
+        };
+        client.issue_takers(key, no_container())
+    };
+    let first = client.forge_issues(false).await.unwrap();
+    assert!(shows(&first, &[UPSTREAM]), "{:?}", numbers(&first));
+
+    fs::write(&failing, "500").unwrap();
+    let kept = client.forge_issues(true).await.unwrap();
+
+    assert!(shows(&kept, &[UPSTREAM]), "{:?}", numbers(&kept));
+    let failed = source_of(&kept.sources, lab);
+    assert_eq!(failed.failure, Some(SourceProblem::GlabFailed));
+    assert_eq!(takers().await.unwrap(), [lab], "nothing of it changed");
+
+    fs::remove_file(&failing).unwrap();
+    let recovered = client.forge_issues(false).await.unwrap();
+    assert_eq!(source_of(&recovered.sources, lab).failure, None);
+
+    fs::write(&failing, "500").unwrap();
+    git(&checkout, &["config", "ensemblr.changed", "yes"]);
+    assert_eq!(
+        takers().await.unwrap(),
+        [],
+        "a changed remote trusts nothing"
+    );
+    let dropped = client.forge_issues(false).await.unwrap();
+    assert!(dropped.rows.is_empty(), "{:?}", numbers(&dropped));
+    assert_eq!(
+        source_of(&dropped.sources, lab).failure,
+        Some(SourceProblem::GlabFailed)
+    );
+
+    fs::remove_file(&failing).unwrap();
+    let back = client.forge_issues(false).await.unwrap();
+    assert!(shows(&back, &[UPSTREAM]), "{:?}", numbers(&back));
+    client.remove_project(lab).await.unwrap();
+    let removed = client.forge_issues(false).await.unwrap();
+    assert!(removed.rows.is_empty() && removed.repositories.is_empty());
+    daemon.shutdown().await;
+}
+
+/// Mona's list is being read when `gh` is switched to hubot.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_switched_user_s_first_answer_holds_no_row_of_the_last() {
+    let fixture = Fixture::new();
+    listed(
+        &fixture,
+        "octocat/demo",
+        &[row("octocat/demo", 1, "Mona's", &["mona"], 3)],
+    );
+    let (daemon, client) = daemon(&fixture).await;
+    client.add_project(fixture.root.clone()).await.unwrap();
+    let gate = Gate::new(fixture.gh.join("issues-octocat-demo.hold"));
+    let other = client.clone();
+    let monas = tokio::spawn(async move { other.forge_issues(false).await.unwrap() });
+    let waiting = gate.reached().await;
+
+    fs::write(fixture.gh.join("login"), "hubot\n").unwrap();
+    listed(
+        &fixture,
+        "octocat/demo",
+        &[row("octocat/demo", 2, "Hubot's", &["hubot"], 3)],
+    );
+    let hubots = client.forge_issues(true).await.unwrap();
+
+    let hubot = [("github.com/octocat/demo", 2)];
+    assert!(shows(&hubots, &hubot), "{:?}", numbers(&hubots));
+    assert_eq!(viewers(&hubots), [Some("hubot")]);
+    still(&waiting);
+    assert!(shows(&monas.await.unwrap(), &hubot));
+    let after = client.forge_issues(false).await.unwrap();
+    assert!(
+        shows(&after, &hubot),
+        "the read that was replaced adds none"
+    );
+    daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_passing_sign_in_failure_keeps_rows_in_the_list_and_the_search() {
+    let fixture = Fixture::new();
+    demo_issue(&fixture);
+    let (daemon, client) = daemon(&fixture).await;
+    let demo = client.add_project(fixture.root.clone()).await.unwrap().id;
+    let found = json!({"total_count": 1, "items": [{
+        "number": 9,
+        "node_id": "I_9",
+        "title": "Closed",
+        "html_url": page(9),
+        "updated_at": "2026-12-09T10:00:00Z",
+        "state": "closed",
+        "assignees": [],
+    }]});
+    fixture.write_api(
+        Forge::Github,
+        "GET",
+        "search/issues",
+        200,
+        None,
+        &found.to_string(),
+    );
+    client.forge_issues(false).await.unwrap();
+    let failing = fixture.gh.join("login.fail");
+
+    fs::write(&failing, "error connecting to api.github.com\n").unwrap();
+    let list = client.forge_issues(false).await.unwrap();
+    let search = client.search_forge_issues("closed", None, None);
+    let search = search.await.unwrap();
+
+    for (answer, number) in [(&list, 1), (&search, 9)] {
+        assert!(shows(answer, &[("github.com/octocat/demo", number)]));
+        assert_eq!(viewers(answer), [Some("mona")]);
+        let failure = &source_of(&answer.sources, demo).failure;
+        assert_eq!(failure, &Some(SourceProblem::GhFailed));
+    }
+
+    fs::write(&failing, "please run:  gh auth login\n").unwrap();
+    let search = client.search_forge_issues("closed", None, None);
+    let search = search.await.unwrap();
+    let list = client.forge_issues(false).await.unwrap();
+
+    for answer in [&list, &search] {
+        assert!(answer.rows.is_empty(), "{:?}", numbers(answer));
+        assert_eq!(viewers(answer), [None]);
+        let failure = &source_of(&answer.sources, demo).failure;
+        assert_eq!(failure, &Some(SourceProblem::GhNotAuthenticated));
+    }
+    daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_search_names_a_repository_by_the_name_it_goes_by_now() {
+    let fixture = Fixture::new();
+    let (daemon, client) = daemon(&fixture).await;
+    client.add_project(fixture.root.clone()).await.unwrap();
+    fixture.write_api(
+        Forge::Github,
+        "GET",
+        "search/issues",
+        200,
+        None,
+        r#"{"total_count":0,"items":[]}"#,
+    );
+    let called = |name: &str| {
+        let rows = [row(name, 1, "Moved", &[], 1)];
+        listed(&fixture, "octocat/demo", &rows);
+    };
+    let asked = async || {
+        client.forge_issues(true).await.unwrap();
+        let demo = Some("github.com/octocat/demo".to_owned());
+        let search = client.search_forge_issues("moved", None, demo);
+        search.await.unwrap();
+        calls(&fixture, Forge::Github, "search/issues")
+            .pop()
+            .unwrap()
+    };
+    let qualifier = |name: &str| format!("repo%3Aoctocat%2F{name}+is%3Aissue");
+
+    for name in ["demo", "beta", "zeta"] {
+        called(&format!("octocat/{name}"));
+        let call = asked().await;
+        assert!(call.contains(&qualifier(name)), "{name}: {call}");
+    }
+    let beta = clone(&fixture, "beta", "https://github.com/octocat/beta.git");
+    listed(
+        &fixture,
+        "octocat/beta",
+        &[row("octocat/beta", 7, "Another", &[], 2)],
+    );
+    client.add_project(beta).await.unwrap();
+    let call = asked().await;
+    assert!(call.contains(&qualifier("zeta")), "{call}");
+    called("octocat/demo");
+    let call = asked().await;
+    assert!(call.contains(&qualifier("demo")), "{call}");
+    daemon.shutdown().await;
+}
+
+/// Every search of six GitLab projects is held, more than the host has lanes of
+/// either kind, while an issue is read and saved.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_queued_search_leaves_a_lane_for_a_detail_and_a_save() {
+    let fixture = Fixture::new();
+    let mut checkouts = vec![clone(&fixture, "lab", "https://gitlab.com/group/proj.git")];
+    for n in 0..5 {
+        let name = format!("p{n}");
+        let url = format!("https://gitlab.com/group/{name}.git");
+        checkouts.push(clone(&fixture, &name, &url));
+    }
+    let (daemon, client) = daemon(&fixture).await;
+    for checkout in checkouts {
+        client.add_project(checkout).await.unwrap();
+    }
+    gitlab_issue_42(&fixture, "issue");
+    fixture.gitlab_get("projects/5/members/all/7", r#"{"access_level":30}"#);
+    let mut answer = gitlab_row(42, "Retry all uploads", "issue", "opened", 4);
+    answer["description"] = json!("Text");
+    fixture.write_api(
+        Forge::Gitlab,
+        "PUT",
+        "projects/5/issues/42",
+        200,
+        None,
+        &answer.to_string(),
+    );
+    let gate = Gate::new(fixture.glab.join("search.hold"));
+    let searching = ["42", "retry"].map(|term| {
+        let client = client.clone();
+        tokio::spawn(async move { client.search_forge_issues(term, None, None).await })
+    });
+    let held = async {
+        while calls(&fixture, Forge::Gitlab, "search=").len() < 4 {
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::time::timeout(PATIENCE, held).await.unwrap();
+
+    let url = "https://gitlab.com/group/proj/-/issues/42";
+    let used = async {
+        client.forge_issue(url).await.unwrap();
+        let patch = ForgeIssuePatch {
+            title: Some(Edit {
+                from: "Retry uploads".to_owned(),
+                to: "Retry all uploads".to_owned(),
+            }),
+            ..ForgeIssuePatch::default()
+        };
+        client.update_forge_issue(url, None, None, patch).await
+    };
+    let saved = tokio::time::timeout(PATIENCE, used).await;
+
+    assert_eq!(saved.unwrap().unwrap().outcome, ForgeIssueOutcome::Saved);
+    let mut waiting = gate.reached().await;
+    waiting.write_all(&[b'\n'; 16]).unwrap();
+    for search in searching {
+        search.await.unwrap().unwrap();
+    }
+    daemon.shutdown().await;
+}

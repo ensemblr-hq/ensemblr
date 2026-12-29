@@ -1,8 +1,7 @@
 //! The repositories of this daemon's Projects whose issues the Issues view
-//! reads (ADR 0314): each resolved as Issue pickup resolves it
-//! ([`source::reading`]), one per host and path, with every Project that reads
-//! it. It is the only authority for a request about an issue: a page that is on
-//! none of them is refused.
+//! reads (ADR 0314): each named as Issue pickup names it, one per host and
+//! path, with every Project that reads it. It is the only authority for a
+//! request about an issue: a page that is on none of them is refused.
 //!
 //! A renamed repository answers with pages under its new name. Each one a
 //! forge gave is kept as an alias of the repository that was asked, until
@@ -10,22 +9,17 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::SystemTime;
 
 use ensemblr_core::ProjectId;
 use ensemblr_core::forge::{Forge, ForgeRepo, ForgeSetting, GITHUB_HOST, parse_issue_url};
-use ensemblr_core::integrations::{ContainerId, IssueContainer, IssueSource, TrackerKey};
+use ensemblr_core::integrations::{ContainerId, IssueContainer, TrackerKey};
 use ensemblr_core::layers;
-use ensemblr_protocol::{ForgeRepository, PickupNotice, SourceProblem, TrackerSource};
-use tokio::task::JoinSet;
+use ensemblr_protocol::ForgeRepository;
 
-use crate::integrations::trackers::{now_ms, show_upstream, source};
+use crate::integrations::trackers::show_upstream;
 use crate::settings;
 use crate::shared::Shared;
-use crate::state::lock;
-
-use super::list::STALE_MS;
 
 /// Pages a forge gave that aren't the repository's own, as lowercase
 /// `https://host/path`, each with the container id of the repository asked.
@@ -69,11 +63,10 @@ impl Repository {
     }
 }
 
-/// The repositories, and the Projects whose repository couldn't be named.
+/// The repositories.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct Index {
     repositories: Vec<Repository>,
-    unread: Vec<(TrackerSource, SourceProblem)>,
     aliases: Aliases,
 }
 
@@ -83,16 +76,11 @@ impl Index {
     /// # Arguments
     ///
     /// * `found` - each Project with the repository it reads.
-    /// * `unread` - the sources of the Projects whose repository couldn't be
-    ///   named, and why.
     ///
     /// # Returns
     ///
     /// The index, its repositories by container id.
-    pub(crate) fn new(
-        found: impl IntoIterator<Item = (ProjectId, ForgeRepo)>,
-        unread: Vec<(TrackerSource, SourceProblem)>,
-    ) -> Self {
+    pub(crate) fn new(found: impl IntoIterator<Item = (ProjectId, ForgeRepo)>) -> Self {
         let mut found: Vec<_> = found.into_iter().collect();
         found.sort_by_key(|(project, _)| *project);
         let mut grouped: BTreeMap<ContainerId, Repository> = BTreeMap::new();
@@ -108,7 +96,6 @@ impl Index {
         }
         Self {
             repositories: grouped.into_values().collect(),
-            unread,
             aliases: Aliases::new(),
         }
     }
@@ -122,11 +109,6 @@ impl Index {
     /// Every repository, one each.
     pub(crate) fn repositories(&self) -> &[Repository] {
         &self.repositories
-    }
-
-    /// The sources that couldn't be named, for a list's banners.
-    pub(crate) fn unread(&self) -> &[(TrackerSource, SourceProblem)] {
-        &self.unread
     }
 
     /// The repository whose container id is `id`, in any case.
@@ -194,17 +176,17 @@ const fn markers(forge: Forge) -> &'static [&'static str] {
     }
 }
 
-/// The alias `url`, the page a forge gave for issue `number` of `repository`,
-/// stands for: its address up to the issue, when that isn't the repository's
-/// own.
-pub(super) fn alias_of(repository: &Repository, url: &str, number: u64) -> Option<String> {
+/// The address up to the issue of `url`, the page a forge gave for issue
+/// `number` of `repository`, in lowercase; `None` when `url` is no such page.
+/// It is the repository's own address unless the repository goes by another
+/// name.
+pub(super) fn repository_page(repository: &Repository, url: &str, number: u64) -> Option<String> {
     let url = url.to_ascii_lowercase();
     let page = markers(repository.repo.forge)
         .iter()
         .find_map(|marker| url.strip_suffix(&format!("/{marker}/{number}")))?;
-    let own = page.eq_ignore_ascii_case(&repository.repo.web_url);
     let web = page.starts_with("https://") || page.starts_with("http://");
-    (web && !own).then(|| page.to_owned())
+    web.then(|| page.to_owned())
 }
 
 /// Whether `repo`'s path can go into a request as it is: plain segments, and
@@ -238,29 +220,36 @@ pub(super) fn checkout(shared: &Shared, repository: &Repository) -> Option<PathB
     Some(entry.place.path.clone())
 }
 
-/// What decides a Project's repository: when any of it changes, the kept
-/// index is read again.
-#[derive(Debug, PartialEq)]
-struct Mark {
-    project: ProjectId,
-    root: PathBuf,
+/// What decides a Project's repository: when any of it changes, the repository
+/// is named again.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Mark {
+    pub(super) project: ProjectId,
+    pub(super) root: PathBuf,
     remote: String,
-    forge: ForgeSetting,
+    pub(super) forge: ForgeSetting,
     upstream: bool,
     /// When git's config, which holds the remotes, was written, and its size.
     git: Option<(SystemTime, u64)>,
 }
 
-/// The index as it was last read.
-#[derive(Debug)]
-pub(super) struct Kept {
-    index: Index,
-    marks: Vec<Mark>,
-    read_at: i64,
+#[cfg(test)]
+impl Mark {
+    /// A mark of `project` under the remote named `remote`.
+    pub(super) fn of(project: ProjectId, remote: &str) -> Self {
+        Self {
+            project,
+            root: PathBuf::new(),
+            remote: remote.to_owned(),
+            forge: ForgeSetting::Auto,
+            upstream: false,
+            git: None,
+        }
+    }
 }
 
 /// Every Project's [`Mark`], by id.
-fn marks(shared: &Shared) -> Vec<Mark> {
+pub(super) fn marks(shared: &Shared) -> Vec<Mark> {
     let mut projects: Vec<_> = shared
         .state
         .records()
@@ -288,89 +277,6 @@ fn marks(shared: &Shared) -> Vec<Mark> {
             })
         })
         .collect()
-}
-
-/// The index, read again when `force` says so, a Project or a setting that
-/// names its repository changed, or it is five minutes old.
-pub(super) async fn current(shared: &Arc<Shared>, force: bool) -> Index {
-    let state = &shared.integrations.forge_issues;
-    let mut kept = state.index.lock().await;
-    let marks = marks(shared);
-    let fresh = kept
-        .as_ref()
-        .filter(|kept| !force && kept.marks == marks && now_ms() - kept.read_at <= STALE_MS)
-        .map(|kept| kept.index.clone());
-    let index = if let Some(index) = fresh {
-        index
-    } else {
-        let index = read(shared).await;
-        *kept = Some(Kept {
-            index: index.clone(),
-            marks,
-            read_at: now_ms(),
-        });
-        index
-    };
-    index.with_aliases(&lock(&state.aliases))
-}
-
-/// Reads every Project's remote and settings and returns the [`Index`] of them
-/// all.
-///
-/// # Remarks
-///
-/// It runs git, `gh` for a remote only `gh` can name, and `glab` for a GitLab
-/// Project that shows its upstream's issues, so it is not for a path that must
-/// not wait. A Project with no forge is left out in silence.
-pub(crate) async fn read(shared: &Arc<Shared>) -> Index {
-    let projects: Vec<_> = shared
-        .state
-        .records()
-        .projects
-        .iter()
-        .map(|(project, entry)| (*project, entry.place.path.clone()))
-        .collect();
-    let mut reads = JoinSet::new();
-    for (project, root) in projects {
-        let shared = Arc::clone(shared);
-        reads.spawn(async move {
-            let committed = settings::read(&root).settings;
-            let reading = source::reading(&shared, project, &root, &committed).await;
-            (
-                project,
-                reading.map(|read| read.map(|read| read.repository())),
-            )
-        });
-    }
-    let (mut found, mut unread) = (Vec::new(), Vec::new());
-    while let Some(read) = reads.join_next().await {
-        match read {
-            Ok((project, Ok(Some(repo)))) => found.push((project, repo)),
-            Ok((project, Err(PickupNotice::Unread { tracker, problem }))) => {
-                unread.extend(unnamed(project, tracker).map(|source| (source, problem)));
-            }
-            Ok((_, Ok(None) | Err(_))) => {}
-            Err(error) => tracing::error!(%error, "reading a Project's forge failed"),
-        }
-    }
-    let aliases = lock(&shared.integrations.forge_issues.aliases).clone();
-    Index::new(found, unread).with_aliases(&aliases)
-}
-
-/// The Backlog's name for `project`'s source on `tracker` before its
-/// repository is known; `None` for a tracker that is no forge.
-fn unnamed(project: ProjectId, tracker: IssueSource) -> Option<TrackerSource> {
-    match tracker {
-        IssueSource::Github => Some(TrackerSource::Github {
-            project,
-            repo: None,
-        }),
-        IssueSource::Gitlab => Some(TrackerSource::Gitlab {
-            project,
-            repo: None,
-        }),
-        IssueSource::Linear | IssueSource::Kaneo => None,
-    }
 }
 
 #[cfg(test)]

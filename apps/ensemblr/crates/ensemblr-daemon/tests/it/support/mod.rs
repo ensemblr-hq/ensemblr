@@ -342,6 +342,7 @@ impl Fixture {
                 .collect(),
             harnesses: false,
             checkpoint_limit: PATIENCE,
+            forge_issues_wait: PATIENCE,
             ..Config::new(self.places.clone()).without_file_watching()
         }
     }
@@ -648,5 +649,31 @@ pub(crate) async fn setup_done(daemon: &InProcess, workspace: WorkspaceId) -> Se
             Some(setup) => return setup,
             None => panic!("no Workspace {workspace}"),
         }
+    }
+}
+
+/// A FIFO a fake `gh` or `glab` waits on before it answers.
+pub(crate) struct Gate(PathBuf);
+
+impl Gate {
+    /// A gate at `path`, whose folder is made if it isn't there.
+    pub(crate) fn new(path: impl Into<PathBuf>) -> Self {
+        let path = path.into();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let made = Command::new("mkfifo").arg(&path).status();
+        assert!(made.unwrap().success());
+        Self(path)
+    }
+
+    /// Waits until a call waits at the gate and lets every later one pass.
+    /// Those already waiting go on once the file returned is dropped.
+    pub(crate) async fn reached(self) -> fs::File {
+        let path = self.0.clone();
+        let opened =
+            tokio::task::spawn_blocking(move || fs::OpenOptions::new().write(true).open(path));
+        let opened = timeout(PATIENCE, opened).await;
+        let held = opened.expect("a call reaches the gate").unwrap().unwrap();
+        fs::remove_file(&self.0).unwrap();
+        held
     }
 }
