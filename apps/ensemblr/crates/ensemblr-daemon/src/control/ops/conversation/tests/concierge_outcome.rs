@@ -526,18 +526,38 @@ async fn an_outcome_nobody_takes_is_no_notification() {
     world.settled(root).await;
     hear(&world);
     let (refused, _) = task_root(&world, "fake/hello", json!({})).await;
-    let taken = world.shared.control.bridge.mailbox.take(PATIENCE).await;
-    let message = &taken.messages[0];
-    assert_eq!(message.sender.session_id, Some(refused.to_string()));
-    let refusal = Ack {
-        id: message.id.clone(),
-        delivered: false,
-        reason: Some("That Task is archived.".to_owned()),
-    };
-    assert!(world.shared.control.bridge.mailbox.acknowledge(&refusal));
+    refuse_until(&world, refused).await;
 
     assert_eq!(notifications::unread(&world.shared).unwrap(), Vec::new());
     world.close();
+}
+
+/// Has Concierge refuse every message it takes from `world` until it has
+/// refused the one about `session`.
+///
+/// The first root's outcome is posted from a task of its own, so it can reach
+/// the mailbox after the test's `hear` and come ahead of `session`'s.
+async fn refuse_until(world: &World, session: SessionId) {
+    let mailbox = &world.shared.control.bridge.mailbox;
+    let wanted = Some(session.to_string());
+    loop {
+        let taken = mailbox.take(PATIENCE).await;
+        assert!(!taken.messages.is_empty(), "nothing about {session}");
+        for message in &taken.messages {
+            assert!(mailbox.acknowledge(&Ack {
+                id: message.id.clone(),
+                delivered: false,
+                reason: Some("That Task is archived.".to_owned()),
+            }));
+        }
+        if taken
+            .messages
+            .iter()
+            .any(|message| message.sender.session_id == wanted)
+        {
+            return;
+        }
+    }
 }
 
 #[tokio::test]
