@@ -82,9 +82,9 @@ pub use ensemblr_protocol::start::StartRefusal;
 pub use ensemblr_protocol::testing;
 pub use ensemblr_protocol::{
     ARCHIVE_CHECK_REASON, AutomationFailure, AutomationHost, AutomationList, AutomationRunView,
-    AutomationView, LeftOut, LeftOutReason, MachineRef, PickedUp, PickedUpState, PickupIssue,
-    PickupLinks, PickupNotice, PickupReport, PickupRepository, PickupStatus, RunOutcome,
-    StartProblem, Stopping,
+    AutomationView, GiveUpScope, LeftOut, LeftOutReason, MachineGiveUp, MachineRef, PickedUp,
+    PickedUpState, PickupIssue, PickupLinks, PickupNotice, PickupReport, PickupRepository,
+    PickupStatus, RepositoryHost, RunOutcome, ShownMachines, StartProblem, Stopping,
 };
 pub use ensemblr_protocol::{
     ActivityBrief, BackgroundKind, BackgroundOutput, BackgroundStatus, BackgroundTask,
@@ -105,8 +105,8 @@ pub use ensemblr_protocol::{
     QueuedMessage, Readiness, RefreshSkip, ReplyProblem, ResumeProblem, SEARCH_MAX, SessionChange,
     SessionDetail, SessionProblem, SessionSetting, SessionState, SessionSummary, SessionView,
     SetupState, SlashCommandInfo, SourceRequest, Taken, TimelinePage, TimelinePrompt, VersionFit,
-    WatchProblem, WatchState, WorkState, WorkspaceDetail, WorkspaceSummary, WorktreeSummary,
-    places,
+    WatchProblem, WatchState, WorkState, WorkspaceDetail, WorkspacePickup, WorkspaceSummary,
+    WorktreeSummary, places,
 };
 pub use ensemblr_protocol::{
     BLOB_CHUNK_MAX, BlobChunk, BlobFailure, BlobHash, BlobPlace, BlobStat, FolderEntry,

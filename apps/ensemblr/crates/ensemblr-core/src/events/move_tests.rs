@@ -28,6 +28,7 @@ fn mv(n: u8) -> MoveId {
 
 fn created(on: ProjectId) -> WorkspaceEvent {
     WorkspaceEvent::Created {
+        pickup: None,
         project: on,
         name: WorkspaceName::new("poulenc").unwrap(),
         naming: NameState::default(),
@@ -160,4 +161,32 @@ fn the_two_events_keep_their_wire_form() {
         serde_json::to_value(moved_away(2, 1)).unwrap()["type"],
         "moved_away"
     );
+}
+
+#[test]
+fn a_legacy_pickup_keeps_its_name_when_it_arrives_in_another_project() {
+    let mut workspace = fold(&[created(project(1))]).unwrap();
+    let automation = crate::AutomationName::new("implement").unwrap();
+    let session: crate::SessionId = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d02".parse().unwrap();
+    let record = crate::SessionRecord {
+        lineage: crate::control::Lineage {
+            automation: Some(crate::automation::AutomationRef {
+                project: project(1),
+                automation,
+                run: "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d03".parse().unwrap(),
+                pickup: true,
+            }),
+            ..crate::control::Lineage::ROOT
+        },
+        ..crate::SessionRecord::opened(crate::HarnessId::Fake, None)
+    };
+    workspace.sessions.insert(session, record);
+    let arrived = fold_workspace(
+        Some(workspace),
+        WORKSPACE.parse().unwrap(),
+        &arrived(9, 1, 1),
+    )
+    .unwrap();
+    assert_eq!(arrived.project, project(9));
+    assert_eq!(arrived.pickup, Some(automation));
 }

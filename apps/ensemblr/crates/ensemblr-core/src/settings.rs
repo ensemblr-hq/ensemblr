@@ -5,7 +5,7 @@
 //! [`parse`] never fails: a key with a problem gets a [`Diagnostic`] and is
 //! skipped, and a file that doesn't parse falls back to defaults with an
 //! error. Each writer changes only what it names (`[scripts]`, `[infisical]`,
-//! or issue pickup's blocks and scope lists), keeps every other byte, the
+//! or automation blocks), keeps every other byte, the
 //! `#:schema` line and comments included, and refuses a file that doesn't
 //! parse.
 
@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::automation::AutomationName;
 use crate::automation::declaration::Automation;
-use crate::automation::pickup::PickupSettings;
+
 use crate::diagnostics::{Diagnostic, DiagnosticCode};
 use crate::forge::ForgeSetting;
 use crate::integrations::LinkTracker;
@@ -405,25 +405,18 @@ pub fn edit_infisical(
     edit::infisical(original, infisical)
 }
 
-/// `original` with its issue pickup blocks and its three scope lists made to
-/// say `next`, every other byte kept, CRLF line endings included when every
-/// line has them. A key whose value doesn't change keeps its bytes, one that
-/// does keeps its comments. A block the parser read as a pickup and `next`
-/// leaves out is removed with its comments, those with no blank line between
-/// them and its header or keys; a command and a block with a problem are
-/// never touched. An empty list removes its whole key and the comments in
-/// it, unless a note stands on its own lines below the last entry: the array
-/// is then rebuilt, empty, around that note. A limit set back to the default
-/// keeps its key when a comment is about it. `None` starts a new file with
-/// [`SCHEMA_LINE`].
+/// Returns `original` with its automation blocks changed to `next`, every
+/// other byte kept, CRLF line endings included when every
+/// line has them. Only changed automation keys are written; unknown fields,
+/// malformed blocks and all issue-link lists retain their bytes. Removing a
+/// parsed block removes its own comments. `None` creates a schema-marked file.
 ///
 /// # Errors
 ///
-/// [`EditRefused::Unparseable`] when `original` doesn't parse,
-/// [`EditRefused::NameTaken`] when a new pickup's name is already a block,
-/// and [`EditRefused::Unwritable`] when the change would lose something the
-/// parser didn't read, a note that no entry takes with it or a note between an
-/// entry and its comma.
-pub fn edit_pickup(original: Option<&str>, next: &PickupSettings) -> Result<String, EditRefused> {
+/// Refuses unparseable files, occupied names and action-kind changes.
+pub fn edit_automations(
+    original: Option<&str>,
+    next: &BTreeMap<AutomationName, Automation>,
+) -> Result<String, EditRefused> {
     pickup::write(original, next)
 }

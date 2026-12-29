@@ -5,11 +5,11 @@
 use ensemblr_core::automation::declaration::Shown;
 use ensemblr_core::automation::pickup::PickupLimit;
 use ensemblr_core::fleet::MachineKey;
-use ensemblr_core::fleet::automations::Pick;
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
+use ensemblr_protocol::GiveUpScope;
 use ensemblr_protocol::{
     AutomationHost, AutomationList, AutomationRequest, AutomationResponse, AutomationRunView,
-    AutomationView, Request, Response,
+    AutomationView, Request, Response, ShownMachines,
 };
 
 use crate::client::Client;
@@ -71,20 +71,28 @@ impl Client {
             .await
     }
 
-    /// Selects the Machine of the Fleet that runs automations.
+    /// Selects `key` for `repositories`, or the default for an empty list.
+    /// A `None` key makes the repositories follow the default again. With
+    /// `shown`, it is refused once other Machines than those run them.
     ///
     /// # Errors
     ///
     /// A [`ClientError`] when the daemon can't be reached or refuses.
-    pub async fn select_automation_machine(
+    pub async fn select_automation_repositories(
         &self,
-        key: MachineKey,
+        repositories: Vec<String>,
+        key: Option<MachineKey>,
+        shown: Option<ShownMachines>,
     ) -> Result<AutomationHost, ClientError> {
-        self.automation_host_answer(AutomationRequest::SelectMachine { key })
-            .await
+        self.automation_host_answer(AutomationRequest::SelectMachine {
+            repositories,
+            key,
+            shown,
+        })
+        .await
     }
 
-    /// Takes the Machine `key`, which owes `pick`, off the stopping list on
+    /// Takes the Machine `key`, which owes the displayed `scopes`, off the stopping list on
     /// the user's word that it won't come back.
     ///
     /// # Errors
@@ -93,9 +101,9 @@ impl Client {
     pub async fn give_up_automation_machine(
         &self,
         key: MachineKey,
-        pick: Pick,
+        scopes: Vec<GiveUpScope>,
     ) -> Result<AutomationHost, ClientError> {
-        self.automation_host_answer(AutomationRequest::GiveUpMachine { key, pick })
+        self.automation_host_answer(AutomationRequest::GiveUpMachine { key, scopes })
             .await
     }
 
@@ -257,6 +265,31 @@ impl Client {
             .await?
         {
             AutomationResponse::Started { run } => Ok(run),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Reads retained runs of `project`'s `automation`, strictly before `before`; returns the page and its continuation cursor.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon refuses or cannot be reached. An expired
+    /// cursor is refused as `UnknownRun`; callers restart paging without it.
+    pub async fn automation_runs(
+        &self,
+        project: ProjectId,
+        automation: AutomationName,
+        before: Option<AutomationRunId>,
+    ) -> Result<(Vec<AutomationRunView>, Option<AutomationRunId>), ClientError> {
+        match self
+            .automation_answer(AutomationRequest::Runs {
+                project,
+                automation,
+                before,
+            })
+            .await?
+        {
+            AutomationResponse::Runs { runs, next } => Ok((runs, next)),
             _ => Err(ClientError::Unexpected),
         }
     }

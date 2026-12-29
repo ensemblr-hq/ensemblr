@@ -76,9 +76,10 @@ pub use agent::{
 };
 pub use automation::{
     ARCHIVE_CHECK_REASON, AutomationFailure, AutomationHost, AutomationList, AutomationRequest,
-    AutomationResponse, AutomationRunView, AutomationUpdate, AutomationView, LOG_MAX, LeftOut,
-    LeftOutReason, MachineRef, PickedUp, PickedUpState, PickupIssue, PickupLinks, PickupNotice,
-    PickupReport, PickupRepository, PickupStatus, RunOutcome, StartProblem, Stopping,
+    AutomationResponse, AutomationRunView, AutomationUpdate, AutomationView, GiveUpScope, LOG_MAX,
+    LeftOut, LeftOutReason, MachineGiveUp, MachineRef, PickedUp, PickedUpState, PickupIssue,
+    PickupLinks, PickupNotice, PickupReport, PickupRepository, PickupStatus, RepositoryHost,
+    RunOutcome, ShownMachines, StartProblem, Stopping,
 };
 pub use blob::{
     BLOB_CHUNK_MAX, BlobChunk, BlobFailure, BlobHash, BlobPlace, BlobRequest, BlobStat,
@@ -113,7 +114,8 @@ pub use harness::{HarnessInfo, Readiness, VersionFit};
 pub use info::{
     BranchInfo, ChangeTotals, DaemonStatus, FileChange, FileStatus, ForgeInfo, IssueInfo,
     IssuePage, LineCounts, ProjectInfo, PullRequestInfo, PullRequestState, SetupState,
-    WatchProblem, WatchState, WorkState, WorkspaceDetail, WorkspaceSummary, WorktreeSummary,
+    WatchProblem, WatchState, WorkState, WorkspaceDetail, WorkspacePickup, WorkspaceSummary,
+    WorktreeSummary,
 };
 pub use integrations::{
     AccountFailure, AccountMatch, Assignee, AssigneeTick, ContainerChoice, Edit, FleetSharing,

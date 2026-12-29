@@ -410,6 +410,7 @@ mod tests {
 
     fn workspace(ownership: Ownership) -> Workspace {
         Workspace {
+            pickup: None,
             id: "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6f".parse().unwrap(),
             project: "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e".parse().unwrap(),
             name: WorkspaceName::new("feature").unwrap(),
@@ -478,6 +479,7 @@ mod tests {
     #[test]
     fn r1_a_created_event_holds_no_fork_point() {
         let event = WorkspaceEvent::Created {
+            pickup: None,
             project: workspace(Ownership::Cut).project,
             name: WorkspaceName::new("bach").unwrap(),
             naming: NameState::default(),

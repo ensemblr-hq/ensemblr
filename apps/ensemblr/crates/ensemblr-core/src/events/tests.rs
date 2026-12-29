@@ -22,6 +22,7 @@ fn ids() -> (ProjectId, WorkspaceId) {
 /// The event that creates the Workspace of `ids`.
 fn created() -> WorkspaceEvent {
     WorkspaceEvent::Created {
+        pickup: None,
         project: ids().0,
         name: WorkspaceName::new("poulenc").unwrap(),
         naming: NameState {
@@ -93,6 +94,7 @@ fn a_batchs_issues_are_recorded_and_folded() {
         panic!("not created")
     };
     let event = WorkspaceEvent::Created {
+        pickup: None,
         project,
         name,
         naming,

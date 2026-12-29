@@ -162,6 +162,24 @@ fn pick() -> Pick {
 /// Who runs automations, with every part set.
 fn host() -> AutomationHost {
     AutomationHost {
+        repositories: vec![ensemblr_protocol::RepositoryHost {
+            repository: "git.test/acme/website".to_owned(),
+            selected: Some(machine()),
+            follows: false,
+            stopping: vec![Stopping {
+                machine: machine(),
+                pick: pick(),
+            }],
+            held: Some(Held::Unasked),
+        }],
+        give_up: vec![ensemblr_protocol::MachineGiveUp {
+            machine: machine(),
+            scopes: vec![ensemblr_protocol::GiveUpScope {
+                repository: Some("git.test/acme/website".to_owned()),
+                stopping: pick(),
+                newest: pick(),
+            }],
+        }],
         environment: ID.parse().unwrap(),
         fleet: true,
         selected: Some(machine()),
@@ -205,6 +223,7 @@ fn list() -> AutomationList {
             }),
         }],
         busy: true,
+        repository_unreadable: false,
         fetch_error: None,
         active_pickups: 1,
         links: vec![ensemblr_protocol::PickupLinks {
@@ -254,6 +273,14 @@ fn every_automation_request_reads_back_under_its_op() {
             },
             "logs",
         ),
+        (
+            AutomationRequest::Runs {
+                project: project(),
+                automation: name(),
+                before: Some(run().id),
+            },
+            "runs",
+        ),
         (AutomationRequest::Overview, "overview"),
         (AutomationRequest::Host, "host"),
         (
@@ -264,14 +291,20 @@ fn every_automation_request_reads_back_under_its_op() {
         ),
         (
             AutomationRequest::SelectMachine {
-                key: MachineKey([7; 32]),
+                repositories: vec!["github.com/acme/website".to_owned()],
+                key: Some(MachineKey([7; 32])),
+                shown: Some(ensemblr_protocol::ShownMachines::default()),
             },
             "select_machine",
         ),
         (
             AutomationRequest::GiveUpMachine {
                 key: MachineKey([7; 32]),
-                pick: pick(),
+                scopes: vec![ensemblr_protocol::GiveUpScope {
+                    repository: None,
+                    stopping: pick(),
+                    newest: pick(),
+                }],
             },
             "give_up_machine",
         ),
@@ -293,6 +326,13 @@ fn every_automation_answer_reads_back_under_its_name() {
     let view = list().automations.remove(0);
     let answers = [
         (AutomationResponse::Listed(list()), "listed"),
+        (
+            AutomationResponse::Runs {
+                runs: vec![run()],
+                next: Some(run().id),
+            },
+            "runs",
+        ),
         (
             AutomationResponse::Enabled {
                 automation: Box::new(view.clone()),

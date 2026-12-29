@@ -247,6 +247,8 @@ pub enum SettingsPane {
     Integrations,
     /// You: Environments, the computers the app reaches (phase 19).
     Environments,
+    /// You: Automations.
+    Automations,
     /// You: Diagnostics.
     Diagnostics,
     /// You: Shortcuts.
@@ -261,6 +263,8 @@ pub enum SettingsPane {
     RepoSecrets,
     /// Repository: Issues, the Linear and Kaneo links (ADR 0278).
     RepoIssues,
+    /// Repository: Automations.
+    RepoAutomations,
     /// Repository: Git.
     RepoGit,
     /// Repository: Scripts.
@@ -275,7 +279,7 @@ pub enum SettingsPane {
 
 impl SettingsPane {
     /// The You panes, in the nav's order.
-    pub const YOU: [Self; 12] = [
+    pub const YOU: [Self; 13] = [
         Self::General,
         Self::Models,
         Self::Harnesses,
@@ -284,6 +288,7 @@ impl SettingsPane {
         Self::Appearance,
         Self::Integrations,
         Self::Environments,
+        Self::Automations,
         Self::Diagnostics,
         Self::Shortcuts,
         Self::Experimental,
@@ -291,10 +296,11 @@ impl SettingsPane {
     ];
 
     /// The Repository panes, in the nav's order.
-    pub const REPO: [Self; 8] = [
+    pub const REPO: [Self; 9] = [
         Self::RepoEnvironment,
         Self::RepoSecrets,
         Self::RepoIssues,
+        Self::RepoAutomations,
         Self::RepoGit,
         Self::RepoScripts,
         Self::RepoSettingsFile,

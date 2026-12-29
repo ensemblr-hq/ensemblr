@@ -74,7 +74,7 @@ async fn each_response_goes_to_the_request_it_answers() {
         )
     };
 
-    let (_peer, (live, archived)) = within(async { tokio::join!(server, client) }).await;
+    let (_peer, (live, archived)) = within(Box::pin(async { tokio::join!(server, client) })).await;
 
     assert_eq!(live.unwrap()[0].name.as_str(), "live");
     assert_eq!(archived.unwrap()[0].name.as_str(), "archived");

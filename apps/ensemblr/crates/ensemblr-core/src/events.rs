@@ -93,6 +93,9 @@ pub enum WorkspaceEvent {
         /// The issues of the batch it was made for (ADR 0281).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         issues: Vec<LinkedIssue>,
+        /// The pickup that created it, even when no Session started.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pickup: Option<crate::AutomationName>,
     },
     /// Its name, its branch's name, or both changed.
     Named {
@@ -346,6 +349,7 @@ fn created(id: WorkspaceId, event: &WorkspaceEvent) -> Option<Workspace> {
         source,
         column,
         issues,
+        pickup,
     } = event
     else {
         return None;
@@ -360,6 +364,7 @@ fn created(id: WorkspaceId, event: &WorkspaceEvent) -> Option<Workspace> {
         base: base.clone(),
         source: source.clone(),
         issues: issues.clone(),
+        pickup: *pickup,
         column: *column,
         rank: String::new(),
         pinned: false,
@@ -369,6 +374,19 @@ fn created(id: WorkspaceId, event: &WorkspaceEvent) -> Option<Workspace> {
         permission_mode: None,
         moved_to: None,
         children: BTreeMap::new(),
+    })
+}
+
+/// Returns `workspace`'s pickup name, including legacy root lineage before a Project move.
+fn pickup_name(workspace: &Workspace) -> Option<crate::AutomationName> {
+    workspace.pickup.or_else(|| {
+        workspace
+            .sessions
+            .values()
+            .filter(|session| session.lineage.depth == 0)
+            .filter_map(|session| session.lineage.automation)
+            .find(|by| by.pickup && by.project == workspace.project)
+            .map(|by| by.automation)
     })
 }
 
@@ -412,6 +430,7 @@ fn changed(workspace: Workspace, event: &WorkspaceEvent) -> Workspace {
             ..workspace
         },
         WorkspaceEvent::Arrived { project, .. } => Workspace {
+            pickup: pickup_name(&workspace),
             project: *project,
             locked: false,
             lifecycle: Lifecycle::Live,

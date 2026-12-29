@@ -13,6 +13,10 @@ use std::fmt;
 
 /// What a [`WorkspacesSubscription`] reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "transient subscription events keep summaries inline without allocating for every update"
+)]
 pub enum WorkspacesEvent {
     /// A Project was added or changed.
     ProjectChanged(ProjectInfo),

@@ -1,11 +1,13 @@
 //! Writing a Project's settings through a [`Client`]: the blocks of a
 //! Workspace's `.ensemblr/settings.toml`, and the Personal settings.
 
-use ensemblr_core::automation::pickup::PickupSettings;
+use ensemblr_core::AutomationName;
+use ensemblr_core::automation::declaration::Automation;
 use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::settings::{Infisical, Scripts};
 use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_protocol::Request;
+use std::collections::BTreeMap;
 
 use crate::client::{Changed, Client};
 use crate::error::ClientError;
@@ -44,20 +46,20 @@ impl Client {
         self.changed(request).await
     }
 
-    /// Writes the pickup blocks and scope lists `next` into the live
+    /// Writes the automation blocks `next` into the live
     /// Workspace's `.ensemblr/settings.toml`, keeping every other byte. `was`
     /// is what the file held when the user started.
     ///
     /// # Errors
     ///
     /// A [`ClientError`] when the daemon can't be reached or refuses.
-    pub async fn write_pickup(
+    pub async fn write_automations(
         &self,
         workspace: WorkspaceId,
-        was: PickupSettings,
-        next: PickupSettings,
+        was: BTreeMap<AutomationName, Automation>,
+        next: BTreeMap<AutomationName, Automation>,
     ) -> Result<Changed, ClientError> {
-        let request = Request::WritePickup {
+        let request = Request::WriteAutomations {
             workspace,
             was,
             next,

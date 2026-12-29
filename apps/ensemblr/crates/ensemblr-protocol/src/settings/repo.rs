@@ -5,9 +5,11 @@
 //! Only Builder A both sends and reads these, so A may add fields here
 //! (with `#[serde(default)]`); renaming or removing one needs the lead.
 
+use ensemblr_core::AutomationName;
+use ensemblr_core::automation::declaration::Automation;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use ensemblr_core::automation::pickup::PickupSettings;
 use ensemblr_core::layers::Provenance;
 use ensemblr_core::layers::prompts::PromptKey;
 use ensemblr_core::settings::{Infisical, Scripts};
@@ -111,9 +113,9 @@ pub struct RepoSettingsView {
     pub scripts: Scripts,
     /// `[infisical]`, as committed there.
     pub infisical: Option<Infisical>,
-    /// The pickup blocks and the scope lists, as committed there.
+    /// All automation blocks, as committed there.
     #[serde(default)]
-    pub pickup: PickupSettings,
+    pub automations: BTreeMap<AutomationName, Automation>,
     /// The file's problems, one per key.
     pub diagnostics: Vec<Diagnostic>,
     /// The root checkout's file differs from its `HEAD`: edits stranded

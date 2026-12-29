@@ -3,13 +3,10 @@
 //! the order issues are started in, and what Settings edits of a file.
 
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
 
 use chrono::DateTime;
 use serde::{Deserialize, Serialize};
 
-use super::AutomationName;
-use super::declaration::{Action, Automation};
 use crate::Tracker;
 use crate::integrations::KaneoProjectClaim;
 use crate::settings::RepoSettings;
@@ -86,31 +83,6 @@ impl PickupScope {
             linear_teams: settings.linear_teams.clone().unwrap_or_default(),
             linear_projects: settings.linear_projects.clone().unwrap_or_default(),
             kaneo_projects: settings.kaneo_projects.clone(),
-        }
-    }
-}
-
-/// What the Issue pickup pane edits of a settings file.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PickupSettings {
-    /// The blocks whose action is a pickup.
-    pub pickups: BTreeMap<AutomationName, Automation>,
-    /// The three scope lists.
-    pub scope: PickupScope,
-}
-
-impl PickupSettings {
-    /// What the pane edits of `settings`.
-    #[must_use]
-    pub fn of(settings: &RepoSettings) -> Self {
-        Self {
-            pickups: settings
-                .automations
-                .iter()
-                .filter(|(_, automation)| matches!(automation.action, Action::Pickup { .. }))
-                .map(|(name, automation)| (*name, automation.clone()))
-                .collect(),
-            scope: PickupScope::of(settings),
         }
     }
 }

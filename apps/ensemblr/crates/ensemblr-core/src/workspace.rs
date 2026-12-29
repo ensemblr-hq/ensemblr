@@ -259,6 +259,9 @@ pub struct Workspace {
     /// reads them: to everything else the Workspace is linked to no issue.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub issues: Vec<LinkedIssue>,
+    /// The pickup that created it, even when no Session started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pickup: Option<crate::AutomationName>,
     /// Its Board column.
     pub column: BoardColumn,
     /// Its place in that column ([`crate::board`]); empty until it is

@@ -16,7 +16,7 @@ use ensemblr_core::automation::interval::{Cause, Span};
 use ensemblr_core::automation::pickup::PickupLimit;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::fleet::MachineKey;
-use ensemblr_core::fleet::automations::{Held, Pick};
+use ensemblr_core::fleet::automations::Held;
 use ensemblr_core::integrations::LinkTracker;
 use ensemblr_core::{AutomationName, AutomationRunId};
 use serde::{Deserialize, Serialize};
@@ -26,7 +26,9 @@ use crate::integrations::LinkRow;
 mod host;
 mod pickup;
 
-pub use host::{AutomationHost, MachineRef, Stopping};
+pub use host::{
+    AutomationHost, GiveUpScope, MachineGiveUp, MachineRef, RepositoryHost, ShownMachines, Stopping,
+};
 pub use pickup::{
     LeftOut, LeftOutReason, PickedUp, PickedUpState, PickupIssue, PickupNotice, PickupReport,
     PickupRepository, PickupStatus, StartProblem,
@@ -97,8 +99,17 @@ pub enum AutomationRequest {
         /// The run; `None` for the latest.
         run: Option<AutomationRunId>,
     },
-    /// The automations of every Project of this Environment that declares
-    /// one, as of each last fetch → `Overview`. It fetches nothing.
+    /// Earlier runs, newest recorded first → `Runs`.
+    Runs {
+        /// The Project.
+        project: ProjectId,
+        /// The automation.
+        automation: AutomationName,
+        /// Continue strictly before this retained run.
+        before: Option<AutomationRunId>,
+    },
+    /// The automations of every Project of this Environment that was read, as
+    /// of each last fetch → `Overview`. It fetches nothing.
     Overview,
     /// Who runs automations, as this Environment knows → `Host`.
     Host,
@@ -108,19 +119,24 @@ pub enum AutomationRequest {
         limit: Option<PickupLimit>,
     },
     /// Selects the Machine that runs automations → `Host`. Refused outside a
-    /// Fleet (`fleet.not_joined`) and with `NotAMember`.
+    /// Fleet (`fleet.not_joined`), with `NotAMember`, and with
+    /// `SelectionChanged` when other Machines than `shown` run it by now.
     SelectMachine {
-        /// The member.
-        key: MachineKey,
+        /// Canonical repository keys; empty selects the default.
+        repositories: Vec<String>,
+        /// The member, or `None` to follow the default.
+        key: Option<MachineKey>,
+        /// What the user was shown; `None` selects whatever runs it now.
+        shown: Option<ShownMachines>,
     },
     /// Takes one Machine off the stopping list on the user's word that it
     /// won't come back → `Host`. Refused with `SelectionChanged` when it no
-    /// longer owes `pick`.
+    /// longer owes exactly the displayed scopes and their newest picks.
     GiveUpMachine {
         /// The member.
         key: MachineKey,
-        /// The pick the user saw it owe.
-        pick: Pick,
+        /// The complete scope set the user saw, including each newest pick.
+        scopes: Vec<GiveUpScope>,
     },
     /// The labels of the Project's forge repository, for the ready marker's
     /// picker → `Labels`.
@@ -221,6 +237,11 @@ pub struct AutomationList {
     /// The Project's automation checkout hasn't been fetched yet, or the
     /// last fetch failed: `automations` is what the last good fetch held.
     pub fetch_error: Option<String>,
+    /// In a Fleet, this Environment can't read the Project's clone and hasn't
+    /// since it started, so it can't tell which Machine runs its automations and
+    /// starts none of them.
+    #[serde(default)]
+    pub repository_unreadable: bool,
     /// How many of the Project's picked-up Sessions are at work here.
     pub active_pickups: u32,
     /// The Issue links in effect of each tracker the user picked them for in the
@@ -294,7 +315,14 @@ pub enum AutomationResponse {
         /// `text` is the end of a longer log.
         truncated: bool,
     },
-    /// Every Project that declares an automation.
+    /// A page of retained runs, newest recorded first.
+    Runs {
+        /// Up to twenty records, including pickup reports.
+        runs: Vec<AutomationRunView>,
+        /// Continue before this record; absent on the last page.
+        next: Option<AutomationRunId>,
+    },
+    /// Every Project that was read, those that declare nothing included.
     Overview {
         /// Their lists.
         projects: Vec<AutomationList>,
@@ -386,7 +414,7 @@ pub enum AutomationFailure {
         /// those that turned this Machine away.
         machines: Vec<MachineRef>,
     },
-    /// The Machine given up on no longer owes the pick the user saw.
+    /// Other Machines run automations, or owe a pick, than the user saw.
     #[error("the selection changed meanwhile")]
     SelectionChanged,
     /// No member of the Fleet has the key.

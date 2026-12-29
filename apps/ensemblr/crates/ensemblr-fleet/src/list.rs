@@ -43,18 +43,40 @@ pub fn merge(a: &FleetList, b: &FleetList) -> FleetList {
     }
     FleetList {
         members,
-        removed,
+        removed: removed.clone(),
         automations: a.automations.merge(&b.automations),
+        repositories: a
+            .repositories
+            .keys()
+            .chain(b.repositories.keys())
+            .map(|key| {
+                let ours = a.repositories.get(key).cloned().unwrap_or_default();
+                let theirs = b.repositories.get(key).cloned().unwrap_or_default();
+                (key.clone(), ours.merge(&theirs))
+            })
+            .collect(),
+        takes: a
+            .takes
+            .keys()
+            .chain(b.takes.keys())
+            .filter(|key| !removed.contains_key(key))
+            .filter_map(|key| {
+                a.takes
+                    .get(key)
+                    .max(b.takes.get(key))
+                    .map(|takes| (*key, takes.clone()))
+            })
+            .collect(),
     }
 }
 
 /// Whether `candidate` beats `held`: the higher revision, then a fixed order
-/// of the rest of the entry.
+/// of the rest of the entry, reversed so the entry sorting first wins.
 fn newer(candidate: &FleetMember, held: &FleetMember) -> bool {
-    let order = candidate.revision.cmp(&held.revision).then_with(|| {
-        // Reversed: the entry that sorts first wins.
-        sort_key(held).cmp(&sort_key(candidate))
-    });
+    let order = candidate
+        .revision
+        .cmp(&held.revision)
+        .then_with(|| sort_key(held).cmp(&sort_key(candidate)));
     order == Ordering::Greater
 }
 
@@ -67,6 +89,7 @@ type SortKey<'a> = (
     u16,
 );
 
+/// Returns the deterministic nonrevision ordering fields of `member`.
 fn sort_key(member: &FleetMember) -> SortKey<'_> {
     (
         &member.added_by,
@@ -90,6 +113,7 @@ pub fn admits(list: &FleetList, key: &MachineKey) -> bool {
 pub fn remove(list: &FleetList, key: MachineKey, by: MachineKey) -> FleetList {
     let mut next = list.clone();
     next.members.remove(&key);
+    next.takes.remove(&key);
     next.removed.entry(key).or_insert(Removal {
         key,
         removed_by: by,

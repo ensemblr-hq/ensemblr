@@ -151,7 +151,8 @@ impl Held {
         if !self.list.members.contains_key(&by) || !self.list.members.contains_key(&target) {
             return self.clone();
         }
-        let list = select(&self.list, target, by);
+        let list = select(&self.list, &[], Some(target), by)
+            .expect("a member selection without pickup sources must be valid");
         let mut known = self.known.clone();
         if let Some(duty) = list.automations.get(target) {
             known.insert((target, duty.picked));
@@ -203,6 +204,7 @@ impl World {
     fn may(&self, at: usize, asked: bool) -> bool {
         may_fire(
             &self.machines[at].held.list,
+            None,
             Some(key(at)),
             asked,
             &BTreeSet::new(),
@@ -223,7 +225,7 @@ impl World {
         if self.machines[at].run.is_none()
             && let Some(pick) = held.owed(key(at))
         {
-            self.machines[at].held.list = stopped(&held.list, key(at), pick);
+            self.machines[at].held.list = stopped(&held.list, None, key(at), pick);
         }
     }
 
@@ -304,7 +306,7 @@ impl World {
             return;
         }
         let (machine, pick) = owed[rng.index(owed.len())];
-        let list = stopped(&self.machines[by].held.list, machine, pick);
+        let list = stopped(&self.machines[by].held.list, None, machine, pick);
         self.machines[by].held.list = list;
         self.forced.insert((machine, pick));
     }
@@ -665,6 +667,7 @@ fn only_the_stated_limits_let_two_run() {
     assert!(overlaps > 0, "the histories never reach a stated limit");
 }
 
+/// Verifies every history settles after all runs end and lists meet.
 #[test]
 fn every_history_settles() {
     for seed in 1..=HISTORIES {
@@ -682,7 +685,7 @@ fn every_history_settles() {
             assert_eq!(stopping(list), [], "seed {seed}: Machine {at} still waits");
             if selected(list) == Some(key(at)) {
                 assert_eq!(
-                    may_fire(list, Some(key(at)), true, &BTreeSet::new()),
+                    may_fire(list, None, Some(key(at)), true, &BTreeSet::new()),
                     Ok(()),
                     "seed {seed}: the selected Machine is held"
                 );

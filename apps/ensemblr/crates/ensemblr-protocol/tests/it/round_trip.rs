@@ -248,6 +248,7 @@ fn worktree_summary() -> WorktreeSummary {
 /// Returns a Workspace summary for wire round-trip tests.
 fn summary() -> WorkspaceSummary {
     WorkspaceSummary {
+        pickup: None,
         id: workspace(),
         project: project(),
         name: WorkspaceName::new("bach").unwrap(),
