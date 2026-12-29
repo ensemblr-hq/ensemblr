@@ -316,7 +316,8 @@ pub(crate) async fn api(
 }
 
 /// Calls GitLab's REST API as [`api`] does, with the JSON `body` on `glab`'s
-/// standard input, never in its arguments.
+/// standard input, never in its arguments, and says it is JSON: `glab` doesn't
+/// for a body it reads there.
 ///
 /// # Arguments
 ///
@@ -334,7 +335,8 @@ pub(crate) async fn api_fed(
 ) -> Result<ApiAnswer, Failure> {
     let mut args = api_arguments(host, method, path, &[], None);
     let at = args.len().saturating_sub(1);
-    args.splice(at..at, ["--input", "-"].map(str::to_owned));
+    let json = ["-H", "Content-Type: application/json", "--input", "-"];
+    args.splice(at..at, json.map(str::to_owned));
     let ran = run(config, &args, GLAB_WRITE_PATIENCE, Some(body)).await?;
     parse_include(&ran.stdout).ok_or(Failure::GlabFailed {
         command: GlabCommand::Api,

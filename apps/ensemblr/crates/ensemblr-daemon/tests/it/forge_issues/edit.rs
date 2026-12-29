@@ -317,6 +317,7 @@ async fn a_gitlab_edit_is_one_write_to_the_project_s_number() {
     let writes = calls(&fixture, Forge::Gitlab, "--method PUT");
     assert_eq!(writes.len(), 1);
     assert!(!writes[0].contains("Retry all"), "no text in the arguments");
+    assert!(writes[0].contains("Content-Type: application/json"));
     daemon.shutdown().await;
 }
 
