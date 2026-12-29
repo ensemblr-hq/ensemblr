@@ -332,7 +332,7 @@ fn the_state_filter_offers_each_state_by_name_in_workflow_order() {
             "In Progress",
             "In Review",
             "Backlog",
-            "Completed"
+            "Closed"
         ]
     );
 
@@ -753,15 +753,15 @@ capability_follows_the_account! {
 }
 
 #[test]
-fn the_account_filter_shows_from_two_accounts() {
+fn the_source_filter_shows_from_two_accounts() {
     let (two, _, _) = two_accounts(all_on(), all_on());
-    assert!(two.offers_account_filter());
+    assert!(two.offers_origin_filter());
     let mut one = two.clone();
     if let Some(info) = one.info.as_mut() {
         info.linear.truncate(1);
     }
-    assert!(!one.offers_account_filter());
-    assert!(!IssuesModel::default().offers_account_filter());
+    assert!(!one.offers_origin_filter());
+    assert!(!IssuesModel::default().offers_origin_filter());
 }
 
 #[test]
@@ -777,7 +777,11 @@ fn choosing_an_account_narrows_the_rows_to_it() {
     model.set_account(Some(second));
     let identifiers = shown_ids(&model);
     assert_eq!(identifiers, ["ENG-2"]);
-    assert_eq!(model.account_position(), 2);
+    assert_eq!(
+        model.origin(),
+        super::origin::IssueOrigin::Account(second),
+        "the menu marks the account chosen"
+    );
     model.set_account(None);
     assert_eq!(model.shown().len(), 2);
 }

@@ -245,3 +245,51 @@ integrations-linear-connect-again = Reconnecter
 integrations-linear-why-waiting = elle attend la flotte
 
 integrations-linear-disconnect-body-fleet = Son jeton et ses tickets en cache sont supprimés de toutes les machines de votre flotte.
+integrations-linear-state-closed = Fermé
+integrations-issues-all-repositories = Tous les dépôts
+integrations-issues-all-containers = Toutes les équipes et tous les dépôts
+integrations-issues-capped-one = { $repository } affiche ses 100 tickets ouverts mis à jour le plus récemment. La recherche trouve les autres.
+integrations-issues-capped-many = { $count ->
+    [one] { $count } dépôt affiche seulement ses 100 tickets ouverts mis à jour le plus récemment. La recherche trouve les autres.
+   *[other] { $count } dépôts affichent seulement leurs 100 tickets ouverts mis à jour le plus récemment. La recherche trouve les autres.
+}
+integrations-issues-read-only = Vous ne pouvez pas modifier ce ticket.
+integrations-issues-saving = Enregistrement…
+integrations-issues-stale = La connexion a été interrompue : ce ticket ne peut pas être modifié avant d’avoir été relu. Votre saisie est conservée.
+integrations-issues-conflict-title = Quelqu’un d’autre a modifié le titre. Votre brouillon est conservé ; enregistrer à nouveau remplacera sa version.
+integrations-issues-conflict-description = Quelqu’un d’autre a modifié la description. Votre brouillon est conservé ; enregistrer à nouveau remplacera sa version.
+integrations-issues-conflict-both = Quelqu’un d’autre a modifié le titre et la description. Votre brouillon est conservé ; enregistrer à nouveau remplacera sa version.
+integrations-issues-current-title = { $forge ->
+    [gitlab] Titre actuel sur GitLab
+   *[other] Titre actuel sur GitHub
+}
+integrations-issues-current-description = { $forge ->
+    [gitlab] Description actuelle sur GitLab
+   *[other] Description actuelle sur GitHub
+}
+integrations-issues-dropped = { $field ->
+    [title] Le nouveau titre n’a pas été accepté.
+    [description] La nouvelle description n’a pas été acceptée.
+    [state] Le changement d’état n’a pas été accepté.
+   *[assignee] Le changement de responsables n’a pas été accepté.
+}
+integrations-issues-failure-unknown-repository = Ce ticket n’appartient au dépôt d’aucun projet ici.
+integrations-issues-failure-not-found = Ce ticket n’existe plus.
+integrations-issues-failure-not-an-issue = Ce n’est pas un ticket.
+integrations-issues-failure-denied = Vous n’êtes pas autorisé à modifier ce ticket.
+integrations-issues-failure-unread-missing = { $forge ->
+    [gitlab] glab n’est pas installé.
+   *[other] gh n’est pas installé.
+}
+integrations-issues-failure-unread-signed-out = { $forge ->
+    [gitlab] glab n’est pas connecté.
+   *[other] gh n’est pas connecté.
+}
+integrations-issues-failure-unread-limited = { $forge ->
+    [gitlab] GitLab limite les requêtes. Réessayez plus tard.
+   *[other] GitHub limite les requêtes. Réessayez plus tard.
+}
+integrations-issues-failure-unread-failed = { $forge ->
+    [gitlab] glab a échoué. Son journal indique pourquoi.
+   *[other] gh a échoué. Son journal indique pourquoi.
+}

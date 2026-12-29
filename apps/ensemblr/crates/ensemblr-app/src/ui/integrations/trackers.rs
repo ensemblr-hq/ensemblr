@@ -250,7 +250,6 @@ pub(crate) fn choose_issue(
 
 /// [`choose_issue`] for a GitHub or GitLab row of the Issues view, whose own
 /// id finds its Workspace after a rename.
-#[cfg_attr(not(test), allow(dead_code, reason = "the Issues view calls it"))]
 pub(crate) fn choose_forge_issue(
     app: &Entity<AppState>,
     row: &ForgeIssueRow,

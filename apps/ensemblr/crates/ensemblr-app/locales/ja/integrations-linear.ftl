@@ -240,3 +240,50 @@ integrations-linear-connect-again = もう一度接続
 integrations-linear-why-waiting = フリートを待っています
 
 integrations-linear-disconnect-body-fleet = そのトークンとキャッシュした課題が、フリート内のすべてのマシンから削除されます。
+integrations-linear-state-closed = クローズ
+integrations-issues-all-repositories = すべてのリポジトリ
+integrations-issues-all-containers = すべてのチームとリポジトリ
+integrations-issues-capped-one = { $repository } は、更新が新しいオープンの課題 100 件を表示しています。ほかは検索で見つかります。
+integrations-issues-capped-many = { $count ->
+   *[other] { $count } 個のリポジトリは、更新が新しいオープンの課題 100 件だけを表示しています。ほかは検索で見つかります。
+}
+integrations-issues-read-only = この課題は変更できません。
+integrations-issues-saving = 保存中…
+integrations-issues-stale = 接続が切れたため、この課題は読み込み直すまで変更できません。入力した内容は残っています。
+integrations-issues-conflict-title = ほかの人がタイトルを変更しました。下書きは残っています。もう一度保存すると相手の変更を置き換えます。
+integrations-issues-conflict-description = ほかの人が説明を変更しました。下書きは残っています。もう一度保存すると相手の変更を置き換えます。
+integrations-issues-conflict-both = ほかの人がタイトルと説明を変更しました。下書きは残っています。もう一度保存すると相手の変更を置き換えます。
+integrations-issues-current-title = { $forge ->
+    [gitlab] 現在の GitLab のタイトル
+   *[other] 現在の GitHub のタイトル
+}
+integrations-issues-current-description = { $forge ->
+    [gitlab] 現在の GitLab の説明
+   *[other] 現在の GitHub の説明
+}
+integrations-issues-dropped = { $field ->
+    [title] 新しいタイトルは受け付けられませんでした。
+    [description] 新しい説明は受け付けられませんでした。
+    [state] 状態の変更は受け付けられませんでした。
+   *[assignee] 担当者の変更は受け付けられませんでした。
+}
+integrations-issues-failure-unknown-repository = この課題は、ここのどのプロジェクトのリポジトリにもありません。
+integrations-issues-failure-not-found = この課題はもうありません。
+integrations-issues-failure-not-an-issue = これは課題ではありません。
+integrations-issues-failure-denied = この課題を変更する権限がありません。
+integrations-issues-failure-unread-missing = { $forge ->
+    [gitlab] glab がインストールされていません。
+   *[other] gh がインストールされていません。
+}
+integrations-issues-failure-unread-signed-out = { $forge ->
+    [gitlab] glab にサインインしていません。
+   *[other] gh にサインインしていません。
+}
+integrations-issues-failure-unread-limited = { $forge ->
+    [gitlab] GitLab がリクエストを制限しています。しばらくしてからもう一度お試しください。
+   *[other] GitHub がリクエストを制限しています。しばらくしてからもう一度お試しください。
+}
+integrations-issues-failure-unread-failed = { $forge ->
+    [gitlab] glab が失敗しました。理由はログにあります。
+   *[other] gh が失敗しました。理由はログにあります。
+}

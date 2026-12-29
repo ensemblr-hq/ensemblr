@@ -11,12 +11,26 @@ use gpui::{App, SharedString};
 
 use crate::model::issues::pictures::fetchable;
 
-/// What the model holds of an issue's pictures, as `IssuesModel::assets`.
-struct IssuePictures(BTreeMap<String, Result<PathBuf, String>>);
+/// What the model holds of an issue's pictures, as `IssuesModel::assets`, and
+/// whether one that can't be fetched is a link.
+struct IssuePictures {
+    /// The pictures read.
+    held: BTreeMap<String, Result<PathBuf, String>>,
+    /// Whether a picture the daemon can't fetch draws as a link, as a GitHub or
+    /// GitLab issue's does.
+    links: bool,
+}
 
 /// Returns the resolver of an issue whose pictures the model holds as `held`.
-pub(super) fn resolver(held: &BTreeMap<String, Result<PathBuf, String>>) -> Arc<dyn Resolver> {
-    Arc::new(IssuePictures(held.clone()))
+/// With `links`, a picture that can't be fetched is a link.
+pub(super) fn resolver(
+    held: &BTreeMap<String, Result<PathBuf, String>>,
+    links: bool,
+) -> Arc<dyn Resolver> {
+    Arc::new(IssuePictures {
+        held: held.clone(),
+        links,
+    })
 }
 
 impl Resolver for IssuePictures {
@@ -46,11 +60,13 @@ impl Resolver for IssuePictures {
             reason,
             load: false,
         };
-        Some(match self.0.get(reference) {
+        Some(match self.held.get(reference) {
             _ if link => Media::Link,
             Some(Ok(path)) => Media::file(path),
+            Some(Err(_)) if self.links => Media::Link,
             Some(Err(reason)) => blocked(reason.clone().into()),
             None if fetchable(reference) => Media::Pending,
+            None if self.links => Media::Link,
             None => blocked(NOT_SHOWN.into()),
         })
     }
@@ -71,7 +87,7 @@ mod tests {
             (REFUSED.to_owned(), Err("Not from Linear.".to_owned())),
         ]
         .into();
-        let pictures = resolver(&held);
+        let pictures = resolver(&held, false);
         let shows = |reference| pictures.known(reference, false);
         assert_eq!(shows(READ), Some(Media::file("/cache/a")));
         assert_eq!(
@@ -90,5 +106,8 @@ mod tests {
             assert!(matches!(shows(unasked), Some(Media::Blocked { .. })));
         }
         assert_eq!(pictures.known(READ, true), Some(Media::Link));
+        let forge = resolver(&held, true);
+        assert_eq!(forge.known(REFUSED, false), Some(Media::Link));
+        assert_eq!(forge.known("graph.png", false), Some(Media::Link));
     }
 }

@@ -244,3 +244,73 @@ integrations-linear-why-waiting = it is waiting for the Fleet
 
 # What disconnecting removes, inside a Fleet.
 integrations-linear-disconnect-body-fleet = Its token and cached issues are removed from every Machine in your Fleet.
+# A GitHub or GitLab issue that is closed, as a state.
+integrations-linear-state-closed = Closed
+# The Issues view's second filter with no repository picked.
+integrations-issues-all-repositories = All repositories
+# The Issues view's second filter with neither a team nor a repository picked.
+integrations-issues-all-containers = All teams and repositories
+# Under the Issues list: a repository has more open issues than are listed.
+integrations-issues-capped-one = { $repository } shows its 100 most recently updated open issues. Search finds the rest.
+# Under the Issues list: several repositories have more open issues than are listed.
+integrations-issues-capped-many = { $count ->
+    [one] { $count } repository shows only its 100 most recently updated open issues. Search finds the rest.
+   *[other] { $count } repositories show only their 100 most recently updated open issues. Search finds the rest.
+}
+# Under an issue the signed-in user may not change.
+integrations-issues-read-only = You can’t change this issue.
+# While an edit of an issue is on its way.
+integrations-issues-saving = Saving…
+# Over an issue whose Machine dropped or whose last answer was lost.
+integrations-issues-stale = The connection dropped, so this issue can’t be changed until it’s read again. What you typed is kept.
+# Over the editor after a save that wrote nothing.
+integrations-issues-conflict-title = Someone else changed the title. Your draft is kept, and saving again replaces theirs.
+# Over the editor after a save that wrote nothing.
+integrations-issues-conflict-description = Someone else changed the description. Your draft is kept, and saving again replaces theirs.
+# Over the editor after a save that wrote nothing.
+integrations-issues-conflict-both = Someone else changed the title and the description. Your draft is kept, and saving again replaces theirs.
+# Heading over the title as the forge has it now. $forge is github or gitlab.
+integrations-issues-current-title = { $forge ->
+    [gitlab] Title on GitLab now
+   *[other] Title on GitHub now
+}
+# Heading over the description as the forge has it now. $forge is github or gitlab.
+integrations-issues-current-description = { $forge ->
+    [gitlab] Description on GitLab now
+   *[other] Description on GitHub now
+}
+# The forge left a change out. $field is title, description, state or assignee.
+integrations-issues-dropped = { $field ->
+    [title] The new title wasn’t accepted.
+    [description] The new description wasn’t accepted.
+    [state] The change of state wasn’t accepted.
+   *[assignee] The change of assignees wasn’t accepted.
+}
+# Why a GitHub or GitLab issue request was refused.
+integrations-issues-failure-unknown-repository = That issue isn’t in a repository of any project here.
+# Why a GitHub or GitLab issue request was refused.
+integrations-issues-failure-not-found = The issue isn’t there any more.
+# Why a GitHub or GitLab issue request was refused.
+integrations-issues-failure-not-an-issue = That isn’t an issue.
+# Why a GitHub or GitLab issue request was refused.
+integrations-issues-failure-denied = You aren’t allowed to change that issue.
+# gh or glab is missing. $forge is github or gitlab.
+integrations-issues-failure-unread-missing = { $forge ->
+    [gitlab] glab isn’t installed.
+   *[other] gh isn’t installed.
+}
+# gh or glab is signed out. $forge is github or gitlab.
+integrations-issues-failure-unread-signed-out = { $forge ->
+    [gitlab] glab isn’t signed in.
+   *[other] gh isn’t signed in.
+}
+# The forge limits requests. $forge is github or gitlab.
+integrations-issues-failure-unread-limited = { $forge ->
+    [gitlab] GitLab is limiting requests. Try again later.
+   *[other] GitHub is limiting requests. Try again later.
+}
+# gh or glab failed. $forge is github or gitlab.
+integrations-issues-failure-unread-failed = { $forge ->
+    [gitlab] glab failed. Its log says why.
+   *[other] gh failed. Its log says why.
+}

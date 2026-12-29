@@ -241,3 +241,51 @@ integrations-linear-connect-again = Volver a conectar
 integrations-linear-why-waiting = está esperando a la flota
 
 integrations-linear-disconnect-body-fleet = Se eliminarán el token y las incidencias en caché de todos los equipos de tu flota.
+integrations-linear-state-closed = Cerrada
+integrations-issues-all-repositories = Todos los repositorios
+integrations-issues-all-containers = Todos los equipos y repositorios
+integrations-issues-capped-one = { $repository } muestra sus 100 incidencias abiertas actualizadas más recientemente. La búsqueda encuentra las demás.
+integrations-issues-capped-many = { $count ->
+    [one] { $count } repositorio muestra solo sus 100 incidencias abiertas actualizadas más recientemente. La búsqueda encuentra las demás.
+   *[other] { $count } repositorios muestran solo sus 100 incidencias abiertas actualizadas más recientemente. La búsqueda encuentra las demás.
+}
+integrations-issues-read-only = No puedes cambiar esta incidencia.
+integrations-issues-saving = Guardando…
+integrations-issues-stale = Se perdió la conexión, así que esta incidencia no se puede cambiar hasta que se vuelva a leer. Lo que has escrito se conserva.
+integrations-issues-conflict-title = Otra persona cambió el título. Tu borrador se conserva y, si vuelves a guardar, reemplaza el suyo.
+integrations-issues-conflict-description = Otra persona cambió la descripción. Tu borrador se conserva y, si vuelves a guardar, reemplaza la suya.
+integrations-issues-conflict-both = Otra persona cambió el título y la descripción. Tu borrador se conserva y, si vuelves a guardar, reemplaza sus cambios.
+integrations-issues-current-title = { $forge ->
+    [gitlab] Título actual en GitLab
+   *[other] Título actual en GitHub
+}
+integrations-issues-current-description = { $forge ->
+    [gitlab] Descripción actual en GitLab
+   *[other] Descripción actual en GitHub
+}
+integrations-issues-dropped = { $field ->
+    [title] No se aceptó el título nuevo.
+    [description] No se aceptó la descripción nueva.
+    [state] No se aceptó el cambio de estado.
+   *[assignee] No se aceptó el cambio de responsables.
+}
+integrations-issues-failure-unknown-repository = Esa incidencia no está en el repositorio de ningún proyecto de este equipo.
+integrations-issues-failure-not-found = La incidencia ya no existe.
+integrations-issues-failure-not-an-issue = Eso no es una incidencia.
+integrations-issues-failure-denied = No tienes permiso para cambiar esa incidencia.
+integrations-issues-failure-unread-missing = { $forge ->
+    [gitlab] glab no está instalado.
+   *[other] gh no está instalado.
+}
+integrations-issues-failure-unread-signed-out = { $forge ->
+    [gitlab] glab no tiene una sesión iniciada.
+   *[other] gh no tiene una sesión iniciada.
+}
+integrations-issues-failure-unread-limited = { $forge ->
+    [gitlab] GitLab está limitando las solicitudes. Vuelve a intentarlo más tarde.
+   *[other] GitHub está limitando las solicitudes. Vuelve a intentarlo más tarde.
+}
+integrations-issues-failure-unread-failed = { $forge ->
+    [gitlab] glab falló. Su registro dice por qué.
+   *[other] gh falló. Su registro dice por qué.
+}

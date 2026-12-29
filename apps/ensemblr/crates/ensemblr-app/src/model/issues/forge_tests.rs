@@ -556,3 +556,30 @@ fn an_issue_opened_under_an_open_editor_is_edited_against_its_own_text() {
     let patch = model.forge_patch(&retitle("Mine"));
     assert_eq!(patch.title.expect("changed").from, "Other");
 }
+
+#[test]
+fn the_second_menu_hides_with_one_repository_and_names_what_it_lists() {
+    let one = listing(vec![list(vec![row(github("acme/api", 1, 1), "a")])]);
+    assert_eq!(one.container_menu(), None);
+    let two = listing(vec![list(vec![
+        row(github("acme/api", 1, 1), "a"),
+        row(github("acme/web", 2, 2), "b"),
+    ])]);
+    let labels: Vec<_> = two
+        .container_menu()
+        .expect("two repositories are a choice")
+        .into_iter()
+        .map(|(_, label)| label)
+        .collect();
+    assert_eq!(labels, ["All repositories", "acme/api", "acme/web"]);
+}
+
+#[test]
+fn a_closed_issue_reads_closed_however_it_was_closed() {
+    for state in [IssueState::Completed, IssueState::Canceled] {
+        let mut issue = github("acme/api", 1, 1);
+        issue.state = state;
+        assert_eq!(StateKey::of(&issue).label(), "Closed");
+        assert_eq!(crate::model::issue_mark::state_label(&issue), "Closed");
+    }
+}

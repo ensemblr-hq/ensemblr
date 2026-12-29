@@ -8,6 +8,7 @@ use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use super::IssuesView;
 use crate::model::View;
 use crate::model::issues::IssuesModel;
+use crate::model::issues::origin::IssueOrigin;
 use crate::state::app::AppState;
 use crate::state::layout::Layout;
 use crate::ui::snapshots::issues_view::fixture;
@@ -122,13 +123,14 @@ fn every_account_option_carries_its_trackers_mark() {
     use ensemblr_core::integrations::{KaneoAccountId, LinearAccountId};
     let linear = IssueAccountId::Linear(LinearAccountId::from_uuid(uuid::Uuid::from_u128(1)));
     let kaneo = IssueAccountId::Kaneo(KaneoAccountId::default());
-    assert_eq!(super::tracker_mark(None), None);
+    let mark = |origin| super::toolbar::origin_mark(origin).map(|(icon, name)| (icon, name.get()));
+    assert_eq!(mark(IssueOrigin::All), None);
     assert_eq!(
-        super::tracker_mark(Some(linear)).map(|(icon, name)| (icon, name.get())),
+        mark(IssueOrigin::Account(linear)),
         Some(("icons/linear.svg", "Linear"))
     );
     assert_eq!(
-        super::tracker_mark(Some(kaneo)).map(|(icon, name)| (icon, name.get())),
+        mark(IssueOrigin::Account(kaneo)),
         Some(("icons/kaneo.svg", "Kaneo"))
     );
 }
@@ -191,7 +193,9 @@ fn toolbar_control_follows(
     };
     let (narrowed, _, second) = build();
     let (app, _layout, window) = open(cx, narrowed, None);
-    app.update(window, |app, cx| app.set_issues_account(Some(second), cx));
+    app.update(window, |app, cx| {
+        app.set_issues_origin(IssueOrigin::Account(second), cx);
+    });
     assert!(
         !shows(window, selector),
         "hidden for the account without it"
@@ -203,7 +207,9 @@ fn toolbar_control_follows(
 
     let (first_only, first, _) = build();
     let (app, _layout, window) = open(cx, first_only, None);
-    app.update(window, |app, cx| app.set_issues_account(Some(first), cx));
+    app.update(window, |app, cx| {
+        app.set_issues_origin(IssueOrigin::Account(first), cx);
+    });
     assert!(shows(window, selector), "shown for the account with it");
 }
 
@@ -317,7 +323,9 @@ fn kaneo_account_narrows_the_issue_list(cx: &mut TestAppContext) {
 fn the_chosen_account_row_keeps_its_trackers_mark(cx: &mut TestAppContext) {
     let (two, first, _) = model(false, false, |_, _| {});
     let (app, _layout, window) = open(cx, two, None);
-    app.update(window, |app, cx| app.set_issues_account(Some(first), cx));
+    app.update(window, |app, cx| {
+        app.set_issues_origin(IssueOrigin::Account(first), cx);
+    });
     ensemblr_ui::probe::clear();
     click(window, ACCOUNT_FILTER);
     window.update(|window, cx| {

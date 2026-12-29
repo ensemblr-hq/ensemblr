@@ -48,6 +48,9 @@ pub struct PickRow {
     pub disabled: bool,
     /// A separator stands between it and the row before.
     pub separate: bool,
+    /// It can be picked while checked, so that picking it takes the check off:
+    /// a row of a menu that ticks several.
+    pub toggle: bool,
 }
 
 impl PickRow {
@@ -68,6 +71,7 @@ impl PickRow {
             lead: None,
             disabled: false,
             separate: false,
+            toggle: false,
         }
     }
 
@@ -267,6 +271,7 @@ fn add_row(rows: Menu, row: PickRow, activate: impl Fn(&mut Window, &mut App) + 
         lead,
         disabled,
         separate,
+        toggle,
     } = row;
     let lead_column = lead.as_ref().map_or(0., |lead| lead.width + CHECK_GAP);
     let extra = choice_extra(MENU_WIDTH, lead_column, &pick.detail);
@@ -278,7 +283,7 @@ fn add_row(rows: Menu, row: PickRow, activate: impl Fn(&mut Window, &mut App) + 
         pick.checked,
         disabled,
     );
-    let item = if pick.checked || disabled {
+    let item = if (pick.checked && !toggle) || disabled {
         item
     } else {
         item.on_click(move |_, window, cx| activate(window, cx))

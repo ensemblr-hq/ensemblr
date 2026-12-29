@@ -39,13 +39,16 @@ pub(crate) fn of_issue(issue: &TrackerIssue) -> IssueShape {
     issue_shape(issue.state, &issue.state_name)
 }
 
-/// The name `issue`'s state goes by: Linear's own, or, for a GitHub issue
-/// or a row cached before names were kept, its workflow type's.
+/// Returns the name the state of `issue` goes by: Linear's own, or, for a
+/// GitHub or GitLab issue or a row cached before names were kept, its workflow
+/// type's. Without a name, a completed or canceled state is Closed.
 pub(crate) fn state_label(issue: &TrackerIssue) -> &str {
-    if issue.state_name.is_empty() {
-        words::state(issue.state)
-    } else {
+    if !issue.state_name.is_empty() {
         &issue.state_name
+    } else if issue.state.is_terminal() {
+        crate::strings::integrations::forge_issues::CLOSED.get()
+    } else {
+        words::state(issue.state)
     }
 }
 

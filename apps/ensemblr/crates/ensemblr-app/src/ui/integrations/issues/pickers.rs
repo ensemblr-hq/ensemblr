@@ -5,6 +5,7 @@
 use std::rc::Rc;
 
 use ensemblr_client::integrations::{Assignee, IssueDetail, IssueMetadata, IssuePatch};
+use ensemblr_core::integrations::Person;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::choices::{Lead, PickRow, pick_button};
@@ -16,6 +17,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, Sizable as _};
 
+use crate::model::issues::forge_open::ForgeOpen;
 use crate::state::app::AppState;
 use crate::strings::integrations::linear as words;
 
@@ -104,6 +106,87 @@ fn mark_lead(id: &'static str, index: usize, mark: TrackerMark) -> Lead {
                 .into_any_element()
         }),
     }
+}
+
+/// Returns everyone `open` has: its assignees, then those who may be given it
+/// and don't have it.
+pub(super) fn people(open: &ForgeOpen) -> Vec<Person> {
+    let unheld = open
+        .assignable
+        .iter()
+        .filter(|person| !open.assignees.iter().any(|held| held.id == person.id));
+    open.assignees.iter().chain(unheld).cloned().collect()
+}
+
+/// Returns a button reading `label` that opens a menu ticking those of
+/// `open` who have the issue. Picking a person puts them on the issue or takes
+/// them off it, and nobody else; it is off while `blocked`.
+pub(super) fn forge_assignees(
+    app: &Entity<AppState>,
+    open: &ForgeOpen,
+    label: String,
+    blocked: bool,
+) -> impl IntoElement {
+    let held: Vec<String> = open
+        .assignees
+        .iter()
+        .map(|person| person.id.clone())
+        .collect();
+    let choices = people(open);
+    let checked = held.clone();
+    let app = app.clone();
+    pick_button(
+        Button::new("forge-assignees-pick")
+            .ghost()
+            .dense()
+            .probe("forge-assignees-pick"),
+        label,
+        Anchor::TopLeft,
+        blocked,
+        choices,
+        move |_, person: &Person, _| PickRow {
+            toggle: true,
+            ..PickRow::plain(person.name.clone(), checked.contains(&person.id))
+        },
+        move |person, _, cx| {
+            let assigned = !held.contains(&person.id);
+            let id = person.id.clone();
+            app.update(cx, |app, cx| app.tick_forge_assignee(id, assigned, cx));
+        },
+    )
+}
+
+/// Returns a button reading Open or Closed for the issue of `detail`, which
+/// picks the other; it is off while `blocked`. Closing means completed.
+pub(super) fn forge_state(
+    app: &Entity<AppState>,
+    detail: &IssueDetail,
+    blocked: bool,
+) -> impl IntoElement {
+    let open = !detail.issue.state.is_terminal();
+    let named = |open: bool| {
+        if open {
+            words::state(ensemblr_core::integrations::IssueState::Open)
+        } else {
+            crate::strings::integrations::forge_issues::CLOSED.get()
+        }
+    };
+    let app = app.clone();
+    pick_button(
+        Button::new("forge-state-pick")
+            .ghost()
+            .dense()
+            .probe("forge-state-pick"),
+        named(open),
+        Anchor::TopLeft,
+        blocked,
+        [true, false],
+        move |_, value: &bool, _| PickRow::plain(named(*value), *value == open),
+        move |value, _, cx| {
+            let value = *value;
+            app.update(cx, |app, cx| app.set_forge_issue_open(value, cx));
+        },
+    )
 }
 
 /// The editor's write of `patch` to the open issue.

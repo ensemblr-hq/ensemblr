@@ -9,6 +9,7 @@ use ensemblr_core::integrations::{
 
 use super::IssuesModel;
 use crate::model::trackers::SourceFacet;
+use crate::strings::integrations::forge_issues as forge_words;
 use crate::strings::integrations::trackers as words;
 
 /// What the source menu picks.
@@ -25,7 +26,6 @@ pub(crate) enum IssueOrigin {
 
 /// What the second menu picks.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(not(test), expect(dead_code, reason = "the second menu builds them"))]
 pub(crate) enum IssueContainerPick {
     /// A Linear team or a Kaneo project.
     Team(ContainerId),
@@ -89,8 +89,9 @@ impl IssuesModel {
             .collect()
     }
 
-    /// The source menu's choices: everything, each account, then each forge.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the source menu lists them"))]
+    /// Returns the source menu's choices: everything, each account, then each
+    /// forge. Without a forge, everything is named "All organizations", as the
+    /// accounts' menu always was.
     pub(crate) fn origin_options(&self) -> Vec<(IssueOrigin, String)> {
         let accounts = self
             .account_options()
@@ -103,7 +104,12 @@ impl IssuesModel {
             };
             (IssueOrigin::Forge(forge), words::source(facet).to_owned())
         });
-        std::iter::once((IssueOrigin::All, words::source(SourceFacet::All).to_owned()))
+        let everything = if self.forges_listed().is_empty() {
+            crate::strings::integrations::linear::ALL_ORGANIZATIONS.to_string()
+        } else {
+            words::source(SourceFacet::All).to_owned()
+        };
+        std::iter::once((IssueOrigin::All, everything))
             .chain(accounts)
             .chain(forges)
             .collect()
@@ -111,7 +117,6 @@ impl IssuesModel {
 
     /// Whether the source menu shows: with one source it would only repeat
     /// the title.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the source menu asks"))]
     pub(crate) fn offers_origin_filter(&self) -> bool {
         self.origin_options().len() > 2
     }
@@ -124,7 +129,6 @@ impl IssuesModel {
 
     /// The second menu's choices beside its own "all" entry: the teams and
     /// the repositories the source picked has. Fewer than two need no menu.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the second menu lists them"))]
     pub(crate) fn container_options(&self) -> Vec<(IssueContainerPick, String)> {
         let forge = self.forge_filter;
         let teams = self
@@ -150,8 +154,66 @@ impl IssuesModel {
         teams.chain(repositories).collect()
     }
 
+    /// Returns the second menu's choices, its "all" entry first, or `None`
+    /// when the menu has nothing to choose and is hidden.
+    ///
+    /// Without a forge, or with an account picked, it is the accounts' team
+    /// menu. Otherwise it lists the teams and repositories the source picked
+    /// has, and needs two of them.
+    pub(crate) fn container_menu(&self) -> Option<Vec<(Option<IssueContainerPick>, String)>> {
+        let teams_only = match self.origin() {
+            IssueOrigin::Account(_) => true,
+            IssueOrigin::All => self.forges.repositories().is_empty(),
+            IssueOrigin::Forge(_) => false,
+        };
+        if teams_only {
+            let teams = self.team_options().into_iter();
+            return self
+                .offers_in_view(|capabilities| capabilities.container_filter)
+                .then(|| {
+                    teams
+                        .map(|(team, label)| (team.map(IssueContainerPick::Team), label))
+                        .collect()
+                });
+        }
+        let choices = self.container_options();
+        if choices.len() < 2 {
+            return None;
+        }
+        let has_teams = choices
+            .iter()
+            .any(|(pick, _)| matches!(pick, IssueContainerPick::Team(_)));
+        let everything = if has_teams {
+            forge_words::ALL_CONTAINERS
+        } else {
+            forge_words::ALL_REPOSITORIES
+        };
+        Some(
+            std::iter::once((None, everything.to_string()))
+                .chain(choices.into_iter().map(|(pick, label)| (Some(pick), label)))
+                .collect(),
+        )
+    }
+
+    /// Returns the source `pick` of the second menu belongs to, whose mark its
+    /// row draws when the menu mixes sources; `None` when it can't be told.
+    pub(crate) fn container_source(&self, pick: &IssueContainerPick) -> Option<IssueOrigin> {
+        match pick {
+            IssueContainerPick::Team(team) => self
+                .known_teams
+                .get(team)
+                .and_then(|team| team.account)
+                .map(IssueOrigin::Account),
+            IssueContainerPick::Repository(id) => self
+                .forges
+                .repositories()
+                .into_iter()
+                .find(|repository| repository.container.id == id.as_str())
+                .map(|repository| IssueOrigin::Forge(repository.forge)),
+        }
+    }
+
     /// The second menu's pick.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the second menu marks it"))]
     pub(crate) fn container(&self) -> Option<IssueContainerPick> {
         self.repository
             .clone()
@@ -171,10 +233,6 @@ impl IssuesModel {
 
     /// The repositories with more open issues than are listed, among those
     /// the filters show, by their menu labels.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the view says the list is capped")
-    )]
     pub(crate) fn capped_repositories(&self) -> Vec<String> {
         if self.filter.account.is_some() || self.filter.team.is_some() {
             return Vec::new();
@@ -247,7 +305,6 @@ impl IssuesModel {
     }
 
     /// Whether `issue`'s source can do what `capability` reads.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the detail pane asks"))]
     pub(crate) fn offers_issue(
         &self,
         issue: &TrackerIssue,

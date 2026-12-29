@@ -1,41 +1,36 @@
-//! The open issue. Its reading pane edits the title and description in
-//! place, at the width they read at; while editing, State, Assignee and
-//! Priority sit in a row under the title, and one Save at the editor's
-//! foot writes what changed.
+//! The open issue's reading pane: its identity, description, properties and
+//! comments. `editor` holds what changes it.
 
 use std::sync::Arc;
 
 use crate::model::issues::pictures::placed;
-use ensemblr_client::integrations::{IssueDetail, IssuePatch};
-use ensemblr_core::integrations::IssueAccountId;
-use ensemblr_ui::language::FollowsLanguage as _;
+use ensemblr_client::integrations::{ForgeIssueRow, IssueDetail};
+use ensemblr_core::forge::Forge;
+use ensemblr_core::integrations::{IssueAccountId, IssueSource};
 use ensemblr_ui::markdown::{Resolver, Titled};
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _,
+    AnyElement, App, AppContext as _, Context, Div, FontWeight, InteractiveElement as _,
     IntoElement as _, ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::text::{TextView, TextViewState};
-use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
-use super::{
-    EditorFields, IssuesView, READING, description_of, labelled, pickers, pictures, quiet,
-    section_title, tag,
-};
+use super::editor::{assignee_names, forge_notes};
+use super::toolbar::origin_mark;
+use super::{IssuesView, READING, description_of, pictures, quiet, section_title, tag};
 use crate::model::issue_mark::{of_issue, state_label};
 use crate::model::issues::IssuesModel;
+use crate::model::issues::forge_open::ForgeOpen;
+use crate::model::issues::origin::{IssueOrigin, forge_of};
+use crate::strings::integrations::forge_issues as forge_words;
 use crate::strings::integrations::linear as words;
 use crate::strings::integrations::trackers;
-
-/// How tall the description's editor starts: it edits at reading length.
-const DESCRIPTION_EDITOR: f32 = 220.;
 
 impl IssuesView {
     /// The reading pane: the issue in `model`, its description and comments;
@@ -45,7 +40,9 @@ impl IssuesView {
     /// Closed, the fields go, so the next Edit starts from the issue, not
     /// from a cancelled draft. The identity row is measured with the room
     /// above it, for the toasts of a window too narrow for the list. The
-    /// issue reads in the answers' column, centred in a wide pane.
+    /// issue reads in the answers' column, centred in a wide pane. A GitHub or
+    /// GitLab issue the signed-in user may not rewrite keeps its text as it
+    /// reads.
     pub(super) fn detail(
         &mut self,
         model: &IssuesModel,
@@ -58,10 +55,13 @@ impl IssuesView {
         if !model.editing {
             self.fields = None;
         }
+        let forge = forge_of(&detail.issue);
+        let open = forge.and(model.forge_open.as_ref());
+        let unwritable = open.is_some_and(|open| open.stale || open.writing.is_some());
         let pictures = model
-            .offers(detail.issue.account, |capabilities| capabilities.assets)
-            .then(|| pictures::resolver(&model.assets));
-        let fields = model.editing.then(|| {
+            .offers_issue(&detail.issue, |capabilities| capabilities.assets)
+            .then(|| pictures::resolver(&model.assets, forge.is_some()));
+        let fields = (model.editing && open.is_none_or(|open| open.may.text)).then(|| {
             let fields = self.editor_fields(detail, window, cx);
             (fields.title.clone(), fields.description.clone())
         });
@@ -76,9 +76,12 @@ impl IssuesView {
             Some((_, description)) => Self::description_editor(description),
             None => self.description_view(detail, pictures.clone(), cx),
         };
-        let identity = self.identity(detail, model.editing, cx);
+        let identity = self.identity(detail, open, model.editing, cx);
         let head = self.head_top.measure(div().pt_4().child(identity), cx);
         let column = || v_flex().w_full().max_w(px(READING));
+        let notes = open
+            .zip(forge)
+            .and_then(|(open, forge)| forge_notes(open, detail, forge, cx));
         v_flex()
             .id("linear-issue-detail")
             .size_full()
@@ -97,28 +100,30 @@ impl IssuesView {
                             .gap_2()
                             .text_small()
                             .text_color(ensemblr_ui::ink::meta(cx))
-                            .children(detail.issue.owner.as_ref().map(|owner| owner.name.clone()))
-                            .children(detail.issue.project_name.clone()),
+                            .children(place_of(detail, forge)),
                     )
                     .when(model.editing, |head| {
-                        head.child(self.properties(detail, cx))
+                        head.child(self.properties(detail, open, cx))
                     }),
             )
+            .children(notes.map(|notes| column().child(notes)))
             .when(
-                detail.issue.key.source() == ensemblr_core::integrations::IssueSource::Kaneo,
-                |pane| pane.child(column().child(kaneo_properties(detail, model.editing, cx))),
+                forge.is_some() || detail.issue.key.source() == IssueSource::Kaneo,
+                |pane| {
+                    pane.child(column().child(properties_shown(detail, open, model.editing, cx)))
+                },
             )
             .child(
                 column()
                     .gap_2()
                     .child(section_title(words::DESCRIPTION.get()))
                     .child(description)
-                    .when_some(fields.clone(), |body, (title, description)| {
-                        body.child(self.editor_foot(title, description, cx))
+                    .when(model.editing, |body| {
+                        body.child(self.editor_foot(fields.clone(), unwritable, cx))
                     }),
             )
             .when(
-                model.offers(detail.issue.account, |capabilities| capabilities.comments),
+                model.offers_issue(&detail.issue, |capabilities| capabilities.comments),
                 |pane| {
                     pane.child(
                         column()
@@ -131,16 +136,36 @@ impl IssuesView {
     }
 
     /// Returns the identity row for `detail` with its Workspace, browser and
-    /// edit actions. Edit is hidden while `editing`. `cx` draws the marks.
-    fn identity(&self, detail: &IssueDetail, editing: bool, cx: &App) -> Div {
+    /// edit actions. `open` is what a GitHub or GitLab issue holds beside its
+    /// detail. Edit is hidden while `editing`, and when nothing may be changed.
+    /// `cx` draws the marks.
+    fn identity(
+        &self,
+        detail: &IssueDetail,
+        open: Option<&ForgeOpen>,
+        editing: bool,
+        cx: &App,
+    ) -> Div {
         let url = detail.issue.url.clone();
         let app = self.app.clone();
-        let issue_key = detail.issue.key.clone();
-        let exact_issue = detail.issue.clone();
+        let source = detail.issue.key.source();
+        let forge = forge_of(&detail.issue);
+        let number = match (forge, &detail.issue.container) {
+            (Some(_), Some(repository)) => {
+                format!("{}{}", repository.key, detail.issue.identifier)
+            }
+            _ => detail.issue.identifier.clone(),
+        };
+        let editable = forge.is_none()
+            || open.is_some_and(|open| open.may.text || open.may.state || open.may.assignees);
         h_flex()
             .flex_wrap()
             .gap_2()
-            .child(tag(detail.issue.identifier.clone(), cx))
+            .child(
+                div()
+                    .debug_selector(|| "issues-tag".to_owned())
+                    .child(tag(number, cx)),
+            )
             .child(
                 h_flex()
                     .gap_2()
@@ -151,50 +176,8 @@ impl IssuesView {
                     .child(state_label(&detail.issue).to_owned()),
             )
             .child(div().flex_1())
-            .when_some(detail.issue.account.filter(|_| !editing), |row, account| {
-                let app = self.app.clone();
-                let identifier = detail.issue.identifier.clone();
-                let (label, creating) = self.workspace_button(account, &identifier, cx);
-                let label = if self
-                    .app
-                    .read(cx)
-                    .live_kaneo_workspace(&detail.issue, cx)
-                    .is_some()
-                {
-                    words::OPEN_WORKSPACE.get()
-                } else {
-                    label
-                };
-                row.child(
-                    Button::new("linear-new-workspace")
-                        .outline()
-                        .dense()
-                        .label(label)
-                        .tip(label)
-                        .disabled(creating)
-                        .on_click(move |_, window, cx| {
-                            if matches!(
-                                issue_key,
-                                ensemblr_core::integrations::TrackerKey::Kaneo { .. }
-                            ) {
-                                crate::ui::integrations::trackers::choose_issue(
-                                    &app,
-                                    &exact_issue,
-                                    window,
-                                    cx,
-                                );
-                                return;
-                            }
-                            app.update(cx, |app, cx| {
-                                app.work_on_linear_issue(
-                                    account,
-                                    identifier.clone(),
-                                    window.window_handle(),
-                                    cx,
-                                );
-                            });
-                        }),
-                )
+            .when(!editing, |row| {
+                row.children(self.workspace_action(detail, open, cx))
             })
             .child(
                 div()
@@ -204,19 +187,17 @@ impl IssuesView {
                             .ghost()
                             .dense()
                             .icon(IconName::ExternalLink)
-                            .label(
-                                if detail.issue.key.source()
-                                    == ensemblr_core::integrations::IssueSource::Kaneo
-                                {
-                                    trackers::OPEN_IN_KANEO
-                                } else {
-                                    words::OPEN_IN_LINEAR
-                                },
-                            )
+                            .label(match source {
+                                IssueSource::Kaneo => trackers::OPEN_IN_KANEO.to_string(),
+                                IssueSource::Linear => words::OPEN_IN_LINEAR.to_string(),
+                                IssueSource::Github | IssueSource::Gitlab => {
+                                    trackers::open_in_forge(source)
+                                }
+                            })
                             .on_click(move |_, _, cx| cx.open_url(&url)),
                     ),
             )
-            .when(!editing, |row| {
+            .when(!editing && editable, |row| {
                 row.child(
                     div().debug_selector(|| "linear-edit".to_owned()).child(
                         Button::new("linear-edit")
@@ -229,6 +210,89 @@ impl IssuesView {
                     ),
                 )
             })
+    }
+
+    /// Returns the button that makes or opens the Workspace of `detail`, read
+    /// through `cx`, or none where there is nothing to start: an account's
+    /// issue needs its account, and a closed GitHub or GitLab issue offers
+    /// only a Workspace that is already there. `open` is what the forge issue
+    /// holds beside its detail.
+    fn workspace_action(
+        &self,
+        detail: &IssueDetail,
+        open: Option<&ForgeOpen>,
+        cx: &App,
+    ) -> Option<AnyElement> {
+        let app = self.app.clone();
+        let exact = detail.issue.clone();
+        let button = |label: &'static str, creating: bool| {
+            Button::new("linear-new-workspace")
+                .outline()
+                .dense()
+                .label(label)
+                .tip(label)
+                .disabled(creating)
+        };
+        if forge_of(&detail.issue).is_some() {
+            let row = ForgeIssueRow {
+                issue: exact,
+                id: open?.id.clone(),
+            };
+            let live = self.app.read(cx).live_forge_workspace(&row).is_some();
+            if !live && row.issue.state.is_terminal() {
+                return None;
+            }
+            let label = if live {
+                words::OPEN_WORKSPACE.get()
+            } else {
+                words::NEW_WORKSPACE.get()
+            };
+            return Some(
+                div()
+                    .debug_selector(|| "issues-new-workspace".to_owned())
+                    .child(button(label, false).on_click(move |_, window, cx| {
+                        crate::ui::integrations::trackers::choose_forge_issue(
+                            &app, &row, window, cx,
+                        );
+                    }))
+                    .into_any_element(),
+            );
+        }
+        let account = detail.issue.account?;
+        let identifier = detail.issue.identifier.clone();
+        let (label, creating) = self.workspace_button(account, &identifier, cx);
+        let label = if self
+            .app
+            .read(cx)
+            .live_kaneo_workspace(&detail.issue, cx)
+            .is_some()
+        {
+            words::OPEN_WORKSPACE.get()
+        } else {
+            label
+        };
+        let kaneo = matches!(
+            detail.issue.key,
+            ensemblr_core::integrations::TrackerKey::Kaneo { .. }
+        );
+        Some(
+            button(label, creating)
+                .on_click(move |_, window, cx| {
+                    if kaneo {
+                        crate::ui::integrations::trackers::choose_issue(&app, &exact, window, cx);
+                        return;
+                    }
+                    app.update(cx, |app, cx| {
+                        app.work_on_linear_issue(
+                            account,
+                            identifier.clone(),
+                            window.window_handle(),
+                            cx,
+                        );
+                    });
+                })
+                .into_any_element(),
+        )
     }
 
     /// The workspace button's words for `identifier` in `account` and whether
@@ -281,232 +345,6 @@ impl IssuesView {
             .child(TextView::new(&markdown).plugin(Titled(pictures)))
             .into_any_element()
     }
-
-    /// The row under the title while editing `detail`: State, Assignee and
-    /// Priority, each a picker that writes on choosing. It wraps in a
-    /// narrow pane. `cx` reads the app. Returns the row, empty when the
-    /// account can change none of them.
-    fn properties(&self, detail: &IssueDetail, cx: &mut Context<'_, Self>) -> AnyElement {
-        let account = detail.issue.account;
-        let model = self.app.read(cx).issues();
-        let metadata = account.and_then(|account| model.metadata.get(&account));
-        let state = model.offers(account, |capabilities| capabilities.update_state);
-        let assignee = model.offers(account, |capabilities| capabilities.update_assignee);
-        let priority = model.offers(account, |capabilities| capabilities.update_priority);
-        if !(state || assignee || priority) {
-            return div().into_any_element();
-        }
-        let pickers = h_flex()
-            .debug_selector(|| "linear-properties".to_owned())
-            .flex_wrap()
-            .gap_x_6()
-            .gap_y_3()
-            .when(state, |row| {
-                row.child(
-                    div()
-                        .debug_selector(|| "issues-edit-state".to_owned())
-                        .child(labelled(
-                            if detail.issue.key.source()
-                                == ensemblr_core::integrations::IssueSource::Kaneo
-                            {
-                                trackers::KANEO_COLUMN.get()
-                            } else {
-                                words::STATE.get()
-                            },
-                            pickers::state(&self.app, detail, metadata),
-                            cx,
-                        )),
-                )
-            })
-            .when(assignee, |row| {
-                row.child(
-                    div()
-                        .debug_selector(|| "issues-edit-assignee".to_owned())
-                        .child(labelled(
-                            words::ASSIGNEE.get(),
-                            pickers::assignee(&self.app, detail, metadata),
-                            cx,
-                        )),
-                )
-            })
-            .when(priority, |row| {
-                row.child(
-                    div()
-                        .debug_selector(|| "issues-edit-priority".to_owned())
-                        .child(labelled(
-                            words::PRIORITY.get(),
-                            pickers::priority(&self.app, detail.issue.priority),
-                            cx,
-                        )),
-                )
-            });
-        v_flex()
-            .pt_3()
-            .gap_1()
-            .child(ensemblr_ui::settings_parts::note(
-                words::APPLY_IMMEDIATELY.get(),
-                cx,
-            ))
-            .child(pickers)
-            .into_any_element()
-    }
-
-    /// The editor's foot, under the description: Cancel, which leaves
-    /// editing, and Save, which writes what changed and leaves it.
-    fn editor_foot(
-        &self,
-        title: Entity<InputState>,
-        description: Entity<TextareaState>,
-        cx: &App,
-    ) -> AnyElement {
-        let (cancel_app, save_app) = (self.app.clone(), self.app.clone());
-        let failure = self.app.read(cx).issues().failure.clone().map(|why| {
-            h_flex()
-                .debug_selector(|| "issues-editor-failure".to_owned())
-                .flex_1()
-                .min_w_0()
-                .gap_2()
-                .child(
-                    gpui_component::Icon::new(IconName::CircleX)
-                        .small()
-                        .text_color(cx.theme().danger),
-                )
-                .child(div().text_small().text_color(cx.theme().danger).child(why))
-        });
-        h_flex()
-            .pt_1()
-            .gap_2()
-            .justify_end()
-            .children(failure)
-            .child(
-                Button::new("issues-editor-cancel")
-                    .ghost()
-                    .dense()
-                    .label(words::CANCEL)
-                    .on_click(move |_, _, cx| {
-                        cancel_app.update(cx, |app, cx| app.edit_linear(false, cx));
-                    }),
-            )
-            .child(
-                Button::new("issues-editor-save")
-                    .primary_action(true, cx)
-                    .dense()
-                    .label(words::SAVE)
-                    .on_click(move |_, _, cx| {
-                        save_edits(&save_app, &title, &description, cx);
-                    }),
-            )
-            .into_any_element()
-    }
-
-    /// The title as a field where it reads; Enter saves, as Save does.
-    fn title_editor(field: &Entity<InputState>) -> AnyElement {
-        div().py_1().child(Input::new(field)).into_any_element()
-    }
-
-    /// The description's Markdown as a field at reading width.
-    fn description_editor(field: &Entity<TextareaState>) -> AnyElement {
-        Textarea::new(field)
-            .h(px(DESCRIPTION_EDITOR))
-            .into_any_element()
-    }
-
-    /// The fields of `detail`, the issue being edited, made once per issue in
-    /// `window` with `cx`. Returns them.
-    fn editor_fields(
-        &mut self,
-        detail: &IssueDetail,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) -> &EditorFields {
-        if self
-            .fields
-            .as_ref()
-            .is_some_and(|fields| fields.key != detail.issue.key)
-        {
-            self.fields = None;
-        }
-        let app = self.app.clone();
-        self.fields.get_or_insert_with(|| {
-            let title = cx.new(|cx| {
-                InputState::new(window, cx)
-                    .placeholder_following(window, cx, || words::TITLE)
-                    .default_value(detail.issue.title.clone())
-            });
-            let description = cx.new(|cx| TextareaState::new(window, cx).submit_on_enter(false));
-            description.update(cx, |input, cx| {
-                input.set_value(detail.description.clone().unwrap_or_default(), window, cx);
-            });
-            let body = description.clone();
-            let enter = cx.subscribe(&title, move |_, field, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::PressEnter { .. }) {
-                    save_edits(&app, &field, &body, cx);
-                }
-            });
-            let draft = |this: &mut Self, event: &InputEvent, cx: &mut Context<'_, Self>| {
-                if matches!(event, InputEvent::Change) {
-                    this.app.update(cx, |app, _| app.linear_draft_changed());
-                }
-            };
-            let changes = [
-                cx.subscribe(&title, move |this, _, event, cx| draft(this, event, cx)),
-                cx.subscribe(&description, move |this, _, event, cx| {
-                    draft(this, event, cx);
-                }),
-            ];
-            EditorFields {
-                key: detail.issue.key.clone(),
-                title,
-                description,
-                _enter: enter,
-                _changes: changes,
-            }
-        })
-    }
-}
-
-/// What to write for `title` and `description` against `was_title` and
-/// `was_description`, as the issue held them when editing began: only the
-/// fields that changed, and `None` when neither did.
-fn edits(
-    was_title: &str,
-    was_description: &str,
-    title: String,
-    description: String,
-) -> Option<IssuePatch> {
-    let title = (title.trim() != was_title.trim()).then_some(title);
-    let description = (description != was_description).then_some(description);
-    (title.is_some() || description.is_some()).then(|| IssuePatch {
-        title,
-        description,
-        ..IssuePatch::default()
-    })
-}
-
-/// Save: writes what changed in the `title` and `description` fields against
-/// the issue of `app` as it stands, which an earlier Save may have moved on,
-/// then leaves editing. `cx` reads the fields and the app.
-fn save_edits(
-    app: &Entity<crate::state::app::AppState>,
-    title: &Entity<InputState>,
-    description: &Entity<TextareaState>,
-    cx: &mut App,
-) {
-    let Some(detail) = app.read(cx).issues().detail.as_ref() else {
-        return;
-    };
-    let title = title.read(cx).value().to_string();
-    let description = description.read(cx).value().to_string();
-    let patch = edits(
-        &detail.issue.title,
-        detail.description.as_deref().unwrap_or_default(),
-        title,
-        description,
-    );
-    app.update(cx, |app, cx| match patch {
-        Some(patch) => app.save_linear_issue(patch, cx),
-        None => app.edit_linear(false, cx),
-    });
 }
 
 /// A section with nothing in it: one quiet line where its content goes.
@@ -534,14 +372,14 @@ fn comments(detail: &IssueDetail, pictures: Option<&Arc<dyn Resolver>>, cx: &App
                 .py_2()
                 .border_t_1()
                 .border_color(cx.theme().border)
-                .child(div().text_small().font_weight(FontWeight::MEDIUM).child(
-                    comment.author.clone().unwrap_or_else(|| {
-                        super::tracker_mark(detail.issue.account).map_or_else(
-                            || words::ACCOUNTS.to_string(),
-                            |(_, tracker)| tracker.to_string(),
-                        )
-                    }),
-                ))
+                .child(
+                    div().text_small().font_weight(FontWeight::MEDIUM).child(
+                        comment
+                            .author
+                            .clone()
+                            .unwrap_or_else(|| unsigned_author(detail)),
+                    ),
+                )
                 .child(
                     div().text_reading().child(
                         TextView::markdown(
@@ -555,25 +393,94 @@ fn comments(detail: &IssueDetail, pictures: Option<&Arc<dyn Resolver>>, cx: &App
         .into_any_element()
 }
 
-/// Returns the read-only fields from `detail` using `cx`, excluding editable controls while `editing`.
-fn kaneo_properties(detail: &IssueDetail, editing: bool, cx: &App) -> AnyElement {
+/// Returns who a comment of `detail` with no author is signed as: its
+/// tracker or forge.
+fn unsigned_author(detail: &IssueDetail) -> String {
+    if let Some(forge) = forge_of(&detail.issue) {
+        return forge_words::source_name(forge).to_owned();
+    }
+    detail
+        .issue
+        .account
+        .and_then(|account: IssueAccountId| origin_mark(IssueOrigin::Account(account)))
+        .map_or_else(
+            || words::ACCOUNTS.to_string(),
+            |(_, tracker)| tracker.to_string(),
+        )
+}
+
+/// Returns where the issue of `detail` lives, as the line under its title says
+/// it: a GitHub or GitLab issue's repository, else its organization and its
+/// project.
+fn place_of(detail: &IssueDetail, forge: Option<Forge>) -> Vec<String> {
+    if forge.is_some() {
+        return detail
+            .issue
+            .container
+            .iter()
+            .map(|repository| repository.key.clone())
+            .collect();
+    }
+    detail
+        .issue
+        .owner
+        .iter()
+        .map(|owner| owner.name.clone())
+        .chain(detail.issue.project_name.clone())
+        .collect()
+}
+
+/// Returns the read-only fields from `detail` using `cx`: Kaneo's, or a GitHub
+/// or GitLab issue's `open` assignees and labels. Editor-controlled fields are
+/// left out while `editing`.
+fn properties_shown(
+    detail: &IssueDetail,
+    open: Option<&ForgeOpen>,
+    editing: bool,
+    cx: &App,
+) -> AnyElement {
+    let fields = if forge_of(&detail.issue).is_some() {
+        forge_fields(detail, open, editing)
+    } else {
+        kaneo_fields(detail, editing)
+    };
     h_flex()
         .flex_wrap()
         .gap_x_6()
         .gap_y_3()
         .debug_selector(|| "issues-kaneo-properties".to_owned())
-        .children(
-            kaneo_fields(detail, editing)
-                .into_iter()
-                .map(|(label, value)| {
-                    v_flex()
-                        .gap_1()
-                        .items_start()
-                        .child(super::note(label, cx))
-                        .child(div().child(value))
-                }),
-        )
+        .children(fields.into_iter().map(|(label, value)| {
+            v_flex()
+                .gap_1()
+                .items_start()
+                .child(super::note(label, cx))
+                .child(div().child(value))
+        }))
         .into_any_element()
+}
+
+/// Returns the fields of a GitHub or GitLab issue: everyone who has it, from
+/// `open`, unless `editing` picks them, and its labels when it has any.
+fn forge_fields(
+    detail: &IssueDetail,
+    open: Option<&ForgeOpen>,
+    editing: bool,
+) -> Vec<(&'static str, String)> {
+    let assignees = open
+        .filter(|_| !editing)
+        .map(|open| (words::ASSIGNEE.get(), assignee_names(open)));
+    let labels = (!detail.labels.is_empty()).then(|| {
+        (
+            trackers::KANEO_LABELS.get(),
+            detail
+                .labels
+                .iter()
+                .map(|label| label.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", "),
+        )
+    });
+    assignees.into_iter().chain(labels).collect()
 }
 
 /// Returns the plain fields from `detail`, omitting the three editor-controlled fields while `editing`.
@@ -633,43 +540,5 @@ mod tests {
             ]
         );
         assert_eq!(super::kaneo_fields(&detail, false).len(), 5);
-    }
-
-    use super::edits;
-
-    #[test]
-    fn save_writes_only_the_fields_that_changed() {
-        let patch = edits(
-            "Install Ensemblr",
-            "## Goal",
-            "Install it".to_owned(),
-            "## Goal".to_owned(),
-        );
-        let patch = patch.expect("the title changed");
-        assert_eq!(patch.title.as_deref(), Some("Install it"));
-        assert_eq!(patch.description, None);
-
-        let patch = edits(
-            "Install Ensemblr",
-            "## Goal",
-            "Install Ensemblr".to_owned(),
-            "## Aim".to_owned(),
-        );
-        let patch = patch.expect("the description changed");
-        assert_eq!(patch.title, None);
-        assert_eq!(patch.description.as_deref(), Some("## Aim"));
-    }
-
-    #[test]
-    fn save_with_nothing_changed_writes_nothing() {
-        assert!(
-            edits(
-                "Install Ensemblr",
-                "## Goal",
-                "Install Ensemblr ".to_owned(),
-                "## Goal".to_owned()
-            )
-            .is_none()
-        );
     }
 }

@@ -56,7 +56,6 @@ impl AppState {
     /// The live Workspace made from the GitHub or GitLab issue of `row`, on any
     /// connected Environment: the same forge id when both have one, so a renamed
     /// repository still matches, else the same page.
-    #[cfg_attr(not(test), allow(dead_code, reason = "the Issues view calls it"))]
     pub(crate) fn live_forge_workspace(
         &self,
         row: &ForgeIssueRow,
@@ -86,7 +85,6 @@ impl AppState {
     }
 
     /// [`Self::show_live_kaneo_issue`] for the GitHub or GitLab issue of `row`.
-    #[cfg_attr(not(test), allow(dead_code, reason = "the Issues view calls it"))]
     pub(crate) fn show_live_forge_issue(
         &mut self,
         row: &ForgeIssueRow,

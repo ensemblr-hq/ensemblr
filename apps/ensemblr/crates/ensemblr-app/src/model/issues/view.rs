@@ -103,22 +103,6 @@ impl IssuesModel {
             .collect()
     }
 
-    /// Whether the account filter shows: it has two accounts to choose
-    /// between, and with one it would only repeat the title.
-    pub(crate) fn offers_account_filter(&self) -> bool {
-        self.info
-            .as_ref()
-            .is_some_and(|info| info.linear.len() + info.kaneo.len() > 1)
-    }
-
-    /// Where the account filter stands in [`Self::account_options`].
-    pub(crate) fn account_position(&self) -> usize {
-        self.account_options()
-            .iter()
-            .position(|(account, _)| *account == self.filter.account)
-            .unwrap_or(0)
-    }
-
     /// Whether `account` can do what `capability` reads off its
     /// [`IssueCapabilities`]. No account meant, the list of every account:
     /// whether any account can. An account that isn't known yet is taken
@@ -180,6 +164,7 @@ impl IssuesModel {
     }
 
     /// Picks the organization filter; the team filter starts again.
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn set_account(&mut self, account: Option<IssueAccountId>) {
         self.set_origin(account.map_or(IssueOrigin::All, IssueOrigin::Account));
     }
@@ -234,6 +219,7 @@ impl IssuesModel {
     }
 
     /// Picks the team filter.
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn set_team(&mut self, team: Option<ContainerId>) {
         self.filter.team = team;
         self.repository = None;
@@ -241,6 +227,7 @@ impl IssuesModel {
     }
 
     /// Returns the selected team filter's label, as shown in its menu.
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn team_label(&self) -> String {
         if self.filter.team.is_none() {
             return words::ALL_TEAMS.to_string();

@@ -240,3 +240,50 @@ integrations-linear-connect-again = 重新連線
 integrations-linear-why-waiting = 正在等待裝置群組
 
 integrations-linear-disconnect-body-fleet = 群組中的每部裝置都會移除該組織的權杖與快取議題。
+integrations-linear-state-closed = 已結案
+integrations-issues-all-repositories = 所有儲存庫
+integrations-issues-all-containers = 所有團隊和儲存庫
+integrations-issues-capped-one = { $repository } 只顯示最近更新的 100 個未結案議題。其餘的可用搜尋找到。
+integrations-issues-capped-many = { $count ->
+   *[other] 有 { $count } 個儲存庫只顯示最近更新的 100 個未結案議題。其餘的可用搜尋找到。
+}
+integrations-issues-read-only = 你無法變更此議題。
+integrations-issues-saving = 儲存中…
+integrations-issues-stale = 連線已中斷，重新讀取此議題後才能變更。你輸入的內容會保留。
+integrations-issues-conflict-title = 其他人修改了標題。你的草稿已保留，再次儲存會覆蓋對方的修改。
+integrations-issues-conflict-description = 其他人修改了說明。你的草稿已保留，再次儲存會覆蓋對方的修改。
+integrations-issues-conflict-both = 其他人修改了標題和說明。你的草稿已保留，再次儲存會覆蓋對方的修改。
+integrations-issues-current-title = { $forge ->
+    [gitlab] GitLab 上目前的標題
+   *[other] GitHub 上目前的標題
+}
+integrations-issues-current-description = { $forge ->
+    [gitlab] GitLab 上目前的說明
+   *[other] GitHub 上目前的說明
+}
+integrations-issues-dropped = { $field ->
+    [title] 新標題未被接受。
+    [description] 新說明未被接受。
+    [state] 狀態變更未被接受。
+   *[assignee] 負責人變更未被接受。
+}
+integrations-issues-failure-unknown-repository = 此議題不在這裡任何專案的儲存庫中。
+integrations-issues-failure-not-found = 此議題已不存在。
+integrations-issues-failure-not-an-issue = 這不是議題。
+integrations-issues-failure-denied = 你沒有權限變更此議題。
+integrations-issues-failure-unread-missing = { $forge ->
+    [gitlab] 尚未安裝 glab。
+   *[other] 尚未安裝 gh。
+}
+integrations-issues-failure-unread-signed-out = { $forge ->
+    [gitlab] glab 尚未登入。
+   *[other] gh 尚未登入。
+}
+integrations-issues-failure-unread-limited = { $forge ->
+    [gitlab] GitLab 正在限制請求。請稍後再試。
+   *[other] GitHub 正在限制請求。請稍後再試。
+}
+integrations-issues-failure-unread-failed = { $forge ->
+    [gitlab] glab 執行失敗，原因請見其記錄。
+   *[other] gh 執行失敗，原因請見其記錄。
+}

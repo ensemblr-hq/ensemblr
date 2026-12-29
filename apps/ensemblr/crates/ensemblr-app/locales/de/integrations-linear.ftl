@@ -243,3 +243,51 @@ integrations-linear-connect-again = Erneut verbinden
 integrations-linear-why-waiting = sie wartet auf die Flotte
 
 integrations-linear-disconnect-body-fleet = Ihr Token und die zwischengespeicherten Issues werden von jedem Rechner Ihrer Flotte entfernt.
+integrations-linear-state-closed = Geschlossen
+integrations-issues-all-repositories = Alle Repositorys
+integrations-issues-all-containers = Alle Teams und Repositorys
+integrations-issues-capped-one = { $repository } zeigt nur die 100 zuletzt aktualisierten offenen Issues. Die übrigen findet die Suche.
+integrations-issues-capped-many = { $count ->
+    [one] { $count } Repository zeigt nur die 100 zuletzt aktualisierten offenen Issues. Die übrigen findet die Suche.
+   *[other] { $count } Repositorys zeigen nur die 100 zuletzt aktualisierten offenen Issues. Die übrigen findet die Suche.
+}
+integrations-issues-read-only = Sie können dieses Issue nicht ändern.
+integrations-issues-saving = Wird gespeichert…
+integrations-issues-stale = Die Verbindung ist abgebrochen. Dieses Issue lässt sich erst ändern, wenn es neu gelesen wurde. Ihre Eingaben bleiben erhalten.
+integrations-issues-conflict-title = Jemand anderes hat den Titel geändert. Ihr Entwurf bleibt erhalten; erneutes Speichern ersetzt die fremde Fassung.
+integrations-issues-conflict-description = Jemand anderes hat die Beschreibung geändert. Ihr Entwurf bleibt erhalten; erneutes Speichern ersetzt die fremde Fassung.
+integrations-issues-conflict-both = Jemand anderes hat Titel und Beschreibung geändert. Ihr Entwurf bleibt erhalten; erneutes Speichern ersetzt die fremde Fassung.
+integrations-issues-current-title = { $forge ->
+    [gitlab] Aktueller Titel auf GitLab
+   *[other] Aktueller Titel auf GitHub
+}
+integrations-issues-current-description = { $forge ->
+    [gitlab] Aktuelle Beschreibung auf GitLab
+   *[other] Aktuelle Beschreibung auf GitHub
+}
+integrations-issues-dropped = { $field ->
+    [title] Der neue Titel wurde nicht übernommen.
+    [description] Die neue Beschreibung wurde nicht übernommen.
+    [state] Die Statusänderung wurde nicht übernommen.
+   *[assignee] Die Änderung der Zuständigen wurde nicht übernommen.
+}
+integrations-issues-failure-unknown-repository = Dieses Issue gehört zu keinem Repository eines Projekts auf diesem Rechner.
+integrations-issues-failure-not-found = Das Issue ist nicht mehr vorhanden.
+integrations-issues-failure-not-an-issue = Das ist kein Issue.
+integrations-issues-failure-denied = Sie dürfen dieses Issue nicht ändern.
+integrations-issues-failure-unread-missing = { $forge ->
+    [gitlab] glab ist nicht installiert.
+   *[other] gh ist nicht installiert.
+}
+integrations-issues-failure-unread-signed-out = { $forge ->
+    [gitlab] glab ist nicht angemeldet.
+   *[other] gh ist nicht angemeldet.
+}
+integrations-issues-failure-unread-limited = { $forge ->
+    [gitlab] GitLab begrenzt die Anfragen. Versuchen Sie es später erneut.
+   *[other] GitHub begrenzt die Anfragen. Versuchen Sie es später erneut.
+}
+integrations-issues-failure-unread-failed = { $forge ->
+    [gitlab] glab ist fehlgeschlagen. Das Protokoll nennt den Grund.
+   *[other] gh ist fehlgeschlagen. Das Protokoll nennt den Grund.
+}

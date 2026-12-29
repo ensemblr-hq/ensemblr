@@ -13,6 +13,9 @@ use ensemblr_lang::Msg;
 
 /// What `failure` says.
 pub(super) fn failure(failure: &IntegrationsFailure) -> String {
+    if let Some(said) = super::forge_issues::failure(failure) {
+        return said;
+    }
     match failure {
         IntegrationsFailure::NoLinkedIssue => {
             tr("integrations-trackers-failure-no-linked-issue").to_owned()

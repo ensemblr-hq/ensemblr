@@ -244,3 +244,51 @@ integrations-linear-connect-again = Connetti di nuovo
 integrations-linear-why-waiting = è in attesa della flotta
 
 integrations-linear-disconnect-body-fleet = Il token e le issue in cache verranno rimossi da tutte le macchine della flotta.
+integrations-linear-state-closed = Chiusa
+integrations-issues-all-repositories = Tutti i repository
+integrations-issues-all-containers = Tutti i team e i repository
+integrations-issues-capped-one = { $repository } mostra le 100 issue aperte aggiornate più di recente. La ricerca trova le altre.
+integrations-issues-capped-many = { $count ->
+    [one] { $count } repository mostra solo le 100 issue aperte aggiornate più di recente. La ricerca trova le altre.
+   *[other] { $count } repository mostrano solo le 100 issue aperte aggiornate più di recente. La ricerca trova le altre.
+}
+integrations-issues-read-only = Non puoi modificare questa issue.
+integrations-issues-saving = Salvataggio…
+integrations-issues-stale = La connessione si è interrotta, quindi la issue non si può modificare finché non viene riletta. Quello che hai scritto resta.
+integrations-issues-conflict-title = Qualcun altro ha cambiato il titolo. La tua bozza resta e, se salvi di nuovo, sostituisce la sua.
+integrations-issues-conflict-description = Qualcun altro ha cambiato la descrizione. La tua bozza resta e, se salvi di nuovo, sostituisce la sua.
+integrations-issues-conflict-both = Qualcun altro ha cambiato titolo e descrizione. La tua bozza resta e, se salvi di nuovo, sostituisce le sue modifiche.
+integrations-issues-current-title = { $forge ->
+    [gitlab] Titolo attuale su GitLab
+   *[other] Titolo attuale su GitHub
+}
+integrations-issues-current-description = { $forge ->
+    [gitlab] Descrizione attuale su GitLab
+   *[other] Descrizione attuale su GitHub
+}
+integrations-issues-dropped = { $field ->
+    [title] Il nuovo titolo non è stato accettato.
+    [description] La nuova descrizione non è stata accettata.
+    [state] Il cambio di stato non è stato accettato.
+   *[assignee] Il cambio degli assegnatari non è stato accettato.
+}
+integrations-issues-failure-unknown-repository = Questa issue non appartiene al repository di nessun progetto qui.
+integrations-issues-failure-not-found = La issue non c’è più.
+integrations-issues-failure-not-an-issue = Questa non è una issue.
+integrations-issues-failure-denied = Non hai il permesso di modificare questa issue.
+integrations-issues-failure-unread-missing = { $forge ->
+    [gitlab] glab non è installato.
+   *[other] gh non è installato.
+}
+integrations-issues-failure-unread-signed-out = { $forge ->
+    [gitlab] glab non ha eseguito l’accesso.
+   *[other] gh non ha eseguito l’accesso.
+}
+integrations-issues-failure-unread-limited = { $forge ->
+    [gitlab] GitLab sta limitando le richieste. Riprova più tardi.
+   *[other] GitHub sta limitando le richieste. Riprova più tardi.
+}
+integrations-issues-failure-unread-failed = { $forge ->
+    [gitlab] glab non è riuscito. Il suo registro dice perché.
+   *[other] gh non è riuscito. Il suo registro dice perché.
+}

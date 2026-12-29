@@ -145,6 +145,9 @@ impl StateKey {
     pub(crate) fn label(&self) -> &str {
         match self {
             Self::Named(name) => name,
+            Self::Kind {
+                kind: IssueState::Completed,
+            } => crate::strings::integrations::forge_issues::CLOSED.get(),
             Self::Kind { kind } => words::state(*kind),
         }
     }

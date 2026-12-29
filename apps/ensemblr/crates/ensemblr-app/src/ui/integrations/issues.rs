@@ -2,39 +2,35 @@
 //! and the linked-issue label in the title band.
 
 mod detail;
+mod editor;
+mod list;
 pub(crate) mod pickers;
 mod pictures;
+mod rows;
 mod strip;
+mod toolbar;
 
-use ensemblr_client::integrations::{IssueDetail, IssueScope};
-use ensemblr_core::integrations::{IssueAccountId, IssueSource, TrackerIssue, TrackerKey};
-use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
+use ensemblr_client::integrations::IssueDetail;
+use ensemblr_core::integrations::TrackerKey;
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::settings_parts::note;
-use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, FontWeight,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollStrategy, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, UniformListScrollHandle, Window,
-    div, px, uniform_list,
+    Styled as _, Subscription, UniformListScrollHandle, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Escape, Input, InputEvent, InputState, TextareaState};
 use gpui_component::text::TextViewState;
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use crate::command::integrations::{ISSUES_CONTEXT, IntegrationsCommand};
 use crate::model::View;
-use crate::model::issue_mark::{of_issue, state_label};
-use crate::model::issues::{AssigneeFilter, IssuesModel, LinkedIssue};
+use crate::model::issues::{IssuesModel, LinkedIssue};
 use crate::state::app::AppState;
 use crate::state::layout::Layout;
 use crate::strings::integrations::linear as words;
@@ -47,14 +43,6 @@ const TOOLBAR: f32 = 44.;
 const LIST_WIDTH: f32 = 318.;
 /// The widest the issue reads, as an answer does.
 const READING: f32 = ensemblr_ui::timeline::READING_WIDTH;
-
-/// The mark and tracker name of `account`, or none for every account's row.
-fn tracker_mark(account: Option<IssueAccountId>) -> Option<(&'static str, ensemblr_lang::Msg)> {
-    account.map(|account| match account {
-        IssueAccountId::Linear(_) => ("icons/linear.svg", crate::strings::onboarding::LINEAR),
-        IssueAccountId::Kaneo(_) => ("icons/kaneo.svg", crate::strings::integrations::kaneo::NAME),
-    })
-}
 
 /// What the Issues view's strip says: a Linear sign-in that failed, else
 /// which accounts `model`'s list left out, else a tracker's notice.
@@ -206,7 +194,7 @@ impl IssuesView {
             Some(index) => {
                 self.list_scroll
                     .scroll_to_item(index, ScrollStrategy::Center);
-                if model.reads.revealed() {
+                if model.reads.revealed() && !model.forges.reading() {
                     self.revealed = model.reveal;
                 }
             }
@@ -305,301 +293,6 @@ impl IssuesView {
             )
             .into_any_element()
     }
-
-    /// The filters and the two actions; `compact` drops Reset's words so
-    /// the actions stay in reach in a narrow window.
-    ///
-    /// The filters sit in a strip that scrolls sideways, so a language whose
-    /// filter words run long never pushes the actions off the window.
-    fn toolbar(&self, model: &IssuesModel, compact: bool, cx: &App) -> AnyElement {
-        let app = self.app.clone();
-        let reload = self.app.clone();
-        let reset_layout = self.layout.clone();
-        h_flex()
-            .h(px(TOOLBAR))
-            .flex_none()
-            .px_3()
-            .gap_2()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .child(
-                div()
-                    .flex_none()
-                    .text_body()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(words::ISSUES),
-            )
-            .child(
-                self.strip.render([
-                    model
-                        .offers_account_filter()
-                        .then(|| self.account_filter(model).into_any_element()),
-                    model
-                        .offers_in_view(|capabilities| capabilities.container_filter)
-                        .then(|| self.team_filter(model).into_any_element()),
-                    Some(self.scope_filter(model).into_any_element()),
-                    Some(self.state_filter(model).into_any_element()),
-                    model
-                        .offers_in_view(|capabilities| capabilities.assignee_filter)
-                        .then(|| self.assignee_filter(model).into_any_element()),
-                ]),
-            )
-            .child(
-                Button::new("linear-reset")
-                    .ghost()
-                    .dense()
-                    .when(compact, |button| {
-                        button.icon(IconName::Undo2).tip(words::RESET_FILTERS)
-                    })
-                    .when(!compact, |button| button.label(words::RESET_FILTERS))
-                    .disabled(!model.filtered())
-                    .on_click(move |_, _, cx| {
-                        app.update(cx, |app, cx| {
-                            app.reset_issues_filters(cx);
-                        });
-                        keep_filters(&app, &reset_layout, cx);
-                    }),
-            )
-            .child(
-                Refresh::new("linear-refresh", model.reads.is_shown())
-                    .map(|button| button.ghost().dense().tip(words::REFRESH))
-                    .on_click(move |_, _, cx| {
-                        reload.update(cx, AppState::reload_issues);
-                    }),
-            )
-            .into_any_element()
-    }
-
-    /// Runs `set` on the app, then keeps the filters in the layout.
-    fn setter<T: 'static>(
-        &self,
-        set: fn(&mut AppState, T, &mut Context<'_, AppState>),
-    ) -> impl Fn(T, &mut App) + 'static {
-        let (app, layout) = (self.app.clone(), self.layout.clone());
-        move |value, cx| {
-            app.update(cx, |app, cx| set(app, value, cx));
-            keep_filters(&app, &layout, cx);
-        }
-    }
-
-    /// The account filter: every account's issues, or one account's, each
-    /// named after its tracker's mark. Picking the one chosen writes nothing.
-    fn account_filter(&self, model: &IssuesModel) -> impl IntoElement {
-        let choices = model.account_options();
-        let label = choices
-            .get(model.account_position())
-            .map(|(_, label)| label.clone())
-            .unwrap_or_default();
-        div()
-            .probe("issues-account-filter")
-            .debug_selector(|| "issues-account-filter".to_owned())
-            .child(pickers::marked_picker(
-                "issues-account-filter",
-                &label,
-                false,
-                choices,
-                |account| tracker_mark(*account),
-                model.filter.account,
-                self.setter(AppState::set_issues_account),
-            ))
-    }
-
-    /// Builds the container picker from `model` and returns its element.
-    fn team_filter(&self, model: &IssuesModel) -> impl IntoElement {
-        pickers::picker(
-            "linear-team-filter",
-            model.team_label(),
-            model.team_options(),
-            model.filter.team.clone(),
-            self.setter(AppState::set_issues_team),
-        )
-    }
-
-    /// Builds the scope picker from `model` and returns its element.
-    fn scope_filter(&self, model: &IssuesModel) -> impl IntoElement {
-        let scopes = [
-            IssueScope::Window,
-            IssueScope::Started,
-            IssueScope::Unstarted,
-        ];
-        pickers::picker(
-            "linear-scope-filter",
-            model.scope_label(),
-            scopes
-                .into_iter()
-                .map(|scope| (scope, words::scope(scope).to_owned()))
-                .collect(),
-            model.filter.scope,
-            self.setter(AppState::set_issues_scope),
-        )
-    }
-
-    /// Builds the state picker from `model` and returns its element.
-    fn state_filter(&self, model: &IssuesModel) -> impl IntoElement {
-        pickers::picker(
-            "linear-state-filter",
-            model.state_label().to_owned(),
-            model.state_options(),
-            model.state.clone(),
-            self.setter(AppState::set_issues_state),
-        )
-    }
-
-    /// Builds the assignee picker from `model` and returns its element.
-    fn assignee_filter(&self, model: &IssuesModel) -> impl IntoElement {
-        pickers::picker(
-            "linear-assignee",
-            model.assignee.label(),
-            AssigneeFilter::ALL
-                .into_iter()
-                .map(|filter| (filter, filter.label().to_owned()))
-                .collect(),
-            model.assignee,
-            self.setter(AppState::set_issues_assignee),
-        )
-    }
-
-    /// What the list says when the search leaves nothing: Linear still
-    /// answering, or that nothing matches, with the way to clear it.
-    fn no_match(model: &IssuesModel, cx: &mut Context<'_, Self>) -> AnyElement {
-        if model.searching {
-            return quiet(words::SEARCHING.get(), cx);
-        }
-        v_flex()
-            .size_full()
-            .items_center()
-            .justify_center()
-            .gap_3()
-            .p_6()
-            .text_body()
-            .text_color(cx.theme().muted_foreground)
-            .child(
-                div()
-                    .text_center()
-                    .child(words::no_match(model.search_text())),
-            )
-            .child(
-                Button::new("linear-clear-search")
-                    .outline()
-                    .dense()
-                    .label(words::CLEAR_SEARCH)
-                    .on_click(cx.listener(|this, _, window, cx| this.clear_search(window, cx))),
-            )
-            .into_any_element()
-    }
-
-    /// The search box over the list, with the rule between it and the detail.
-    fn list_column(
-        &self,
-        model: &IssuesModel,
-        search: &Entity<InputState>,
-        cx: &mut Context<'_, Self>,
-    ) -> AnyElement {
-        div()
-            .w(px(LIST_WIDTH))
-            .h_full()
-            .flex_none()
-            .border_r_1()
-            .border_color(cx.theme().border)
-            .child(
-                v_flex()
-                    .size_full()
-                    .when(
-                        model.offers_in_view(|capabilities| capabilities.search),
-                        |column| {
-                            let row = Self::search_row(search, cx);
-                            column.child(self.search_top.measure(row, cx))
-                        },
-                    )
-                    .child(div().flex_1().min_h_0().child(self.list(model, cx))),
-            )
-            .into_any_element()
-    }
-
-    /// Renders `model`’s visible issues using `cx` and returns the list element.
-    fn list(&self, model: &IssuesModel, cx: &mut Context<'_, Self>) -> AnyElement {
-        let issues: Vec<_> = model.shown().into_iter().cloned().collect();
-        let app = self.app.clone();
-        let open = model.open.clone();
-        if (model.loading || model.reads.is_shown()) && issues.is_empty() {
-            return quiet(words::LOADING.get(), cx);
-        }
-        if issues.is_empty() {
-            return if model.search_text().is_empty() {
-                quiet(words::EMPTY.get(), cx)
-            } else {
-                Self::no_match(model, cx)
-            };
-        }
-        uniform_list("linear-issues", issues.len(), move |range, _, cx| {
-            range
-                .filter_map(|index| {
-                    let issue = issues.get(index)?;
-                    let selected = open.as_ref().is_some_and(|open| open.is(issue));
-                    Some(issue_row(issue, selected, &app, cx))
-                })
-                .collect::<Vec<_>>()
-        })
-        .track_scroll(&self.list_scroll)
-        .size_full()
-        .py_2()
-        .arrow_keys()
-        .into_any_element()
-    }
-
-    /// Renders the list notice for `model` using `cx`, with the actions that
-    /// apply to its failure causes.
-    fn notice(&self, model: &IssuesModel, cx: &App) -> Option<impl IntoElement> {
-        let reconnect = model.narrowed.iter().any(|failure| {
-            matches!(
-                failure.problem,
-                ensemblr_client::integrations::TrackerProblem::ReconnectRequired
-                    | ensemblr_client::integrations::TrackerProblem::WaitingForFleet
-            )
-        });
-        let retryable = model.narrowed.iter().any(|failure| {
-            failure.problem != ensemblr_client::integrations::TrackerProblem::ReconnectRequired
-        });
-        let retry = self.app.clone();
-        notice_text(model).map(|notice| {
-            h_flex()
-                .px_3()
-                .py_1()
-                .gap_3()
-                .border_b_1()
-                .border_color(cx.theme().border)
-                .bg(cx.theme().secondary.opacity(0.45))
-                .text_body()
-                .child(div().flex_1().min_w_0().py_1().child(notice))
-                .when(reconnect, |strip| {
-                    strip.child(
-                        Button::new("linear-open-integrations")
-                            .outline()
-                            .dense()
-                            .label(words::OPEN_INTEGRATIONS)
-                            .on_click(|_, window, cx| {
-                                window.dispatch_action(
-                                    Box::new(crate::command::settings::OpenSettingsPane {
-                                        pane: ensemblr_core::setup::SettingsPane::Integrations,
-                                    }),
-                                    cx,
-                                );
-                            }),
-                    )
-                })
-                .when(retryable, |strip| {
-                    strip.child(
-                        Button::new("linear-retry")
-                            .outline()
-                            .dense()
-                            .label(words::RETRY)
-                            .on_click(move |_, _, cx| {
-                                retry.update(cx, AppState::refresh_issues);
-                            }),
-                    )
-                })
-        })
-    }
 }
 
 impl Render for IssuesView {
@@ -651,10 +344,29 @@ impl Render for IssuesView {
                     .text_body()
                     .child(failure)
             });
+        let bare = model.info.is_some() && !self.app.read(cx).has_issue_sources();
         let top = v_flex()
-            .child(self.toolbar(&model, width < SIDE_BY_SIDE, cx))
+            .child(self.toolbar(&model, width < SIDE_BY_SIDE, bare, cx))
             .children(failure)
-            .children(self.notice(&model, cx));
+            .children(self.notices(&model, cx));
+        if bare {
+            return v_flex()
+                .size_full()
+                .key_context(ISSUES_CONTEXT)
+                .track_focus(&self.focus)
+                .child(self.top.measure(top, cx))
+                .child(
+                    div()
+                        .debug_selector(|| "issues-no-source".to_owned())
+                        .flex_1()
+                        .min_h_0()
+                        .child(quiet(
+                            crate::strings::integrations::trackers::NO_TRACKERS.get(),
+                            cx,
+                        )),
+                )
+                .into_any_element();
+        }
         v_flex()
             .size_full()
             .key_context(ISSUES_CONTEXT)
@@ -682,127 +394,9 @@ impl Render for IssuesView {
                         })
                     }),
             )
+            .into_any_element()
     }
 }
-
-/// Renders `issue` using `selected`, `app` and `cx`; returns its interactive list row.
-fn issue_row(issue: &TrackerIssue, selected: bool, app: &Entity<AppState>, cx: &App) -> AnyElement {
-    let identifier = issue.identifier.clone();
-    let reference = crate::model::issues::OpenIssue::reference(issue);
-    let account = issue.account;
-    let app = app.clone();
-    let muted = ensemblr_ui::ink::meta(cx);
-    let place = [
-        Some(
-            issue
-                .project_name
-                .clone()
-                .unwrap_or_else(|| words::NO_PROJECT.to_string()),
-        ),
-        issue.owner.as_ref().map(|owner| owner.name.clone()),
-    ]
-    .into_iter()
-    .flatten()
-    .collect::<Vec<_>>()
-    .join(" · ");
-    let mark = div()
-        .id(SharedString::from(format!("linear-state-{identifier}")))
-        .flex_none()
-        .w(px(MARK_SLOT))
-        .tip(state_label(issue).to_owned())
-        .child(ensemblr_ui::status_mark::issue_mark(of_issue(issue), cx));
-    let tile = v_flex()
-        .id(SharedString::from(format!("linear-issue-{identifier}")))
-        .size_full()
-        .px_3()
-        .justify_center()
-        .rounded_md()
-        .cursor_pointer()
-        .when(selected, |row| row.bg(Fill::Selected.color(cx)))
-        .when(!selected, |row| {
-            row.hover(|row| row.bg(Fill::Hover.color(cx)))
-        })
-        .child(
-            h_flex()
-                .items_center()
-                .child(mark)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_body()
-                        .font_weight(if selected {
-                            FontWeight::SEMIBOLD
-                        } else {
-                            FontWeight::MEDIUM
-                        })
-                        .text_color(cx.theme().foreground)
-                        .child(issue.title.clone()),
-                )
-                .child(account_mark(issue, muted)),
-        )
-        .child(
-            h_flex()
-                .pl(px(MARK_SLOT))
-                .gap_2()
-                .text_small()
-                .text_color(muted)
-                .child(
-                    div()
-                        .flex_none()
-                        .min_w(px(ID_SLOT))
-                        .child(identifier.clone()),
-                )
-                .child(div().flex_1().min_w_0().truncate().child(place)),
-        )
-        .on_click(move |_, _, cx| {
-            let reference = reference.clone();
-            app.update(cx, |app, cx| {
-                app.open_linear_issue(account, reference, cx);
-            });
-        })
-        .reachable();
-    div()
-        .h(px(ROW_HEIGHT))
-        .w_full()
-        .px_2()
-        .child(tile)
-        .into_any_element()
-}
-
-/// The mark of the account `issue` belongs to, at the row's end: the
-/// tracker's icon, which Linear's accounts draw as Linear's.
-fn account_mark(issue: &TrackerIssue, ink: gpui::Hsla) -> AnyElement {
-    let icon = match issue.key.source() {
-        IssueSource::Linear => Icon::default().path("icons/linear.svg"),
-        IssueSource::Kaneo => Icon::default().path("icons/kaneo.svg"),
-        IssueSource::Github => {
-            crate::ui::forge_mark::forge_icon(Some(ensemblr_core::forge::Forge::Github))
-        }
-        IssueSource::Gitlab => {
-            crate::ui::forge_mark::forge_icon(Some(ensemblr_core::forge::Forge::Gitlab))
-        }
-    };
-    div()
-        .id(SharedString::from(format!(
-            "issue-account-mark-{}",
-            issue.identifier
-        )))
-        .flex_none()
-        .pl_2()
-        .text_color(ink)
-        .child(icon.small())
-        .into_any_element()
-}
-
-/// The leading slot a row's state mark sits in: the mark and the gap to the
-/// title.
-const MARK_SLOT: f32 = ensemblr_ui::status_mark::SIZE + ensemblr_ui::space::INLINE;
-
-/// The least room an issue's number takes, so Project starts on one edge
-/// down the list ("TSC-1234" at the small size).
-const ID_SLOT: f32 = 64.;
 
 /// Renders `text` as a compact tag using `cx` and returns its element.
 fn tag(text: impl Into<SharedString>, cx: &App) -> AnyElement {
@@ -872,14 +466,17 @@ pub(crate) fn linked_issue(app: &Entity<AppState>, cx: &App) -> Option<AnyElemen
         linked.label(),
         linked.title()
     );
+    let icon = match &linked {
+        LinkedIssue::Linear { .. } if in_app => Icon::default().path("icons/linear.svg"),
+        LinkedIssue::Forge { url, .. } => crate::ui::forge_mark::forge_icon(
+            ensemblr_core::forge::parse_issue_url(url).map(|link| link.forge),
+        ),
+        LinkedIssue::Linear { .. } | LinkedIssue::Web { .. } => Icon::from(IconName::ExternalLink),
+    };
     let button = Button::new("linked-issue")
         .ghost()
         .dense()
-        .when_else(
-            in_app,
-            |button| button.icon(Icon::default().path("icons/linear.svg")),
-            |button| button.icon(IconName::ExternalLink),
-        )
+        .icon(icon)
         .label(linked.label().to_owned())
         .tip(tooltip);
     Some(match linked {
@@ -929,5 +526,7 @@ fn description_of(detail: &IssueDetail) -> Option<&str> {
 
 #[cfg(test)]
 mod filter_tests;
+#[cfg(test)]
+mod forge_view_tests;
 #[cfg(test)]
 mod tests;

@@ -10,7 +10,7 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _};
 
 /// GitLab's mark, in `ensemblr-ui`'s asset bundle.
-const GITLAB_MARK: &str = "icons/gitlab.svg";
+pub(crate) const GITLAB_MARK: &str = "icons/gitlab.svg";
 
 /// The neutral mark for a Project whose forge isn't known.
 const GIT_MARK: &str = "icons/git-branch.svg";

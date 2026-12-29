@@ -240,3 +240,51 @@ integrations-linear-connect-again = Σύνδεση ξανά
 integrations-linear-why-waiting = περιμένει το Fleet
 
 integrations-linear-disconnect-body-fleet = Το token του και τα ζητήματα στην κρυφή μνήμη αφαιρούνται από κάθε μηχάνημα του Fleet σας.
+integrations-linear-state-closed = Κλειστό
+integrations-issues-all-repositories = Όλα τα αποθετήρια
+integrations-issues-all-containers = Όλες οι ομάδες και τα αποθετήρια
+integrations-issues-capped-one = Για το { $repository } εμφανίζονται τα 100 πιο πρόσφατα ενημερωμένα ανοιχτά ζητήματα. Τα υπόλοιπα τα βρίσκει η αναζήτηση.
+integrations-issues-capped-many = { $count ->
+    [one] Για { $count } αποθετήριο εμφανίζονται μόνο τα 100 πιο πρόσφατα ενημερωμένα ανοιχτά ζητήματα. Τα υπόλοιπα τα βρίσκει η αναζήτηση.
+   *[other] Για { $count } αποθετήρια εμφανίζονται μόνο τα 100 πιο πρόσφατα ενημερωμένα ανοιχτά ζητήματα. Τα υπόλοιπα τα βρίσκει η αναζήτηση.
+}
+integrations-issues-read-only = Δεν μπορείτε να αλλάξετε αυτό το ζήτημα.
+integrations-issues-saving = Αποθήκευση…
+integrations-issues-stale = Η σύνδεση διακόπηκε, οπότε το ζήτημα δεν αλλάζει μέχρι να διαβαστεί ξανά. Όσα πληκτρολογήσατε διατηρούνται.
+integrations-issues-conflict-title = Κάποιος άλλος άλλαξε τον τίτλο. Το πρόχειρό σας διατηρείται· αν αποθηκεύσετε ξανά, αντικαθιστά τη δική του αλλαγή.
+integrations-issues-conflict-description = Κάποιος άλλος άλλαξε την περιγραφή. Το πρόχειρό σας διατηρείται· αν αποθηκεύσετε ξανά, αντικαθιστά τη δική του αλλαγή.
+integrations-issues-conflict-both = Κάποιος άλλος άλλαξε τον τίτλο και την περιγραφή. Το πρόχειρό σας διατηρείται· αν αποθηκεύσετε ξανά, αντικαθιστά τις δικές του αλλαγές.
+integrations-issues-current-title = { $forge ->
+    [gitlab] Ο τίτλος στο GitLab τώρα
+   *[other] Ο τίτλος στο GitHub τώρα
+}
+integrations-issues-current-description = { $forge ->
+    [gitlab] Η περιγραφή στο GitLab τώρα
+   *[other] Η περιγραφή στο GitHub τώρα
+}
+integrations-issues-dropped = { $field ->
+    [title] Ο νέος τίτλος δεν έγινε δεκτός.
+    [description] Η νέα περιγραφή δεν έγινε δεκτή.
+    [state] Η αλλαγή κατάστασης δεν έγινε δεκτή.
+   *[assignee] Η αλλαγή στους υπεύθυνους δεν έγινε δεκτή.
+}
+integrations-issues-failure-unknown-repository = Αυτό το ζήτημα δεν ανήκει σε αποθετήριο κάποιου έργου εδώ.
+integrations-issues-failure-not-found = Το ζήτημα δεν υπάρχει πια.
+integrations-issues-failure-not-an-issue = Αυτό δεν είναι ζήτημα.
+integrations-issues-failure-denied = Δεν σας επιτρέπεται να αλλάξετε αυτό το ζήτημα.
+integrations-issues-failure-unread-missing = { $forge ->
+    [gitlab] Το glab δεν είναι εγκατεστημένο.
+   *[other] Το gh δεν είναι εγκατεστημένο.
+}
+integrations-issues-failure-unread-signed-out = { $forge ->
+    [gitlab] Το glab δεν είναι συνδεδεμένο.
+   *[other] Το gh δεν είναι συνδεδεμένο.
+}
+integrations-issues-failure-unread-limited = { $forge ->
+    [gitlab] Το GitLab περιορίζει τα αιτήματα. Δοκιμάστε ξανά αργότερα.
+   *[other] Το GitHub περιορίζει τα αιτήματα. Δοκιμάστε ξανά αργότερα.
+}
+integrations-issues-failure-unread-failed = { $forge ->
+    [gitlab] Το glab απέτυχε. Η αιτία φαίνεται στο αρχείο καταγραφής του.
+   *[other] Το gh απέτυχε. Η αιτία φαίνεται στο αρχείο καταγραφής του.
+}

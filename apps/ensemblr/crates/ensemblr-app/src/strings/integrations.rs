@@ -3,6 +3,7 @@
 //! sends it: `secrets` (A), `linear` (B), `trackers` (C). Every code is
 //! routed here once, so a new one has to be given an owner.
 
+pub(crate) mod forge_issues;
 pub(crate) mod kaneo;
 pub(crate) mod linear;
 pub(crate) mod linear_script;

@@ -10,7 +10,7 @@ use ensemblr_client::integrations::{
 };
 use ensemblr_client::{Client, ClientError};
 use ensemblr_core::WorkspaceId;
-use ensemblr_core::integrations::{ContainerId, IssueAccountId, LinearIssueId, TrackerKey};
+use ensemblr_core::integrations::{IssueAccountId, LinearIssueId, TrackerKey};
 use gpui::{App, Context};
 use gpui_component::notification::Notification;
 
@@ -108,42 +108,19 @@ impl AppState {
         cx.notify();
     }
 
-    /// Picks the organization filter `account` and reloads the merged list
-    /// with `cx`.
-    pub(crate) fn set_issues_account(
-        &mut self,
-        account: Option<IssueAccountId>,
-        cx: &mut Context<'_, Self>,
-    ) {
-        self.issues.set_account(account);
-        self.refresh_issues(cx);
-    }
-
     /// Picks the source menu's `origin` and reloads.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the source menu calls it"))]
     pub(crate) fn set_issues_origin(&mut self, origin: IssueOrigin, cx: &mut Context<'_, Self>) {
         self.issues.set_origin(origin);
         self.refresh_issues(cx);
     }
 
     /// Picks the second menu's team, repository or neither, and reloads.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the second menu calls it"))]
     pub(crate) fn set_issues_container(
         &mut self,
         pick: Option<IssueContainerPick>,
         cx: &mut Context<'_, Self>,
     ) {
         self.issues.set_container(pick);
-        self.refresh_issues(cx);
-    }
-
-    /// Picks the team filter and reloads its cached scope.
-    pub(crate) fn set_issues_team(
-        &mut self,
-        team: Option<ContainerId>,
-        cx: &mut Context<'_, Self>,
-    ) {
-        self.issues.set_team(team);
         self.refresh_issues(cx);
     }
 

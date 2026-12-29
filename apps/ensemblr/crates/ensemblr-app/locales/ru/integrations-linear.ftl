@@ -241,3 +241,53 @@ integrations-linear-connect-again = Подключить снова
 integrations-linear-why-waiting = ожидает Fleet
 
 integrations-linear-disconnect-body-fleet = Её токен и кэшированные задачи будут удалены со всех систем вашего Fleet.
+integrations-linear-state-closed = Закрыто
+integrations-issues-all-repositories = Все репозитории
+integrations-issues-all-containers = Все команды и репозитории
+integrations-issues-capped-one = { $repository }: показаны 100 недавно обновлённых открытых задач. Остальные найдёт поиск.
+integrations-issues-capped-many = { $count ->
+    [one] { $count } репозиторий показывает только 100 недавно обновлённых открытых задач. Остальные найдёт поиск.
+    [few] { $count } репозитория показывают только по 100 недавно обновлённых открытых задач. Остальные найдёт поиск.
+    [many] { $count } репозиториев показывают только по 100 недавно обновлённых открытых задач. Остальные найдёт поиск.
+   *[other] { $count } репозитория показывают только по 100 недавно обновлённых открытых задач. Остальные найдёт поиск.
+}
+integrations-issues-read-only = Вы не можете изменить эту задачу.
+integrations-issues-saving = Сохранение…
+integrations-issues-stale = Соединение прервалось, поэтому задачу нельзя изменить, пока она не прочитана заново. Введённый текст сохранён.
+integrations-issues-conflict-title = Кто-то другой изменил название. Ваш черновик сохранён; повторное сохранение заменит чужую правку.
+integrations-issues-conflict-description = Кто-то другой изменил описание. Ваш черновик сохранён; повторное сохранение заменит чужую правку.
+integrations-issues-conflict-both = Кто-то другой изменил название и описание. Ваш черновик сохранён; повторное сохранение заменит чужие правки.
+integrations-issues-current-title = { $forge ->
+    [gitlab] Название на GitLab сейчас
+   *[other] Название на GitHub сейчас
+}
+integrations-issues-current-description = { $forge ->
+    [gitlab] Описание на GitLab сейчас
+   *[other] Описание на GitHub сейчас
+}
+integrations-issues-dropped = { $field ->
+    [title] Новое название не принято.
+    [description] Новое описание не принято.
+    [state] Изменение статуса не принято.
+   *[assignee] Изменение исполнителей не принято.
+}
+integrations-issues-failure-unknown-repository = Эта задача не относится к репозиторию ни одного здешнего проекта.
+integrations-issues-failure-not-found = Этой задачи больше нет.
+integrations-issues-failure-not-an-issue = Это не задача.
+integrations-issues-failure-denied = Вам не разрешено изменять эту задачу.
+integrations-issues-failure-unread-missing = { $forge ->
+    [gitlab] glab не установлен.
+   *[other] gh не установлен.
+}
+integrations-issues-failure-unread-signed-out = { $forge ->
+    [gitlab] В glab не выполнен вход.
+   *[other] В gh не выполнен вход.
+}
+integrations-issues-failure-unread-limited = { $forge ->
+    [gitlab] GitLab ограничивает запросы. Повторите позже.
+   *[other] GitHub ограничивает запросы. Повторите позже.
+}
+integrations-issues-failure-unread-failed = { $forge ->
+    [gitlab] Ошибка glab. Причина указана в его журнале.
+   *[other] Ошибка gh. Причина указана в его журнале.
+}

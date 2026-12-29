@@ -253,7 +253,6 @@ impl ForgeIssues {
     }
 
     /// Where each Project's source stands, for the banners.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the view's banners read it"))]
     pub(crate) fn sources(&self) -> Vec<SourceFreshness> {
         self.held
             .values()
@@ -276,7 +275,6 @@ impl ForgeIssues {
     }
 
     /// The Environments whose list or search request failed, with why.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the view's banners read it"))]
     pub(crate) fn failures(&self) -> Vec<(EnvironmentId, &str)> {
         self.held
             .iter()
@@ -290,16 +288,11 @@ impl ForgeIssues {
     }
 
     /// Whether a list read is on its way somewhere.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the Refresh button reads it"))]
     pub(crate) fn reading(&self) -> bool {
         self.held.values().any(|held| held.asked > held.taken)
     }
 
     /// Whether no Environment has listed anything yet and one is being asked.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the view's loading state reads it")
-    )]
     pub(crate) fn loading(&self) -> bool {
         self.reading() && self.held.values().all(|held| held.list.is_none())
     }
