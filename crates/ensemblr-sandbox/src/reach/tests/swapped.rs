@@ -182,6 +182,52 @@ fn a_harness_home_linked_into_a_startup_place_is_not_written() {
     }
 }
 
+/// Checks that the default home `from` of `harness`, linked to `~/.config`,
+/// is written without the startup entries and the secrets there, at every
+/// level below Full access. `moved` is what `CLAUDE_CONFIG_DIR` names.
+fn assert_config_stays_guarded(harness: Harness, from: &str, moved: Option<&str>) {
+    let home = Fixture::new(&[
+        ".config/fish/config.fish",
+        ".config/git/config",
+        ".config/git/credentials",
+        ".config/gh/hosts.yml",
+        ".config/notes.txt",
+    ]);
+    swapped(&home, from, ".config");
+    let places = Places {
+        harness,
+        claude_home: moved.map(|moved| home.home.join(moved)),
+        ..places(&home)
+    };
+
+    for level in LEVELS {
+        let reach = reach(level, &places);
+
+        for (path, shown) in [
+            (".config/fish/config.fish", Show::Read),
+            (".config/git/config", Show::Read),
+            (".config/autostart", Show::Omit),
+            (".config/git/credentials", Show::Omit),
+            (".config/gh/hosts.yml", Show::Omit),
+            (".config/notes.txt", Show::Write),
+        ] {
+            assert_eq!(home.shown(&reach, path), shown, "{path} at {level}");
+        }
+    }
+}
+
+#[test]
+fn a_default_claude_home_linked_to_config_keeps_startup_entries_read_only() {
+    for moved in [None, Some("folder")] {
+        assert_config_stays_guarded(Harness::ClaudeCode, ".claude", moved);
+    }
+}
+
+#[test]
+fn a_default_codex_home_linked_to_config_keeps_startup_entries_read_only() {
+    assert_config_stays_guarded(Harness::Codex, ".codex", None);
+}
+
 #[test]
 fn a_harness_home_the_user_linked_elsewhere_still_shows() {
     for ((harness, from), shown) in HOMES

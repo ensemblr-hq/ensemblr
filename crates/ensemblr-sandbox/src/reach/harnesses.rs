@@ -87,18 +87,31 @@ impl Builder {
         }
     }
 
-    /// The home that a variable moved the Task's own Harness to, if the Task
-    /// in `places` writes it: Pi's stays read-only, and one that leads into
-    /// what is hidden or into a startup place isn't shown.
-    pub(super) fn written_home(&self, places: &Places) -> Option<PathBuf> {
-        let (value, default) = match places.harness {
-            Harness::ClaudeCode => (&places.claude_home, CLAUDE_HOME),
-            Harness::Codex => (&places.codex_home, CODEX_HOME),
-            Harness::Pi => return None,
+    /// The homes of the Task's own Harness that the Task in `places` writes:
+    /// `~/.claude` and the home `CLAUDE_CONFIG_DIR` moved, or Codex's home,
+    /// moved or not. Pi's stays read-only, and one that leads into what is
+    /// hidden or into a startup place isn't shown.
+    ///
+    /// The default home counts too: the user may have linked it to a
+    /// directory around the startup places, such as `~/.config`. A moved
+    /// Codex home leaves `~/.codex` among the secrets, so it isn't listed.
+    pub(super) fn written_homes(&self, places: &Places) -> Vec<PathBuf> {
+        let (homes, default) = match places.harness {
+            Harness::ClaudeCode => (
+                [
+                    Some(self.home.join(CLAUDE_HOME)),
+                    moved(&places.home, places.claude_home.as_deref()).map(Path::to_owned),
+                ],
+                CLAUDE_HOME,
+            ),
+            Harness::Codex => ([Some(self.codex_home(places)), None], CODEX_HOME),
+            Harness::Pi => return Vec::new(),
         };
-        moved(&places.home, value.as_deref())
+        homes
+            .into_iter()
+            .flatten()
             .filter(|home| !self.home_leads_into_hidden(home, default, places))
-            .map(Path::to_owned)
+            .collect()
     }
 
     /// Whether a Harness's home at `moved` may not be shown: a link leads it

@@ -81,9 +81,10 @@ impl Builder {
     /// The directories the Task in `places` writes whole at `level`, but the
     /// home directory Home access writes, links resolved and those that
     /// exist: its workspace, the `write` paths of the MCP servers' exceptions
-    /// in `config` and a home of the Task's Harness that a variable moved,
-    /// such as `CLAUDE_CONFIG_DIR=~/.config`. One the sandbox doesn't follow
-    /// is left out, since the Task writes nothing there.
+    /// in `config` and the homes of the Task's Harness
+    /// ([`Builder::written_homes`]), such as `CLAUDE_CONFIG_DIR=~/.config` or
+    /// a `~/.claude` linked there. One the sandbox doesn't follow is left
+    /// out, since the Task writes nothing there.
     pub(super) fn written_roots(
         &self,
         level: AccessLevel,
@@ -99,7 +100,7 @@ impl Builder {
             .filter(|path| self.follows_exception(path, places));
         workspace
             .chain(excepted)
-            .chain(self.written_home(places))
+            .chain(self.written_homes(places))
             .filter_map(|root| fs::canonicalize(root).ok())
             .collect()
     }
