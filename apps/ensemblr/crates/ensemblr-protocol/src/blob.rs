@@ -71,7 +71,7 @@ pub enum BlobPlace {
         /// The upload's address as the description has it.
         url: String,
     },
-    /// A picture of a GitHub or GitLab issue (ADR 0313). The daemon fetches
+    /// A picture of a GitHub or GitLab issue (ADR 0314). The daemon fetches
     /// it with the user's sign-in, so it takes only an upload of the issue's
     /// own repository, and only on a repository of its Projects.
     ForgeAsset {

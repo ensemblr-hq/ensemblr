@@ -1,4 +1,4 @@
-//! GitHub and GitLab issues in the Issues view (ADR 0313): their wire names,
+//! GitHub and GitLab issues in the Issues view (ADR 0314): their wire names,
 //! their answers, and what old JSON without the new fields means.
 #![expect(
     clippy::unwrap_used,

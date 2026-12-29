@@ -1,6 +1,6 @@
 # A Workspace can be made on any Machine of the Fleet
 
-Amended by [ADR 0313](0313-the-issues-view-shows-and-edits-the-forges-issues-through-requests-of-their-own.md): the Issues view may make a Workspace from an assigned GitHub or GitLab issue.
+Amended by [ADR 0314](0314-the-issues-view-shows-and-edits-the-forges-issues-through-requests-of-their-own.md): the Issues view may make a Workspace from an assigned GitHub or GitLab issue.
 
 Amends ADR 0189, which let only the composer's Environment picker make a
 Workspace where the Project wasn't cloned yet.

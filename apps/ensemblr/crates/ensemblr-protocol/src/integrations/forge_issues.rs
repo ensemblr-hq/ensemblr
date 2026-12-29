@@ -1,4 +1,4 @@
-//! GitHub and GitLab issues in the Issues view (ADR 0313): their rows, one in
+//! GitHub and GitLab issues in the Issues view (ADR 0314): their rows, one in
 //! full, an edit and what became of it. A forge is no Tracker account (ADR
 //! 0253), so every [`TrackerIssue`] here has `account: None`.
 

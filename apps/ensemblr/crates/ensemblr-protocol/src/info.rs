@@ -331,7 +331,7 @@ pub struct WorkspaceSummary {
     pub linear_issue: Option<Box<LinearIssueRef>>,
     /// The page of the GitHub, GitLab or Kaneo issue it was made from, so the
     /// Issues view can say the issue has a live Workspace before that
-    /// Workspace's detail is read (ADR 0313); `None` for any other source, or
+    /// Workspace's detail is read (ADR 0314); `None` for any other source, or
     /// from a daemon older than the field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub issue_page: Option<Box<IssuePage>>,

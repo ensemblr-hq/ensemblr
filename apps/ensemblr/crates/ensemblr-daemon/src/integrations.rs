@@ -13,7 +13,7 @@
 //!   (the Integrations subscription).
 //! - Builder C: `trackers` (GitHub's issues, the Backlog, dismissals, the
 //!   Trackers subscription, Workspaces from issues).
-//! - `forge_issues`: GitHub and GitLab issues in the Issues view (ADR 0313).
+//! - `forge_issues`: GitHub and GitLab issues in the Issues view (ADR 0314).
 //! - `links`: which teams and projects a repository takes issues from
 //!   (ADR 0278).
 //!

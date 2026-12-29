@@ -1,5 +1,5 @@
 //! The repositories of this daemon's Projects whose issues the Issues view
-//! reads (ADR 0313): each resolved as Issue pickup resolves it
+//! reads (ADR 0314): each resolved as Issue pickup resolves it
 //! ([`source::reading`]), one per host and path, with every Project that reads
 //! it. It is the only authority for a request about an issue: a page that is on
 //! none of them is refused.

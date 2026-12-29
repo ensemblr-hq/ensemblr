@@ -457,7 +457,7 @@ pub enum IntegrationsRequest {
         container: IssueContainer,
     },
     /// The open issues of every repository of this Environment's Projects,
-    /// assigned or not, for the Issues view (ADR 0313) →
+    /// assigned or not, for the Issues view (ADR 0314) →
     /// `Integrations(ForgeIssues)`. A repository is read again once its rows
     /// are five minutes old.
     ForgeIssues {

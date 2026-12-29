@@ -1,11 +1,11 @@
-//! GitHub and GitLab issues in the Issues view (ADR 0313). A forge is no
+//! GitHub and GitLab issues in the Issues view (ADR 0314). A forge is no
 //! Tracker account (ADR 0253), so these requests stay beside the seam.
 
 #[cfg_attr(
     not(test),
     expect(
         dead_code,
-        reason = "the reads, the writes and Workspace creation of ADR 0313 ask it"
+        reason = "the reads, the writes and Workspace creation of ADR 0314 ask it"
     )
 )]
 pub(crate) mod index;

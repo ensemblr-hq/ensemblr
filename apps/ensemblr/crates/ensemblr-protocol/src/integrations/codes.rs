@@ -148,7 +148,7 @@ pub enum IntegrationsFailure {
     /// nowhere else.
     #[error("that image isn't on Linear's uploads host")]
     LinearAssetHostRefused,
-    /// A GitHub or GitLab issue couldn't be read or written (ADR 0313).
+    /// A GitHub or GitLab issue couldn't be read or written (ADR 0314).
     #[error("{refusal}")]
     ForgeIssue {
         /// Why.

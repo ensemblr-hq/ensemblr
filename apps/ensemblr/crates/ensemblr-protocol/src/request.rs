@@ -658,7 +658,7 @@ pub enum SourceRequest {
         /// Its number.
         number: u64,
         /// Takes it though someone is assigned, as only the Issues view asks
-        /// (ADR 0313). A closed issue is refused either way.
+        /// (ADR 0314). A closed issue is refused either way.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         assigned_ok: bool,
     },

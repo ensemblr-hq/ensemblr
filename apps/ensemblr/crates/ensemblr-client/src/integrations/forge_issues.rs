@@ -1,4 +1,4 @@
-//! GitHub and GitLab issues in the Issues view (ADR 0313). A picture of one is
+//! GitHub and GitLab issues in the Issues view (ADR 0314). A picture of one is
 //! no request here: read it as `BlobPlace::ForgeAsset` with
 //! [`Client::stat_blob`] and [`Client::read_blob_all`].
 

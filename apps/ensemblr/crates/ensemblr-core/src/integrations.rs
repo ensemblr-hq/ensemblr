@@ -153,7 +153,7 @@ impl IssueCapabilities {
         assets: true,
     };
 
-    /// What GitHub and GitLab issues support in the Issues view (ADR 0313).
+    /// What GitHub and GitLab issues support in the Issues view (ADR 0314).
     /// Their comments are read and never written, as in the view.
     pub const FORGE: Self = Self {
         label_filter: false,
