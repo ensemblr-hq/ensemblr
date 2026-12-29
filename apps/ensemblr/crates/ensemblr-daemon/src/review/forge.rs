@@ -84,10 +84,23 @@ impl Monitor {
     /// A background lane of github.com, which the Backlog's `issue list`
     /// takes too (phase 14), held until the permit drops.
     pub(crate) async fn gh_permit(&self) -> Option<OwnedSemaphorePermit> {
-        self.inner
-            .lanes
-            .lane(Forge::Github, "github.com", lanes::Lane::Background)
-            .await
+        self.permit(Forge::Github, "github.com", false).await
+    }
+
+    /// A lane of `host`, held until the permit drops: with `waited` one of
+    /// those kept for a request the user waits on, else a background one.
+    pub(crate) async fn permit(
+        &self,
+        forge: Forge,
+        host: &str,
+        waited: bool,
+    ) -> Option<OwnedSemaphorePermit> {
+        let lane = if waited {
+            lanes::Lane::Interactive
+        } else {
+            lanes::Lane::Background
+        };
+        self.inner.lanes.lane(forge, host, lane).await
     }
 }
 

@@ -191,11 +191,17 @@ struct Ran {
 /// * `config` - The daemon's configuration.
 /// * `args` - The arguments, passed one by one, never through a shell.
 /// * `patience` - The deadline for this invocation.
+/// * `input` - What goes on its standard input; `None` leaves it closed.
 ///
 /// # Errors
 ///
 /// `GlabUnavailable` when `glab` can't be started.
-async fn run(config: &Config, args: &[String], patience: Duration) -> Result<Ran, Failure> {
+async fn run(
+    config: &Config,
+    args: &[String],
+    patience: Duration,
+    input: Option<Vec<u8>>,
+) -> Result<Ran, Failure> {
     let mut command = spawn::command(config, &config.glab);
     scope_api_tokens(
         config,
@@ -208,7 +214,13 @@ async fn run(config: &Config, args: &[String], patience: Duration) -> Result<Ran
     .await;
     let args = host_arguments(&mut command, args);
     command.args(args);
-    match tokio::time::timeout(patience, command.output()).await {
+    let ran = async {
+        match input {
+            Some(input) => crate::git::cli::fed(command, input).await,
+            None => command.output().await,
+        }
+    };
+    match tokio::time::timeout(patience, ran).await {
         Ok(Ok(output)) => Ok(Ran {
             status: output.status.code(),
             stdout: output.stdout,
@@ -294,8 +306,36 @@ pub(crate) async fn api(
         config,
         &api_arguments(host, method, path, fields, etag),
         patience,
+        None,
     )
     .await?;
+    parse_include(&ran.stdout).ok_or(Failure::GlabFailed {
+        command: GlabCommand::Api,
+        status: ran.status,
+    })
+}
+
+/// Calls GitLab's REST API as [`api`] does, with the JSON `body` on `glab`'s
+/// standard input, never in its arguments.
+///
+/// # Arguments
+///
+/// As [`api`], with `body` the request body.
+///
+/// # Errors
+///
+/// As [`api`].
+pub(crate) async fn api_fed(
+    config: &Config,
+    host: &str,
+    method: &str,
+    path: &str,
+    body: Vec<u8>,
+) -> Result<ApiAnswer, Failure> {
+    let mut args = api_arguments(host, method, path, &[], None);
+    let at = args.len().saturating_sub(1);
+    args.splice(at..at, ["--input", "-"].map(str::to_owned));
+    let ran = run(config, &args, GLAB_WRITE_PATIENCE, Some(body)).await?;
     parse_include(&ran.stdout).ok_or(Failure::GlabFailed {
         command: GlabCommand::Api,
         status: ran.status,
@@ -408,7 +448,7 @@ pub(crate) async fn repo_clone(
 /// Each host once, `glab`'s own entries first.
 pub(crate) async fn auth_status_hosts(config: &Config) -> Vec<GlabHost> {
     let args = ["auth", "status", "--all", "--output", "json"].map(str::to_owned);
-    let mut hosts = match run(config, &args, GLAB_PATIENCE).await {
+    let mut hosts = match run(config, &args, GLAB_PATIENCE, None).await {
         Ok(ran) => {
             let mut hosts = parse_auth_status(&ran.stdout);
             if hosts.is_empty() {

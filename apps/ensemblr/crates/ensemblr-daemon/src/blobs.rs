@@ -155,7 +155,11 @@ async fn resolve(shared: &Arc<Shared>, place: BlobPlace) -> Result<Source, Failu
                 .await
                 .map(Source::File)
         }
-        BlobPlace::ForgeAsset { .. } => Err(Failure::Unsupported),
+        BlobPlace::ForgeAsset { url, address } => {
+            crate::integrations::forge_issues::pictures::fetch(shared, &url, &address)
+                .await
+                .map(Source::File)
+        }
         BlobPlace::OpenInIcon { target } => open_in::icon_of(shared, &target)
             .await
             .map(Source::File)
@@ -312,7 +316,7 @@ fn media_type(path: &Path) -> Option<&'static str> {
 }
 
 /// A picture's type by its first bytes.
-fn sniff(bytes: &[u8]) -> Option<&'static str> {
+pub(crate) fn sniff(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("image/png")
     } else if bytes.starts_with(b"\xff\xd8\xff") {

@@ -214,6 +214,7 @@ mod tests {
             remaining: Some(400),
             reset_at_s: Some(1_000_090),
             retry_after_s: None,
+            next_page: None,
         };
 
         budget.note(&rate, false, start, 1_000_000);
@@ -232,6 +233,7 @@ mod tests {
             remaining: Some(4000),
             reset_at_s: Some(1_000_090),
             retry_after_s: None,
+            next_page: None,
         };
         budget.note(&plenty, false, start, 1_000_000);
         assert!(!budget.paused(start));

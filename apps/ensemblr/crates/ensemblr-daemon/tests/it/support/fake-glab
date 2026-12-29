@@ -5,7 +5,10 @@
 # variables (ADR 0240) the last call had set. `version` prints a version,
 # `auth status` prints `auth-status.json` (or fails like a signed-out glab)
 # and `api` answers like `gh`'s fake, see `fake_api` below. Anything else
-# goes to `more` in the same folder, if a test put one there.
+# goes to `more` in the same folder, if a test put one there. For the Issues
+# view (ADR 0314) `--input` appends the standard input to `stdin.log`,
+# `<path>.search.json` answers a query with `search=`, and an upload prints
+# `<path>.bin` as it is.
 state="$(cd "$(dirname "$0")/.." && pwd)/glab"
 printf '%s\n' "$*" >> "$state/log"
 : > "$state/env"
@@ -35,6 +38,11 @@ fake_api() {
             ;;
         --hostname) case "$2" in *:*) echo "invalid hostname" >&2; exit 1 ;; esac; shift ;;
         -f | -F | --field | --raw-field) shift ;;
+        --input)
+            cat >> "$state/stdin.log"
+            printf '\n' >> "$state/stdin.log"
+            shift
+            ;;
         -*) ;;
         *) path="$1" ;;
         esac
@@ -45,6 +53,10 @@ fake_api() {
     level=$(printf '%s' "$path" | sed -n 's/.*[?&]min_access_level=\([0-9]*\).*/\1/p')
     if [ -n "$level" ] && [ -f "$base.min$level.json" ]; then base="$base.min$level"; fi
     page=$(printf '%s' "$path" | sed -n 's/.*[?&]page=\([0-9]*\).*/\1/p')
+    case "$path" in
+    *[?\&]search=*) if [ -f "$base.search.json" ]; then base="$base.search"; fi ;;
+    */uploads/*) exec cat "$base.bin" ;;
+    esac
     status=200 body='{"message":"404 Not Found"}' missing=404
     if [ -n "$page" ] && [ "$page" -gt 1 ]; then base="$base.page$page" body='[]' missing=200; fi
     if [ -f "$base.json" ]; then body=$(cat "$base.json"); else status=$missing; fi
