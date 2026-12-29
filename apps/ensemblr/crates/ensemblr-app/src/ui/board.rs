@@ -358,7 +358,7 @@ impl BoardView {
                     crate::state::trackers::create(
                         &self.app,
                         &issue,
-                        (project, false),
+                        (project, false, None),
                         Some(window.window_handle()),
                         cx,
                     );

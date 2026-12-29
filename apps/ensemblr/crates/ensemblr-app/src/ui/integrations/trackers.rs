@@ -245,7 +245,7 @@ pub(crate) fn choose_issue(
     if app.update(cx, |app, cx| app.show_live_kaneo_issue(issue, cx)) {
         return;
     }
-    offer_takers(app, issue, window, cx);
+    offer_takers(app, (issue, None), window, cx);
 }
 
 /// [`choose_issue`] for a GitHub or GitLab row of the Issues view, whose own
@@ -259,18 +259,23 @@ pub(crate) fn choose_forge_issue(
     if app.update(cx, |app, cx| app.show_live_forge_issue(row, cx)) {
         return;
     }
-    offer_takers(app, &row.issue, window, cx);
+    offer_takers(app, (&row.issue, row.id.clone()), window, cx);
 }
 
-/// Asks who takes `issue` and then, in `window`, offers their repositories or
-/// says why not.
-fn offer_takers(app: &Entity<AppState>, issue: &TrackerIssue, window: &mut Window, cx: &mut App) {
+/// Asks who takes `issue`, a forge's with its `id` when known, and then, in
+/// `window`, offers their repositories or says why not.
+fn offer_takers(
+    app: &Entity<AppState>,
+    (issue, id): (&TrackerIssue, Option<String>),
+    window: &mut Window,
+    cx: &mut App,
+) {
     let asked = takers(app.read(cx), issue);
     let (app, issue, window) = (app.clone(), issue.clone(), window.window_handle());
     cx.spawn(async move |cx| {
         let takers = asked.await;
         let _closed = window.update(cx, |_, window, cx| match takers {
-            Ok(takers) => offer(&app, issue, takers, window, cx),
+            Ok(takers) => offer(&app, (issue, id), takers, window, cx),
             Err(error) => {
                 crate::state::toast::error(window.window_handle(), failures::of(&error), cx);
             }
@@ -339,7 +344,7 @@ fn takers(
 /// repository takes it.
 fn offer(
     app: &Entity<AppState>,
-    issue: TrackerIssue,
+    (issue, id): (TrackerIssue, Option<String>),
     takers: Vec<ProjectId>,
     window: &mut Window,
     cx: &mut App,
@@ -359,6 +364,7 @@ fn offer(
     }
     let target = repository::Target::Selected {
         issue: Box::new(issue),
+        id,
         takers,
     };
     repository::show(app, target, window, cx);
