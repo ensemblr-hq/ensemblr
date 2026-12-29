@@ -99,7 +99,9 @@ async fn project_at(to: &Client, origin: &str) -> Result<Option<ProjectInfo>, Cl
 
 /// Returns the source `to` makes a Workspace from for `issue`, through the
 /// account `to` itself holds for it, or `None` when it isn't signed in to that
-/// account. A GitHub or GitLab issue needs no account.
+/// account. A GitHub or GitLab issue needs no account, and `assigned_ok` says
+/// whether it may be taken though it is assigned: the Issues view alone says
+/// yes. Other issues ignore it.
 ///
 /// # Remarks
 ///
@@ -113,13 +115,14 @@ async fn project_at(to: &Client, origin: &str) -> Result<Option<ProjectInfo>, Cl
 pub async fn issue_source(
     to: &Client,
     issue: &TrackerIssue,
+    assigned_ok: bool,
 ) -> Result<Option<SourceRequest>, ClientError> {
     Ok(match &issue.key {
         TrackerKey::Github { repo, number } | TrackerKey::Gitlab { repo, iid: number } => {
             Some(SourceRequest::Issue {
                 repo: Some(repo.clone()),
                 number: *number,
-                assigned_ok: false,
+                assigned_ok,
             })
         }
         TrackerKey::Linear {
@@ -158,7 +161,11 @@ pub async fn issue_takers(
     let Some(container) = issue.container.clone() else {
         return Ok(Vec::new());
     };
-    if !can_read(&to.integrations_overview().await?, issue) {
+    let forge = matches!(
+        issue.key,
+        TrackerKey::Github { .. } | TrackerKey::Gitlab { .. }
+    );
+    if !forge && !can_read(&to.integrations_overview().await?, issue) {
         return Ok(Vec::new());
     }
     to.issue_takers(issue.key.clone(), container).await

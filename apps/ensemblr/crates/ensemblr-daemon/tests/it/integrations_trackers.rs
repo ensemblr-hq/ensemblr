@@ -823,3 +823,73 @@ async fn a_live_workspace_takes_its_gitlab_work_item_off_the_backlog() {
     drop(client);
     daemon.shutdown().await;
 }
+
+/// [`from_issue`] as the Issues view asks, which takes an assigned issue.
+fn from_assigned_issue(project: ProjectId, repo: &str, number: u64) -> NewWorkspace {
+    new_workspace(
+        project,
+        SourceRequest::Issue {
+            repo: Some(repo.to_owned()),
+            number,
+            assigned_ok: true,
+        },
+    )
+}
+
+/// Returns why the daemon refused `answer`.
+fn refusal<T>(answer: Result<T, ClientError>) -> Failure {
+    match answer {
+        Err(ClientError::Daemon(failure)) => failure,
+        _ => panic!("the daemon refused nothing"),
+    }
+}
+
+/// The Issues view may take an assigned issue, never a closed one, a pull
+/// request or a reply that says nothing of its standing.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_issues_view_takes_an_assigned_issue_but_never_a_closed_one() {
+    let fixture = Fixture::new();
+    on_github(&fixture, &fixture.root, "origin", "octocat/demo");
+    let assigned = serde_json::json!([{"login": "hubot"}]);
+    viewed(
+        &fixture,
+        1,
+        &serde_json::json!({"state": "OPEN", "assignees": assigned}),
+    );
+    viewed(
+        &fixture,
+        2,
+        &serde_json::json!({"state": "CLOSED", "assignees": []}),
+    );
+    viewed(
+        &fixture,
+        3,
+        &serde_json::json!({"state": "OPEN", "assignees": [],
+            "url": "https://github.com/octocat/demo/pull/3"}),
+    );
+    viewed(&fixture, 4, &serde_json::json!({"state": "OPEN"}));
+    let (daemon, client) = daemon(&fixture).await;
+    let project = client.add_project(fixture.root.clone()).await.unwrap().id;
+    let without = client
+        .create_workspace(from_issue(project, "octocat/demo", 1))
+        .await;
+    assert_eq!(refusal(without), Failure::IssueNotOpen { number: 1 });
+    let closed = client
+        .create_workspace(from_assigned_issue(project, "octocat/demo", 2))
+        .await;
+    assert_eq!(refusal(closed), Failure::IssueNotOpen { number: 2 });
+    let request = client
+        .create_workspace(from_assigned_issue(project, "octocat/demo", 3))
+        .await;
+    assert_eq!(refusal(request), Failure::IssueNotFound { number: 3 });
+    let unsaid = client
+        .create_workspace(from_assigned_issue(project, "octocat/demo", 4))
+        .await;
+    assert!(matches!(refusal(unsaid), Failure::GhFailed { .. }));
+    client
+        .create_workspace(from_assigned_issue(project, "octocat/demo", 1))
+        .await
+        .unwrap();
+    drop(client);
+    daemon.shutdown().await;
+}

@@ -535,16 +535,17 @@ pub(crate) fn restore(
 
 /// Creates a Workspace of `project` from `issue`: the card waits as a
 /// pending one; once made, its first draft holds the seed and it opens.
-/// A refusal is said in a toast of `window`.
+/// A refusal is said in a toast of `window`. `assigned_ok` takes a forge issue
+/// that is assigned, which the Issues view alone asks.
 pub(crate) fn create(
     app: &Entity<AppState>,
     issue: &TrackerIssue,
-    project: ProjectId,
+    (project, assigned_ok): (ProjectId, bool),
     window: Option<AnyWindowHandle>,
     cx: &mut App,
 ) {
     let at = app.read(cx).project_key(project);
-    let made = create_issue(app, issue, (at, None, None), window, cx);
+    let made = create_issue(app, issue, (at, None, None), assigned_ok, window, cx);
     cx.spawn(async move |cx| {
         if let Err(why) = made.await {
             cx.update(|cx| {
@@ -592,7 +593,8 @@ impl From<ClientError> for NotMade {
 ///
 /// The clone's own Environment, which `at` names, makes the Workspace,
 /// through the account it holds for the issue ([`across::issue_source`]),
-/// which `resolved` already carries when the caller asked.
+/// which `resolved` already carries when the caller asked, `assigned_ok`
+/// among it. Else `assigned_ok` is asked of the daemon.
 ///
 /// # Errors
 /// Returns connection, scoped-link resolution or Workspace creation
@@ -601,6 +603,7 @@ pub(crate) fn create_issue(
     app: &Entity<AppState>,
     issue: &TrackerIssue,
     (at, picked, resolved): (ProjectAt, Option<WorkspaceId>, Option<SourceRequest>),
+    assigned_ok: bool,
     window: Option<AnyWindowHandle>,
     cx: &mut App,
 ) -> Task<Result<WorkspaceId, NotMade>> {
@@ -624,7 +627,7 @@ pub(crate) fn create_issue(
     let asked = io.run(async move {
         let source = match resolved {
             Some(source) => source,
-            None => match across::issue_source(&client, &issue).await? {
+            None => match across::issue_source(&client, &issue, assigned_ok).await? {
                 Some(source) => source,
                 None => return Ok(None),
             },
@@ -824,7 +827,7 @@ mod tests {
         });
         let made = cx.update(|cx| {
             let at = ProjectAt::new(env(2), project_id(101));
-            super::create_issue(&app, &mine, (at, None, None), None, cx)
+            super::create_issue(&app, &mine, (at, None, None), false, None, cx)
         });
         let answer = std::rc::Rc::new(std::cell::RefCell::new(None));
         let kept = std::rc::Rc::clone(&answer);

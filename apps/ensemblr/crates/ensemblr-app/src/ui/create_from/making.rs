@@ -124,6 +124,7 @@ pub(crate) fn make(
                 app,
                 &issue,
                 (at, Some(id), resolved),
+                false,
                 Some(handle),
                 cx,
             );

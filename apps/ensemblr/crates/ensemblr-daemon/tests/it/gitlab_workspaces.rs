@@ -363,11 +363,24 @@ async fn a_gitlab_issue_says_itself_whether_it_is_taken() {
             "{standing}: {refused:?}"
         );
     }
+    let mut taking = ask();
+    if let SourceRequest::Issue { assigned_ok, .. } = &mut taking.source {
+        *assigned_ok = true;
+    }
     fixture.gitlab_get(
         "projects/group%2Frepo/issues",
-        &row(r#""state":"opened","assignees":[]"#),
+        &row(r#""state":"closed","assignees":[]"#),
     );
-    create(&daemon, ask()).await.unwrap();
+    let refused = create(&daemon, taking.clone()).await;
+    assert!(
+        matches!(refused, Err(Failure::IssueNotOpen { number: 3 })),
+        "{refused:?}"
+    );
+    fixture.gitlab_get(
+        "projects/group%2Frepo/issues",
+        &row(r#""state":"opened","assignees":[{"id":4}]"#),
+    );
+    create(&daemon, taking).await.unwrap();
     daemon.close();
 }
 

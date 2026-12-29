@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::future::Future;
 use std::path::Path;
 
-use ensemblr_core::forge::{Forge, ForgeRepo};
+use ensemblr_core::forge::{Forge, ForgeRepo, parse_change_url};
 use ensemblr_core::review::CommitId;
 use ensemblr_core::{ProjectId, Tracker, layers};
 use ensemblr_protocol::{BranchInfo, Failure, GhCommand, GlabCommand, Response};
@@ -130,19 +130,21 @@ pub(super) struct SourceIssue {
 /// A `named` repository is a Backlog's row, which another Machine may have
 /// listed. It is read where its name says, and the issue's own state and
 /// assignees say whether a Workspace may still be made from it, never a list,
-/// which holds the newest hundred and may be minutes old (ADR 0263).
+/// which holds the newest hundred and may be minutes old (ADR 0263). With
+/// `assigned_ok`, the Issues view's ask, an assigned issue is taken, and a
+/// closed one or a pull request is refused.
 ///
 /// # Errors
 ///
-/// `InvalidRequest` for a name no forge writes, `IssueNotOpen` for a `named`
-/// issue that is closed or assigned, `IssueNotFound`, or the forge CLI's
-/// failure.
+/// `InvalidRequest` for a name no forge writes, `IssueNotOpen` for an issue
+/// that is closed, or assigned without `assigned_ok`, `IssueNotFound`, or the
+/// forge CLI's failure.
 pub(super) async fn issue(
     shared: &Shared,
     root: &Path,
     project: ProjectId,
-    named: Option<&str>,
-    number: u64,
+    (named, number): (Option<&str>, u64),
+    assigned_ok: bool,
 ) -> Result<SourceIssue, Failure> {
     let own = match named {
         Some(asked) => named_gitlab(asked)?,
@@ -152,13 +154,14 @@ pub(super) async fn issue(
         let row = gitlab_row(shared, forge, "issues", number)
             .await?
             .ok_or(Failure::IssueNotFound { number })?;
-        if named.is_some() {
+        if named.is_some() || assigned_ok {
             let state = Some(row.state.as_str()).filter(|state| !state.is_empty());
             let unread = Failure::GlabFailed {
                 command: GlabCommand::Api,
                 status: None,
             };
-            require_untaken((state, row.assignees.as_deref()), "opened", number, unread)?;
+            let standing = (state, row.assignees.as_deref());
+            require_untaken(standing, ("opened", assigned_ok), number, unread)?;
         }
         return Ok(SourceIssue {
             title: row.title,
@@ -174,14 +177,17 @@ pub(super) async fn issue(
         .or(own.as_deref())
         .ok_or(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))?;
     let issue = gh::issue_view(&shared.config, root, repository, number).await?;
-    if named.is_some() {
+    if assigned_ok && parse_change_url(&issue.url).is_some() {
+        return Err(Failure::IssueNotFound { number });
+    }
+    if named.is_some() || assigned_ok {
         let unread = Failure::GhFailed {
             command: GhCommand::IssueView,
             status: Some(0),
         };
         require_untaken(
             (issue.state.as_deref(), issue.assignees.as_deref()),
-            "OPEN",
+            ("OPEN", assigned_ok),
             number,
             unread,
         )?;
@@ -377,8 +383,8 @@ fn named_gitlab(asked: &str) -> Result<Option<ForgeRepo>, Failure> {
 }
 
 /// Refuses an explicit issue unless its forge says it is `open`, its own word
-/// for that, and assigned to nobody. `standing` is the state and the assignees
-/// of the reply.
+/// for that, and assigned to nobody, or to anybody with `assigned_ok`.
+/// `standing` is the state and the assignees of the reply.
 ///
 /// # Errors
 ///
@@ -386,12 +392,16 @@ fn named_gitlab(asked: &str) -> Result<Option<ForgeRepo>, Failure> {
 /// that leaves either out, which says nothing of the issue.
 fn require_untaken<T>(
     standing: (Option<&str>, Option<&[T]>),
-    open: &str,
+    (open, assigned_ok): (&str, bool),
     number: u64,
     unread: Failure,
 ) -> Result<(), Failure> {
     match standing {
-        (Some(state), Some([])) if state == open => Ok(()),
+        (Some(state), Some(assignees))
+            if state == open && (assigned_ok || assignees.is_empty()) =>
+        {
+            Ok(())
+        }
         (Some(_), Some(_)) => Err(Failure::IssueNotOpen { number }),
         _ => Err(unread),
     }

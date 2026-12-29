@@ -6,10 +6,11 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
-use ensemblr_client::integrations::IntegrationsFailure;
+use ensemblr_client::integrations::{ForgeIssueRow, IntegrationsFailure};
 use ensemblr_client::{ClientError, Failure};
-use ensemblr_core::integrations::LinearAccountId;
-use ensemblr_core::{ProjectId, WorkspaceId};
+use ensemblr_core::forge::ForgeIssue;
+use ensemblr_core::integrations::{LinearAccountId, TrackerIssue, TrackerKey};
+use ensemblr_core::{ProjectId, Source, Tracker, WorkspaceId};
 use gpui::{AnyWindowHandle, App, Context, Entity, Subscription};
 
 use super::app::{AppState, Ask};
@@ -23,25 +24,86 @@ use crate::strings::integrations::linear_script as words;
 const LIVE_WAIT: Duration = Duration::from_secs(30);
 
 impl AppState {
-    /// Finds a live Workspace already loaded for `issue` in `cx`, retaining organization and instance identity.
+    /// The live Workspace made from the Kaneo `issue`, on any connected
+    /// Environment. `cx` reads the details already loaded, which must name the
+    /// same organization and key; a Workspace with none matches by its page.
     pub(crate) fn live_kaneo_workspace(
         &self,
-        issue: &ensemblr_core::integrations::TrackerIssue,
+        issue: &TrackerIssue,
         cx: &App,
     ) -> Option<(WorkspaceId, ProjectId)> {
-        self.store().live().find(|workspace| {
-            self.models.get(&self.key(workspace.id)).and_then(|model| model.read(cx).detail()).is_some_and(|detail| {
-                matches!(&detail.source, ensemblr_core::Source::Issue { url, tracker: ensemblr_core::Tracker::Kaneo(linked), .. } if url == &issue.url && matches!(&issue.key, ensemblr_core::integrations::TrackerKey::Kaneo { organization, key } if organization == &linked.organization && key == &linked.key))
+        let TrackerKey::Kaneo { organization, key } = &issue.key else {
+            return None;
+        };
+        self.store()
+            .live()
+            .find(|workspace| {
+                workspace
+                    .issue_page
+                    .as_ref()
+                    .is_some_and(|page| page.url == issue.url)
+                    && self
+                        .models
+                        .get(&self.key(workspace.id))
+                        .and_then(|model| model.read(cx).detail())
+                        .is_none_or(|detail| {
+                            matches!(&detail.source, Source::Issue { tracker: Tracker::Kaneo(linked), .. } if *organization == linked.organization && *key == linked.key)
+                        })
             })
-        }).map(|workspace| (workspace.id, workspace.project))
+            .map(|workspace| (workspace.id, workspace.project))
     }
-    /// Selects an existing live Workspace for `issue`, returning whether one was found; `cx` redraws it.
+
+    /// The live Workspace made from the GitHub or GitLab issue of `row`, on any
+    /// connected Environment: the same forge id when both have one, so a renamed
+    /// repository still matches, else the same page.
+    #[cfg_attr(not(test), allow(dead_code, reason = "the Issues view calls it"))]
+    pub(crate) fn live_forge_workspace(
+        &self,
+        row: &ForgeIssueRow,
+    ) -> Option<(WorkspaceId, ProjectId)> {
+        let asked = ForgeIssue::new(&row.issue.url, row.id.clone())?;
+        self.store()
+            .live()
+            .find(|workspace| {
+                workspace
+                    .issue_page
+                    .as_ref()
+                    .and_then(|page| ForgeIssue::new(&page.url, page.id.clone()))
+                    .is_some_and(|made| made.is(&asked))
+            })
+            .map(|workspace| (workspace.id, workspace.project))
+    }
+
+    /// Selects the live Workspace of the Kaneo `issue`, returning whether there
+    /// was one; `cx` redraws it.
     pub(crate) fn show_live_kaneo_issue(
         &mut self,
-        issue: &ensemblr_core::integrations::TrackerIssue,
+        issue: &TrackerIssue,
         cx: &mut Context<'_, Self>,
     ) -> bool {
-        let Some((workspace, project)) = self.live_kaneo_workspace(issue, cx) else {
+        let found = self.live_kaneo_workspace(issue, cx);
+        self.show_found(found, cx)
+    }
+
+    /// [`Self::show_live_kaneo_issue`] for the GitHub or GitLab issue of `row`.
+    #[cfg_attr(not(test), allow(dead_code, reason = "the Issues view calls it"))]
+    pub(crate) fn show_live_forge_issue(
+        &mut self,
+        row: &ForgeIssueRow,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        let found = self.live_forge_workspace(row);
+        self.show_found(found, cx)
+    }
+
+    /// Selects `found`, a Workspace and its Project, returning whether there was
+    /// one.
+    fn show_found(
+        &mut self,
+        found: Option<(WorkspaceId, ProjectId)>,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        let Some((workspace, project)) = found else {
             return false;
         };
         cx.emit(Ask::Reveal(project));
@@ -404,3 +466,6 @@ fn refusal_text(
     }
     failures::refused(failure)
 }
+
+#[cfg(test)]
+mod tests;

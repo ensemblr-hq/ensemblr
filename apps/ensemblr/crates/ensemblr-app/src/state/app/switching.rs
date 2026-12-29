@@ -50,7 +50,14 @@ impl Remake {
     /// began, or why not.
     async fn run(mut self) -> Result<Option<WorkspaceSummary>, AcrossError> {
         if let Some(issue) = &self.issue {
-            self.new.source = across::issue_source(&self.to, issue)
+            let assigned_ok = matches!(
+                self.new.source,
+                SourceRequest::Issue {
+                    assigned_ok: true,
+                    ..
+                }
+            );
+            self.new.source = across::issue_source(&self.to, issue, assigned_ok)
                 .await?
                 .ok_or(AcrossError::NotSignedIn)?;
         }
@@ -704,6 +711,63 @@ mod tests {
             asked["source"]["account"],
             "00000000-0000-0000-0000-000000000009"
         );
+    }
+
+    /// A Workspace the Issues view made from an assigned issue is made again
+    /// as one.
+    #[gpui::test]
+    fn a_switch_keeps_what_the_first_create_asked_of_an_assigned_issue(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
+        use ensemblr_client::{Client, NewWorkspace};
+        use ensemblr_core::integrations::TrackerKey;
+        use serde_json::json;
+
+        FakeDaemon::allow(cx);
+        let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+            Some("subscribe_workspaces") => {
+                subscribed(&json!([project(1, "r")]), &json!([workspace(1, 1, "mine")]))
+            }
+            Some("create_workspace") => json!({"ok": {"type": "workspace",
+                "summary": workspace(201, 101, "made"), "notices": []}}),
+            _ => done(),
+        });
+        let runtime = crate::runtime::start().expect("the runtime starts");
+        let io = crate::runtime::Io::new(runtime.handle().clone());
+        let client = runtime
+            .block_on(Client::connect(fake.socket(), "switch tests"))
+            .expect("the fake answers");
+        let state = AppState::two_environments()
+            .with_io(&io)
+            .with_environment_client(env(1), client.clone())
+            .with_environment_client(env(2), client);
+        let app = gpui::AppContext::new(cx, |_| state);
+        let mut issue = crate::ui::create_from::testing::long_backlog().remove(0);
+        issue.key = TrackerKey::Github {
+            repo: "o/r".to_owned(),
+            number: 42,
+        };
+        app.update(cx, |app, cx| {
+            let new = NewWorkspace {
+                id: None,
+                project: project_id(1),
+                source: SourceRequest::Issue {
+                    repo: Some("o/r".to_owned()),
+                    number: 42,
+                    assigned_ok: true,
+                },
+                base: None,
+                name: None,
+                prompt: None,
+            };
+            app.remember_made(workspace_id(1), (env(1), new), Some(issue), cx);
+            app.switch_environment(workspace_id(1), env(2), cx);
+        });
+
+        wait_until(cx, |_| !fake.requests("create_workspace").is_empty());
+        let asked = &fake.requests("create_workspace")[0];
+        assert_eq!(asked["source"]["assigned_ok"], json!(true));
     }
 
     /// A target that isn't signed in to the issue's account is found before

@@ -112,7 +112,7 @@ impl AppState {
             return Task::ready(Err(why(&lost(), &machine)));
         };
         let issue = issue.clone();
-        let asked = io.run(async move { across::issue_source(&client, &issue).await });
+        let asked = io.run(async move { across::issue_source(&client, &issue, false).await });
         cx.background_spawn(async move {
             asked
                 .await
