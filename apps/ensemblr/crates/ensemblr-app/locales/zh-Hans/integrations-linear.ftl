@@ -248,6 +248,10 @@ integrations-issues-capped-many = { $count ->
    *[other] 有 { $count } 个仓库只显示最近更新的 100 个未关闭事项。其余的可通过搜索找到。
 }
 integrations-issues-read-only = 你无法更改此事项。
+integrations-issues-picture = 图片
+integrations-issues-repositories = { $count ->
+   *[other] { $count } 个仓库
+}
 integrations-issues-saving = 正在保存…
 integrations-issues-stale = 连接已断开，重新读取此事项后才能更改。你输入的内容会保留。
 integrations-issues-conflict-title = 其他人修改了标题。你的草稿已保留，再次保存会覆盖对方的修改。

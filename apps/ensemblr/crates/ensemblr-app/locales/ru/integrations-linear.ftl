@@ -252,6 +252,13 @@ integrations-issues-capped-many = { $count ->
    *[other] { $count } репозитория показывают только по 100 недавно обновлённых открытых задач. Остальные найдёт поиск.
 }
 integrations-issues-read-only = Вы не можете изменить эту задачу.
+integrations-issues-picture = Изображение
+integrations-issues-repositories = { $count ->
+    [one] { $count } репозиторий
+    [few] { $count } репозитория
+    [many] { $count } репозиториев
+   *[other] { $count } репозитория
+}
 integrations-issues-saving = Сохранение…
 integrations-issues-stale = Соединение прервалось, поэтому задачу нельзя изменить, пока она не прочитана заново. Введённый текст сохранён.
 integrations-issues-conflict-title = Кто-то другой изменил название. Ваш черновик сохранён; повторное сохранение заменит чужую правку.

@@ -249,6 +249,11 @@ integrations-issues-capped-many = { $count ->
    *[other] Για { $count } αποθετήρια εμφανίζονται μόνο τα 100 πιο πρόσφατα ενημερωμένα ανοιχτά ζητήματα. Τα υπόλοιπα τα βρίσκει η αναζήτηση.
 }
 integrations-issues-read-only = Δεν μπορείτε να αλλάξετε αυτό το ζήτημα.
+integrations-issues-picture = Εικόνα
+integrations-issues-repositories = { $count ->
+    [one] { $count } αποθετήριο
+   *[other] { $count } αποθετήρια
+}
 integrations-issues-saving = Αποθήκευση…
 integrations-issues-stale = Η σύνδεση διακόπηκε, οπότε το ζήτημα δεν αλλάζει μέχρι να διαβαστεί ξανά. Όσα πληκτρολογήσατε διατηρούνται.
 integrations-issues-conflict-title = Κάποιος άλλος άλλαξε τον τίτλο. Το πρόχειρό σας διατηρείται· αν αποθηκεύσετε ξανά, αντικαθιστά τη δική του αλλαγή.

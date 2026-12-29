@@ -248,6 +248,10 @@ integrations-issues-capped-many = { $count ->
    *[other] 有 { $count } 個儲存庫只顯示最近更新的 100 個未結案議題。其餘的可用搜尋找到。
 }
 integrations-issues-read-only = 你無法變更此議題。
+integrations-issues-picture = 圖片
+integrations-issues-repositories = { $count ->
+   *[other] { $count } 個儲存庫
+}
 integrations-issues-saving = 儲存中…
 integrations-issues-stale = 連線已中斷，重新讀取此議題後才能變更。你輸入的內容會保留。
 integrations-issues-conflict-title = 其他人修改了標題。你的草稿已保留，再次儲存會覆蓋對方的修改。

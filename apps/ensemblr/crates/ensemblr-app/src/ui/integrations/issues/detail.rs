@@ -3,9 +3,8 @@
 
 use std::sync::Arc;
 
-use crate::model::issues::pictures::placed;
+use crate::model::issues::pictures::{names, placed};
 use ensemblr_client::integrations::{ForgeIssueRow, IssueDetail};
-use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{IssueAccountId, IssueSource};
 use ensemblr_ui::markdown::{Resolver, Titled};
 use ensemblr_ui::parts::Dense as _;
@@ -21,7 +20,7 @@ use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::text::{TextView, TextViewState};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
-use super::editor::{assignee_names, forge_notes};
+use super::editor::{assignee_names, forge_notes, their_title};
 use super::toolbar::origin_mark;
 use super::{IssuesView, READING, description_of, pictures, quiet, section_title, tag};
 use crate::model::issue_mark::{of_issue, state_label};
@@ -57,13 +56,9 @@ impl IssuesView {
         }
         let forge = forge_of(&detail.issue);
         let open = forge.and(model.forge_open.as_ref());
-        let unwritable = open.is_some_and(|open| open.stale || open.writing.is_some());
         let pictures = model
             .offers_issue(&detail.issue, |capabilities| capabilities.assets)
-            .then(|| {
-                let page = forge.map(|_| detail.issue.url.as_str());
-                pictures::resolver(&model.assets, page)
-            });
+            .then(|| pictures::resolver(&model.assets, forge.map(|_| page_of(model, detail))));
         let fields = (model.editing && open.is_none_or(|open| open.may.text)).then(|| {
             let fields = self.editor_fields(detail, window, cx);
             (fields.title.clone(), fields.description.clone())
@@ -84,7 +79,13 @@ impl IssuesView {
         let column = || v_flex().w_full().max_w(px(READING));
         let notes = open
             .zip(forge)
-            .and_then(|(open, forge)| forge_notes(open, detail, forge, cx));
+            .and_then(|(open, _)| forge_notes(open, model.editing, cx));
+        let their_title = open
+            .zip(forge)
+            .and_then(|(open, forge)| their_title(open, detail, forge, cx));
+        let conflict = open
+            .zip(forge)
+            .and_then(|(open, forge)| self.conflict(open, detail, forge, window, cx));
         v_flex()
             .id("linear-issue-detail")
             .size_full()
@@ -98,13 +99,16 @@ impl IssuesView {
                     .gap_1()
                     .child(head)
                     .child(title)
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .text_small()
-                            .text_color(ensemblr_ui::ink::meta(cx))
-                            .children(place_of(detail, forge)),
-                    )
+                    .children(their_title)
+                    .when(forge.is_none(), |head| {
+                        head.child(
+                            h_flex()
+                                .gap_2()
+                                .text_small()
+                                .text_color(ensemblr_ui::ink::meta(cx))
+                                .children(place_of(detail)),
+                        )
+                    })
                     .when(model.editing, |head| {
                         head.child(self.properties(detail, open, cx))
                     }),
@@ -122,7 +126,8 @@ impl IssuesView {
                     .child(section_title(words::DESCRIPTION.get()))
                     .child(description)
                     .when(model.editing, |body| {
-                        body.child(self.editor_foot(fields.clone(), unwritable, cx))
+                        body.children(conflict)
+                            .child(self.editor_foot(fields.clone(), open, cx))
                     }),
             )
             .when(
@@ -141,7 +146,8 @@ impl IssuesView {
     /// Returns the identity row for `detail` with its Workspace, browser and
     /// edit actions. `open` is what a GitHub or GitLab issue holds beside its
     /// detail. Edit is hidden while `editing`, and when nothing may be changed.
-    /// `cx` draws the marks.
+    /// Where the row is too narrow the actions wrap together, and keep to the
+    /// right edge. `cx` draws the marks.
     fn identity(
         &self,
         detail: &IssueDetail,
@@ -178,41 +184,45 @@ impl IssuesView {
                     ))
                     .child(state_label(&detail.issue).to_owned()),
             )
-            .child(div().flex_1())
-            .when(!editing, |row| {
-                row.children(self.workspace_action(detail, open, cx))
-            })
             .child(
-                div()
-                    .debug_selector(|| "linear-open-in-linear".to_owned())
+                h_flex()
+                    .ml_auto()
+                    .gap_2()
+                    .when(!editing, |row| {
+                        row.children(self.workspace_action(detail, open, cx))
+                    })
                     .child(
-                        Button::new("linear-open-in-linear")
-                            .ghost()
-                            .dense()
-                            .icon(IconName::ExternalLink)
-                            .label(match source {
-                                IssueSource::Kaneo => trackers::OPEN_IN_KANEO.to_string(),
-                                IssueSource::Linear => words::OPEN_IN_LINEAR.to_string(),
-                                IssueSource::Github | IssueSource::Gitlab => {
-                                    trackers::open_in_forge(source)
-                                }
-                            })
-                            .on_click(move |_, _, cx| cx.open_url(&url)),
-                    ),
+                        div()
+                            .debug_selector(|| "linear-open-in-linear".to_owned())
+                            .child(
+                                Button::new("linear-open-in-linear")
+                                    .ghost()
+                                    .dense()
+                                    .icon(IconName::ExternalLink)
+                                    .label(match source {
+                                        IssueSource::Kaneo => trackers::OPEN_IN_KANEO.to_string(),
+                                        IssueSource::Linear => words::OPEN_IN_LINEAR.to_string(),
+                                        IssueSource::Github | IssueSource::Gitlab => {
+                                            trackers::open_in_forge(source)
+                                        }
+                                    })
+                                    .on_click(move |_, _, cx| cx.open_url(&url)),
+                            ),
+                    )
+                    .when(!editing && editable, |row| {
+                        row.child(
+                            div().debug_selector(|| "linear-edit".to_owned()).child(
+                                Button::new("linear-edit")
+                                    .ghost()
+                                    .dense()
+                                    .label(words::EDIT_ISSUE)
+                                    .on_click(move |_, _, cx| {
+                                        app.update(cx, |app, cx| app.edit_linear(true, cx));
+                                    }),
+                            ),
+                        )
+                    }),
             )
-            .when(!editing && editable, |row| {
-                row.child(
-                    div().debug_selector(|| "linear-edit".to_owned()).child(
-                        Button::new("linear-edit")
-                            .ghost()
-                            .dense()
-                            .label(words::EDIT_ISSUE)
-                            .on_click(move |_, _, cx| {
-                                app.update(cx, |app, cx| app.edit_linear(true, cx));
-                            }),
-                    ),
-                )
-            })
     }
 
     /// Returns the button that makes or opens the Workspace of `detail`, read
@@ -412,18 +422,26 @@ fn unsigned_author(detail: &IssueDetail) -> String {
         )
 }
 
-/// Returns where the issue of `detail` lives, as the line under its title says
-/// it: a GitHub or GitLab issue's repository, else its organization and its
-/// project.
-fn place_of(detail: &IssueDetail, forge: Option<Forge>) -> Vec<String> {
-    if forge.is_some() {
-        return detail
-            .issue
-            .container
-            .iter()
-            .map(|repository| repository.key.clone())
-            .collect();
+/// Returns the page of the GitHub or GitLab issue `detail` for its pictures.
+/// They are named only when `model` holds one that could not be fetched, since
+/// only its card shows the name.
+fn page_of(model: &IssuesModel, detail: &IssueDetail) -> pictures::ForgePage {
+    let comments = detail.comments.iter().map(|comment| comment.body.as_str());
+    let texts = detail.description.as_deref().into_iter().chain(comments);
+    pictures::ForgePage {
+        url: detail.issue.url.clone(),
+        names: if model.assets.values().any(Result::is_err) {
+            texts.flat_map(names).collect()
+        } else {
+            std::collections::BTreeMap::new()
+        },
     }
+}
+
+/// Returns where the Tracker issue of `detail` lives, as the line under its
+/// title says it: its organization and its project. A GitHub or GitLab issue's
+/// tag names its repository already.
+fn place_of(detail: &IssueDetail) -> Vec<String> {
     detail
         .issue
         .owner
@@ -454,10 +472,11 @@ fn properties_shown(
         .debug_selector(|| "issues-kaneo-properties".to_owned())
         .children(fields.into_iter().map(|(label, value)| {
             v_flex()
+                .max_w_full()
                 .gap_1()
                 .items_start()
                 .child(super::note(label, cx))
-                .child(div().child(value))
+                .child(div().max_w_full().child(value))
         }))
         .into_any_element()
 }

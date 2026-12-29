@@ -248,6 +248,10 @@ integrations-issues-capped-many = { $count ->
    *[other] { $count } 個のリポジトリは、更新が新しいオープンの課題 100 件だけを表示しています。ほかは検索で見つかります。
 }
 integrations-issues-read-only = この課題は変更できません。
+integrations-issues-picture = 画像
+integrations-issues-repositories = { $count ->
+   *[other] { $count } 個のリポジトリ
+}
 integrations-issues-saving = 保存中…
 integrations-issues-stale = 接続が切れたため、この課題は読み込み直すまで変更できません。入力した内容は残っています。
 integrations-issues-conflict-title = ほかの人がタイトルを変更しました。下書きは残っています。もう一度保存すると相手の変更を置き換えます。

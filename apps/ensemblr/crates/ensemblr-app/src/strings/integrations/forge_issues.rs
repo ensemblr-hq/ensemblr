@@ -25,6 +25,16 @@ pub(crate) const READ_ONLY: Msg = msg("integrations-issues-read-only");
 pub(crate) const SAVING: Msg = msg("integrations-issues-saving");
 /// Over an issue that can't be written until it is read again.
 pub(crate) const STALE: Msg = msg("integrations-issues-stale");
+/// The card of a picture that can't be fetched and has no name.
+pub(crate) const PICTURE: Msg = msg("integrations-issues-picture");
+
+/// Returns "2 repositories" for `count` of them.
+pub(crate) fn repositories(count: usize) -> String {
+    tr_with(
+        "integrations-issues-repositories",
+        &[("count", count.into())],
+    )
+}
 
 /// Returns the line under the list when the repositories named `capped` have
 /// more open issues than are listed, `None` when none has.

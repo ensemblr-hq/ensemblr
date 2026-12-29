@@ -583,3 +583,27 @@ fn a_closed_issue_reads_closed_however_it_was_closed() {
         assert_eq!(crate::model::issue_mark::state_label(&issue), "Closed");
     }
 }
+
+#[test]
+fn a_long_path_reads_as_its_repository_on_a_button_and_a_short_one_whole() {
+    use super::origin::short_path;
+
+    assert_eq!(short_path("acme/api"), "acme/api");
+    assert_eq!(
+        short_path("git.example.com/platform/infrastructure/terraform-modules"),
+        "terraform-modules"
+    );
+}
+
+#[test]
+fn no_team_menu_shows_while_the_repositories_of_somebody_without_an_account_load() {
+    let mut model = IssuesModel::default();
+    model.set_info(one_connected_account(
+        "00000000-0000-0000-0000-000000000001".parse().unwrap(),
+    ));
+    assert!(model.container_menu().is_some());
+    if let Some(info) = &mut model.info {
+        info.linear.clear();
+    }
+    assert_eq!(model.container_menu(), None);
+}

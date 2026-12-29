@@ -250,6 +250,11 @@ integrations-issues-capped-many = { $count ->
    *[other] { $count } repositorios muestran solo sus 100 incidencias abiertas actualizadas más recientemente. La búsqueda encuentra las demás.
 }
 integrations-issues-read-only = No puedes cambiar esta incidencia.
+integrations-issues-picture = Imagen
+integrations-issues-repositories = { $count ->
+    [one] { $count } repositorio
+   *[other] { $count } repositorios
+}
 integrations-issues-saving = Guardando…
 integrations-issues-stale = Se perdió la conexión, así que esta incidencia no se puede cambiar hasta que se vuelva a leer. Lo que has escrito se conserva.
 integrations-issues-conflict-title = Otra persona cambió el título. Tu borrador se conserva y, si vuelves a guardar, reemplaza el suyo.

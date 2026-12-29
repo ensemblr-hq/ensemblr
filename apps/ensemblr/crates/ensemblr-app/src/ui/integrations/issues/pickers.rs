@@ -55,7 +55,8 @@ pub(super) fn picker<T: Clone + PartialEq + 'static>(
 /// `blocked`.
 ///
 /// The button's tooltip names the tracker, since a menu row has no tooltip of
-/// its own. A row with no mark keeps the mark's room.
+/// its own, and the choice too when `label` shortens it. A row with no mark
+/// keeps the mark's room.
 pub(crate) fn marked_picker<T: Clone + PartialEq + 'static>(
     id: &'static str,
     label: &str,
@@ -65,12 +66,21 @@ pub(crate) fn marked_picker<T: Clone + PartialEq + 'static>(
     current: T,
     pick: impl Fn(T, &mut App) + 'static,
 ) -> impl IntoElement {
-    let button = Button::new(id)
-        .ghost()
-        .dense()
-        .when_some(mark(&current), |button, (icon, tracker)| {
-            button.icon(Icon::default().path(icon)).tip(tracker.get())
-        });
+    let whole = choices
+        .iter()
+        .find(|(value, words)| *value == current && words != label)
+        .map(|(_, words)| words.clone());
+    let button =
+        Button::new(id)
+            .ghost()
+            .dense()
+            .when_some(mark(&current), |button, (icon, tracker)| {
+                let tip = whole.map_or_else(
+                    || tracker.to_string(),
+                    |whole| format!("{} · {whole}", tracker.get()),
+                );
+                button.icon(Icon::default().path(icon)).tip(tip)
+            });
     pick_button(
         button,
         label.to_owned(),
@@ -139,6 +149,7 @@ pub(super) fn forge_assignees(
         Button::new("forge-assignees-pick")
             .ghost()
             .dense()
+            .tip(label.clone())
             .probe("forge-assignees-pick"),
         label,
         Anchor::TopLeft,

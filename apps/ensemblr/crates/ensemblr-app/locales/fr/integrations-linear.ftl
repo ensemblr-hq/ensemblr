@@ -254,6 +254,11 @@ integrations-issues-capped-many = { $count ->
    *[other] { $count } dépôts affichent seulement leurs 100 tickets ouverts mis à jour le plus récemment. La recherche trouve les autres.
 }
 integrations-issues-read-only = Vous ne pouvez pas modifier ce ticket.
+integrations-issues-picture = Image
+integrations-issues-repositories = { $count ->
+    [one] { $count } dépôt
+   *[other] { $count } dépôts
+}
 integrations-issues-saving = Enregistrement…
 integrations-issues-stale = La connexion a été interrompue : ce ticket ne peut pas être modifié avant d’avoir été relu. Votre saisie est conservée.
 integrations-issues-conflict-title = Quelqu’un d’autre a modifié le titre. Votre brouillon est conservé ; enregistrer à nouveau remplacera sa version.

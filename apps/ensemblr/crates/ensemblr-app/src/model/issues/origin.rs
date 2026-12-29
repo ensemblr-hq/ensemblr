@@ -54,6 +54,21 @@ fn repository_label(repository: &ForgeRepository) -> String {
     }
 }
 
+/// The longest repository path a filter's button reads whole.
+const WHOLE_PATH: usize = 24;
+
+/// Returns the repository path `label` as a filter's button reads it: whole
+/// while it is short, else its last part, which tells repositories apart where
+/// a cut at the end would leave only their owner.
+pub(crate) fn short_path(label: &str) -> String {
+    if label.chars().count() <= WHOLE_PATH {
+        return label.to_owned();
+    }
+    label
+        .rsplit_once('/')
+        .map_or_else(|| label.to_owned(), |(_, name)| name.to_owned())
+}
+
 impl IssuesModel {
     /// The source menu's pick.
     pub(crate) fn origin(&self) -> IssueOrigin {
@@ -159,7 +174,8 @@ impl IssuesModel {
     ///
     /// Without a forge, or with an account picked, it is the accounts' team
     /// menu. Otherwise it lists the teams and repositories the source picked
-    /// has, and needs two of them.
+    /// has, and needs two of them. While the repositories of somebody known to
+    /// have no account are on their way, there is no team to name either.
     pub(crate) fn container_menu(&self) -> Option<Vec<(Option<IssueContainerPick>, String)>> {
         let teams_only = match self.origin() {
             IssueOrigin::Account(_) => true,
@@ -167,6 +183,9 @@ impl IssuesModel {
             IssueOrigin::Forge(_) => false,
         };
         if teams_only {
+            if self.info.is_some() && !self.connected() {
+                return None;
+            }
             let teams = self.team_options().into_iter();
             return self
                 .offers_in_view(|capabilities| capabilities.container_filter)

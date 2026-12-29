@@ -14,7 +14,7 @@ use gpui_component::button::Button;
 use gpui_component::input::InputState;
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
-use super::rows::issue_row;
+use super::rows::{id_slot, issue_row};
 use super::{IssuesView, LIST_WIDTH, notice_text, quiet};
 use crate::model::issues::IssuesModel;
 use crate::state::app::AppState;
@@ -34,7 +34,10 @@ pub(super) fn forge_failures(model: &IssuesModel) -> Vec<String> {
     });
     let mut lines: Vec<String> = banners
         .iter()
-        .map(crate::strings::integrations::trackers::banner)
+        .map(|banner| {
+            let many = forge_words::repositories(banner.sources.len());
+            crate::strings::integrations::trackers::banner_of(banner, many)
+        })
         .collect();
     for (_, failure) in model.forges.failures() {
         if !lines.iter().any(|line| line == failure) {
@@ -135,12 +138,13 @@ impl IssuesView {
                 Self::no_match(model, cx)
             };
         }
+        let slot = id_slot(&issues);
         uniform_list("linear-issues", issues.len(), move |range, _, cx| {
             range
                 .filter_map(|index| {
                     let issue = issues.get(index)?;
                     let selected = open.as_ref().is_some_and(|open| open.is(issue));
-                    Some(issue_row(issue, selected, &app, cx))
+                    Some(issue_row(issue, selected, slot, &app, cx))
                 })
                 .collect::<Vec<_>>()
         })
@@ -151,10 +155,10 @@ impl IssuesView {
         .into_any_element()
     }
 
-    /// Returns the strips of `model` over the list, using `cx`: the accounts'
+    /// Returns the strip of `model` over the list, using `cx`: the accounts'
     /// notice with the actions that apply to its causes, then the forges' own
-    /// strip, which never replaces it.
-    pub(super) fn notices(&self, model: &IssuesModel, cx: &App) -> Vec<AnyElement> {
+    /// line, which never replaces it. Returns none when everything loaded.
+    pub(super) fn notices(&self, model: &IssuesModel, cx: &App) -> Option<AnyElement> {
         let reconnect = model.narrowed.iter().any(|failure| {
             matches!(
                 failure.problem,
@@ -167,7 +171,8 @@ impl IssuesView {
             .any(|failure| failure.problem != TrackerProblem::ReconnectRequired);
         let forges = forge_failures(model);
         let account = notice_text(model).map(|notice| {
-            strip(cx)
+            h_flex()
+                .gap_3()
                 .child(div().flex_1().min_w_0().py_1().child(notice))
                 .when(reconnect, |strip| {
                     strip.child(
@@ -186,19 +191,29 @@ impl IssuesView {
                     )
                 })
                 .when(retryable, |strip| strip.child(self.retry("linear-retry")))
-                .into_any_element()
         });
         let account_retries = retryable && account.is_some();
         let forge = (!forges.is_empty()).then(|| {
-            strip(cx)
+            h_flex()
+                .gap_3()
                 .debug_selector(|| "issues-forge-failures".to_owned())
                 .child(v_flex().flex_1().min_w_0().py_1().gap_1().children(forges))
                 .when(!account_retries, |strip| {
                     strip.child(self.retry("issues-forge-retry"))
                 })
-                .into_any_element()
         });
-        account.into_iter().chain(forge).collect()
+        (account.is_some() || forge.is_some()).then(|| {
+            v_flex()
+                .px_3()
+                .py_1()
+                .border_b_1()
+                .border_color(cx.theme().border)
+                .bg(cx.theme().secondary.opacity(0.45))
+                .text_body()
+                .children(account)
+                .children(forge)
+                .into_any_element()
+        })
     }
 
     /// Returns the Retry button named `id`, which reads every list again.
@@ -212,16 +227,4 @@ impl IssuesView {
                 retry.update(cx, AppState::reload_issues);
             })
     }
-}
-
-/// Returns an empty notice strip in the theme of `cx`.
-fn strip(cx: &App) -> gpui::Div {
-    h_flex()
-        .px_3()
-        .py_1()
-        .gap_3()
-        .border_b_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().secondary.opacity(0.45))
-        .text_body()
 }

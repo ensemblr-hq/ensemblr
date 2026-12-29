@@ -2,33 +2,35 @@
 //! and description fields, the foot with Save, and what an edit of a GitHub or
 //! GitLab issue says of itself.
 
-use ensemblr_client::integrations::{ForgeIssueOutcome, IssueDetail, IssuePatch};
+use ensemblr_client::integrations::{ForgeIssueField, ForgeIssueOutcome, IssueDetail, IssuePatch};
 use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::IssueSource;
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::type_ramp::TypeRamp as _;
+use ensemblr_ui::type_ramp::{self, TypeRamp as _};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, Styled as _, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
-use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
 
 use super::{EditorFields, IssuesView, labelled, pickers};
 use crate::model::issues::forge_open::ForgeOpen;
-use crate::model::issues::pictures::placed;
 use crate::strings::integrations::forge_issues as forge_words;
 use crate::strings::integrations::linear as words;
 use crate::strings::integrations::trackers;
 
 /// How tall the description's editor starts: it edits at reading length.
 const DESCRIPTION_EDITOR: f32 = 220.;
+
+/// How tall somebody else's description stands under one's own: with Save
+/// under it, both and the choice between them fit the smallest window.
+const THEIR_DESCRIPTION: f32 = 112.;
 
 impl IssuesView {
     /// The row under the title while editing `detail`: State, Assignee and
@@ -123,13 +125,16 @@ impl IssuesView {
     /// The editor's foot, under the description: Cancel, which leaves
     /// editing, and Save, which writes what changed and leaves it. `fields`
     /// are the title and description fields; without them there is no text to
-    /// save. A GitHub or GitLab issue that `held` can't write keeps Save off.
+    /// save. `open`, a GitHub or GitLab issue, keeps Save off while it can't be
+    /// written, and says beside it that an edit is on its way.
     pub(super) fn editor_foot(
         &self,
         fields: Option<(Entity<InputState>, Entity<TextareaState>)>,
-        held: bool,
+        open: Option<&ForgeOpen>,
         cx: &App,
     ) -> AnyElement {
+        let writing = open.is_some_and(|open| open.writing.is_some());
+        let held = writing || open.is_some_and(|open| open.stale);
         let cancel_app = self.app.clone();
         let failure = self.app.read(cx).issues().failure.clone().map(|why| {
             h_flex()
@@ -149,6 +154,9 @@ impl IssuesView {
             .gap_2()
             .justify_end()
             .children(failure)
+            .when(writing, |foot| {
+                foot.child(note_line("issues-saving", forge_words::SAVING.get(), cx))
+            })
             .child(
                 Button::new("issues-editor-cancel")
                     .ghost()
@@ -237,10 +245,87 @@ impl IssuesView {
                 key: detail.issue.key.clone(),
                 title,
                 description,
+                theirs: None,
                 _enter: enter,
                 _changes: changes,
             }
         })
+    }
+
+    /// Returns the box between the description of `detail` and Save after a
+    /// save that met somebody else's change of `open`: what happened, and the
+    /// description `forge` holds now when that is what changed, as the Markdown
+    /// it is edited in, so that nothing is overwritten unseen. Its field is made
+    /// in `window` with `cx`. Returns none when nothing clashed.
+    pub(super) fn conflict(
+        &mut self,
+        open: &ForgeOpen,
+        detail: &IssueDetail,
+        forge: Forge,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<AnyElement> {
+        let changed = clashing(open);
+        if changed.is_empty() {
+            return None;
+        }
+        let theirs = changed
+            .contains(&ForgeIssueField::Description)
+            .then(|| self.their_description(detail, window, cx))
+            .flatten();
+        let said = warning(
+            "issues-conflict-said",
+            forge_words::conflict(changed).to_owned(),
+            cx,
+        );
+        Some(
+            v_flex()
+                .debug_selector(|| "issues-conflict".to_owned())
+                .gap_2()
+                .p_3()
+                .rounded_md()
+                .border_1()
+                .border_color(cx.theme().warning.opacity(0.4))
+                .bg(cx.theme().warning.opacity(0.08))
+                .child(said)
+                .when_some(theirs, |held, field| {
+                    let heading = forge_words::current_description(forge);
+                    held.child(
+                        v_flex()
+                            .gap_1()
+                            .child(now_heading(heading.clone(), cx))
+                            .child(
+                                Textarea::new(&field)
+                                    .readonly(true)
+                                    .aria_label(heading)
+                                    .h(px(THEIR_DESCRIPTION)),
+                            ),
+                    )
+                })
+                .into_any_element(),
+        )
+    }
+
+    /// Returns the field showing the description `detail` holds now, which a
+    /// later answer refills, made in `window` with `cx`. Returns none while
+    /// nothing is edited.
+    fn their_description(
+        &mut self,
+        detail: &IssueDetail,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<Entity<TextareaState>> {
+        let text = detail.description.clone().unwrap_or_default();
+        let fields = self.fields.as_mut()?;
+        if let Some((held, field)) = &fields.theirs
+            && *held == text
+        {
+            return Some(field.clone());
+        }
+        let field = cx.new(|cx| TextareaState::new(window, cx));
+        field.update(cx, |input, cx| input.set_value(text.clone(), window, cx));
+        fields.theirs = Some((text, field.clone()));
+        Some(field)
     }
 }
 
@@ -258,15 +343,10 @@ pub(super) fn assignee_names(open: &ForgeOpen) -> String {
 
 /// Returns what the open GitHub or GitLab issue `open` says of itself over its
 /// text, in the theme of `cx`: that it can't be changed, that it must be read
-/// again, that an edit is on its way, or what the last one left undone. A
-/// conflict shows what `forge` holds now, read from `detail`, so that nothing
-/// is overwritten unseen. Returns nothing when there is nothing to say.
-pub(super) fn forge_notes(
-    open: &ForgeOpen,
-    detail: &IssueDetail,
-    forge: Forge,
-    cx: &App,
-) -> Option<AnyElement> {
+/// again, that an edit is on its way, or what the last one left undone. While
+/// `editing`, the editor's foot says that an edit is on its way. Returns
+/// nothing when there is nothing to say.
+pub(super) fn forge_notes(open: &ForgeOpen, editing: bool, cx: &App) -> Option<AnyElement> {
     let read_only = !(open.may.text || open.may.state || open.may.assignees);
     let mut notes: Vec<AnyElement> = Vec::new();
     if read_only {
@@ -279,21 +359,51 @@ pub(super) fn forge_notes(
     if open.stale {
         notes.push(note_line("issues-stale", forge_words::STALE.get(), cx));
     }
-    if open.writing.is_some() {
+    if open.writing.is_some() && !editing {
         notes.push(note_line("issues-saving", forge_words::SAVING.get(), cx));
     }
-    match &open.outcome {
-        Some(ForgeIssueOutcome::Partly { dropped }) => {
-            for field in dropped {
-                notes.push(warning("issues-dropped", forge_words::dropped(*field), cx));
-            }
+    if let Some(ForgeIssueOutcome::Partly { dropped }) = &open.outcome {
+        for field in dropped {
+            notes.push(warning("issues-dropped", forge_words::dropped(*field), cx));
         }
-        Some(ForgeIssueOutcome::Conflict { changed }) => {
-            notes.push(conflict(changed, detail, forge, cx));
-        }
-        Some(ForgeIssueOutcome::Saved) | None => {}
     }
     (!notes.is_empty()).then(|| v_flex().gap_2().children(notes).into_any_element())
+}
+
+/// Returns the fields of `open` somebody else changed while they were edited,
+/// none when the last edit met no change.
+fn clashing(open: &ForgeOpen) -> &[ForgeIssueField] {
+    match &open.outcome {
+        Some(ForgeIssueOutcome::Conflict { changed }) => changed,
+        _ => &[],
+    }
+}
+
+/// Returns the title of `detail` as `forge` holds it now, for under the title
+/// field, when somebody else changed that of `open`; `cx` gives the theme.
+pub(super) fn their_title(
+    open: &ForgeOpen,
+    detail: &IssueDetail,
+    forge: Forge,
+    cx: &App,
+) -> Option<AnyElement> {
+    clashing(open).contains(&ForgeIssueField::Title).then(|| {
+        let title = v_flex()
+            .debug_selector(|| "issues-their-title".to_owned())
+            .child(now_heading(forge_words::current_title(forge), cx))
+            .child(div().text_body().child(detail.issue.title.clone()));
+        div().pb_1().child(warned(title, cx)).into_any_element()
+    })
+}
+
+/// Returns the heading `text` over what the forge holds now, in the theme of
+/// `cx`.
+fn now_heading(text: String, cx: &App) -> AnyElement {
+    div()
+        .text_small()
+        .text_color(cx.theme().muted_foreground)
+        .child(text)
+        .into_any_element()
 }
 
 /// Returns a quiet line reading `text`, which tests find as `selector`, in the
@@ -310,61 +420,29 @@ fn note_line(selector: &'static str, text: &'static str, cx: &App) -> AnyElement
 /// Returns a line reading `text` behind a warning mark, which tests find as
 /// `selector`, in the theme of `cx`.
 fn warning(selector: &'static str, text: String, cx: &App) -> AnyElement {
-    h_flex()
-        .debug_selector(move || selector.to_owned())
-        .gap_2()
-        .items_start()
-        .text_small()
-        .child(
-            gpui_component::Icon::new(IconName::TriangleAlert)
-                .small()
-                .text_color(cx.theme().warning),
-        )
-        .child(div().flex_1().min_w_0().child(text))
-        .into_any_element()
+    warned(
+        div()
+            .debug_selector(move || selector.to_owned())
+            .child(text),
+        cx,
+    )
 }
 
-/// Returns the conflict's box: that `changed` moved on, then the title and the
-/// description of `detail` as `forge` holds them now, in the theme of `cx`.
-fn conflict(
-    changed: &[ensemblr_client::integrations::ForgeIssueField],
-    detail: &IssueDetail,
-    forge: Forge,
-    cx: &App,
-) -> AnyElement {
-    use ensemblr_client::integrations::ForgeIssueField as Field;
-    let heading = |text: String| {
-        div()
-            .text_small()
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(cx.theme().muted_foreground)
-            .child(text)
-    };
-    v_flex()
-        .debug_selector(|| "issues-conflict".to_owned())
+/// Returns `line` behind a warning mark centred on its first line, in the theme
+/// of `cx`.
+fn warned(line: impl IntoElement, cx: &App) -> AnyElement {
+    h_flex()
+        .items_start()
         .gap_2()
-        .p_3()
-        .rounded_md()
-        .border_1()
-        .border_color(cx.theme().warning.opacity(0.4))
-        .bg(cx.theme().warning.opacity(0.08))
-        .child(warning(
-            "issues-conflict-said",
-            forge_words::conflict(changed).to_owned(),
-            cx,
-        ))
-        .when(changed.contains(&Field::Title), |held| {
-            held.child(heading(forge_words::current_title(forge)))
-                .child(div().text_body().child(detail.issue.title.clone()))
-        })
-        .when(changed.contains(&Field::Description), |held| {
-            let text = detail.description.clone().unwrap_or_default();
-            held.child(heading(forge_words::current_description(forge)))
-                .child(div().text_body().child(TextView::markdown(
-                    "issue-conflict-description",
-                    placed(&text).into_owned(),
-                )))
-        })
+        .text_small()
+        .child(
+            h_flex().flex_none().h(px(type_ramp::SMALL.line)).child(
+                gpui_component::Icon::new(IconName::TriangleAlert)
+                    .small()
+                    .text_color(cx.theme().warning),
+            ),
+        )
+        .child(div().flex_1().min_w_0().child(line))
         .into_any_element()
 }
 

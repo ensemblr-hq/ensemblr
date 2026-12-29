@@ -253,6 +253,11 @@ integrations-issues-capped-many = { $count ->
    *[other] { $count } repository mostrano solo le 100 issue aperte aggiornate più di recente. La ricerca trova le altre.
 }
 integrations-issues-read-only = Non puoi modificare questa issue.
+integrations-issues-picture = Immagine
+integrations-issues-repositories = { $count ->
+    [one] { $count } repository
+   *[other] { $count } repository
+}
 integrations-issues-saving = Salvataggio…
 integrations-issues-stale = La connessione si è interrotta, quindi la issue non si può modificare finché non viene riletta. Quello che hai scritto resta.
 integrations-issues-conflict-title = Qualcun altro ha cambiato il titolo. La tua bozza resta e, se salvi di nuovo, sostituisce la sua.

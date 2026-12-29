@@ -249,6 +249,10 @@ integrations-issues-capped-many = { $count ->
    *[other] 저장소 { $count }곳은 최근에 업데이트한 열린 이슈 100개만 표시해요. 나머지는 검색으로 찾을 수 있어요.
 }
 integrations-issues-read-only = 이 이슈는 변경할 수 없어요.
+integrations-issues-picture = 이미지
+integrations-issues-repositories = { $count ->
+   *[other] 저장소 { $count }곳
+}
 integrations-issues-saving = 저장 중…
 integrations-issues-stale = 연결이 끊겨 이슈를 다시 읽기 전까지는 변경할 수 없어요. 입력한 내용은 남아 있어요.
 integrations-issues-conflict-title = 다른 사람이 제목을 바꿨어요. 초안은 남아 있고, 다시 저장하면 그 내용을 덮어써요.

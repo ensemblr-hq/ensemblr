@@ -27,6 +27,20 @@ const MARK_SLOT: f32 = ensemblr_ui::status_mark::SIZE + ensemblr_ui::space::INLI
 /// down the list ("TSC-1234" at the small size).
 const ID_SLOT: f32 = 64.;
 
+/// [`ID_SLOT`] in a list of GitHub and GitLab issues alone ("#1234").
+const FORGE_ID_SLOT: f32 = 36.;
+
+/// Returns the room each number of `issues` takes: one width for the whole
+/// list, so that the places after them start on one edge, and the narrow one
+/// when no number is longer than a forge's.
+pub(super) fn id_slot(issues: &[TrackerIssue]) -> f32 {
+    if issues.iter().all(|issue| forge_of(issue).is_some()) {
+        FORGE_ID_SLOT
+    } else {
+        ID_SLOT
+    }
+}
+
 /// Returns where `issue` lives, as the second line of its row says it: a
 /// GitHub or GitLab issue's repository and its owner, else its project and its
 /// organization.
@@ -63,12 +77,13 @@ pub(super) fn place(issue: &TrackerIssue) -> String {
     .join(" · ")
 }
 
-/// Renders `issue` using `selected`, `app` and `cx`; returns its interactive
-/// list row. Its element ids come from the issue's page, since `#42` repeats
+/// Renders `issue` using `selected`, `app` and `cx`, its number in the
+/// `id_slot` of its list; returns its interactive list row. Its element ids come from the issue's page, since `#42` repeats
 /// across repositories.
 pub(super) fn issue_row(
     issue: &TrackerIssue,
     selected: bool,
+    id_slot: f32,
     app: &Entity<AppState>,
     cx: &App,
 ) -> AnyElement {
@@ -122,7 +137,7 @@ pub(super) fn issue_row(
                 .gap_2()
                 .text_small()
                 .text_color(muted)
-                .child(div().flex_none().min_w(px(ID_SLOT)).child(identifier))
+                .child(div().flex_none().min_w(px(id_slot)).child(identifier))
                 .child(div().flex_1().min_w_0().truncate().child(place(issue))),
         )
         .on_click(move |_, _, cx| {

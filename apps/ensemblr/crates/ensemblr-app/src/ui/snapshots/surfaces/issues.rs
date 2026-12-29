@@ -17,6 +17,16 @@ pub(super) fn scenes() -> Vec<Surface> {
             |driver| driver.click("issues-container-filter"),
         ),
         surface(
+            "surface-issues-repository-filter-long",
+            on("issues-view-forges-long-list"),
+            |driver| driver.click("issues-container-filter"),
+        ),
+        surface(
+            "surface-issues-conflict",
+            on("issues-view-forges-conflict"),
+            |driver| driver.scroll_down("issues-edit-assignee", 600.),
+        ),
+        surface(
             "surface-issues-assignees",
             on("issues-view-github-editor"),
             |driver| driver.click("issues-edit-assignee"),

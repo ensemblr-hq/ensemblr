@@ -18,7 +18,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex};
 
 use super::{IssuesView, TOOLBAR, keep_filters, pickers};
-use crate::model::issues::origin::{IssueContainerPick, IssueOrigin};
+use crate::model::issues::origin::{IssueContainerPick, IssueOrigin, short_path};
 use crate::model::issues::{AssigneeFilter, IssuesModel};
 use crate::state::app::AppState;
 use crate::strings::integrations::forge_issues as forge_words;
@@ -49,7 +49,8 @@ impl IssuesView {
     /// to list, the filters are left out.
     ///
     /// The filters sit in a strip that scrolls sideways, so a language whose
-    /// filter words run long never pushes the actions off the window.
+    /// filter words run long never pushes the actions off the window. With a
+    /// repository listed, the repository filter gives way before that.
     pub(super) fn toolbar(
         &self,
         model: &IssuesModel,
@@ -77,6 +78,7 @@ impl IssuesView {
                     .then(|| self.assignee_filter(model).into_any_element()),
             ]
         };
+        let yields = !model.forges.repositories().is_empty();
         h_flex()
             .h(px(TOOLBAR))
             .flex_none()
@@ -91,7 +93,7 @@ impl IssuesView {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(words::ISSUES),
             )
-            .child(self.strip.render(filters))
+            .child(self.strip.render(filters, yields, cx))
             .when(!bare, |row| {
                 row.child(
                     Button::new("linear-reset")
@@ -162,15 +164,19 @@ impl IssuesView {
 
     /// Returns the team and repository filter of `model`, when it has anything
     /// to choose. Each row draws its source's mark while the menu mixes
-    /// sources.
+    /// sources. A long repository path reads as its last part on the button and
+    /// whole in the tooltip.
     fn container_filter(&self, model: &IssuesModel) -> Option<AnyElement> {
         let choices = model.container_menu()?;
         let current = model.container();
-
         let label = choices
             .iter()
             .find(|(pick, _)| *pick == current)
             .map_or_else(|| words::TEAM.to_string(), |(_, label)| label.clone());
+        let shown = match &current {
+            Some(IssueContainerPick::Repository(_)) => short_path(&label),
+            _ => label.clone(),
+        };
         let marks: Vec<_> = choices
             .iter()
             .filter_map(|(pick, _)| pick.as_ref())
@@ -182,7 +188,7 @@ impl IssuesView {
         let element = if mixed {
             pickers::marked_picker(
                 "linear-team-filter",
-                &label,
+                &shown,
                 false,
                 choices,
                 move |pick: &Option<IssueContainerPick>| {
@@ -194,14 +200,8 @@ impl IssuesView {
             )
             .into_any_element()
         } else {
-            pickers::picker(
-                "linear-team-filter",
-                label.clone(),
-                choices,
-                current,
-                picker,
-            )
-            .into_any_element()
+            pickers::picker("linear-team-filter", shown, choices, current, picker)
+                .into_any_element()
         };
         let full = (!mixed || current_is_all).then_some(label);
         Some(

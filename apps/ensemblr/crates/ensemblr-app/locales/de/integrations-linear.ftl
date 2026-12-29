@@ -252,6 +252,11 @@ integrations-issues-capped-many = { $count ->
    *[other] { $count } Repositorys zeigen nur die 100 zuletzt aktualisierten offenen Issues. Die übrigen findet die Suche.
 }
 integrations-issues-read-only = Sie können dieses Issue nicht ändern.
+integrations-issues-picture = Bild
+integrations-issues-repositories = { $count ->
+    [one] { $count } Repository
+   *[other] { $count } Repositorys
+}
 integrations-issues-saving = Wird gespeichert…
 integrations-issues-stale = Die Verbindung ist abgebrochen. Dieses Issue lässt sich erst ändern, wenn es neu gelesen wurde. Ihre Eingaben bleiben erhalten.
 integrations-issues-conflict-title = Jemand anderes hat den Titel geändert. Ihr Entwurf bleibt erhalten; erneutes Speichern ersetzt die fremde Fassung.

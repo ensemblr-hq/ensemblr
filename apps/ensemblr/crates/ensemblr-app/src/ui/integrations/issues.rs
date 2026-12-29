@@ -110,6 +110,9 @@ struct EditorFields {
     key: TrackerKey,
     title: Entity<InputState>,
     description: Entity<TextareaState>,
+    /// The description somebody else saved since, and the field that shows
+    /// it, to read and copy from.
+    theirs: Option<(String, Entity<TextareaState>)>,
     /// Enter in the title saves it.
     _enter: Subscription,
     /// Typing in either field moves the draft on.

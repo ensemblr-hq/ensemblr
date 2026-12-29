@@ -10,6 +10,7 @@ use ensemblr_ui::markdown::{Media, NOT_SHOWN, Resolver, Resolving, name_of};
 use gpui::{App, SharedString};
 
 use crate::model::issues::pictures::fetchable;
+use crate::strings::integrations::forge_issues as forge_words;
 
 /// What the model holds of an issue's pictures, as `IssuesModel::assets`, and
 /// where a picture that can't be fetched leads.
@@ -18,7 +19,30 @@ struct IssuePictures {
     held: BTreeMap<String, Result<PathBuf, String>>,
     /// The page of a GitHub or GitLab issue, whose pictures that can't be
     /// fetched draw as links; none for a Tracker account's.
-    page: Option<String>,
+    page: Option<ForgePage>,
+}
+
+/// The page of a GitHub or GitLab issue, and what its pictures are called.
+pub(super) struct ForgePage {
+    /// Its address.
+    pub(super) url: String,
+    /// Each picture's alt text, by its address.
+    pub(super) names: BTreeMap<String, String>,
+}
+
+/// Returns what the card of the picture at `url` reads, which the issue calls
+/// `named`: its name, else its file's, and only that it is a picture when the
+/// address ends in an id, as GitHub's attachments do.
+fn card_title(named: Option<&String>, url: &str) -> Option<String> {
+    if let Some(name) = named {
+        return Some(name.clone());
+    }
+    let last = url.rsplit('/').find(|part| !part.is_empty())?;
+    Some(if uuid::Uuid::parse_str(last).is_ok() {
+        forge_words::PICTURE.to_string()
+    } else {
+        last.to_owned()
+    })
 }
 
 impl IssuePictures {
@@ -31,11 +55,11 @@ impl IssuePictures {
             return None;
         }
         let url = match reference.strip_prefix('/') {
-            Some(_) => format!("{}{reference}", page.split("/-/").next()?),
+            Some(_) => format!("{}{reference}", page.url.split("/-/").next()?),
             None => reference.to_owned(),
         };
         let host = url::Url::parse(&url).ok()?.host_str()?.to_owned();
-        let title = url.rsplit('/').find(|part| !part.is_empty())?.to_owned();
+        let title = card_title(page.names.get(reference), &url)?;
         Some(Media::LinkCard {
             title: title.into(),
             thumbnail: None,
@@ -49,11 +73,11 @@ impl IssuePictures {
 /// With `page`, the issue's own, a picture that can't be fetched is a link.
 pub(super) fn resolver(
     held: &BTreeMap<String, Result<PathBuf, String>>,
-    page: Option<&str>,
+    page: Option<ForgePage>,
 ) -> Arc<dyn Resolver> {
     Arc::new(IssuePictures {
         held: held.clone(),
-        page: page.map(str::to_owned),
+        page,
     })
 }
 
@@ -100,7 +124,7 @@ impl Resolver for IssuePictures {
 mod tests {
     use ensemblr_ui::markdown::Media;
 
-    use super::resolver;
+    use super::{ForgePage, card_title, resolver};
 
     #[test]
     fn a_picture_shows_its_file_its_refusal_or_that_it_is_on_its_way() {
@@ -130,12 +154,31 @@ mod tests {
             assert!(matches!(shows(unasked), Some(Media::Blocked { .. })));
         }
         assert_eq!(pictures.known(READ, true), Some(Media::Link));
-        let forge = resolver(&held, Some("https://gitlab.com/acme/api/-/issues/1"));
+        let page = ForgePage {
+            url: "https://gitlab.com/acme/api/-/issues/1".to_owned(),
+            names: std::collections::BTreeMap::new(),
+        };
+        let forge = resolver(&held, Some(page));
         let card = |reference| match forge.known(reference, false) {
             Some(Media::LinkCard { url, .. }) => Some(url.to_string()),
             _ => None,
         };
         assert_eq!(card(REFUSED).as_deref(), Some(REFUSED));
         assert_eq!(card("graph.png"), None, "no address to open");
+    }
+    #[test]
+    fn a_card_reads_the_pictures_name_its_file_or_that_it_is_one() {
+        const ATTACHED: &str =
+            "https://github.com/user-attachments/assets/0f8fad5b-d9cb-469f-a165-70867728950e";
+        let named = "Upload trace".to_owned();
+        assert_eq!(
+            card_title(Some(&named), ATTACHED).as_deref(),
+            Some("Upload trace")
+        );
+        assert_eq!(card_title(None, ATTACHED).as_deref(), Some("Picture"));
+        assert_eq!(
+            card_title(None, "https://gitlab.com/acme/api/uploads/ab12/trace.png").as_deref(),
+            Some("trace.png")
+        );
     }
 }

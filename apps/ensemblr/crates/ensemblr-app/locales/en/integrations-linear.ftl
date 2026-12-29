@@ -259,15 +259,22 @@ integrations-issues-capped-many = { $count ->
 }
 # Under an issue the signed-in user may not change.
 integrations-issues-read-only = You can’t change this issue.
+# The card of a picture that can't be fetched, when the picture has no name.
+integrations-issues-picture = Picture
+# What couldn't be read, inside "{ $what } couldn't be read": several repositories.
+integrations-issues-repositories = { $count ->
+    [one] { $count } repository
+   *[other] { $count } repositories
+}
 # While an edit of an issue is on its way.
 integrations-issues-saving = Saving…
 # Over an issue whose Machine dropped or whose last answer was lost.
 integrations-issues-stale = The connection dropped, so this issue can’t be changed until it’s read again. What you typed is kept.
-# Over the editor after a save that wrote nothing.
+# Over the editor's Save after a save that wrote nothing.
 integrations-issues-conflict-title = Someone else changed the title. Your draft is kept, and saving again replaces theirs.
-# Over the editor after a save that wrote nothing.
+# Over the editor's Save after a save that wrote nothing.
 integrations-issues-conflict-description = Someone else changed the description. Your draft is kept, and saving again replaces theirs.
-# Over the editor after a save that wrote nothing.
+# Over the editor's Save after a save that wrote nothing.
 integrations-issues-conflict-both = Someone else changed the title and the description. Your draft is kept, and saving again replaces theirs.
 # Heading over the title as the forge has it now. $forge is github or gitlab.
 integrations-issues-current-title = { $forge ->

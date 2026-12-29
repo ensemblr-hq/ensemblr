@@ -1,6 +1,8 @@
 //! The Issues view's GitHub and GitLab scenes (ADR 0314), with made-up
 //! repositories and people.
 
+mod stress;
+
 use ensemblr_client::integrations::{
     ForgeIssueDetail, ForgeIssueField, ForgeIssueList, ForgeIssueOutcome, ForgeIssueRights,
     ForgeIssueRow, ForgeRepository, IssueComment, IssueDetail, NamedChoice, SourceFreshness,
@@ -14,10 +16,10 @@ use ensemblr_core::{EnvironmentId, ProjectId};
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Window};
 
-use super::{fixture, main_with};
+use super::{fixture, main_saved, main_with};
 use crate::model::View;
 use crate::model::issues::IssuesModel;
-use crate::model::issues::origin::IssueOrigin;
+use crate::model::issues::origin::{IssueContainerPick, IssueOrigin};
 use crate::ui::snapshots::{Scene, scene};
 
 /// Returns the forge scenes of the Issues view; takes no inputs.
@@ -28,6 +30,13 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("issues-view-github-only", one_repository),
         scene("issues-view-github-detail", detail_read),
         scene("issues-view-github-editor", editor),
+        scene("issues-view-forges-loading", stress::loading),
+        scene("issues-view-forges-saving", stress::saving),
+        scene("issues-view-forges-dropped", stress::dropped),
+        scene("issues-view-forges-picked", stress::picked),
+        scene("issues-view-forges-long-list", stress::long_list),
+        scene("issues-view-forges-long-detail", stress::long_detail),
+        scene("issues-view-forges-long-editor", stress::long_editor),
         scene("issues-view-forges-conflict", conflict),
         scene("issues-view-forges-read-only", read_only),
         scene("issues-view-forges-failed", partial_failure),
@@ -160,7 +169,7 @@ fn rows(repositories: &[ForgeRepository]) -> Vec<ForgeIssueRow> {
     ];
     repositories
         .iter()
-        .zip(titles)
+        .zip(titles.into_iter().cycle())
         .enumerate()
         .map(|(at, (repository, (number, title, who)))| {
             let day = u8::try_from(20 - at).unwrap_or(1);
@@ -238,7 +247,8 @@ fn full(row: &ForgeIssueRow, may: ForgeIssueRights) -> ForgeIssueDetail {
             description: Some(
                 "## What happens\n\nAn upload that loses its connection starts again from the \
                  beginning.\n\n- Resume from the last acknowledged part\n- Say what was kept\n\n\
-                 ![trace](https://github.com/user-attachments/assets/trace)"
+                 ![Upload trace after the drop]\
+                 (https://github.com/user-attachments/assets/0f8fad5b-d9cb-469f-a165-70867728950e)"
                     .to_owned(),
             ),
             comments: vec![IssueComment {
@@ -257,6 +267,10 @@ fn full(row: &ForgeIssueRow, may: ForgeIssueRights) -> ForgeIssueDetail {
     }
 }
 
+/// The picture in the open issue, which nobody could fetch.
+const PICTURE: &str =
+    "https://github.com/user-attachments/assets/0f8fad5b-d9cb-469f-a165-70867728950e";
+
 /// Everything may be changed.
 const MAY_ALL: ForgeIssueRights = ForgeIssueRights {
     text: true,
@@ -273,14 +287,16 @@ fn open_first(may: ForgeIssueRights, editing: bool) -> IssuesModel {
     held.editing = editing;
     let answer = full(&first, may);
     held.take_forge_detail(env(), &answer);
-    let picture = "https://github.com/user-attachments/assets/trace".to_owned();
-    held.assets.insert(picture, Err("unread".to_owned()));
+    held.assets
+        .insert(PICTURE.to_owned(), Err("unread".to_owned()));
     held
 }
 
-/// Draws the Issues view over `model` in `chrome`, `window` and `cx`.
+/// Draws the Issues view over `model`, its filters kept, in `chrome`, `window`
+/// and `cx`.
 fn view(model: IssuesModel, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    main_with(model, View::Issues, chrome, window, cx).0
+    let saved = model.saved();
+    main_saved(model, saved, View::Issues, chrome, window, cx).0
 }
 
 /// Draws Linear, Kaneo, GitHub and GitLab issues together in `chrome`, `window`
@@ -328,16 +344,32 @@ fn editing_after(happened: impl FnOnce(&mut IssuesModel)) -> IssuesModel {
 }
 
 /// Draws the editor after somebody else changed both texts, in `chrome`,
-/// `window` and `cx`.
+/// `window` and `cx`. The fields fill from the issue as it was, on the first
+/// frame, and the issue moves on after it.
 fn conflict(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let model = editing_after(|model| {
-        if let Some(open) = &mut model.forge_open {
-            open.outcome = Some(ForgeIssueOutcome::Conflict {
-                changed: vec![ForgeIssueField::Title, ForgeIssueField::Description],
-            });
-        }
+    let before = open_first(MAY_ALL, true);
+    let mut after = before.clone();
+    if let Some(open) = &mut after.forge_open {
+        open.outcome = Some(ForgeIssueOutcome::Conflict {
+            changed: vec![ForgeIssueField::Title, ForgeIssueField::Description],
+        });
+    }
+    if let Some(detail) = &mut after.detail {
+        detail.issue.title = "Resume uploads after the connection drops".into();
+        detail.description = Some(
+            "## What happens\n\nAn upload that loses its connection starts again from the \
+             beginning, on every network.\n\n- Resume from the last acknowledged part\n- Give up \
+             after ten minutes offline\n- Say what was kept"
+                .to_owned(),
+        );
+    }
+    let (view, app) = main_with(before, View::Issues, chrome, window, cx);
+    window.defer(cx, move |window, cx| {
+        window.defer(cx, move |_, cx| {
+            app.update(cx, |app, cx| app.set_issues_fixture(after, cx));
+        });
     });
-    view(model, chrome, window, cx)
+    view
 }
 
 /// Draws an issue nobody here may change, in `chrome`, `window` and `cx`.
