@@ -1,14 +1,8 @@
-## Issue pickup in Repository → Scripts (ADR 0275): its rows, its Add and Edit dialog, the ready marker's menu and a run's record. Tracker names, branches, Workspace names, spans and file names stay as written.
+## Issue pickup in Repository → Automations (ADR 0275): its rows, its Add and Edit dialog, the ready marker's menu and a run's record. Tracker names, branches, Workspace names, spans and file names stay as written.
 
 # The section's title.
-pickup-title = 議題自動接手
 # What the section is for.
-pickup-intro = 啟動代理程式處理已就緒的議題。
-pickup-empty = 此專案不自動接手議題。
-pickup-loading = 正在讀取自動接手設定…
 # Button that opens the dialog for a new pickup.
-pickup-add = 新增自動接手
-pickup-edit = 編輯
 # Menu item of a row.
 pickup-remove = 移除…
 # Menu item on a pickup the Workspace removes: puts the block back.
@@ -23,31 +17,14 @@ pickup-file-unwritable = 未儲存任何內容。寫入會遺失 settings.toml �
 
 # The card of teams and projects whose issues are picked up.
 pickup-scope-title = 議題來源
-pickup-scope-linear-teams = Linear 團隊
-pickup-scope-linear-teams-hint = 也決定此處待處理欄顯示哪些 Linear 議題。
-pickup-scope-linear-teams-all = 這些專案的所有團隊
-pickup-scope-linear-projects = Linear 專案
-pickup-scope-linear-projects-all = 這些團隊的所有專案
-pickup-scope-kaneo-projects = Kaneo 專案
 # A list of teams or projects with nothing in it. $tracker is Linear or Kaneo.
 pickup-scope-none = 無：不自動接手 { $tracker } 議題
-pickup-scope-add-team = 新增團隊
-pickup-scope-add-linear-project = 新增 Linear 專案
-pickup-scope-add-kaneo-project = 新增 Kaneo 專案
 # Tooltip of a chip's × button. $name is the team or project.
-pickup-scope-remove-tip = 移除 { $name }
 # Under a list that the Workspace changes. $entries is the list on the base branch.
-pickup-scope-merged = 基底分支上：{ $entries }
-pickup-scope-merged-none = 基底分支上：無
 # Under a list of the file that isn't used, because the user picked links for the tracker in Repository → Issues. $tracker is Linear or Kaneo.
-pickup-scope-picked = 未使用：改用在「{ settings-pane-issues }」中為 { $tracker } 所做的選擇。
-pickup-scope-from-app = 在「{ settings-pane-issues }」中選擇。
 # Tooltip of a chip no connected account knows.
-pickup-scope-unknown = 沒有已連線的帳號包含此項目。
-pickup-scope-repository = 儲存庫
 
 # Before the ready status or label of a row, which follows it.
-pickup-row-marked = 帶有以下標記的議題
 # $active is how many picked-up Sessions are at work, $limit how many are allowed.
 pickup-row-at-work = { $active } / { $limit } 個正在處理
 # $limit is the most Sessions at once, 1 to 10.
@@ -55,23 +32,16 @@ pickup-row-at-most = 同時最多 { $limit } 個
 pickup-row-batched = 所有已就緒的議題共用一個工作階段
 pickup-row-unbatched = 每個議題一個工作階段
 # $ago is a span such as 4m. $started and $left are counts of issues.
-pickup-row-latest = 最近一次在 { $ago } 前：啟動 { $started } 個，略過 { $left } 個
 # $ago is a span such as 4m.
-pickup-row-latest-none = 最近一次在 { $ago } 前：沒有已就緒的議題
-pickup-row-latest-checked = 最近一次在 { $ago } 前：檢查了能否封存
-pickup-row-changed = 狀態或提示詞在開啟後已變更。請檢查並重新開啟。
 # Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
-pickup-row-links-changed = 在「{ settings-pane-issues }」中所做的選擇在開啟後已變更。請檢查並重新開啟。
 pickup-repository-changed = 開啟時議題來自 { $approved }，現在來自 { $now }。如需使用，請重新開啟。
 pickup-repository-gone = 開啟時議題來自 { $approved }，現在不讀取任何儲存庫。請重新開啟。
 pickup-repository-new = 開啟時未讀取任何儲存庫，現在議題來自 { $now }。如需使用，請重新開啟。
-pickup-row-not-merged = 尚未合併
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = { $branch } 合併後：
 # A pickup the Workspace removes. $branch is its branch.
 pickup-row-removed = { $branch } 會移除此項目。合併前仍會執行。
 # Tooltip of the switch of a pickup that isn't merged.
-pickup-row-switch-not-merged = 請先合併：僅執行基底分支上的設定。
 
 pickup-skip-linear = 不自動接手 Linear 議題：請至少指定一個團隊或專案。
 pickup-skip-kaneo = 不自動接手 Kaneo 議題：請至少指定一個專案。
@@ -89,9 +59,9 @@ pickup-form-add-title = 新增議題自動接手
 # $name is the pickup.
 pickup-form-edit-title = 編輯 { $name }
 pickup-form-name = 名稱
-pickup-form-status = 就緒狀態
-pickup-form-label = 就緒標籤
-pickup-form-status-or-label = 就緒狀態或標籤
+pickup-form-status = 接手處於此狀態的議題
+pickup-form-label = 接手帶有此標籤的議題
+pickup-form-status-or-label = 接手具有此狀態或標籤的議題
 pickup-form-prompt = 提示詞
 pickup-form-prompt-hint = 議題連結會加在其後。
 # Field label: how often it looks for issues.
@@ -101,12 +71,9 @@ pickup-form-at-most = 最多
 # After the At most field.
 pickup-form-at-most-unit = 個議題同時處理
 pickup-form-at-most-unit-batched = 個工作階段同時執行
-pickup-form-batch = 合併處理已就緒的議題
-pickup-form-batch-help = 由一個工作階段處理所有已就緒的議題，每次最多 { $count } 個。
+pickup-form-batch-help = 每次最多 { $count } 個。
 # $workspace is the Workspace whose settings.toml is written.
-pickup-form-saved-in = 儲存到 { $workspace }。待該分支合併後才會生效。
-pickup-form-turns-off = 合併後會關閉，直到你重新開啟。
-pickup-form-stale = 開啟此對話框後，檔案已變更。請關閉後重新開啟。
+pickup-form-saved-in = 將儲存到 { $workspace }。該分支合併後生效。
 pickup-form-add = 新增
 pickup-form-save = 儲存
 pickup-form-saving = 正在儲存…
@@ -139,14 +106,9 @@ pickup-choices-partly-projects = 並非所有專案都有：{ $projects } 中缺
 pickup-remove-title = 要移除 { $name } 嗎？
 # $workspace is the Workspace whose settings.toml is written.
 pickup-remove-body = 將從 { $workspace } 的 settings.toml 移除。待該分支合併前，自動接手仍會執行。
-pickup-remove-body-unmerged = 將從 { $workspace } 的 settings.toml 移除。
+pickup-remove-body-unmerged = 這會將它從 { $workspace } 的 settings.toml 中移除。
 pickup-remove-ok = 移除
 
-pickup-run-show = 檢視執行
-# $name is the pickup.
-pickup-run-title = { $name } 的最近一次執行
-pickup-run-started = 已啟動
-pickup-run-left-out = 已略過
 # A reason issues were left out; their identifiers follow it.
 pickup-run-taken = 已有工作區
 pickup-run-over-limit = 超過上限
@@ -175,3 +137,6 @@ pickup-run-unread = 無法讀取 { $tracker }。
 pickup-run-unread-missing = 無法讀取 { $tracker }：尚未安裝 { $tool }。
 pickup-run-unread-signed-out = 無法讀取 { $tracker }：{ $tool } 尚未登入。
 pickup-run-unread-limited = 無法讀取 { $tracker }：正在限制請求。
+# Same as English.
+pickup-form-marker-example = Ready for agent
+pickup-form-saved-new = 將儲存到新工作區。其分支合併後生效。

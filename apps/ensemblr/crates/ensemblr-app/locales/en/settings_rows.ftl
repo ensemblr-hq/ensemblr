@@ -33,6 +33,9 @@ settings-rows-pane-shortcuts = Every command's keys. Shortcuts can't be changed 
 # What the Experimental pane is for, under its title.
 settings-rows-pane-experimental = Features still taking shape.
 
+# What a Project's Automations pane is for, under its title.
+settings-rows-pane-repo-automations = Work that starts by itself in this repository.
+
 # What a Project's Environment pane is for, under its title.
 settings-rows-pane-repo-environment = This Project's variables, shared and your own.
 
@@ -40,7 +43,7 @@ settings-rows-pane-repo-environment = This Project's variables, shared and your 
 settings-rows-pane-repo-secrets = The secrets this Project's terminals, scripts and Compute queue jobs get.
 
 # What the Repository pane Issues is for, under its title. New Workspace is the command's name.
-settings-rows-pane-repo-issues = Which Linear and Kaneo issues belong to this repository. The Backlog and New Workspace show only these.
+settings-rows-pane-repo-issues = Which issues belong to this repository. The Backlog, New Workspace and Issue pickups use them.
 
 # What a Project's Git pane is for, under its title.
 settings-rows-pane-repo-git = How this Project's Workspaces branch, push and merge.
@@ -631,3 +634,5 @@ settings-rows-prompt-unsent = Ensemblr couldn't send the password.
 integrations-list-and = { $rest } and { $last }
 # Between the leading names of such a phrase.
 integrations-list-comma = {", "}
+
+settings-rows-pane-automations = Where automations run, and how they are doing.

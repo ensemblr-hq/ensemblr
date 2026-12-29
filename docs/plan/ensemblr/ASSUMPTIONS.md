@@ -5040,6 +5040,66 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **How to undo:** the view's requests are new, so reverting the phase removes them. `EVENT_FORMAT` and `user_version` didn't change.
 - **ADR:** 0314.
 
+### 2026-12-29 · The Automations pages (PS-515)
+
+- **Decided by the user:** a page for each repository and one under You, Issue links edited only under Issues, "Set up the factory" with its message typed in and unsent, and nothing that turns on by itself.
+- **Decision:** chosen without the user:
+  - A row has one visible button: the fix for what stands in its way, or Run now. Runs, Edit and Remove are in its **⋯** menu.
+  - A cause that stops the whole page is explained once, under Runs on, with its button. The rows repeat it in a few words and don't repeat the button.
+  - Add and Edit start with New Workspace selected, except for a block that already waits in a Workspace. Remove writes to the Workspace whose file the page shows, or makes one when none is live.
+  - An edit counts against the merged block as it was when the dialog opened. If that changed meanwhile, nothing is saved.
+  - A command can't be turned into a pickup in place, or the other way round. It takes a new block.
+  - The command field takes several lines, so Enter adds a line and doesn't save.
+  - "Set up the factory" leaves the Add menu once a pickup's prompt starts with `/factory:`.
+  - The picker for a repository's clone shows on this page only when a Machine outside the Fleet has one, since the Fleet's Machines are chosen under Runs on.
+  - The daemon reads the automations again after a merge made in Ensemblr, when the base's fetched tip moves, whoever fetched it, and when a Workspace starts to be watched, with no automation on too. It reads each tip once and doesn't ask the remote for it.
+  - A Project that declares no automation gets no automation checkout. After the update, each Project with a live Workspace is read once in the background.
+  - A Machine that can't be reached is shown in plain text, not as a warning, since it may still be running.
+  - When `gh` or `glab` is missing on another Machine, the row says so and has no button, because installing works on this computer only.
+  - Concierge has no automations pages. Its Settings list of pages scrolls to the one shown, as Ensemblr's does.
+- **Why:** the user asked for fewer words and controls, with the fix beside the problem. An edit that lands on something the user didn't see would change what they approve.
+- **Known limits:** the page reads one Workspace's file at a time, so an unmerged block in another Workspace has no row. A merge made outside Ensemblr shows once somebody fetches the base, or at the next run or visit to the page. When every live Workspace has another base than the Project's, that fetch goes unseen until the next Workspace.
+- **How to undo:** the page is `ui/settings/repo/automations` in `ensemblr-app`, and none of these choices is stored. The refresh is in the daemon's `automation/fetch.rs`.
+- **ADR:** 0315.
+
+### 2026-12-29 · Choosing a repository's Machine (PS-516)
+
+- **Decided by the user:** a default Machine and a choice for one repository, pickups and commands together, and repositories that can take the same issue on one Machine.
+- **Decision:** chosen without the user:
+  - With no default chosen, a Machine picked on the page of a repository that uses the default becomes the default for all of them.
+  - A repository whose own Machine left the Fleet stays stopped, and a Machine picked on its page is for that repository alone. The page, **Except** and the dialog that moves the default say so.
+  - A repository can be pinned to the Machine that is the default now. It then stays there when the default moves.
+  - A Machine without the repository can be chosen. Nothing runs there until a Workspace is made on it.
+  - A refused choice offers to run both repositories on the chosen Machine. Each then has a choice of its own and no longer follows the default.
+  - While a repository is held because of shared issues, its scheduled commands wait too.
+  - A Workspace whose agent never started because the daemon stopped gives its issue back, as long as it holds no Session, a user's included. A start interrupted before this release keeps holding its issue until the Workspace is archived.
+- **Why:** "No Machine is chosen, so nothing runs" is about every repository, so the pick that ends it is too. Two pinned repositories that share issues can't move one at a time.
+- **Known limits:** those in ADR 0316. When another choice was made after the dialog was read, the daemon refuses this one. Switches the dialog turned by then stay turned, and it names them.
+- **How to undo:** the choices are in `model/automation_machines` and `ui/fleet/choose_machine` in `ensemblr-app`, the last one in the daemon's `automation/pickup/taken.rs`.
+- **ADR:** 0316, which has the rules that keep two Machines apart.
+
+### 2026-12-29 · Every repository's automations, notices and marks (PS-517)
+
+- **Decision:** chosen without the user:
+  - A repository on You → Automations has two lines in place of the issue's four columns. The Fleet's clones of one `origin` share an entry, except that two clones on one Machine are two. A Machine outside the Fleet has an entry of its own.
+  - The runs dialog reads every kept run when it opens and has no "show more".
+  - The five minutes before "can't run" count from the first cause, also when another takes its place.
+  - The automations a repository already has when it is first read are taken in silently, so one merged before that is never announced as ready.
+  - A cause of the Machine is said once for the Machine, one of the repository once for each repository, and one of the automation's own for each automation. ADR 0317 lists them. While an automation that was told of a cause still can't run for it, another one it was said for stays quiet.
+  - A failed fetch is said once a second run in a row failed to fetch, once for the repository. The page and the overview say it at once. Waiting for another Machine to stop causes no notice.
+  - Automations of one repository that start to fail in the same look are one notice.
+  - The one-time notice after the update to one Machine for each Fleet is gone, since "can't run" says that no Machine is chosen.
+  - A hold that needs the user, such as shared issues or a clone that can't be read, counts as "can't run".
+  - With desktop notifications off and the window in the background, a notice is dropped and isn't shown later.
+  - Notices follow the setting for agent notifications. On macOS they name no automation and no repository.
+  - The Board's "Started by pickups" hides tracker issues. The filter shows once a pickup has made a Workspace.
+  - An issue that a batch holds can't be dragged on the Board, and no second Workspace can be made from it. Selecting it opens the Workspace that has it. While that Machine is away, it only selects the card. The Issues view shows **Open Workspace** for such an issue, or names the Workspace while its Machine is away. GitHub and GitLab issues are compared by the forge's id where both sides have it.
+  - A Workspace made before this change gets its mark from its first Session.
+- **Why:** the issue asked for one notice for each change, and for marks that lead to the work.
+- **Known limits:** the issue pickers don't say that a batch holds an issue; creating a Workspace from it is refused. An older Workspace without a Session, or one that was moved to another Project, has no mark.
+- **How to undo:** the notices are `model/automations/notices.rs`, the overview `model/automations/overview.rs` and the Board's part `model/board.rs`, all in `ensemblr-app`.
+- **ADR:** 0317.
+
 ### 2026-12-29 · AFK's list on queued and typed commands (PS-518)
 
 - **Decision:** chosen without the user:

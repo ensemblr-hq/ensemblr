@@ -55,6 +55,7 @@ const RECOVERY_RETRY: Duration = Duration::from_mins(5);
 /// * `shared` - the daemon's state.
 pub(super) fn start(shared: &Arc<Shared>) {
     sweep(shared);
+    pickup::takes::changed(shared);
     if store::enabled_projects(&shared.state.store()).is_ok_and(|projects| !projects.is_empty()) {
         shared.automations.wake_engine();
     }
@@ -163,6 +164,10 @@ pub(crate) async fn tick_once(shared: &Arc<Shared>, now: i64) {
 /// * `wait` - whether a Project whose last tick is going waits for it.
 fn spawn_ticks(shared: &Arc<Shared>, now: i64, ticks: &mut JoinSet<()>, wait: bool) {
     shared.automations.engine_idle();
+    let dirty = std::mem::take(&mut *crate::state::lock(&shared.automations.takes_dirty));
+    for project in dirty {
+        pickup::takes::schedule(shared, project);
+    }
     let projects = match store::enabled_projects(&shared.state.store()) {
         Ok(projects) => projects,
         Err(error) => {
@@ -280,7 +285,7 @@ fn facts(shared: &Shared, project: ProjectId) -> Option<Facts> {
 ///   does.
 async fn project_tick(shared: &Arc<Shared>, project: ProjectId, now: i64, wait: bool) {
     runner::ask(shared).await;
-    if let Err(held) = runner::allowed(shared) {
+    if let Err(held) = runner::allowed_project(shared, project) {
         tracing::debug!(%project, ?held, "this Machine starts no automation now");
         return;
     }
@@ -485,7 +490,7 @@ fn in_turn(
 async fn consume(shared: &Shared, project: ProjectId, automation: AutomationName) {
     let gate = shared.automations.gate(project);
     let _held = gate.lock().await;
-    let Ok(_turn) = runner::turn(shared).await else {
+    let Ok(_turn) = runner::turn(shared, Some(project)).await else {
         return;
     };
     let now = shared.automations.now();
@@ -591,7 +596,7 @@ fn needs_recovery(shared: &Shared, project: ProjectId, facts: &Facts) -> bool {
 async fn recover(shared: &Arc<Shared>, project: ProjectId) {
     let gate = shared.automations.gate(project);
     let _held = gate.lock().await;
-    if runner::allowed(shared).is_err() {
+    if runner::allowed_project(shared, project).is_err() {
         return;
     }
     if !shared.state.records().projects.contains_key(&project) {

@@ -49,8 +49,8 @@ pub(super) fn row_project(
 
 /// A row's second line under its name: what is happening to it while it is
 /// busy or its worktree is gone, else its branch in the secondary ink,
-/// whole in its tooltip; then what runs in its dock (`super::running`) and
-/// its Environment. In the pinned group, where no header names its
+/// whole in its tooltip; then the pickup that started it, what runs in its
+/// dock (`super::running`) and its Environment. In the pinned group, where no header names its
 /// Project, the Project's name takes the branch's place, with both in its
 /// tooltip, and its avatar stays in the mark's column, busy or not. A
 /// missing worktree can stay missing, so its line keeps the Project's name,
@@ -111,6 +111,7 @@ pub(super) fn second_line(
         .gap_2()
         .children(avatar)
         .child(div().flex_1().min_w_0().child(line))
+        .children(crate::ui::pickup_mark::mark(summary, "row", false, cx))
         .children(crate::ui::worktree_marks::count_mark(
             format!("worktrees-{}", summary.id),
             summary,

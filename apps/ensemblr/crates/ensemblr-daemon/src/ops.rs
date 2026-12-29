@@ -118,7 +118,7 @@ async fn route(shared: &Arc<Shared>, request: Request) -> Result<Response, Failu
         request @ (Request::SetBase { .. }
         | Request::WriteScripts { .. }
         | Request::WriteInfisical { .. }
-        | Request::WritePickup { .. }) => workspace_settings(shared, request).await,
+        | Request::WriteAutomations { .. }) => workspace_settings(shared, request).await,
         request @ (Request::StartSession(_)
         | Request::SendMessage { .. }
         | Request::InterruptSession { .. }
@@ -186,11 +186,11 @@ async fn workspace_settings(shared: &Arc<Shared>, request: Request) -> Result<Re
             workspace,
             infisical,
         } => settings::write_infisical(shared, workspace, infisical.as_ref()).await,
-        Request::WritePickup {
+        Request::WriteAutomations {
             workspace,
             was,
             next,
-        } => settings::write_pickup(shared, workspace, &was, &next).await,
+        } => settings::write_automations(shared, workspace, &was, &next).await,
         _ => Err(Failure::Unsupported),
     }
 }

@@ -132,7 +132,8 @@ enum Width {
     Full,
 }
 
-/// `text` and its Copy icon in one box on the sunken fill, `width` wide.
+/// `text` and its Copy icon in one box on the sunken fill, `width` wide. The
+/// icon stays beside the first line of a long text.
 fn boxed(
     id: ElementId,
     value: SharedString,
@@ -160,6 +161,7 @@ fn boxed(
             div()
                 .id(ElementId::from((id, "copy")))
                 .flex_none()
+                .self_start()
                 .flex()
                 .items_center()
                 .justify_center()

@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use ensemblr_core::fleet::automations::TakesFrom;
 use ensemblr_core::integrations::{
     IssueLink, IssueSource, LinearAccountId, LinearIssueId, LinearIssueRef, LinearOrganizationId,
     LinearTeamId, LinkKind, LinkTracker, TeamRef, links_name, names_team, teams_named,
@@ -77,6 +78,16 @@ struct Seen {
 /// [`MOST`] of them. One account that can't be read starts none, since a name
 /// could stand for something it didn't answer for.
 pub(super) async fn ready(shared: &Arc<Shared>, ask: &Ask<'_>) -> Ready {
+    read(shared, ask, true).await
+}
+
+/// Resolves `ask`'s domains in `shared` without searching issues.
+pub(in crate::integrations) async fn domains(shared: &Arc<Shared>, ask: &Ask<'_>) -> Ready {
+    read(shared, ask, false).await
+}
+
+/// Reads linked containers in `shared` and searches `ask` only when `search` is true.
+async fn read(shared: &Arc<Shared>, ask: &Ask<'_>, search: bool) -> Ready {
     let rows = match accounts::try_all(shared) {
         Ok(rows) => rows,
         Err(error) => {
@@ -88,7 +99,7 @@ pub(super) async fn ready(shared: &Arc<Shared>, ask: &Ask<'_>) -> Ready {
     let (false, Some(named @ [_, ..])) = (rows.is_empty(), links) else {
         return Ready::unasked(notice(LinkTracker::Linear, !rows.is_empty(), ask.links));
     };
-    found(shared, rows, named, ask.marker)
+    found(shared, rows, named, search.then_some(ask.marker))
         .await
         .unwrap_or_else(unread)
 }
@@ -164,7 +175,7 @@ async fn found(
     shared: &Arc<Shared>,
     rows: Vec<accounts::Row>,
     links: &[IssueLink],
-    marker: &str,
+    marker: Option<&str>,
 ) -> Result<Ready, Problem> {
     let wanted = Named::of(links);
     let mut accounts = Vec::new();
@@ -187,6 +198,14 @@ async fn found(
             .collect(),
         ..Ready::default()
     };
+    for seen in &accounts {
+        ready
+            .sources
+            .extend(sources(&terms(links, seen, &teams, &projects), seen));
+    }
+    let Some(marker) = marker else {
+        return Ok(ready);
+    };
     let mut statuses = Vec::new();
     let mut cut = false;
     for seen in accounts {
@@ -197,7 +216,14 @@ async fn found(
         statuses.push((seen.account, teams_of(&any, &seen)));
         let left = MOST - ready.issues.len();
         let filter = filter(marker, &any);
-        let (issues, more) = issues(shared, seen.account, &filter, left).await?;
+        let (issues, more) = match issues(shared, seen.account, &filter, left).await {
+            Ok(found) => found,
+            Err(problem) => {
+                let mut failed = unread(problem);
+                failed.sources = ready.sources;
+                return Ok(failed);
+            }
+        };
         cut |= more;
         let organization = seen.organization;
         ready.issues.extend(
@@ -216,6 +242,60 @@ async fn found(
         Searched::Linear(statuses)
     });
     Ok(ready)
+}
+
+/// Converts resolved filter `terms` and account `seen` into published issue domains.
+fn sources(terms: &[Value], seen: &Seen) -> BTreeSet<TakesFrom> {
+    terms
+        .iter()
+        .flat_map(|term| {
+            let ids = |pointer: &str| -> BTreeSet<String> {
+                term.pointer(pointer)
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            };
+            let team_ids = ids("/team/id/in");
+            let project_ids = ids("/project/id/in");
+            if project_ids.is_empty() {
+                team_ids
+                    .into_iter()
+                    .map(|id| {
+                        let name = seen
+                            .teams
+                            .iter()
+                            .find(|team| team.id == id)
+                            .map_or_else(|| id.clone(), |team| team.text.clone());
+                        TakesFrom::LinearTeam {
+                            organization: seen.organization.to_string(),
+                            id,
+                            name,
+                        }
+                    })
+                    .collect::<Vec<_>>()
+            } else {
+                project_ids
+                    .into_iter()
+                    .map(|id| {
+                        let name = seen
+                            .projects
+                            .iter()
+                            .find(|project| project.id == id)
+                            .map_or_else(|| id.clone(), |project| project.text.clone());
+                        TakesFrom::LinearProject {
+                            organization: seen.organization.to_string(),
+                            id,
+                            name,
+                            teams: team_ids.clone(),
+                        }
+                    })
+                    .collect()
+            }
+        })
+        .collect()
 }
 
 /// The teams the filter `terms` of the account `seen` take issues of: a term's

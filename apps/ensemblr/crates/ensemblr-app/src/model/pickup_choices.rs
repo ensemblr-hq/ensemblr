@@ -7,16 +7,11 @@ use std::collections::BTreeSet;
 
 use ensemblr_client::PickupLinks;
 use ensemblr_client::integrations::{ContainerChoice, IssueMetadata, LinkRow};
-use ensemblr_core::automation::pickup::{PickupScope, marks};
+use ensemblr_core::automation::pickup::marks;
 use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{
-    IssueLink, IssueSource, KaneoNamed, LinkKind, LinkTracker, file_links, linear_file_links,
-    links_reach_team,
+    IssueLink, IssueSource, KaneoNamed, LinkKind, LinkTracker, links_reach_team,
 };
-
-/// The most projects the daemon sends of one account
-/// (`IssueMetadata::projects`): a table that holds this many may be cut off.
-const PROJECTS_AT_MOST: usize = 250;
 
 /// One account's tables and what the menus call its organization.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,22 +104,21 @@ pub(crate) struct Links {
 }
 
 impl Links {
-    /// The links of the daemon's `listed` that the user picked in the app, else
-    /// those the file's `scope` makes, by the rule the daemon goes by.
-    pub(crate) fn of(scope: &PickupScope, listed: &[PickupLinks]) -> Self {
-        let in_effect = |tracker, file| {
-            let mut picks = listed.iter().filter(|links| links.picked);
-            let pick = picks.find(|links| links.tracker == tracker);
+    /// The links in effect the daemon `listed`: the user's pick in the app for
+    /// a tracker, else what the settings file names, with or without a pickup
+    /// declared. A tracker it leaves out has nothing named.
+    pub(crate) fn of(listed: &[PickupLinks]) -> Self {
+        let in_effect = |tracker| {
+            let held = listed.iter().find(|links| links.tracker == tracker);
             let linked = |rows: &Vec<LinkRow>| rows.iter().map(as_link).collect();
             InEffect {
-                picked: pick.is_some(),
-                links: pick.map_or(Some(file), |pick| pick.rows.as_ref().map(linked)),
+                picked: held.is_some_and(|held| held.picked),
+                links: held.map_or_else(|| Some(Vec::new()), |held| held.rows.as_ref().map(linked)),
             }
         };
-        let linear = linear_file_links(&scope.linear_teams, &scope.linear_projects);
         Self {
-            linear: in_effect(LinkTracker::Linear, linear),
-            kaneo: in_effect(LinkTracker::Kaneo, file_links(&scope.kaneo_projects)),
+            linear: in_effect(LinkTracker::Linear),
+            kaneo: in_effect(LinkTracker::Kaneo),
         }
     }
 }
@@ -414,205 +408,6 @@ pub(crate) fn missing(sources: &Sources, links: &Links, marker: &str) -> Vec<Mis
     .into_iter()
     .flatten()
     .collect()
-}
-
-/// A scope list the pane edits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum List {
-    LinearTeams,
-    LinearProjects,
-    KaneoProjects,
-}
-
-impl List {
-    /// The tracker whose links picked in the app count in place of this list.
-    pub(crate) const fn links(self) -> LinkTracker {
-        match self {
-            Self::LinearTeams | Self::LinearProjects => LinkTracker::Linear,
-            Self::KaneoProjects => LinkTracker::Kaneo,
-        }
-    }
-
-    /// The entries `scope` holds in this list.
-    pub(crate) fn of(self, scope: &PickupScope) -> &[String] {
-        match self {
-            Self::LinearTeams => &scope.linear_teams,
-            Self::LinearProjects => &scope.linear_projects,
-            Self::KaneoProjects => &scope.kaneo_projects,
-        }
-    }
-
-    /// `scope` with this list holding `entries`.
-    pub(crate) fn replaced(self, scope: &PickupScope, entries: Vec<String>) -> PickupScope {
-        let mut scope = scope.clone();
-        match self {
-            Self::LinearTeams => scope.linear_teams = entries,
-            Self::LinearProjects => scope.linear_projects = entries,
-            Self::KaneoProjects => scope.kaneo_projects = entries,
-        }
-        scope
-    }
-
-    /// The tracker this list scopes.
-    pub(crate) fn tracker(self, sources: &Sources) -> &Tracker {
-        match self {
-            Self::LinearTeams | Self::LinearProjects => &sources.linear,
-            Self::KaneoProjects => &sources.kaneo,
-        }
-    }
-}
-
-/// One thing a scope list can name.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Candidate {
-    pub(crate) label: String,
-    /// The organization, when two share the label.
-    pub(crate) detail: String,
-    /// What the file gets.
-    pub(crate) value: String,
-    /// The id the entry may already be spelled with.
-    id: String,
-    /// The key or name the entry may already be spelled with.
-    plain: String,
-}
-
-impl Candidate {
-    /// Whether the file's `entry` names this.
-    fn named_by(&self, entry: &str) -> bool {
-        entry == self.id || (self.value == self.plain && entry.eq_ignore_ascii_case(&self.plain))
-    }
-}
-
-/// The containers of `tracker` as candidates: the key, or the id when two
-/// containers use the key.
-fn containers(tracker: &Tracker) -> Vec<Candidate> {
-    let containers = tracker.containers();
-    containers
-        .iter()
-        .map(|(organization, container)| {
-            let shared = containers
-                .iter()
-                .filter(|(_, other)| other.key.eq_ignore_ascii_case(&container.key))
-                .count()
-                > 1;
-            Candidate {
-                label: format!("{} {}", container.key, container.name),
-                detail: if shared {
-                    (*organization).to_owned()
-                } else {
-                    String::new()
-                },
-                value: if shared {
-                    container.id.clone()
-                } else {
-                    container.key.clone()
-                },
-                id: container.id.clone(),
-                plain: container.key.clone(),
-            }
-        })
-        .collect()
-}
-
-/// Linear's projects as candidates: the name, or the id when two projects
-/// share it.
-fn linear_projects(tracker: &Tracker) -> Vec<Candidate> {
-    let mut seen = BTreeSet::new();
-    let projects: Vec<(&str, &str, &str)> = tracker
-        .tables
-        .iter()
-        .flat_map(|table| {
-            table.metadata.projects.iter().map(|project| {
-                (
-                    table.organization.as_str(),
-                    project.id.as_str(),
-                    project.name.as_str(),
-                )
-            })
-        })
-        .filter(|(_, id, _)| seen.insert(*id))
-        .collect();
-    projects
-        .iter()
-        .map(|(organization, id, name)| {
-            let shared = projects
-                .iter()
-                .filter(|(_, _, other)| other.eq_ignore_ascii_case(name))
-                .count()
-                > 1;
-            Candidate {
-                label: (*name).to_owned(),
-                detail: if shared {
-                    (*organization).to_owned()
-                } else {
-                    String::new()
-                },
-                value: if shared { *id } else { *name }.to_owned(),
-                id: (*id).to_owned(),
-                plain: (*name).to_owned(),
-            }
-        })
-        .collect()
-}
-
-/// Everything `list` can name.
-fn candidates(list: List, sources: &Sources) -> Vec<Candidate> {
-    match list {
-        List::LinearTeams => containers(&sources.linear),
-        List::LinearProjects => linear_projects(&sources.linear),
-        List::KaneoProjects => containers(&sources.kaneo),
-    }
-}
-
-/// What `list` can still take: everything no entry of `scope` names already.
-pub(crate) fn addable(list: List, sources: &Sources, scope: &PickupScope) -> Vec<Candidate> {
-    let entries = list.of(scope);
-    candidates(list, sources)
-        .into_iter()
-        .filter(|candidate| !entries.iter().any(|entry| candidate.named_by(entry)))
-        .collect()
-}
-
-/// A scope entry as its chip shows it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Chip {
-    /// The name the entry stands for, or the entry as written.
-    pub(crate) label: String,
-    /// No connected account has it.
-    pub(crate) unknown: bool,
-}
-
-/// `scope`'s entries of `list` as chips. An entry is unknown only when every
-/// account answered with its whole list and nothing is called that: a key or
-/// name two share is ambiguous, not unknown, and a list at
-/// [`PROJECTS_AT_MOST`] may hold less than the account has.
-pub(crate) fn chips(list: List, sources: &Sources, scope: &PickupScope) -> Vec<Chip> {
-    let known = candidates(list, sources);
-    let tracker = list.tracker(sources);
-    let cut_off = list == List::LinearProjects
-        && tracker
-            .tables
-            .iter()
-            .any(|table| table.metadata.projects.len() >= PROJECTS_AT_MOST);
-    let complete = !sources.reading_accounts && tracker.complete() && !cut_off;
-    list.of(scope)
-        .iter()
-        .map(
-            |entry| match known.iter().find(|candidate| candidate.named_by(entry)) {
-                Some(candidate) => Chip {
-                    label: candidate.label.clone(),
-                    unknown: false,
-                },
-                None => Chip {
-                    label: entry.clone(),
-                    unknown: complete
-                        && !known
-                            .iter()
-                            .any(|candidate| candidate.plain.eq_ignore_ascii_case(entry)),
-                },
-            },
-        )
-        .collect()
 }
 
 #[cfg(any(test, feature = "ui-snapshots"))]

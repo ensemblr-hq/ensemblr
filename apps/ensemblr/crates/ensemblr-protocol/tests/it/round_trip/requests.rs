@@ -1,5 +1,3 @@
-use ensemblr_core::automation::pickup::{PickupScope, PickupSettings};
-
 use super::*;
 
 tag_fn! {
@@ -30,7 +28,7 @@ tag_fn! {
         Request::DeleteUntouchedWorkspace { .. } => "delete_untouched_workspace",
         Request::WriteScripts { .. } => "write_scripts",
         Request::WriteInfisical { .. } => "write_infisical",
-        Request::WritePickup { .. } => "write_pickup",
+        Request::WriteAutomations { .. } => "write_automations",
         Request::SetPersonalSetting { .. } => "set_personal_setting",
         Request::SubscribeWorkspaces => "subscribe_workspaces",
         Request::SubscribeWorkspace { .. } => "subscribe_workspace",
@@ -88,18 +86,12 @@ tag_fn! {
         Request::LogTail { .. } => "log_tail",
     }
 }
-/// A `write_pickup` whose two values differ.
-fn write_pickup() -> Request {
-    Request::WritePickup {
+/// A `write_automations` whose two values differ.
+fn write_automations() -> Request {
+    Request::WriteAutomations {
         workspace: workspace(),
-        was: PickupSettings::default(),
-        next: PickupSettings {
-            scope: PickupScope {
-                linear_teams: vec!["WEB".to_owned()],
-                ..PickupScope::default()
-            },
-            ..PickupSettings::default()
-        },
+        was: std::collections::BTreeMap::new(),
+        next: ensemblr_core::settings::parse("[automations.audit]\ncommand = 'echo hello'\nevery = '1h'\n[automations.build]\nissues = 'Ready'\nprompt = '/go'\nevery = '15m'\n").settings.automations,
     }
 }
 
@@ -177,7 +169,7 @@ fn every_request_reads_back_as_it_was_written() {
                     project_name: None,
                 }),
             },
-            write_pickup(),
+            write_automations(),
             Request::SetPersonalSetting {
                 project: project(),
                 setting: PersonalSetting::BranchPrefix(Some("me/".to_owned())),

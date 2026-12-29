@@ -186,6 +186,8 @@ async fn a_line_on_afks_list_is_typed_only_while_afk_is_off() {
             .unwrap();
     };
 
+    ok(&found, "writeTerminal", &write("echo up-$((40 + 2))\n")).await;
+    shows(&found, &terminal, "up-42").await;
     afk(true).await;
     let (code, error) = refused(&found, "writeTerminal", &write("gh pr merge 1\n")).await;
     assert_eq!(code, "denied-permission");

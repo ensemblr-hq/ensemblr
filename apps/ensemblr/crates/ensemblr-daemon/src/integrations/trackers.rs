@@ -49,7 +49,7 @@ use tokio::task::JoinSet;
 pub(crate) use github::{failure as gh_problem, show_upstream};
 pub(crate) use seed::{kaneo_source, linear_source, link};
 pub(crate) use source::{ForgeSource, source};
-pub(crate) use taken::{Taken, same_issue};
+pub(crate) use taken::{ForgeKeys, Taken, batch_keys, batch_pages, has_forge_issue, same_issue};
 
 use crate::forge::api::ApiAnswer;
 use crate::hub::FRAME;
@@ -205,10 +205,11 @@ pub(crate) fn started(shared: &Arc<Shared>) {
 /// Recomputes the Backlog of `shared`, tells every subscriber what changed,
 /// within a frame, and says which team keys became ambiguous. Setup's Kaneo
 /// check follows, and a repository found with another `origin` has Settings
-/// hear of its links too. The links are read once, for all of it: a read opens
-/// every repository.
+/// hear of its links too. A Batch's keys follow the cache it read. The links
+/// are read once, for all of it: a read opens every repository.
 fn recompute(shared: &Arc<Shared>) {
     let (_, _, projects) = swap(shared, None);
+    crate::workspaces::publish_batches(shared);
     backlog::say_ambiguous(shared, &projects);
     super::links::tell_moved(shared);
     let claims = projects.into_iter().filter_map(|taker| taker.links.kaneo);

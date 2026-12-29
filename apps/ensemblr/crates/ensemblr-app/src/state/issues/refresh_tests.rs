@@ -48,6 +48,11 @@ fn issue(title: &str, updated_at: &str) -> TrackerIssue {
     }
 }
 
+/// ENG-1, as the Issues view shows it.
+fn eng_1() -> TrackerIssue {
+    issue("One", "2026-11-07T10:00:00Z")
+}
+
 /// Returns issue ENG-1 with the supplied `title` and `description`.
 pub(super) fn detail(title: &str, description: &str) -> IssueDetail {
     IssueDetail {
@@ -781,7 +786,56 @@ fn a_live_workspace_made_from_the_issue_is_selected_with_no_request(cx: &mut Tes
             team: ensemblr_core::integrations::LinearTeamId::new("team-a"),
         }));
         app.receive(Feed::Event(WorkspacesEvent::WorkspaceChanged(made)), cx);
-        app.work_on_linear_issue(account(), "ENG-1".to_owned(), window, cx);
+        app.work_on_linear_issue(&eng_1(), window, cx);
+    });
+
+    settle(cx);
+    harness.app.read_with(cx, |app, _| {
+        assert_eq!(app.selected(), Some(workspace_id(2)));
+        assert!(!app.issues.is_opening(account(), "ENG-1"));
+    });
+    assert_eq!(harness.asked("open_linear_issue"), [] as [Value; 0]);
+}
+
+/// Tells `app` of Workspace 2, whose pickup batch holds ENG-1.
+fn batch_takes_eng_1(app: &mut AppState, cx: &mut gpui::Context<'_, AppState>) {
+    let mut batch = workspace(2, 2, "batch");
+    batch.pickup = Some(ensemblr_client::WorkspacePickup {
+        automation: "implement".parse().expect("a name"),
+        issues: vec![eng_1().key],
+        pages: Vec::new(),
+        released: false,
+    });
+    let event = ensemblr_client::WorkspacesEvent::WorkspaceChanged(batch);
+    app.receive(crate::state::app::Feed::Event(event), cx);
+}
+
+#[gpui::test]
+fn an_issue_a_batch_holds_shows_its_workspace_with_no_request(cx: &mut TestAppContext) {
+    let harness = work_on_harness(cx, opened());
+    let window = root_window(cx);
+    harness.app.update(cx, |app, cx| {
+        batch_takes_eng_1(app, cx);
+        app.work_on_linear_issue(&eng_1(), window, cx);
+    });
+
+    settle(cx);
+    harness.app.read_with(cx, |app, _| {
+        assert_eq!(app.selected(), Some(workspace_id(2)));
+    });
+    assert_eq!(harness.asked("open_linear_issue"), [] as [Value; 0]);
+}
+
+#[gpui::test]
+fn an_issue_a_batch_takes_while_its_repository_is_chosen_shows_that_workspace(
+    cx: &mut TestAppContext,
+) {
+    let harness = work_on_harness(cx, opened());
+    let window = root_window(cx);
+    harness.app.update(cx, |app, cx| {
+        app.issues.opening.insert((account(), eng_1().identifier));
+        batch_takes_eng_1(app, cx);
+        app.work_on_linear_issue_in(&eng_1(), project_id(1), window, cx);
     });
 
     settle(cx);
@@ -797,7 +851,7 @@ fn new_workspace_from_the_issues_view_leaves_the_project_to_the_daemon(cx: &mut 
     let harness = work_on_harness(cx, opened());
     let window = root_window(cx);
     harness.app.update(cx, |app, cx| {
-        app.work_on_linear_issue(account(), "ENG-1".to_owned(), window, cx);
+        app.work_on_linear_issue(&eng_1(), window, cx);
     });
 
     harness.wait_for("open_linear_issue", 1, cx);
@@ -812,7 +866,7 @@ fn several_projects_naming_the_selected_one_ask_again_with_its_checkout(cx: &mut
     let harness = work_on_harness(cx, several(&[1, 2]));
     let window = root_window(cx);
     harness.app.update(cx, |app, cx| {
-        app.work_on_linear_issue(account(), "ENG-1".to_owned(), window, cx);
+        app.work_on_linear_issue(&eng_1(), window, cx);
     });
 
     harness.wait_for("open_linear_issue", 2, cx);
@@ -826,7 +880,7 @@ fn several_projects_without_the_selected_one_ask_once(cx: &mut TestAppContext) {
     let harness = work_on_harness(cx, several(&[2, 3]));
     let window = root_window(cx);
     harness.app.update(cx, |app, cx| {
-        app.work_on_linear_issue(account(), "ENG-1".to_owned(), window, cx);
+        app.work_on_linear_issue(&eng_1(), window, cx);
     });
 
     harness.wait_for("open_linear_issue", 1, cx);
@@ -839,7 +893,7 @@ fn the_issue_is_opening_from_the_click_until_the_answer(cx: &mut TestAppContext)
     let harness = work_on_harness(cx, opened());
     let window = root_window(cx);
     harness.app.update(cx, |app, cx| {
-        app.work_on_linear_issue(account(), "ENG-1".to_owned(), window, cx);
+        app.work_on_linear_issue(&eng_1(), window, cx);
     });
     harness.app.read_with(cx, |app, _| {
         assert!(app.issues.is_opening(account(), "ENG-1"));
@@ -857,7 +911,7 @@ fn a_refused_ask_ends_the_opening(cx: &mut TestAppContext) {
     let harness = work_on_harness(cx, several(&[3]));
     let window = root_window(cx);
     harness.app.update(cx, |app, cx| {
-        app.work_on_linear_issue(account(), "ENG-1".to_owned(), window, cx);
+        app.work_on_linear_issue(&eng_1(), window, cx);
     });
 
     harness.wait_for("open_linear_issue", 1, cx);

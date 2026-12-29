@@ -40,6 +40,7 @@ pub(crate) fn reason(why: IntegrationsReason) -> &'static str {
     match why {
         IntegrationsReason::NoLinkedIssue => tr("integrations-reason-no-linked-issue"),
         IntegrationsReason::NoIssueSelected => tr("integrations-reason-no-issue-selected"),
+        IntegrationsReason::IssueHeld => tr("integrations-reason-issue-held"),
     }
 }
 

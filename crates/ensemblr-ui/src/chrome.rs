@@ -177,11 +177,21 @@ fn fade(top: Hsla, bottom: Hsla) -> gpui::Div {
         .left_0()
         .right_0()
         .h(px(OVERLAY_FADE))
-        .bg(gpui::linear_gradient(
-            180.,
-            gpui::linear_color_stop(top, 0.),
-            gpui::linear_color_stop(bottom, 1.),
-        ))
+        .bg(downward(top, bottom))
+}
+
+/// [`fade_into`]'s fill, for a fade that is painted rather than laid out.
+pub(crate) fn fade_fill(background: Hsla) -> gpui::Background {
+    downward(background.opacity(0.), background)
+}
+
+/// A gradient from `top` at the top edge to `bottom` at the bottom edge.
+fn downward(top: Hsla, bottom: Hsla) -> gpui::Background {
+    gpui::linear_gradient(
+        180.,
+        gpui::linear_color_stop(top, 0.),
+        gpui::linear_color_stop(bottom, 1.),
+    )
 }
 
 /// [`overlay`]'s shadow: the ring, then [`dark_float_shadow`].

@@ -10,10 +10,10 @@
 /// trailing slashes, and lowercases the rest: GitHub, GitLab and Bitbucket
 /// treat names without regard to case, so `Owner/Repo` and `owner/repo` are
 /// one repository there. `None` for a local path, a `file://` URL, and
-/// anything with no host or no path after it.
+/// anything with no host or no path after it, or a query or fragment.
 #[must_use]
 pub fn normalize(origin: &str) -> Option<String> {
-    let (host, path) = split(origin.trim())?;
+    let (host, path) = host_and_path(origin)?;
     Some(format!("{host}/{path}").to_lowercase())
 }
 
@@ -274,6 +274,19 @@ mod tests {
         assert_eq!(normalize("https://github.com/"), None);
         assert_eq!(normalize("git@github.com:"), None);
         assert_eq!(normalize("https:///owner/repo"), None);
+    }
+
+    /// Verifies URL suffixes never identify a repository.
+    #[test]
+    fn a_query_or_fragment_never_becomes_a_repository_key() {
+        for origin in [
+            "https://github.com/acme/website.git?token=x",
+            "https://github.com/acme/website#main",
+            "git@github.com:acme/website.git?token=x",
+            "ssh://git@github.com/acme/website#main",
+        ] {
+            assert_eq!(normalize(origin), None, "{origin}");
+        }
     }
 
     #[test]

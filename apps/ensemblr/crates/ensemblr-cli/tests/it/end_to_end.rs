@@ -158,11 +158,12 @@ fn json(output: &Output) -> Value {
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
-/// How many worktrees git lists for `repository` besides its own.
+/// How many worktrees git lists for `repository` besides its own and the
+/// automation checkout, which the daemon makes in its own time.
 fn worktrees(repository: &Path) -> usize {
     git(repository, &["worktree", "list", "--porcelain"])
         .lines()
-        .filter(|line| line.starts_with("worktree "))
+        .filter(|line| line.starts_with("worktree ") && !line.contains("/automations/"))
         .count()
         - 1
 }

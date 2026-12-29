@@ -5,27 +5,21 @@
 
 use std::future::Future;
 
+use ensemblr_client::GiveUpScope;
 use ensemblr_client::{AutomationHost, Client, ClientError, ProjectInfo, WorkspacesEvent};
 use ensemblr_core::automation::pickup::PickupLimit;
 use ensemblr_core::fleet::MachineKey;
-use ensemblr_core::fleet::automations::Pick;
 use ensemblr_core::{EnvironmentId, ProjectId};
 use gpui::{Context, Task};
-use gpui_component::button::Button;
-use gpui_component::notification::Notification;
 
 use super::app::{AppState, Feed};
 use super::environments::{EnvironmentConn, Slot, list};
 use crate::model::automation_machines::{Checkout, Machine, Runner, runner};
 use crate::model::environment::UNKNOWN;
-use crate::strings::automation_machines as words;
 use crate::strings::failures;
 
 #[cfg(test)]
 mod tests;
-
-/// The file that records that the upgrade notice was shown.
-const NOTICED: &str = "automations-machine-noticed";
 
 /// What one request about automations came to: a refusal in words.
 pub(crate) type Asked = Task<Result<(), String>>;
@@ -38,63 +32,108 @@ fn checkout(project: &ProjectInfo) -> Checkout {
     }
 }
 
-/// The upgrade notice: it stays until dismissed, with the way to choose a
-/// Machine.
-pub(crate) fn stopped_notice() -> Notification {
-    Notification::info(words::NOTICE.get()).action(|_, _, cx| {
-        Button::new("automations-notice-choose")
-            .label(words::NOTICE_BUTTON.get())
-            .on_click(cx.listener(|note, _, window, cx| {
-                window.dispatch_action(Box::new(crate::command::environments::FleetSettings), cx);
-                note.dismiss(window, cx);
-            }))
-    })
-}
-
 impl AppState {
     /// Every Environment the app knows, duplicates left out, as a pane of
     /// `project` sees it; with no `project`, without checkouts.
     pub(crate) fn automation_machines(&self, project: Option<ProjectId>) -> Vec<Machine> {
-        let pane = project.map(|project| (project, self.project_key(project).env));
-        let origin =
-            pane.and_then(|(project, env)| self.store_for(env)?.project(project)?.origin.clone());
-        self.environments
+        let machines: Vec<Machine> = self
+            .environments
             .all()
             .filter(|(_, conn)| conn.duplicate_of.is_none())
             .map(|(slot, conn)| {
-                let env = conn.id.unwrap_or(UNKNOWN);
-                let held = match pane {
-                    Some((project, pane)) if pane == env => conn.store.project(project),
-                    _ => origin.as_ref().and_then(|origin| {
-                        conn.store
-                            .projects()
-                            .find(|held| held.origin.as_ref() == Some(origin))
-                    }),
-                };
                 let key = self.member_key(slot, conn);
-                let in_fleet = key.and_then(|key| self.fleet().list()?.members.get(&key));
                 Machine {
-                    env,
-                    name: in_fleet
-                        .map_or_else(|| list::name_of(conn), |member| member.name.clone()),
+                    env: conn.id.unwrap_or(UNKNOWN),
+                    name: self.fleet_name_of(conn, key),
                     own: slot == Slot::Own,
                     key,
                     contact: conn.connection,
                     host: conn.store.automation_host.clone(),
-                    list: held
-                        .and_then(|held| conn.store.automations(held.id))
-                        .cloned(),
+                    checkout: None,
+                }
+            })
+            .collect();
+        match project {
+            Some(project) => self.with_checkouts(&machines, project),
+            None => machines,
+        }
+    }
+
+    /// What `conn`, the member `key` when it is one, is called: its name in
+    /// the Fleet, else what the app's lists call it.
+    pub(super) fn fleet_name_of(&self, conn: &EnvironmentConn, key: Option<MachineKey>) -> String {
+        key.and_then(|key| self.fleet().list()?.members.get(&key))
+            .map_or_else(|| list::name_of(conn), |member| member.name.clone())
+    }
+
+    /// `machines` with each one's clone of the repository a pane of `project`
+    /// shows.
+    pub(crate) fn with_checkouts(&self, machines: &[Machine], project: ProjectId) -> Vec<Machine> {
+        let pane = self.project_key(project).env;
+        let origin = self
+            .store_for(pane)
+            .and_then(|store| store.project(project)?.origin.as_deref());
+        machines
+            .iter()
+            .map(|machine| {
+                let store = self.store_for(machine.env);
+                let held = if machine.env == pane {
+                    store.and_then(|store| store.project(project))
+                } else {
+                    origin.and_then(|origin| {
+                        store?
+                            .projects()
+                            .find(|held| held.origin.as_deref() == Some(origin))
+                    })
+                };
+                Machine {
                     checkout: held.map(checkout),
+                    ..machine.clone()
                 }
             })
             .collect()
     }
 
-    /// The Environment that would run `project`'s automations.
+    /// The Environment that would run `project`'s automations, by what the Fleet
+    /// says.
     pub(crate) fn automation_runner(&self, project: ProjectId) -> Runner {
         runner(
             self.project_key(project).env,
             &self.automation_machines(Some(project)),
+            self.automation_repository(project).as_deref(),
+        )
+    }
+
+    /// What names `project`'s repository to the Fleet, its `origin`; `None`
+    /// without a git remote.
+    pub(crate) fn automation_repository(&self, project: ProjectId) -> Option<String> {
+        let env = self.project_key(project).env;
+        self.store_for(env)?.project(project)?.origin.clone()
+    }
+
+    /// The Project called after the repository `key` on whichever Environment
+    /// has it, this computer's first: its name and its id.
+    pub(crate) fn repository_project(&self, key: &str) -> Option<(String, ProjectId)> {
+        self.environments
+            .all()
+            .filter(|(_, conn)| conn.duplicate_of.is_none())
+            .find_map(|(_, conn)| {
+                conn.store
+                    .projects()
+                    .find(|project| project.origin.as_deref() == Some(key))
+                    .map(|project| (project.name.to_string(), project.id))
+            })
+    }
+
+    /// What the repository `key` is called: its Project's name, else the last
+    /// part of its `origin`, else words for one without a git remote.
+    pub(crate) fn repository_name(&self, key: &str) -> String {
+        if key.is_empty() {
+            return crate::strings::automation_machines::no_remote_repository().to_owned();
+        }
+        self.repository_project(key).map_or_else(
+            || key.rsplit('/').next().unwrap_or(key).to_owned(),
+            |(name, _)| name,
         )
     }
 
@@ -171,46 +210,6 @@ impl AppState {
         .detach();
     }
 
-    /// Reads `project`'s automations on `env` into that Environment's Store,
-    /// for a row that shows their state. An answer that arrives once `env`
-    /// left its slot is dropped. The task ends once the answer was taken.
-    pub(crate) fn read_automation_list(
-        &mut self,
-        env: EnvironmentId,
-        project: ProjectId,
-        cx: &mut Context<'_, Self>,
-    ) -> Task<()> {
-        let (Some(io), Some(client), Some(slot)) = (
-            self.io.clone(),
-            self.client_for(env).cloned(),
-            self.environments.slot_of(env),
-        ) else {
-            return Task::ready(());
-        };
-        let running = io.run(async move { client.list_automations(project).await });
-        cx.spawn(async move |this, cx| {
-            if let Some(Ok(list)) = running.await {
-                let _gone = this.update(cx, |app, cx| {
-                    if app.environments.slot_of(env) == Some(slot) {
-                        let event = WorkspacesEvent::AutomationsChanged(list);
-                        app.receive_from(slot, Feed::Event(event), cx);
-                    }
-                });
-            }
-        })
-    }
-
-    /// "Add to My Fleet" for the Environment `env`.
-    pub(crate) fn add_environment_to_fleet(
-        &mut self,
-        env: EnvironmentId,
-        cx: &mut Context<'_, Self>,
-    ) {
-        if let Some(slot) = self.environments.slot_of(env) {
-            self.add_to_fleet(slot, cx);
-        }
-    }
-
     /// Puts `view` in place without the plan that dials its members.
     #[cfg(test)]
     pub(crate) fn set_fleet_for_test(
@@ -242,13 +241,13 @@ impl AppState {
     pub(crate) fn give_up_automation_machine(
         &mut self,
         key: MachineKey,
-        pick: Pick,
+        scopes: Vec<GiveUpScope>,
         cx: &mut Context<'_, Self>,
     ) -> Asked {
         let chooser = self.automation_chooser();
         self.ask_host(
             chooser,
-            move |client| async move { client.give_up_automation_machine(key, pick).await },
+            move |client| async move { client.give_up_automation_machine(key, scopes).await },
             cx,
         )
     }
@@ -273,35 +272,5 @@ impl AppState {
             let _gone = this.update(cx, |app, cx| app.take_automation_host(env, host, cx));
             Ok(())
         })
-    }
-
-    /// Whether a member that answers says its automations stopped because no
-    /// Machine is selected.
-    fn automations_stopped(&self) -> bool {
-        self.environments.all().any(|(slot, conn)| {
-            conn.is_ready()
-                && self.member_key(slot, conn).is_some()
-                && conn
-                    .store
-                    .automation_host
-                    .as_ref()
-                    .is_some_and(|host| host.needs_selection)
-        })
-    }
-
-    /// Says once, ever, that a Fleet's automations now run on one Machine,
-    /// with the way to choose it. Tried at each word of who runs them and at
-    /// each view of the Fleet, since either may come last. With no window
-    /// open it waits for the next one.
-    pub(super) fn announce_stopped_automations(&mut self, cx: &mut Context<'_, Self>) {
-        let window = cx.active_window().or_else(|| cx.windows().first().copied());
-        let (true, Some(window), Some(places)) = (self.automations_stopped(), window, &self.places)
-        else {
-            return;
-        };
-        if !super::issues::claim_notice(&places.app_layout().with_file_name(NOTICED)) {
-            return;
-        }
-        super::toast::push(window, stopped_notice(), cx);
     }
 }

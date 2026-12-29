@@ -9,6 +9,11 @@ use serde::{Deserialize, Serialize};
 
 use super::{FleetList, MachineKey};
 
+mod selection;
+mod sources;
+pub use selection::{follows, select};
+pub use sources::TakesFrom;
+
 /// One act of selecting a Machine. Ordered by `revision`, then `by`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct Pick {
@@ -105,6 +110,8 @@ pub enum Held {
     Leaving,
     /// Nobody is selected, or the selected Machine was removed.
     NoSelection,
+    /// The clone and its last readable repository identity are unavailable.
+    RepositoryUnreadable,
     /// Another Machine runs them.
     Elsewhere {
         /// The selected Machine.
@@ -120,6 +127,15 @@ pub enum Held {
     WaitingFor {
         /// The Machines it waits for.
         machines: Vec<MachineKey>,
+    },
+    /// Another selected repository takes the same issues on another Machine.
+    SharedIssues {
+        /// The other repository, or the Workspace whose work can't be attributed.
+        repository: String,
+        /// Its selected Machine.
+        machine: MachineKey,
+        /// The source shared with that repository.
+        from: Box<TakesFrom>,
     },
     /// It is selected, and hasn't yet asked its Fleet since start or wake.
     Unasked,
@@ -157,6 +173,7 @@ pub fn stopping(list: &FleetList) -> Vec<(MachineKey, Pick)> {
 ///
 /// * `list` - the Fleet's list as this Environment knows it; empty outside any
 ///   Fleet, where it may.
+/// * `repository` - the normalized origin, or `None` for the default.
 /// * `me` - its own key, `None` when it has none or is leaving.
 /// * `asked` - it has tried to reach its Fleet since it started or last woke.
 /// * `turned_away` - the Machines whose last handshake with it ended in "not
@@ -167,6 +184,7 @@ pub fn stopping(list: &FleetList) -> Vec<(MachineKey, Pick)> {
 /// [`Held`] saying why not.
 pub fn may_fire(
     list: &FleetList,
+    repository: Option<&str>,
     me: Option<MachineKey>,
     asked: bool,
     turned_away: &BTreeSet<MachineKey>,
@@ -174,6 +192,9 @@ pub fn may_fire(
     if list.members.is_empty() && list.removed.is_empty() {
         return Ok(());
     }
+    let whole = list;
+    let scoped = for_repository(list, repository);
+    let list = &scoped;
     let me = me.filter(|me| is_member(list, *me)).ok_or(Held::Leaving)?;
     let machine = selected(list).ok_or(Held::NoSelection)?;
     if machine != me {
@@ -197,45 +218,109 @@ pub fn may_fire(
     if !machines.is_empty() {
         return Err(Held::WaitingFor { machines });
     }
+    if let Some(held) = sources::held(whole, repository, me) {
+        return Err(held);
+    }
     if asked { Ok(()) } else { Err(Held::Unasked) }
 }
 
-/// `list` with `machine` selected by `by`; the same list when it is selected
-/// already.
+/// Returns `list` with `machine` stopped for the exact `pick` in `repository`.
+/// A missing repository entry is its revision-zero debt. A default stop first
+/// carries unpaid repository debts so unrelated work can continue draining.
 #[must_use]
-pub fn select(list: &FleetList, machine: MachineKey, by: MachineKey) -> FleetList {
-    let held = list.automations.get(machine);
-    if selected(list) == Some(machine) && held.and_then(Duty::owed).is_some() {
-        return list.clone();
+pub fn stopped(
+    list: &FleetList,
+    repository: Option<&str>,
+    machine: MachineKey,
+    pick: Pick,
+) -> FleetList {
+    if let Some(repository) = repository.filter(|key| list.repositories.contains_key(*key)) {
+        return repository_stopped(list, repository, machine, pick);
     }
-    let highest = list
-        .automations
-        .iter()
-        .map(|(_, duty)| duty.picked.revision)
-        .max()
-        .unwrap_or_default();
-    let duty = Duty {
-        picked: Pick {
-            revision: highest.saturating_add(1),
-            by,
-        },
-        stopped: held.and_then(|duty| duty.stopped),
-    };
-    with_duty(list, machine, duty)
-}
-
-/// `list` with `machine` stopped for `pick`: its own confirmation, or the
-/// user's word that it won't come back. The same list when it has no duty.
-#[must_use]
-pub fn stopped(list: &FleetList, machine: MachineKey, pick: Pick) -> FleetList {
     let Some(duty) = list.automations.get(machine) else {
         return list.clone();
     };
-    let duty = Duty {
-        stopped: duty.stopped.max(Some(pick)),
-        ..duty
+    FleetList {
+        automations: list.automations.with(
+            machine,
+            Duty {
+                stopped: duty.stopped.max(Some(pick)),
+                ..duty
+            },
+        ),
+        repositories: list
+            .repositories
+            .iter()
+            .map(|(key, duties)| {
+                (
+                    key.clone(),
+                    if duties.get(machine).is_none() {
+                        duties.with(machine, unentered(machine))
+                    } else {
+                        duties.clone()
+                    },
+                )
+            })
+            .collect(),
+        ..list.clone()
+    }
+}
+
+/// Returns `list` with `machine`'s exact `pick` paid in `repository` only.
+fn repository_stopped(
+    list: &FleetList,
+    repository: &str,
+    machine: MachineKey,
+    pick: Pick,
+) -> FleetList {
+    let Some(duties) = list.repositories.get(repository) else {
+        return list.clone();
     };
-    with_duty(list, machine, duty)
+    let duty = duties.get(machine).unwrap_or_else(|| unentered(machine));
+    let duties = duties.with(
+        machine,
+        Duty {
+            stopped: duty.stopped.max(Some(pick)),
+            ..duty
+        },
+    );
+    let mut next = list.clone();
+    next.repositories.insert(repository.to_owned(), duties);
+    next
+}
+
+/// Returns a scoped view of `list` for `repository`, adding revision-zero
+/// debts for default debtors without an entry. `None` uses the default.
+#[must_use]
+pub fn for_repository(list: &FleetList, repository: Option<&str>) -> FleetList {
+    let Some(row) = repository.and_then(|key| list.repositories.get(key)) else {
+        return list.clone();
+    };
+    let automations = list
+        .automations
+        .iter()
+        .fold(row.clone(), |duties, (machine, duty)| {
+            if duty.owed().is_some() && duties.get(machine).is_none() {
+                duties.with(machine, unentered(machine))
+            } else {
+                duties
+            }
+        });
+    FleetList {
+        automations,
+        ..list.clone()
+    }
+}
+
+/// Returns the unpaid duty for `machine`'s work before it knew a scope.
+fn unentered(machine: MachineKey) -> Duty {
+    Duty {
+        picked: Pick {
+            revision: 0,
+            by: machine,
+        },
+        stopped: None,
+    }
 }
 
 /// `list` as `machine` joins it, with what it ran by itself still to stop. The
@@ -245,14 +330,7 @@ pub fn joined(list: &FleetList, machine: MachineKey) -> FleetList {
     if list.automations.get(machine).is_some() {
         return list.clone();
     }
-    let duty = Duty {
-        picked: Pick {
-            revision: 0,
-            by: machine,
-        },
-        stopped: None,
-    };
-    with_duty(list, machine, duty)
+    with_duty(list, machine, unentered(machine))
 }
 
 /// `list` with `machine`'s duty set to `duty`.
@@ -264,205 +342,4 @@ fn with_duty(list: &FleetList, machine: MachineKey, duty: Duty) -> FleetList {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::fleet::{FleetMember, Removal};
-
-    /// The key of 32 bytes `n`.
-    fn key(n: u8) -> MachineKey {
-        MachineKey([n; 32])
-    }
-
-    /// A list of the members 1 to 3 with nothing picked.
-    fn fleet() -> FleetList {
-        let member = |n: u8| FleetMember {
-            key: key(n),
-            environment: format!("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d{n:02x}")
-                .parse()
-                .unwrap_or_else(|_| panic!("an id")),
-            name: n.to_string(),
-            added_by: key(1),
-            revision: 0,
-            addresses: Vec::new(),
-            hostnames: Vec::new(),
-            port: 7362,
-        };
-        FleetList {
-            members: (1..=3).map(|n| (key(n), member(n))).collect(),
-            ..FleetList::default()
-        }
-    }
-
-    #[test]
-    fn a_list_reads_back_whole_and_one_without_duties_is_refused() {
-        let list = select(&joined(&fleet(), key(1)), key(2), key(1));
-        let mut wire = serde_json::to_value(&list).unwrap();
-        assert_eq!(
-            serde_json::from_value::<FleetList>(wire.clone()).unwrap(),
-            list
-        );
-
-        wire.as_object_mut().unwrap().remove("automations");
-        assert!(serde_json::from_value::<FleetList>(wire).is_err());
-    }
-
-    #[test]
-    fn outside_a_fleet_an_environment_may_always_run() {
-        assert_eq!(
-            may_fire(&FleetList::default(), None, false, &BTreeSet::new()),
-            Ok(())
-        );
-    }
-
-    #[test]
-    fn a_fleet_with_no_selection_runs_nothing() {
-        assert_eq!(
-            may_fire(&fleet(), Some(key(1)), true, &BTreeSet::new()),
-            Err(Held::NoSelection)
-        );
-        assert_eq!(
-            may_fire(&fleet(), None, true, &BTreeSet::new()),
-            Err(Held::Leaving)
-        );
-        assert_eq!(
-            may_fire(&fleet(), Some(key(9)), true, &BTreeSet::new()),
-            Err(Held::Leaving)
-        );
-    }
-
-    #[test]
-    fn the_selected_machine_asks_first_and_the_others_name_it() {
-        let list = select(&fleet(), key(2), key(1));
-
-        assert_eq!(selected(&list), Some(key(2)));
-        assert_eq!(
-            may_fire(&list, Some(key(2)), false, &BTreeSet::new()),
-            Err(Held::Unasked)
-        );
-        assert_eq!(
-            may_fire(&list, Some(key(2)), true, &BTreeSet::new()),
-            Ok(())
-        );
-        assert_eq!(
-            may_fire(&list, Some(key(1)), true, &BTreeSet::new()),
-            Err(Held::Elsewhere { machine: key(2) })
-        );
-        assert_eq!(select(&list, key(2), key(3)), list, "selected already");
-    }
-
-    #[test]
-    fn a_move_waits_for_every_machine_that_has_not_stopped() {
-        let first = select(&fleet(), key(1), key(1));
-        let second = select(&first, key(2), key(1));
-        let third = select(&second, key(3), key(2));
-
-        assert_eq!(
-            may_fire(&third, Some(key(3)), true, &BTreeSet::new()),
-            Err(Held::WaitingFor {
-                machines: vec![key(1), key(2)]
-            })
-        );
-        let owed = stopping(&third);
-        let done = owed.iter().fold(third.clone(), |list, (machine, pick)| {
-            stopped(&list, *machine, *pick)
-        });
-        assert_eq!(
-            may_fire(&done, Some(key(3)), true, &BTreeSet::new()),
-            Ok(())
-        );
-    }
-
-    #[test]
-    fn a_member_that_turns_the_selected_machine_away_holds_it_until_it_is_removed() {
-        let list = select(&select(&fleet(), key(1), key(1)), key(2), key(1));
-        let turned = BTreeSet::from([key(3)]);
-
-        assert_eq!(
-            may_fire(&list, Some(key(2)), false, &turned),
-            Err(Held::TurnedAway {
-                machines: vec![key(3)]
-            }),
-            "it says so before it waits for another or says it hasn't asked"
-        );
-        assert_eq!(
-            may_fire(&list, Some(key(1)), true, &turned),
-            Err(Held::Elsewhere { machine: key(2) })
-        );
-        let mut without = select(&fleet(), key(2), key(1));
-        without.members.remove(&key(3));
-        without.removed.insert(
-            key(3),
-            Removal {
-                key: key(3),
-                removed_by: key(2),
-            },
-        );
-        assert_eq!(may_fire(&without, Some(key(2)), true, &turned), Ok(()));
-    }
-
-    #[test]
-    fn an_old_confirmation_never_covers_a_later_pick() {
-        let first = select(&fleet(), key(1), key(1));
-        let away = select(&first, key(2), key(2));
-        let pick = stopping(&away)[0].1;
-        let back = select(&select(&away, key(1), key(1)), key(2), key(2));
-
-        let late = stopped(&back, key(1), pick);
-
-        assert_eq!(stopping(&late).len(), 1);
-        assert_eq!(stopping(&late)[0].0, key(1));
-    }
-
-    #[test]
-    fn a_removed_selection_is_no_selection() {
-        let mut list = select(&fleet(), key(1), key(1));
-        list.members.remove(&key(1));
-        list.removed.insert(
-            key(1),
-            Removal {
-                key: key(1),
-                removed_by: key(2),
-            },
-        );
-
-        assert_eq!(selected(&list), None);
-        assert_eq!(
-            may_fire(&list, Some(key(2)), true, &BTreeSet::new()),
-            Err(Held::NoSelection)
-        );
-        assert_eq!(
-            may_fire(&list, Some(key(1)), true, &BTreeSet::new()),
-            Err(Held::Leaving)
-        );
-    }
-
-    #[test]
-    fn a_machine_that_joins_has_its_own_runs_to_stop_and_selects_nobody() {
-        let list = joined(&fleet(), key(3));
-
-        assert_eq!(selected(&list), None);
-        assert_eq!(stopping(&list).len(), 1);
-        assert_eq!(joined(&list, key(3)), list);
-        let picked = select(&list, key(1), key(1));
-        assert_eq!(
-            may_fire(&picked, Some(key(1)), true, &BTreeSet::new()),
-            Err(Held::WaitingFor {
-                machines: vec![key(3)]
-            })
-        );
-    }
-
-    #[test]
-    fn a_merge_keeps_the_higher_pick_and_the_higher_stop() {
-        let first = select(&fleet(), key(1), key(1));
-        let moved = select(&first, key(2), key(1));
-        let confirmed = stopped(&moved, key(1), stopping(&moved)[0].1);
-
-        for merged in [
-            first.automations.merge(&confirmed.automations),
-            confirmed.automations.merge(&first.automations),
-        ] {
-            assert_eq!(merged, confirmed.automations);
-        }
-    }
-}
+mod tests;

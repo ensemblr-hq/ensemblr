@@ -60,6 +60,10 @@ fn changed(changed: ensemblr_client::Changed) -> Answer {
 
 /// What the pump hands the app.
 #[derive(Debug)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "transient feed events keep subscription values inline without allocating for every update"
+)]
 pub(crate) enum Feed {
     /// What the daemon said about itself, once, before it is connected.
     Status(DaemonStatus),
@@ -164,6 +168,13 @@ pub(crate) struct AppState {
     /// The Workspaces whose Secrets notice the user dismissed: none shows
     /// there again until the app starts again.
     pub(super) secrets_dismissed: BTreeSet<WsKey>,
+    /// Where the read of what each Environment declares stands, since it
+    /// last connected (`state::automation_overview`).
+    pub(super) overviewed:
+        BTreeMap<ensemblr_core::EnvironmentId, crate::state::automation_overview::Overviewed>,
+    /// Numbers the reads of what an Environment declares, so that only the
+    /// one that stands is answered.
+    pub(super) overview_asks: u64,
     /// The Integrations feed, once connected.
     pub(super) integrations_pump: Option<Task<()>>,
     /// The main window is the active window.
@@ -178,7 +189,7 @@ pub(crate) struct AppState {
     /// The Projects a new Workspace is being made in, each until its
     /// request is answered and [`create::CREATE_SPACING`] has passed: a double
     /// click on `+` makes one Workspace.
-    creating: BTreeSet<ProjectAt>,
+    pub(super) creating: BTreeSet<ProjectAt>,
     /// The Environment switches under way or just failed, by Workspace
     /// (`app/switching`).
     switching: BTreeMap<WorkspaceId, crate::model::environment_picker::Switching>,
@@ -417,6 +428,21 @@ impl AppState {
     /// The Store of the Environment `env`, while the app knows it.
     pub(crate) fn store_for(&self, env: ensemblr_core::EnvironmentId) -> Option<&Store> {
         self.environments.get(env).map(|conn| &conn.store)
+    }
+
+    /// Loses the connection to `env`, keeping what its Store last heard.
+    #[cfg(test)]
+    pub(crate) fn lose_environment(
+        &mut self,
+        env: ensemblr_core::EnvironmentId,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let slot = self.environments.slot_of(env);
+        if let Some(conn) = slot.and_then(|slot| self.environments.slot_mut(slot)) {
+            conn.connection = Connection::Unreachable;
+        }
+        self.environments_changed();
+        cx.notify();
     }
 
     /// `project` as the shown Stores hold it, else as its own Environment's

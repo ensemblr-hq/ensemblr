@@ -21,9 +21,11 @@ use crate::store::StoreError;
 /// The issues live Workspaces block for `automation` of `project`, whose ready
 /// marker is `marker`: a batch's Workspace blocks each issue of the batch.
 ///
+/// A Workspace whose start was interrupted, the pickup's own included, doesn't
+/// block while it holds no Session at all, one the user opened included.
 /// A Workspace another block of the Project made stops blocking once its
-/// pickup Session is no longer at work, or when that block's report says its
-/// Session never started. It counts as another block's only while that block's
+/// pickup Session is no longer at work, or, while it holds no Session, when that
+/// block's report says its Session never started. It counts as another block's only while that block's
 /// marker is another one, so renaming a block doesn't start its failed issues
 /// again (ADR 0280). Once neither a report nor a declaration tells that marker,
 /// it blocks, which errs on the side of not starting.
@@ -37,14 +39,16 @@ pub(super) fn blocking(
     automation: AutomationName,
     marker: &str,
 ) -> Result<Taken, StoreError> {
-    let elsewhere = |other: AutomationName| other != automation;
     let kept = report::kept(&shared.state.store(), Some(project))?;
-    let unstarted: HashSet<WorkspaceId> = kept
+    let not_started = kept
         .iter()
-        .filter(|kept| elsewhere(kept.automation) && !marks(marker, &kept.report.marker))
+        .filter(|kept| kept.automation != automation && !marks(marker, &kept.report.marker))
         .flat_map(|kept| &kept.report.started)
         .filter(|picked| matches!(picked.state, PickedUpState::NotStarted { .. }))
-        .map(|picked| picked.workspace)
+        .map(|picked| picked.workspace);
+    let unstarted: HashSet<WorkspaceId> = report::interrupted(&shared.state.store())?
+        .into_iter()
+        .chain(not_started)
         .collect();
     let picked = picked_sessions(shared);
     let handed_on: HashSet<WorkspaceId> =
@@ -57,7 +61,7 @@ pub(super) fn blocking(
         let blocks = if with_session.contains(&id) {
             !handed_on.contains(&id)
         } else {
-            !unstarted.contains(&id)
+            !(workspace.sessions.is_empty() && unstarted.contains(&id))
         };
         if blocks {
             issues_of(workspace)

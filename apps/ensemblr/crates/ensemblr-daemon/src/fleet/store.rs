@@ -6,6 +6,8 @@
 //! The tables are local: another Machine's list reaches this one only by a
 //! merge (ADR 0195), never by the log's sync.
 
+mod repositories;
+
 use std::collections::BTreeSet;
 
 use ensemblr_core::fleet::automations::Duty;
@@ -124,6 +126,7 @@ fn read_list(store: &Store) -> Result<FleetList, StoreError> {
             );
         }
         list.automations = read_duties(connection)?.into_iter().collect();
+        repositories::read(connection, &mut list)?;
         Ok(list)
     })
 }
@@ -147,8 +150,9 @@ pub(super) fn write_list(
     list: &FleetList,
     gone: &[FleetMember],
     now: i64,
+    me: MachineKey,
 ) -> Result<(), StoreError> {
-    put_removal(&mut state.store(), list, gone, now)
+    put_removal(&mut state.store(), list, gone, now, Some(me))
 }
 
 /// [`write_list`] on an open `store`.
@@ -161,8 +165,12 @@ fn put_removal(
     list: &FleetList,
     gone: &[FleetMember],
     now: i64,
+    owner: Option<MachineKey>,
 ) -> Result<(), StoreError> {
     store.local(|sql| {
+        if let Some(owner) = owner {
+            repositories::owner(sql, owner)?;
+        }
         insert_list(sql, list)?;
         if gone.is_empty() {
             return Ok(());
@@ -332,7 +340,7 @@ pub(super) fn insert_list(sql: &Transaction<'_>, list: &FleetList) -> Result<(),
             params![key.to_hex(), duty],
         )?;
     }
-    Ok(())
+    repositories::write(sql, list)
 }
 
 /// Keeps the listen setting.
@@ -341,6 +349,12 @@ pub(super) fn write_setting(state: &State, setting: &ListenSetting) -> Result<()
     state
         .store()
         .local(|sql| put_local_setting(sql, SETTING_KEY, Some(&text)))
+}
+
+/// Drops additions that belong to a prior Fleet key, preserving outstanding charges.
+/// Returns whether the stored key matched `me`, or a store error.
+pub(super) fn repository_key_matches(state: &State, me: MachineKey) -> Result<bool, StoreError> {
+    state.store().read(|sql| repositories::matches(sql, me))
 }
 
 #[cfg(test)]
@@ -375,7 +389,7 @@ mod tests {
     fn a_removed_machine_is_told_for_thirty_days_and_no_longer() {
         let directory = tempfile::tempdir().unwrap();
         let mut store = Store::open(&directory.path().join("db.sqlite")).unwrap();
-        put_removal(&mut store, &FleetList::default(), &[member(2)], 1_000).unwrap();
+        put_removal(&mut store, &FleetList::default(), &[member(2)], 1_000, None).unwrap();
 
         let last = 1_000 + TELL_FOR - 1;
         assert_eq!(untold_in(&mut store, last).unwrap(), [member(2)]);
@@ -384,7 +398,7 @@ mod tests {
     }
 
     #[test]
-    fn the_migration_makes_tables_a_list_round_trips_through() {
+    fn the_old_tables_read_as_before() {
         let directory = tempfile::tempdir().unwrap();
         let mut store = Store::open(&directory.path().join("db.sqlite")).unwrap();
         let mut list = FleetList::default();
@@ -397,17 +411,87 @@ mod tests {
                 removed_by: key(1),
             },
         );
-        let list = select(&joined(&list, key(1)), key(2), key(1));
-        put_removal(&mut store, &list, &[], 0).unwrap();
+        let list = select(&joined(&list, key(1)), &[], Some(key(2)), key(1)).unwrap();
+        put_removal(&mut store, &list, &[], 0, None).unwrap();
 
         let mut smaller = list.clone();
         smaller.members.remove(&key(2));
         smaller.automations = joined(&FleetList::default(), key(1)).automations;
-        put_removal(&mut store, &smaller, &[], 0).unwrap();
+        put_removal(&mut store, &smaller, &[], 0, None).unwrap();
         assert_eq!(read_list(&store).unwrap(), smaller);
-        put_removal(&mut store, &list, &[], 0).unwrap();
+        put_removal(&mut store, &list, &[], 0, None).unwrap();
 
         assert_eq!(read_list(&store).unwrap(), list);
         assert_eq!(read_setting(&store).unwrap(), ListenSetting::default());
+    }
+
+    #[test]
+    fn rows_and_takes_survive_a_restart() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("db.sqlite");
+        let mut store = Store::open(&path).unwrap();
+        let mut list = FleetList::default();
+        list.members.insert(key(1), member(1));
+        list.members.insert(key(2), member(2));
+        let mut list = select(
+            &list,
+            &["example.test/studio/repo".to_owned()],
+            Some(key(2)),
+            key(1),
+        )
+        .unwrap();
+        list.takes.insert(
+            key(2),
+            (
+                1,
+                [(
+                    "example.test/studio/repo".to_owned(),
+                    [ensemblr_core::fleet::automations::TakesFrom::Forge {
+                        repository: "example.test/studio/repo".to_owned(),
+                    }]
+                    .into_iter()
+                    .collect(),
+                )]
+                .into_iter()
+                .collect(),
+            ),
+        );
+        put_removal(&mut store, &list, &[], 0, Some(key(1))).unwrap();
+        drop(store);
+        let store = Store::open(&path).unwrap();
+        assert_eq!(read_list(&store).unwrap(), list);
+        assert!(
+            store
+                .read(|sql| super::repositories::matches(sql, key(1)))
+                .unwrap()
+        );
+        assert!(
+            !store
+                .read(|sql| super::repositories::matches(sql, key(2)))
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn rows_of_a_fleet_left_under_the_old_release_are_ignored() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&directory.path().join("db.sqlite")).unwrap();
+        let mut list = FleetList::default();
+        list.members.insert(key(1), member(1));
+        let list = select(
+            &list,
+            &["example.test/studio/repo".to_owned()],
+            Some(key(1)),
+            key(1),
+        )
+        .unwrap();
+        put_removal(&mut store, &list, &[], 0, Some(key(1))).unwrap();
+        store
+            .local(|sql| {
+                sql.execute("DELETE FROM fleet_members", [])?;
+                Ok(())
+            })
+            .unwrap();
+        assert!(read_list(&store).unwrap().repositories.is_empty());
     }
 }

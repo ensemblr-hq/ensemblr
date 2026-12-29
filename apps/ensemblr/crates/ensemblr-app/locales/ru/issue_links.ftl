@@ -15,10 +15,10 @@ issue-links-add = Добавить
 issue-links-remove = Убрать
 
 # The Linear section when nothing is linked.
-issue-links-everything-linear = Все задачи из всех подключённых аккаунтов Linear.
+issue-links-everything-linear = Бэклог показывает все задачи Linear. Подхват не берёт ни одной.
 
 # The Kaneo section when nothing is linked.
-issue-links-everything-kaneo = Все задачи из всех подключённых аккаунтов Kaneo.
+issue-links-everything-kaneo = Бэклог показывает все задачи Kaneo. Подхват не берёт ни одной.
 
 # The Linear section when no Linear account is connected, beside a button that opens Integrations.
 issue-links-unconnected-linear = Ни один аккаунт Linear не подключён.
@@ -27,19 +27,13 @@ issue-links-unconnected-linear = Ни один аккаунт Linear не под
 issue-links-unconnected-kaneo = Ни один аккаунт Kaneo не подключён.
 
 # Under the links when the repository's settings file names them. The part in backticks is a file name.
-issue-links-from-file = Из `settings.toml` этого репозитория.
+issue-links-from-file = Из `settings.toml`, общего для всех, кто работает с этим репозиторием. Изменение здесь создаст ваш список { $tracker }, а файл останется прежним.
 
 # Under the links the user picked, which count instead of what the repository's settings file names, if anything. The part in backticks is a file name.
-issue-links-over-file = Ваш собственный выбор вместо `settings.toml` этого репозитория.
+issue-links-over-file = Ваш список на всех ваших системах. `settings.toml` не используется.
 
 # Button beside the line above: drops the user's own choice, so the file's list counts again. A file name, so no backticks.
 issue-links-use-file = Взять из settings.toml
-
-# Under both sections, when this Machine is in a Fleet: every Machine of it has the same links.
-issue-links-shared = Общие для вашего Fleet.
-
-# Under both sections, in a Fleet, for a repository with no git remote.
-issue-links-only-here = Этот репозиторий не связан с удалённым, поэтому привязки остаются только в этой системе.
 
 # Under a link that no connected account has any more.
 issue-links-missing = Не найдено в подключённых здесь аккаунтах. Задачи отсюда не поступают.
@@ -130,10 +124,22 @@ issue-links-choice = { $name }, { $about }
 issue-links-choice-linked = { $name }, { $about }, уже добавлено
 
 # Under a section's links that were picked before the repository had a git remote, beside the Share button.
-issue-links-this-clone = Эти привязки использует только этот клон. Их выбрали, пока репозиторий не был связан с удалённым.
+issue-links-this-clone = Ваш список только для этого клона. `settings.toml` не используется.
 
 # Button beside the line above: gives those links to every clone of the repository and to the whole Fleet.
 issue-links-share = Поделиться
 
 # What a screen reader calls the Share button. $tracker is Linear or Kaneo.
 issue-links-share-of = Поделиться привязками { $tracker }
+issue-links-over-file-here = Ваш список на этой системе. `settings.toml` не используется.
+issue-links-remove-last-title = Убрать последнюю связь?
+issue-links-remove-last-body = Бэклог покажет все задачи { $tracker }, а подхват не возьмёт из { $tracker } ни одной.
+issue-links-open-automations = Открыть «Автоматизации»
+issue-links-stopped = { $count ->
+        [one] Остановлено, так как изменились связи задач: { $names }.
+        [few] Остановлены, так как изменились связи задач: { $names }.
+        [many] Остановлены, так как изменились связи задач: { $names }.
+       *[other] Остановлены, так как изменились связи задач: { $names }.
+    }
+issue-links-share-tip = Передать эти связи всем клонам репозитория. Их выбрали, пока у него не было удалённого репозитория git.
+issue-links-file-at = Эта страница читает копию в `{ $path }`, а не в пространстве.

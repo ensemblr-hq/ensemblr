@@ -12,6 +12,8 @@ pub(crate) mod app;
 pub(crate) mod appearance;
 pub(crate) mod ask;
 pub(crate) mod automation_machines;
+pub(crate) mod automation_notices;
+pub(crate) mod automation_overview;
 pub(crate) mod automations;
 pub(crate) mod blobs;
 pub(crate) mod board;

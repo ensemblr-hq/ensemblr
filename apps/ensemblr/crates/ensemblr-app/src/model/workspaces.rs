@@ -31,6 +31,10 @@ pub(crate) struct Store {
     /// merged here: a view that read something the daemon pushes while it
     /// was away reads it again when this moves.
     pub(crate) resubscriptions: u64,
+    /// Changes whenever something the automation pages and notices read does:
+    /// a list, a host, a Project, the set of Workspaces, or a pickup Session
+    /// starting or stopping work. A streamed line never moves it.
+    pub(crate) automations_revision: u64,
 }
 
 impl Store {
@@ -78,21 +82,21 @@ impl Store {
     pub(crate) fn active_pickups(&self, project: ProjectId) -> usize {
         self.sessions
             .values()
-            .filter(|session| {
-                session
-                    .started_by_automation
-                    .is_some_and(|by| by.pickup && by.project == project)
-            })
-            .filter(|session| {
-                session.continue_at.is_some()
-                    || session.state.in_turn()
-                    || session.state == SessionState::AwaitingPlanReview
-            })
-            .filter(|session| {
-                self.workspace(session.workspace)
-                    .is_some_and(|workspace| workspace.lifecycle == Lifecycle::Live)
-            })
+            .filter(|session| self.pickup_at_work(session) == Some(project))
             .count()
+    }
+
+    /// The Project whose pickup `session` counts as at work, when it counts:
+    /// see [`Self::active_pickups`].
+    fn pickup_at_work(&self, session: &SessionSummary) -> Option<ProjectId> {
+        let by = session.started_by_automation.filter(|by| by.pickup)?;
+        let at_work = session.continue_at.is_some()
+            || session.state.in_turn()
+            || session.state == SessionState::AwaitingPlanReview;
+        let live = self
+            .workspace(session.workspace)
+            .is_some_and(|workspace| workspace.lifecycle == Lifecycle::Live);
+        (at_work && live).then_some(by.project)
     }
 
     /// How many times the subscription started over.
@@ -253,12 +257,14 @@ impl Store {
             automations: BTreeMap::new(),
             automation_host: None,
             resubscriptions: self.resubscriptions,
+            automations_revision: self.automations_revision,
         };
         if next == *self {
             return Changed::Nothing;
         }
         *self = Self {
             revision: self.revision + 1,
+            automations_revision: self.automations_revision + 1,
             ..next
         };
         Changed::Structure
@@ -300,16 +306,7 @@ impl Store {
                     Changed::Nothing
                 }
             }
-            WorkspacesEvent::SessionsChanged(sessions) => {
-                let mut changed = Changed::Nothing;
-                for session in sessions {
-                    if self.sessions.get(&session.id) != Some(&session) {
-                        self.sessions.insert(session.id, session);
-                        changed = Changed::Other;
-                    }
-                }
-                changed
-            }
+            WorkspacesEvent::SessionsChanged(sessions) => self.sessions_changed(sessions),
             WorkspacesEvent::HarnessesChanged(harnesses) => {
                 if self.harnesses == harnesses {
                     Changed::Nothing
@@ -344,6 +341,28 @@ impl Store {
         if changed != Changed::Nothing {
             self.revision += 1;
         }
+        if changed == Changed::Structure {
+            self.automations_revision += 1;
+        }
+        changed
+    }
+
+    /// The new summaries of `sessions`. One that a pickup started and that
+    /// starts or stops being at work changes what the automations show.
+    fn sessions_changed(&mut self, sessions: Vec<SessionSummary>) -> Changed {
+        let mut changed = Changed::Nothing;
+        for session in sessions {
+            let old = self.sessions.get(&session.id);
+            if old == Some(&session) {
+                continue;
+            }
+            let before = old.and_then(|old| self.pickup_at_work(old));
+            if before != self.pickup_at_work(&session) {
+                self.automations_revision += 1;
+            }
+            self.sessions.insert(session.id, session);
+            changed = Changed::Other;
+        }
         changed
     }
 
@@ -353,6 +372,7 @@ impl Store {
             return Changed::Nothing;
         }
         self.automation_host = Some(host);
+        self.automations_revision += 1;
         Changed::Other
     }
 
@@ -363,6 +383,7 @@ impl Store {
             return Changed::Nothing;
         }
         self.automations.insert(project, list);
+        self.automations_revision += 1;
         Changed::Automations(project)
     }
 
@@ -526,6 +547,7 @@ mod tests {
             project: project_id(1),
             automations: Vec::new(),
             busy: true,
+            repository_unreadable: false,
             fetch_error: None,
             active_pickups: 0,
             links: Vec::new(),
@@ -549,6 +571,7 @@ mod tests {
             project: project_id(1),
             automations: Vec::new(),
             busy: false,
+            repository_unreadable: false,
             fetch_error: None,
             active_pickups: 0,
             links: Vec::new(),
@@ -627,6 +650,50 @@ mod tests {
             true,
         )]));
         assert_eq!(store.active_pickups(project_id(1)), 3, "resumed");
+    }
+
+    #[test]
+    fn the_automations_revision_moves_for_pickups_at_work_and_never_for_a_streamed_line() {
+        use ensemblr_client::{SessionState, SessionSummary};
+        use ensemblr_core::{AutomationRef, HarnessId, SessionId};
+
+        let mut store = store();
+        let session = |state: SessionState, last_line: &str, pickup: bool| {
+            let mut summary = SessionSummary::new(
+                SessionId::from_uuid(uuid::Uuid::from_u128(9)),
+                workspace_id(1),
+                HarnessId::Fake,
+                None,
+                state,
+            );
+            last_line.clone_into(&mut summary.last_line);
+            summary.started_by_automation = Some(AutomationRef {
+                project: project_id(1),
+                automation: ensemblr_core::AutomationName::new("implement").unwrap(),
+                run: ensemblr_core::AutomationRunId::from_uuid(uuid::Uuid::from_u128(1)),
+                pickup,
+            });
+            summary
+        };
+        let mut moved_by = |session: SessionSummary| {
+            let before = store.automations_revision;
+            store.apply(WorkspacesEvent::SessionsChanged(vec![session]));
+            store.automations_revision != before
+        };
+
+        assert!(
+            moved_by(session(SessionState::Running, "a", true)),
+            "started"
+        );
+        assert!(
+            !moved_by(session(SessionState::Running, "b", true)),
+            "a later line of the same turn"
+        );
+        assert!(moved_by(session(SessionState::Idle, "b", true)), "stopped");
+        assert!(
+            !moved_by(session(SessionState::Running, "b", false)),
+            "a Session no pickup started"
+        );
     }
 
     #[test]

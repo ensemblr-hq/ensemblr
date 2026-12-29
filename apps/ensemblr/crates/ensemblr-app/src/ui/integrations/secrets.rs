@@ -85,6 +85,7 @@ pub(crate) fn show_repo_secrets(
             View::Settings(Route {
                 pane: Pane::RepoSecrets,
                 project,
+                env: None,
             }),
             cx,
         );
@@ -526,6 +527,7 @@ mod tests {
             View::Settings(Route {
                 pane: Pane::RepoSecrets,
                 project: Some(project),
+                env: None,
             })
         );
     }

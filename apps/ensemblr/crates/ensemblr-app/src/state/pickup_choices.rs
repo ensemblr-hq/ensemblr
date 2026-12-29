@@ -1,6 +1,6 @@
 //! What the Issue pickup pane offers, read while the section is open from the
-//! Project's own Environment, and again each time that Environment comes
-//! back: the connected Linear and Kaneo accounts, each one's teams, statuses
+//! Environment and Project whose automations it lists, and again when that
+//! changes or that Environment comes back: the connected Linear and Kaneo accounts, each one's teams, statuses
 //! and projects, and the forge's labels. An account that can't be read only
 //! takes its own choices away.
 
@@ -15,6 +15,7 @@ use gpui::{Context, Entity, Subscription};
 
 use crate::model::pickup_choices::{Labels, Sources, Table, Tracker};
 use crate::state::app::AppState;
+use crate::state::automations::Automations;
 
 /// What the pane shows in a snapshot or a view test, which run no daemon.
 #[cfg(any(test, feature = "ui-snapshots"))]
@@ -24,8 +25,12 @@ pub(crate) struct Fixture(pub(crate) Sources);
 #[cfg(any(test, feature = "ui-snapshots"))]
 impl gpui::Global for Fixture {}
 
-/// The trackers' choices of one Project.
+/// The trackers' choices of the Project whose automations are listed.
 pub(crate) struct PickupChoices {
+    app: Entity<AppState>,
+    automations: Entity<Automations>,
+    /// The Project they were read for.
+    project: Option<ProjectId>,
     sources: Sources,
     /// Linear account reads on their way.
     pending_linear: u32,
@@ -36,7 +41,7 @@ pub(crate) struct PickupChoices {
     generation: u64,
     /// The Project's Environment answered when last looked.
     ready: bool,
-    _app: Subscription,
+    _following: [Subscription; 2],
 }
 
 /// Whether the Environment holding `project` answers now.
@@ -55,55 +60,60 @@ enum Kind {
 }
 
 impl PickupChoices {
-    /// The choices for `project`, asked for at once; in snapshots and view
-    /// tests, the [`Fixture`] instead.
+    /// The choices for the Project whose list `automations` shows, asked for at
+    /// once; in snapshots and view tests, the [`Fixture`] instead.
     pub(crate) fn new(
         app: &Entity<AppState>,
-        project: Option<ProjectId>,
+        automations: &Entity<Automations>,
         cx: &mut Context<'_, Self>,
     ) -> Self {
+        let project = automations.read(cx).project();
         let mut choices = Self {
+            app: app.clone(),
+            automations: automations.clone(),
+            project,
             sources: Sources::default(),
             pending_linear: 0,
             pending_kaneo: 0,
             generation: 0,
             ready: answers(app.read(cx), project),
-            _app: cx.observe(app, move |this, app, cx| this.follow(&app, project, cx)),
+            _following: [
+                cx.observe(app, |this, _, cx| this.follow(cx)),
+                cx.observe(automations, |this, _, cx| this.follow(cx)),
+            ],
         };
         #[cfg(any(test, feature = "ui-snapshots"))]
         if let Some(fixture) = cx.try_global::<Fixture>() {
             choices.sources.clone_from(&fixture.0);
             return choices;
         }
-        choices.read(app, project, cx);
+        choices.read(cx);
         choices
     }
 
-    /// Reads afresh once `project`'s Environment answers again.
-    fn follow(
-        &mut self,
-        app: &Entity<AppState>,
-        project: Option<ProjectId>,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let ready = answers(app.read(cx), project);
-        if ready && !self.ready {
-            self.read(app, project, cx);
+    /// Reads afresh once another Project's list is shown, or its Environment
+    /// answers again.
+    fn follow(&mut self, cx: &mut Context<'_, Self>) {
+        let project = self.automations.read(cx).project();
+        let ready = answers(self.app.read(cx), project);
+        let moved = std::mem::replace(&mut self.project, project) != project;
+        if moved || (ready && !self.ready) {
+            self.read(cx);
             cx.notify();
         }
         self.ready = ready;
     }
 
-    /// Reads everything the pane offers for `project` afresh.
-    fn read(
-        &mut self,
-        app: &Entity<AppState>,
-        project: Option<ProjectId>,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let state = app.read(cx);
+    /// Reads everything the pane offers for the Project afresh.
+    fn read(&mut self, cx: &mut Context<'_, Self>) {
+        let project = self.project;
+        let state = self.app.read(cx);
         let forge = project
-            .and_then(|project| state.store().project(project))
+            .and_then(|project| {
+                state
+                    .store_for(state.project_key(project).env)?
+                    .project(project)
+            })
             .and_then(|info| info.forge.as_ref())
             .map(|info| info.forge);
         let client = project.and_then(|project| state.client_of_project(project).cloned());
@@ -116,23 +126,20 @@ impl PickupChoices {
             ..Sources::default()
         };
         let (Some(project), Some(client)) = (project, client) else {
-            self.accounts(&Err(ClientError::Disconnected), app, None, cx);
+            self.accounts(&Err(ClientError::Disconnected), None, cx);
             if let Some(forge) = forge {
                 self.labels(forge, Err(ClientError::Disconnected));
             }
             return;
         };
         let (asked, labelled) = (client.clone(), client.clone());
-        let held = app.clone();
         self.ask(
-            app,
             async move { asked.integrations_overview().await },
-            move |this, info, cx| this.accounts(&info, &held, Some(&client), cx),
+            move |this, info, cx| this.accounts(&info, Some(&client), cx),
             cx,
         );
         if let Some(forge) = forge {
             self.ask(
-                app,
                 async move { labelled.automation_forge_labels(project).await },
                 move |this, labels, _| this.labels(forge, labels),
                 cx,
@@ -149,7 +156,6 @@ impl PickupChoices {
     fn accounts(
         &mut self,
         info: &Result<IntegrationsInfo, ClientError>,
-        app: &Entity<AppState>,
         client: Option<&Client>,
         cx: &mut Context<'_, Self>,
     ) {
@@ -186,7 +192,6 @@ impl PickupChoices {
                 continue;
             };
             self.ask(
-                app,
                 async move { client.linear_metadata_with_refresh(account, false).await },
                 move |this, metadata, _| this.table(kind, organization, metadata),
                 cx,
@@ -249,7 +254,6 @@ impl PickupChoices {
     /// Runs `work` on the I/O runtime and hands its answer to `done`.
     fn ask<T, F>(
         &mut self,
-        app: &Entity<AppState>,
         work: F,
         done: impl FnOnce(&mut Self, Result<T, ClientError>, &mut Context<'_, Self>) + 'static,
         cx: &mut Context<'_, Self>,
@@ -257,7 +261,7 @@ impl PickupChoices {
         T: Send + 'static,
         F: Future<Output = Result<T, ClientError>> + Send + 'static,
     {
-        let Some(io) = app.read(cx).io().cloned() else {
+        let Some(io) = self.app.read(cx).io().cloned() else {
             done(self, Err(ClientError::Disconnected), cx);
             return;
         };

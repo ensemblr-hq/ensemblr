@@ -11,6 +11,7 @@
 //! keep names and transcript-derived text out of the lock screen (Concierge
 //! ADR 0063; phase 7 Q8).
 
+mod automations;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -24,12 +25,10 @@ pub(super) use macos::Notifier;
 
 use ensemblr_client::SessionSummary;
 use ensemblr_core::activity::NeedsYou;
-use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_core::{EnvironmentId, ProjectId, SessionId, WorkspaceId};
 use gpui::{App, Global};
 
-use super::Ensemblr;
-#[cfg(target_os = "macos")]
-use super::show_main;
+use super::{Ensemblr, show_main};
 use crate::command::{OpenNotification, OpenWorkspaceById};
 use crate::model::View;
 use crate::model::chat::TabKey;
@@ -51,14 +50,23 @@ pub(super) struct Notice {
     pub(super) opens: Option<Opens>,
 }
 
-/// What a click on a notification opens: a Workspace, and a Session's tab
-/// in it.
+/// What a click on a notification opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Opens {
-    /// The Workspace.
-    pub(super) workspace: WorkspaceId,
-    /// The tab to open there, a Session's.
-    pub(super) session: Option<SessionId>,
+pub(super) enum Opens {
+    /// A Workspace, and a Session's tab in it.
+    Workspace {
+        /// The Workspace.
+        workspace: WorkspaceId,
+        /// The tab to open there, a Session's.
+        session: Option<SessionId>,
+    },
+    /// Settings → Repository → Automations of a Project, else You →
+    /// Automations.
+    Automations {
+        /// The Environment whose clone the page shows, and the Project; `None`
+        /// for every repository's.
+        at: Option<(EnvironmentId, ProjectId)>,
+    },
 }
 
 impl Global for Seen {}
@@ -104,7 +112,7 @@ fn open_notification(id: &crate::model::notifications::NotificationId, cx: &mut 
     let target = app.update(cx, |app, cx| app.open_notification(id, cx));
     if let Some(target) = target {
         open(
-            Opens {
+            Opens::Workspace {
                 workspace: target.workspace,
                 session: target.session,
             },
@@ -113,32 +121,37 @@ fn open_notification(id: &crate::model::notifications::NotificationId, cx: &mut 
     }
 }
 
-/// Opens `opens`: its Session's tab first, so the Workspace shows it.
+/// Opens `opens`: a Session's tab first, so the Workspace shows it, or a
+/// page of Automations with the Main window in front.
 fn open(opens: Opens, cx: &mut App) {
-    if let Some(session) = opens.session {
-        let app = cx.global::<Ensemblr>().app.clone();
+    let app = cx.global::<Ensemblr>().app.clone();
+    let (workspace, session) = match opens {
+        Opens::Workspace { workspace, session } => (workspace, session),
+        Opens::Automations { at } => {
+            show_main(cx);
+            let route = crate::state::automation_notices::route(at);
+            app.update(cx, |app, cx| app.show(View::Settings(route), cx));
+            return;
+        }
+    };
+    if let Some(session) = session {
         app.update(cx, |app, cx| {
-            let tabs = app
-                .chat_mut()
-                .workspaces
-                .entry(opens.workspace)
-                .or_default();
+            let tabs = app.chat_mut().workspaces.entry(workspace).or_default();
             tabs.active = Some(TabKey::Session(session));
             cx.notify();
         });
     }
     // `command::handlers::app_actions` handles it, as for the tray.
-    cx.dispatch_action(&OpenWorkspaceById {
-        workspace: opens.workspace,
-    });
+    cx.dispatch_action(&OpenWorkspaceById { workspace });
 }
 
 /// Posts what the summaries' change says: each Session that finished,
-/// needs the user or failed, and each Workspace whose script newly waits
-/// for a password.
+/// needs the user or failed, each Workspace whose script newly waits
+/// for a password, and what became of the automations.
 pub(super) fn announce(cx: &mut App) {
     announce_passwords(cx);
     announce_sessions(cx);
+    automations::changed(cx);
 }
 
 /// Posts a notification for each Workspace whose script newly waits for a
@@ -163,7 +176,7 @@ fn announce_passwords(cx: &mut App) {
             Some(Notice {
                 summary: store.workspace(workspace)?.name.to_string(),
                 body: strings::tray::needs_you(why).to_owned(),
-                opens: Some(Opens {
+                opens: Some(Opens::Workspace {
                     workspace,
                     session: None,
                 }),
@@ -232,7 +245,7 @@ fn silence_notice(state: &AppState, summary: &SessionSummary) -> Option<Notice> 
     Some(Notice {
         summary: words::label(Some(summary)).to_owned(),
         body: words::not_responding(&workspace),
-        opens: Some(Opens {
+        opens: Some(Opens::Workspace {
             workspace: summary.workspace,
             session: Some(summary.id),
         }),
@@ -262,7 +275,7 @@ fn notice(state: &AppState, summary: &SessionSummary, happened: Happened) -> Opt
     Some(Notice {
         summary: words::label(Some(summary)).to_owned(),
         body,
-        opens: Some(Opens {
+        opens: Some(Opens::Workspace {
             workspace: summary.workspace,
             session: Some(summary.id),
         }),
@@ -289,33 +302,49 @@ fn main_in_front(cx: &mut App) -> bool {
 
 /// Text safe to put on macOS's lock screen. A Workspace or Session name may
 /// have come from a repository or prompt, so an agent notice says only that
-/// an update exists. App-lifecycle notices contain only Ensemblr's own copy.
+/// an update exists. App-lifecycle notices contain only Ensemblr's own copy,
+/// and an automation's is worded without names when it is made.
 #[cfg(any(target_os = "macos", test))]
 fn private_text(notice: &Notice) -> (&str, &str) {
-    if notice.opens.is_some() {
+    if matches!(notice.opens, Some(Opens::Workspace { .. })) {
         (strings::tray::APP_NAME, strings::tr("tray-agent-update"))
     } else {
         (&notice.summary, &notice.body)
     }
 }
 
-/// The opaque notification tag for a Workspace and optional Session. It
-/// carries identifiers only, never notification text.
+/// The opaque notification tag for what a click opens. It carries
+/// identifiers only, never notification text.
 #[cfg(any(target_os = "macos", test))]
 fn opens_tag(opens: Opens) -> String {
-    let session = opens
-        .session
-        .map_or_else(|| "-".to_owned(), |session| session.to_string());
-    format!("ensemblr:{}:{session}", opens.workspace)
+    match opens {
+        Opens::Workspace { workspace, session } => {
+            let session = session.map_or_else(|| "-".to_owned(), |session| session.to_string());
+            format!("ensemblr:{workspace}:{session}")
+        }
+        Opens::Automations {
+            at: Some((env, project)),
+        } => format!("ensemblr:automations:{env}:{project}"),
+        Opens::Automations { at: None } => "ensemblr:automations:all".to_owned(),
+    }
 }
 
-/// Reads the opaque Workspace and Session identifiers back from a native
+/// Reads what a click opens back from the tag of a native
 /// notification response. Invalid or unrelated tags open nothing.
 #[cfg(any(target_os = "macos", test))]
 fn opens_from_tag(tag: &str) -> Option<Opens> {
     let tagged = tag.strip_prefix("ensemblr:")?;
+    if let Some(page) = tagged.strip_prefix("automations:") {
+        if page == "all" {
+            return Some(Opens::Automations { at: None });
+        }
+        let (env, project) = page.split_once(':')?;
+        return Some(Opens::Automations {
+            at: Some((env.parse().ok()?, project.parse().ok()?)),
+        });
+    }
     let (workspace, session) = tagged.split_once(':')?;
-    Some(Opens {
+    Some(Opens::Workspace {
         workspace: workspace.parse().ok()?,
         session: match session {
             "-" => None,
@@ -335,7 +364,7 @@ mod privacy_tests {
         let notice = Notice {
             summary: "secret session title".to_owned(),
             body: "Finished in confidential-client".to_owned(),
-            opens: Some(Opens {
+            opens: Some(Opens::Workspace {
                 workspace: WorkspaceId::from_uuid(uuid::Uuid::from_u128(1)),
                 session: Some(SessionId::from_uuid(uuid::Uuid::from_u128(2))),
             }),
@@ -351,17 +380,32 @@ mod privacy_tests {
 
     #[test]
     fn a_native_tag_contains_ids_and_nothing_else() {
-        let opens = Opens {
-            workspace: WorkspaceId::from_uuid(uuid::Uuid::from_u128(3)),
-            session: Some(SessionId::from_uuid(uuid::Uuid::from_u128(4))),
+        let workspace = WorkspaceId::from_uuid(uuid::Uuid::from_u128(3));
+        let session = SessionId::from_uuid(uuid::Uuid::from_u128(4));
+        let opens = Opens::Workspace {
+            workspace,
+            session: Some(session),
         };
 
         let tag = opens_tag(opens);
 
-        assert!(tag.contains(&opens.workspace.to_string()));
-        assert!(tag.contains(&opens.session.unwrap().to_string()));
+        assert!(tag.contains(&workspace.to_string()));
+        assert!(tag.contains(&session.to_string()));
         assert!(!tag.contains("secret"));
         assert_eq!(opens_from_tag(&tag), Some(opens));
         assert_eq!(opens_from_tag("gpui-component/notification/other"), None);
+    }
+
+    #[test]
+    fn an_automation_notification_opens_its_page_again_from_its_tag() {
+        let at = (
+            ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(5)),
+            ensemblr_core::ProjectId::from_uuid(uuid::Uuid::from_u128(6)),
+        );
+
+        for at in [Some(at), None] {
+            let opens = Opens::Automations { at };
+            assert_eq!(opens_from_tag(&opens_tag(opens)), Some(opens));
+        }
     }
 }

@@ -204,6 +204,7 @@ async fn a_subscriber_that_is_behind_hears_only_the_newest_list_of_a_project() {
         project,
         automations: Vec::new(),
         busy,
+        repository_unreadable: false,
         fetch_error: None,
         active_pickups: 0,
         links: Vec::new(),

@@ -4,10 +4,8 @@
 automations-title = 自動化
 
 # What the section is for, under its title.
-automations-intro = 此專案的 .ensemblr/settings.toml 所宣告的指令。開啟後，每條指令依其間隔執行。
 
 # The Project declares no automation.
-automations-empty = 此專案沒有宣告自動化。
 
 # The automations are on their way.
 automations-loading = 正在讀取自動化…
@@ -19,7 +17,7 @@ automations-never-ran = 尚未執行
 automations-notice-changed = 檢視期間，{ $name } 發生了變化。現顯示它目前執行的內容；開啟前請先檢查。
 
 # The Project's automation checkout couldn't be updated. $reason is the daemon's reason.
-automations-fetch-error = 無法更新專案的自動化簽出：{ $reason }
+automations-fetch-error = 無法從 git 遠端取得最新設定：{ $reason }。取得成功之前，不會啟動任何新工作。各列顯示的是上次讀取的版本。
 
 # How often an automation fires. $every is a span such as 15m.
 automations-every = 每 { $every }
@@ -28,22 +26,16 @@ automations-every = 每 { $every }
 automations-timeout = { $timeout } 後停止
 
 # State chip: the automation is off.
-automations-state-off = 已關閉
 
 # State chip: the automation is on.
-automations-state-on = 已開啟
 
 # State chip: the declared command is not the one that was turned on.
-automations-state-changed = 已變更
 
 # State chip: the latest run failed.
-automations-state-failing = 失敗中
 
 # Why a changed automation does not run.
-automations-changed-reason = 指令在你開啟後發生了變化。請再次開啟才能執行。
 
 # When the next run is due. $span is the time from now, such as 12m.
-automations-next-due = 下次執行：{ $span } 後
 
 # A run's outcome: waiting in the Compute queue.
 automations-outcome-queued = 排隊中
@@ -76,25 +68,18 @@ automations-last-run-exit = { $outcome } · { $span }前 · 結束碼 { $code }
 automations-switch = 依間隔執行 { $name }
 
 # Opens the latest run's log.
-automations-show-log = 檢視記錄檔
 
 # Runs an automation now.
 automations-run-now = 立即執行
 
 # Run now's tooltip while it can run.
-automations-run-now-go = 立即執行它
 
 # Run now's tooltip while the automation is off.
-automations-run-now-off = 請先開啟。
 
 # Run now's tooltip while the command changed.
-automations-run-now-changed = 它執行的內容已變化。請先再次開啟。
 
 # Run now's tooltip while a run holds the Project.
 automations-run-now-busy = 有執行佔用著此專案。請等它結束。
-
-# The log panel's title. $name is the automation.
-automations-log-title = { $name } 的最近一次執行
 
 # The log is on its way.
 automations-log-loading = 正在讀取記錄檔…
@@ -144,6 +129,8 @@ automations-failure-store-failed = Ensemblr 無法讀取或寫入自動化的狀
 
 # Run now's tooltip and refusal: another Machine runs automations. $machine is it.
 automations-held-elsewhere = 僅在 { $machine } 上執行。
+automations-held-repository-unreadable = { $machine } 無法讀取此儲存庫的 git 遠端。請檢查那裡的複本。
+automations-held-unknown-work = { $machine } 上自動接手的工作區 { $workspace } 仍處於開啟狀態，但無法讀取它佔用了哪些議題。請封存該工作區；如果它的儲存庫遺失，請重新複製。
 
 # The same, and a switch's tooltip: no Machine is chosen.
 automations-held-none = 請先選擇執行自動化的裝置。
@@ -165,3 +152,11 @@ automations-failure-selection-changed = 選擇在此期間已改變，因此未�
 
 # The daemon refused: the key names no member.
 automations-failure-not-a-member = 那部裝置已不在你的裝置群組中。
+
+# Why nothing starts: $repository, on $machine, takes the same issues. $source is the kind of what they share and $name its name.
+automations-held-shared = { $source ->
+        [linear-team] { $machine } 上的 { $repository } 從同一個 Linear 團隊 { $name } 接手議題。兩者必須在同一部裝置上執行。
+        [linear-project] { $machine } 上的 { $repository } 從同一個 Linear 專案 { $name } 接手議題。兩者必須在同一部裝置上執行。
+        [kaneo] { $machine } 上的 { $repository } 從同一個 Kaneo 專案 { $name } 接手議題。兩者必須在同一部裝置上執行。
+       *[forge] { $machine } 上的 { $repository } 也從 { $name } 接手議題。兩者必須在同一部裝置上執行。
+    }

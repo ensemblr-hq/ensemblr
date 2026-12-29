@@ -1,25 +1,4 @@
-## Every word about the one Machine that runs a Fleet's automations (ADR 0276): Repository → Scripts, Settings → Environments, the dialogs and the notices.
-
-# The section of Repository → Scripts.
-automation-machines-title = 自動化在哪裡執行
-
-# Opens the Fleet section of Settings.
-automation-machines-change = 變更
-
-# Opens the Fleet section while no Machine is chosen.
-automation-machines-choose = 選擇裝置
-
-# Over the rows. $machine is the selected Machine.
-automation-machines-line-runs = 所有儲存庫的自動化都在 { $machine } 上執行。
-
-# Over the rows while the selected Machine waits. $machine is that one, $stopping the names it waits for, $count how many.
-automation-machines-line-moving = { $count ->
-    [one] { $stopping } 停止後，自動化會移到 { $machine }。那裡已開始的工作會執行到結束。
-   *[other] { $stopping } 停止後，自動化會移到 { $machine }。那裡已開始的工作會執行到結束。
-}
-
-# Over the rows while nothing is chosen.
-automation-machines-line-none = 尚未選擇裝置，因此不會執行任何自動化。
+## Every word about the Machines that run a Fleet's automations (ADR 0276, 0316): the Default Machine card of You → Automations, Runs on of Repository → Automations and their dialogs.
 
 # A row's pill: the Machine runs another Ensemblr version.
 automation-machines-state-needs-update = 需要更新
@@ -30,56 +9,8 @@ automation-machines-state-unreachable = 無法連線
 # A row's pill: the app is dialing the Machine.
 automation-machines-state-connecting = 連線中
 
-# A row's pill: the selected Machine lacks the repository.
-automation-machines-state-no-repository = 沒有儲存庫
-
-# A row's pill: the Machine finishes its work before another takes over.
-automation-machines-state-stopping = 正在停止
-
-# A row's pill: the selected Machine waits for another to stop.
-automation-machines-state-waiting = 等待中
-
-# A row's pill: the selected Machine hasn't asked its Fleet yet.
-automation-machines-state-checking = 檢查中
-
-# Under a row of another version.
-automation-machines-note-older = 在更新之前，它仍可能執行在那裡開啟的項目。
-
-# Under the selected Machine's row while it can't be reached.
-automation-machines-note-unreached = 此裝置無法連線到它。它那邊可能仍在執行自動化。
-
-# Under the selected Machine's row when it lacks the repository.
-automation-machines-note-no-repository = 它上面沒有這個儲存庫。在那裡建立一個 Workspace 即可複製。
-
-# Under the selected Machine's row just after it started or woke.
-automation-machines-note-checking = 它會先詢問裝置群組，然後開始。
-
-# Under a Machine reached over SSH only.
-automation-machines-outside = 不在你的裝置群組中：無論選擇哪部裝置，它都會執行在那裡開啟的項目。
-
-# Over the pane of a Machine outside the Fleet. $machine is it, $selected the selected Machine.
-automation-machines-outside-selected = { $machine } 不在你的裝置群組中，因此可能與 { $selected } 執行相同的自動化。
-
-# The same while nothing is selected. $machine is it.
-automation-machines-outside-alone = { $machine } 不在你的裝置群組中，因此會自行執行你在此開啟的項目。
-
-# A Machine lacks a tracker account. $tracker is Linear or Kaneo.
-automation-machines-lacks-tracker = 那裡未登入 { $tracker }。請在「設定」的「整合」中連接。
-
-# A Machine lacks a forge sign-in. $forge is GitHub or GitLab; the command follows.
-automation-machines-lacks-forge = 需要登入 { $forge } 才能領取議題。
-
-# The label of a Machine's limit picker.
-automation-machines-limit-label = 同時
-
 # The limit picker's first choice.
-automation-machines-limit-as-set = 依設定
-
-# What the first choice means.
-automation-machines-limit-as-set-detail = 以各儲存庫的設定為準
-
-# Under the rows.
-automation-machines-limit-hint = 同時：一部裝置在一個儲存庫中同時處理的議題數量。適用於該裝置上的所有儲存庫，不會修改任何檔案。
+automation-machines-limit-as-set = 使用各自動接手的上限
 
 # A switch's tooltip: the runner can't be reached. $machine is it.
 automation-machines-held-unreachable = 無法連線至 { $machine }。
@@ -91,20 +22,35 @@ automation-machines-held-no-repository = { $machine } 上沒有這個儲存庫�
 # A switch's tooltip: the runner runs another version. $machine is it.
 automation-machines-held-update = { $machine } 需要更新。
 
-# The notice shown once after the upgrade.
-automation-machines-notice = 你的自動化已停止：裝置群組現在只在一部裝置上執行它們。
-
-# The notice's button.
-automation-machines-notice-button = 選擇裝置
-
 # In "Copy settings to…".
 automation-machines-copy-note = 哪些自動化已開啟、由哪部裝置執行，維持不變。
 
 # The Fleet's card.
-runs-on-title = 自動化執行於
+runs-on-title = 預設裝置
 
 # Under it.
-runs-on-body = 只有這部裝置為所有儲存庫執行自動化並領取議題。它關機時，不會執行任何項目。
+runs-on-body = 為所有沒有專屬裝置的儲存庫執行自動化。它關機時，這些自動化不會執行。
+
+# Over the repositories with a Machine of their own, under the default.
+runs-on-except = 例外
+
+# One of them. $repository is its name, $machine the Machine that runs it.
+runs-on-exception = { $repository }（{ $machine }）
+
+# One of them whose own Machine left the Fleet, a button that opens its page. $repository is its name.
+runs-on-exception-removed = { $repository }（請選擇裝置）
+
+# What a sentence calls the repositories without a git remote.
+automation-machines-no-remote-repository = 沒有 git 遠端的儲存庫
+
+# While a Machine hasn't stopped work of another repository that takes the same issues. $machine is it.
+runs-on-waiting-shared = 正在等待 { $machine } 停止處理此儲存庫共用的議題。
+
+# The same when it can't be reached.
+runs-on-waiting-shared-unreachable = 正在等待 { $machine } 停止處理此儲存庫共用的議題，但無法連線到它。
+
+# The same when it runs another Ensemblr version.
+runs-on-waiting-shared-older = 正在等待 { $machine } 停止處理此儲存庫共用的議題，但它需要更新。
 
 # The picker while nothing is chosen.
 runs-on-choose = 選擇裝置
@@ -120,7 +66,7 @@ runs-on-waiting-unreachable = 正在等待 { $machine } 停止，但無法連線
 runs-on-waiting-older = 正在等待 { $machine } 停止，但它需要更新。
 
 # Stops waiting for an unreachable Machine.
-runs-on-give-up = 它不會回來了
+runs-on-give-up = 停止等待
 
 # An alert about a member on another version. $machine is it.
 runs-on-older = { $machine } 執行的是另一個版本的 Ensemblr。更新之前，它仍可能執行在那裡開啟的項目。
@@ -141,17 +87,17 @@ runs-on-limit-again = 切換之後，再次就緒的議題，或你在舊裝置�
 runs-on-limit-backup = 從舊備份還原的裝置，在連上裝置群組之前可能以為自己仍被選中。
 
 # The question's title. $machine is the one given up on.
-give-up-title = { $machine } 不會回來了嗎？
+give-up-title = 停止等待 { $machine }？
 
 # Its body. $selected stops waiting for it.
-give-up-body = { $selected } 將不再等待它。
-give-up-body-alone = 你的裝置群組將不再等待它。
+give-up-body = 如果它不會再回來，請這樣做。之後 { $selected } 不再等待它停止。
+give-up-body-alone = 如果它不會再回來，請這樣做。之後你的裝置群組不再等待它停止。
 
 # After it, a paragraph of its own: what a Machine that is still on does. $machine is it.
 give-up-still-on = 如果 { $machine } 仍在某處開著，在重新連上裝置群組之前，它仍可能啟動自動化。它已經啟動的工作會執行到結束。
 
 # Its button.
-give-up-ok = 不再等待它
+give-up-ok = 停止等待
 
 # Members that can't be reached now. $machines are their names.
 give-up-unreachable = 現在無法連線至 { $machines }，它稍後才會得知。在此期間請勿在那裡選擇其他裝置。
@@ -159,11 +105,67 @@ give-up-unreachable = 現在無法連線至 { $machines }，它稍後才會得�
 # Added to the removal of the selected Machine.
 give-up-remove-selected = 在你選擇另一部裝置之前，自動化會停止。
 
+# Added to the removal of a Machine that repositories chose for themselves. $repositories are their names.
+give-up-remove-repositories = 在你為 { $repositories } 選擇另一部裝置之前，它們的自動化會停止。
+
 # The choosing dialog's title. $machine is the one chosen.
 choose-machine-title = 要在 { $machine } 上執行自動化嗎？
 
 # Its first sentence on a move. $machine runs them now.
-choose-machine-move = { $machine } 會先停止。那裡已開始的工作會執行到結束。
+choose-machine-move = { $count ->
+        [one] { $machine } 會完成已為 { $repositories } 開始的工作。你的其他儲存庫維持不變。
+       *[other] { $machine } 會完成已為 { $repositories } 開始的工作。你的其他儲存庫維持不變。
+    }
+
+# The title for repositories with a choice of their own. $repository is their names.
+choose-machine-title-repository = 要在 { $machine } 上執行 { $repository } 嗎？
+
+# The title when they go by the default again. $machine runs the default.
+choose-machine-title-follow = 要在預設裝置 { $machine } 上執行 { $repository } 嗎？
+
+# The first sentence when the repository keeps its Machine and stops following the default.
+choose-machine-stays = 預設值變更時，{ $repository } 仍在 { $machine } 上。
+
+# The first sentence when a repository follows the default on the Machine it has.
+choose-machine-follows = 此後，{ $repository } 跟隨預設值。
+
+# The first sentence for a repository that no Machine ran yet.
+choose-machine-first-repository = 此後，裝置群組中的其他裝置不再執行 { $repository }。
+
+# Under the default's choice: a repository that keeps its own Machine.
+choose-machine-stays-own = { $repository } 仍在其專屬裝置 { $machine } 上。
+
+# The same for a repository whose own Machine left the Fleet.
+choose-machine-stays-removed = 在你為 { $repository } 選擇另一部裝置之前，它會保持停止。
+
+# The chosen Machine has no clone of the repository.
+choose-machine-not-cloned = { $count ->
+        [one] { $repository } 不在 { $machine } 上，因此在你於那裡建立工作區之前，其自動化不會執行。
+       *[other] { $repository } 不在 { $machine } 上，因此在你於那裡建立工作區之前，其自動化不會執行。
+    }
+
+# The chosen Machine has the repository, which declares nothing.
+choose-machine-empty-repository = { $repository } 在 { $machine } 上尚未宣告任何自動化。
+
+# Why the choice is refused. $first and $second are repositories. $source is the kind of what they share and $name its name.
+choose-machine-shared = { $source ->
+        [linear-team] { $first } 和 { $second } 從同一個 Linear 團隊 { $name } 接手議題。它們必須在同一部裝置上執行。
+        [linear-project] { $first } 和 { $second } 從同一個 Linear 專案 { $name } 接手議題。它們必須在同一部裝置上執行。
+        [kaneo] { $first } 和 { $second } 從同一個 Kaneo 專案 { $name } 接手議題。它們必須在同一部裝置上執行。
+       *[forge] { $first } 和 { $second } 都從 { $name } 接手議題。它們必須在同一部裝置上執行。
+    }
+
+# The other ways out. Issues is the Repository page of that name.
+choose-machine-shared-fix = 為 { $second } 也選擇 { $machine }，或在「議題」中變更它的連結。
+
+# The button that moves the repositories that share issues together. $count is how many they are.
+choose-machine-run-together = { $count ->
+        [2] 兩者都在 { $machine } 上執行
+       *[other] 全部在 { $machine } 上執行
+    }
+
+# The button that opens a repository's Issues page.
+choose-machine-issues-of = { $repository } 的議題
 
 # Its first sentence on a first choice.
 choose-machine-first = 此後，裝置群組中的其他裝置不再執行自動化。
@@ -173,9 +175,6 @@ choose-machine-turn-on = 在那裡開啟
 
 # A pickup's ready marker. $marker is a status or label.
 choose-machine-marked = 標記為 { $marker } 的議題
-
-# Repositories the chosen Machine doesn't have. $machine is it, $repositories their names.
-choose-machine-missing = { $machine } 上沒有：{ $repositories }
 
 # The button. $machine is the one chosen.
 choose-machine-ok = 在 { $machine } 上執行
@@ -195,3 +194,15 @@ choose-machine-selected-unread = 無法讀取 { $machine } 上目前執行的內
 
 # An automation changed while the dialog was open. $name is the automation.
 choose-machine-changed = 檢視期間 { $name } 發生了變化。請再檢查一次。
+# When the default or a repository's Machine changed under the dialog.
+choose-machine-stale = 開啟此視窗後，自動化的執行位置發生了變化，因此未再做任何變更。請關閉視窗，然後重新選擇。
+# After a refusal, when some switches were turned before it. $names are automations.
+choose-machine-switched = { $machine } 上的這些開關已經變更：{ $names }。
+choose-machine-move-default = { $count ->
+        [one] { $machine } 會完成已開始的工作。
+       *[other] { $machine } 會完成已開始的工作。
+    }
+choose-machine-moves = { $count ->
+        [one] 將移動的儲存庫：{ $repositories }。
+       *[other] 將移動的儲存庫：{ $repositories }。
+    }

@@ -31,3 +31,13 @@ board-all-projects = Alle Projekte
 board-new-workspace = Neuer Workspace
 # A filter that matches no card.
 board-no-matches = Keine Karten gefunden.
+
+board-pickup-tip = Gestartet von der Issue-Übernahme { $pickup }
+board-filters-pickups = Filter: Übernahmen
+# Same as English.
+board-workspaces = Workspaces
+board-workspaces-all = Alle
+board-workspaces-pickups = Von Issue-Übernahmen gestartet
+# Same as English.
+board-issue-held = In Workspace { $workspace }
+board-issue-open = { $workspace } öffnen

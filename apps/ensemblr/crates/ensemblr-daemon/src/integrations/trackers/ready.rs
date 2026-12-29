@@ -3,7 +3,8 @@
 //! (ADR 0275). Every answer is read from the tracker itself, never from the
 //! Backlog's cache.
 
-use std::collections::HashSet;
+use ensemblr_core::fleet::automations::TakesFrom;
+use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -37,6 +38,8 @@ pub(crate) struct Ask<'a> {
 /// What the trackers answered.
 #[derive(Default)]
 pub(crate) struct Ready {
+    /// Resolved issue domains, including searches that found no ready issue.
+    pub(crate) sources: BTreeSet<TakesFrom>,
     /// The ready issues that belong to the Project.
     pub(crate) issues: Vec<ReadyIssue>,
     /// What was skipped, cut or unread.
@@ -77,6 +80,7 @@ impl Ready {
     pub(crate) fn unasked(notice: Option<PickupNotice>) -> Self {
         let unsearched = !matches!(notice, None | Some(PickupNotice::NoScope { .. }));
         Self {
+            sources: BTreeSet::new(),
             issues: Vec::new(),
             notices: notice.into_iter().collect(),
             searched: unsearched
@@ -88,6 +92,7 @@ impl Ready {
 
     /// Adds what `other` found.
     pub(crate) fn merge(&mut self, other: Self) {
+        self.sources.extend(other.sources);
         self.issues.extend(other.issues);
         self.notices.extend(other.notices);
         self.searched.extend(other.searched);
@@ -158,6 +163,16 @@ pub(crate) async fn find(
     let ask = Ask { marker, links };
     let mut found = forge(shared, root, reading, marker).await;
     found.merge(TrackerRegistry.ready(shared, &ask).await);
+    found
+        .sources
+        .extend(found.issues.iter().filter_map(|issue| {
+            let Source::Issue { tracker, url, .. } = &issue.source else {
+                return None;
+            };
+            matches!(tracker, Tracker::Github { .. } | Tracker::Gitlab { .. })
+                .then(|| crate::automation::pickup::takes::issue_source(tracker, url))
+                .flatten()
+        }));
     let mut pages = HashSet::new();
     found.issues.retain(|issue| match &issue.source {
         Source::Issue { url, .. } => pages.insert(url.clone()),
@@ -168,6 +183,28 @@ pub(crate) async fn find(
         let missing = missing_marker(shared, root, searched, marker).await;
         found.notices.extend(missing);
     }
+    found
+}
+
+/// Resolves linked domains for `shared`, `reading` and `links` without searching issues.
+pub(crate) async fn domains(
+    shared: &Arc<Shared>,
+    reading: Result<Option<Reading>, PickupNotice>,
+    links: &Links,
+) -> Ready {
+    let mut found = match reading {
+        Ok(Some(reading)) => Ready {
+            sources: BTreeSet::from([TakesFrom::Forge {
+                repository: reading.name().to_lowercase(),
+            }]),
+            ..Ready::default()
+        },
+        Ok(None) => Ready::default(),
+        Err(notice) => Ready::unasked(Some(notice)),
+    };
+    let ask = Ask { marker: "", links };
+    found.merge(linear::ready::domains(shared, &ask).await);
+    found.merge(kaneo::ready::domains(shared, &ask).await);
     found
 }
 
@@ -238,12 +275,17 @@ async fn forge(
     reading: Result<Option<Reading>, PickupNotice>,
     marker: &str,
 ) -> Ready {
+    let name = reading
+        .as_ref()
+        .ok()
+        .and_then(|reading| reading.as_ref())
+        .map(Reading::name);
     let Reading { repo, parent } = match reading {
         Ok(Some(reading)) => reading,
         Ok(None) => return Ready::default(),
         Err(notice) => return Ready::unasked(Some(notice)),
     };
-    match repo.forge {
+    let mut found = match repo.forge {
         Forge::Gitlab => match gitlab::ready(shared, &repo, parent, marker).await {
             Ok((rows, cut, labelled)) => {
                 let tracker = IssueSource::Gitlab;
@@ -259,7 +301,13 @@ async fn forge(
                 Searched::Github(repo),
             )
         }
+    };
+    if let Some(repository) = name {
+        found.sources.insert(TakesFrom::Forge {
+            repository: repository.to_lowercase(),
+        });
     }
+    found
 }
 
 /// The answer of a forge `tracker` that couldn't be read.
@@ -287,6 +335,7 @@ fn answered(
             .collect(),
         notices: cut.into_iter().collect(),
         searched: vec![searched],
+        ..Ready::default()
     }
 }
 

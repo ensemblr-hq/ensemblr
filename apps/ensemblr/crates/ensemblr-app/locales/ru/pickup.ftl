@@ -1,14 +1,8 @@
-## Issue pickup in Repository → Scripts (ADR 0275): its rows, its Add and Edit dialog, the ready marker's menu and a run's record. Tracker names, branches, Workspace names, spans and file names stay as written.
+## Issue pickup in Repository → Automations (ADR 0275): its rows, its Add and Edit dialog, the ready marker's menu and a run's record. Tracker names, branches, Workspace names, spans and file names stay as written.
 
 # The section's title.
-pickup-title = Подхват задач
 # What the section is for.
-pickup-intro = Запускает агентов для готовых задач.
-pickup-empty = Этот проект не подхватывает задачи.
-pickup-loading = Чтение правил подхвата…
 # Button that opens the dialog for a new pickup.
-pickup-add = Добавить подхват
-pickup-edit = Изменить
 # Menu item of a row.
 pickup-remove = Удалить…
 # Menu item on a pickup the Workspace removes: puts the block back.
@@ -23,31 +17,14 @@ pickup-file-unwritable = Ничего не сохранено. При запис
 
 # The card of teams and projects whose issues are picked up.
 pickup-scope-title = Задачи из
-pickup-scope-linear-teams = Команды Linear
-pickup-scope-linear-teams-hint = Также определяет, какие задачи Linear показывает здесь бэклог.
-pickup-scope-linear-teams-all = Все команды этих проектов
-pickup-scope-linear-projects = Проекты Linear
-pickup-scope-linear-projects-all = Все проекты этих команд
-pickup-scope-kaneo-projects = Проекты Kaneo
 # A list of teams or projects with nothing in it. $tracker is Linear or Kaneo.
 pickup-scope-none = Нет: задачи из { $tracker } не подхватываются
-pickup-scope-add-team = Добавить команду
-pickup-scope-add-linear-project = Добавить проект Linear
-pickup-scope-add-kaneo-project = Добавить проект Kaneo
 # Tooltip of a chip's × button. $name is the team or project.
-pickup-scope-remove-tip = Удалить { $name }
 # Under a list that the Workspace changes. $entries is the list on the base branch.
-pickup-scope-merged = На базовой ветке: { $entries }
-pickup-scope-merged-none = На базовой ветке: нет
 # Under a list of the file that isn't used, because the user picked links for the tracker in Repository → Issues. $tracker is Linear or Kaneo.
-pickup-scope-picked = Не используется: вместо этого действует выбор для { $tracker } в разделе «{ settings-pane-issues }».
-pickup-scope-from-app = Выбрано в разделе «{ settings-pane-issues }».
 # Tooltip of a chip no connected account knows.
-pickup-scope-unknown = Ни одному подключённому аккаунту этот элемент не известен.
-pickup-scope-repository = Репозиторий
 
 # Before the ready status or label of a row, which follows it.
-pickup-row-marked = Задачи с отметкой
 # $active is how many picked-up Sessions are at work, $limit how many are allowed.
 pickup-row-at-work = В работе { $active } из { $limit }
 # $limit is the most Sessions at once, 1 to 10.
@@ -55,23 +32,16 @@ pickup-row-at-most = Не более { $limit } одновременно
 pickup-row-batched = Одна сессия на все готовые задачи
 pickup-row-unbatched = Отдельная сессия на каждую задачу
 # $ago is a span such as 4m. $started and $left are counts of issues.
-pickup-row-latest = Последний запуск { $ago } назад: начато { $started }, пропущено { $left }
 # $ago is a span such as 4m.
-pickup-row-latest-none = Последний запуск { $ago } назад: готовых задач не было
-pickup-row-latest-checked = Последний запуск { $ago } назад: проверка перед архивацией
-pickup-row-changed = Статус или промпт изменился после включения. Проверьте и включите снова.
 # Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
-pickup-row-links-changed = Выбор в разделе «{ settings-pane-issues }» изменился после включения. Проверьте его и включите снова.
 pickup-repository-changed = При включении задачи брались из { $approved }. Теперь они берутся из { $now }. Включите снова, чтобы использовать его.
 pickup-repository-gone = При включении задачи брались из { $approved }. Теперь ни один репозиторий не читается. Включите снова.
 pickup-repository-new = При включении ни один репозиторий не читался. Теперь задачи берутся из { $now }. Включите снова, чтобы использовать его.
-pickup-row-not-merged = Merge не выполнен
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = После merge ветки { $branch }:
 # A pickup the Workspace removes. $branch is its branch.
 pickup-row-removed = Ветка { $branch } удаляет это правило. До её merge оно продолжает работать.
 # Tooltip of the switch of a pickup that isn't merged.
-pickup-row-switch-not-merged = Сначала выполните merge: работает только то, что есть на базовой ветке.
 
 pickup-skip-linear = Задачи Linear не подхватываются: укажите хотя бы одну команду или один проект.
 pickup-skip-kaneo = Задачи Kaneo не подхватываются: укажите хотя бы один проект.
@@ -89,9 +59,9 @@ pickup-form-add-title = Добавить подхват задач
 # $name is the pickup.
 pickup-form-edit-title = Изменить { $name }
 pickup-form-name = Имя
-pickup-form-status = Статус готовности
-pickup-form-label = Метка готовности
-pickup-form-status-or-label = Статус или метка готовности
+pickup-form-status = Брать задачи с этим статусом
+pickup-form-label = Брать задачи с этой меткой
+pickup-form-status-or-label = Брать задачи с этим статусом или меткой
 pickup-form-prompt = Промпт
 pickup-form-prompt-hint = Ссылка на задачу добавляется после него.
 # Field label: how often it looks for issues.
@@ -101,12 +71,9 @@ pickup-form-at-most = Не более
 # After the At most field.
 pickup-form-at-most-unit = задач одновременно
 pickup-form-at-most-unit-batched = сессий одновременно
-pickup-form-batch = Брать готовые задачи вместе
-pickup-form-batch-help = Одна сессия берёт все готовые задачи, не более { $count } за раз.
+pickup-form-batch-help = Не более { $count } за раз.
 # $workspace is the Workspace whose settings.toml is written.
-pickup-form-saved-in = Сохраняется в { $workspace }. Применяется после merge этой ветки.
-pickup-form-turns-off = После merge отключается, пока вы не включите снова.
-pickup-form-stale = Файл изменился после открытия этого окна. Закройте его и откройте снова.
+pickup-form-saved-in = Сохранится в { $workspace }. Вступит в силу после слияния этой ветки.
 pickup-form-add = Добавить
 pickup-form-save = Сохранить
 pickup-form-saving = Сохранение…
@@ -139,14 +106,9 @@ pickup-choices-partly-projects = Есть не во всех проектах: �
 pickup-remove-title = Удалить { $name }?
 # $workspace is the Workspace whose settings.toml is written.
 pickup-remove-body = Будет удалено из settings.toml рабочего пространства { $workspace }. Подхват работает до merge этой ветки.
-pickup-remove-body-unmerged = Будет удалено из settings.toml рабочего пространства { $workspace }.
+pickup-remove-body-unmerged = Подхват будет удалён из settings.toml пространства { $workspace }.
 pickup-remove-ok = Удалить
 
-pickup-run-show = Показать запуск
-# $name is the pickup.
-pickup-run-title = Последний запуск { $name }
-pickup-run-started = Начато
-pickup-run-left-out = Пропущено
 # A reason issues were left out; their identifiers follow it.
 pickup-run-taken = Уже есть рабочее пространство
 pickup-run-over-limit = Превышен лимит
@@ -178,3 +140,6 @@ pickup-run-unread = Не удалось прочитать { $tracker }.
 pickup-run-unread-missing = Не удалось прочитать { $tracker }: { $tool } не установлен.
 pickup-run-unread-signed-out = Не удалось прочитать { $tracker }: вход в { $tool } не выполнен.
 pickup-run-unread-limited = Не удалось прочитать { $tracker }: сервис ограничивает запросы.
+# Same as English.
+pickup-form-marker-example = Ready for agent
+pickup-form-saved-new = Сохранится в новом пространстве. Вступит в силу после слияния его ветки.

@@ -176,7 +176,10 @@ async fn a_daemon_killed_while_leaving_finishes_at_its_next_start() {
     let client = Client::connect(next.socket(), "fleet-test").await.unwrap();
     let host = client.automation_host().await.unwrap();
     assert!(!host.fleet && host.held.is_none(), "{host:?}");
-    assert!(!crate::automation::store::any_enabled(&next.shared().state.store()).unwrap());
+    assert_eq!(
+        crate::automation::store::enabled_projects(&next.shared().state.store()).unwrap(),
+        []
+    );
     client.fleet_join().await.unwrap();
     assert!(client.automation_host().await.unwrap().fleet);
     next.shutdown().await;
@@ -478,7 +481,7 @@ async fn a_move_whose_sender_hung_up_is_taken_in_once() {
     };
     list.members.insert(sender, entry);
     let list = node.client.fleet_merge(list).await.unwrap().list;
-    let moved = automations::select(&list, sender, sender);
+    let moved = automations::select(&list, &[], Some(sender), sender).unwrap();
 
     merge_and_hang_up(&node, &secret, &moved).await;
     let stopped = |list: &FleetList| {

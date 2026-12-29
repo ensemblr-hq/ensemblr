@@ -1,10 +1,11 @@
+use std::collections::BTreeMap;
 mod golden;
 
-use super::super::{EditRefused, edit_pickup, parse};
+use super::super::{EditRefused, edit_automations, parse};
 use crate::automation::AutomationName;
 use crate::automation::declaration::{Action, Automation};
 use crate::automation::interval::Span;
-use crate::automation::pickup::{PickupLimit, PickupSettings};
+use crate::automation::pickup::PickupLimit;
 
 /// A file with what the writer must leave alone: comments, a command, a
 /// block with a problem and keys nothing models.
@@ -40,8 +41,8 @@ fn name(text: &str) -> AutomationName {
 }
 
 /// What the pane edits of `text`.
-fn read(text: &str) -> PickupSettings {
-    PickupSettings::of(&parse(text).settings)
+fn read(text: &str) -> BTreeMap<AutomationName, Automation> {
+    parse(text).settings.automations
 }
 
 /// A pickup block of these values.
@@ -80,28 +81,14 @@ fn batching(automation: Automation, batch: bool) -> Automation {
 }
 
 /// `settings` with the block `block` set to `automation`.
-fn with(settings: &PickupSettings, block: &str, automation: Automation) -> PickupSettings {
-    let mut pickups = settings.pickups.clone();
+fn with(
+    settings: &BTreeMap<AutomationName, Automation>,
+    block: &str,
+    automation: Automation,
+) -> BTreeMap<AutomationName, Automation> {
+    let mut pickups = settings.clone();
     pickups.insert(name(block), automation);
-    PickupSettings {
-        pickups,
-        scope: settings.scope.clone(),
-    }
-}
-
-/// `settings` with its three scope lists set.
-fn scoped(
-    settings: &PickupSettings,
-    teams: &[&str],
-    projects: &[&str],
-    kaneo: &[&str],
-) -> PickupSettings {
-    let owned = |list: &[&str]| list.iter().map(|text| (*text).to_owned()).collect();
-    let mut next = settings.clone();
-    next.scope.linear_teams = owned(teams);
-    next.scope.linear_projects = owned(projects);
-    next.scope.kaneo_projects = owned(kaneo);
-    next
+    pickups
 }
 
 /// The lines `old` has and `new` lacks, and the reverse, blank ones left out.
@@ -124,8 +111,13 @@ fn changed(old: &str, new: &str) -> (Vec<String>, Vec<String>) {
 
 /// Writes `next` over `original` and checks that it reads back as `next` and
 /// that exactly the lines `removed` went and `added` came.
-fn check(original: &str, next: &PickupSettings, removed: &[&str], added: &[&str]) -> String {
-    let written = edit_pickup(Some(original), next).unwrap();
+fn check(
+    original: &str,
+    next: &BTreeMap<AutomationName, Automation>,
+    removed: &[&str],
+    added: &[&str],
+) -> String {
+    let written = edit_automations(Some(original), next).unwrap();
     assert_eq!(&read(&written), next, "{written}");
     let (gone, came) = changed(original, &written);
     assert_eq!(
@@ -143,7 +135,7 @@ fn strings(list: &[&str]) -> Vec<String> {
 
 #[test]
 fn what_was_read_writes_back_the_same_bytes() {
-    assert_eq!(edit_pickup(Some(FILE), &read(FILE)).unwrap(), FILE);
+    assert_eq!(edit_automations(Some(FILE), &read(FILE)).unwrap(), FILE);
 }
 
 #[test]
@@ -207,58 +199,8 @@ fn batch_is_written_kept_and_cleared() {
         &["batch = false # together"],
     );
     let new = with(&was, "triage", batch("/sort"));
-    let written = edit_pickup(Some(FILE), &new).unwrap();
+    let written = edit_automations(Some(FILE), &new).unwrap();
     assert_eq!(read(&written), new);
-}
-
-#[test]
-fn every_scope_list_is_set_changed_and_cleared_alone() {
-    let was = read(FILE);
-
-    let changed = check(
-        FILE,
-        &scoped(&was, &["WEB", "API"], &[], &[]),
-        &[r#"teams = ["WEB"] # ours"#],
-        &[r#"teams = ["WEB", "API"] # ours"#],
-    );
-    check(
-        &changed,
-        &scoped(&was, &["API"], &[], &[]),
-        &[r#"teams = ["WEB", "API"] # ours"#],
-        &[r#"teams = ["API"] # ours"#],
-    );
-    check(
-        FILE,
-        &scoped(&was, &[], &[], &[]),
-        &[r#"teams = ["WEB"] # ours"#],
-        &[],
-    );
-    let projects = check(
-        FILE,
-        &scoped(&was, &["WEB"], &["Website"], &[]),
-        &[],
-        &[r#"projects = ["Website"]"#],
-    );
-    check(
-        &projects,
-        &scoped(&was, &["WEB"], &["Site"], &[]),
-        &[r#"projects = ["Website"]"#],
-        &[r#"projects = ["Site"]"#],
-    );
-    check(&projects, &was, &[r#"projects = ["Website"]"#], &[]);
-    let kaneo = check(
-        FILE,
-        &scoped(&was, &["WEB"], &[], &["APP"]),
-        &[],
-        &["[kaneo]", r#"projects = ["APP"]"#],
-    );
-    check(
-        &kaneo,
-        &scoped(&was, &["WEB"], &[], &["OPS"]),
-        &[r#"projects = ["APP"]"#],
-        &[r#"projects = ["OPS"]"#],
-    );
-    check(&kaneo, &was, &[r#"projects = ["APP"]"#], &[]);
 }
 
 #[test]
@@ -279,10 +221,11 @@ fn a_block_is_added_after_the_last_automation_and_removed_with_its_comments() {
     assert!(added.find("[automations.triage]") > added.find("[automations.broken]"));
     assert!(added.find("[automations.triage]") < added.find("[scripts]"));
 
-    let none = PickupSettings {
-        pickups: std::collections::BTreeMap::new(),
-        scope: was.scope.clone(),
-    };
+    let none = was
+        .iter()
+        .filter(|(name, _)| **name != self::name("implement"))
+        .map(|(name, block)| (*name, block.clone()))
+        .collect();
     check(
         FILE,
         &none,
@@ -301,31 +244,20 @@ fn a_block_is_added_after_the_last_automation_and_removed_with_its_comments() {
 #[test]
 fn removing_the_first_table_keeps_the_schema_line() {
     let file = "#:schema x\n[automations.a]\nissues = \"R\"\nprompt = \"p\"\nevery = \"1h\"\n";
-    let written = edit_pickup(Some(file), &PickupSettings::default()).unwrap();
+    let written = edit_automations(Some(file), &BTreeMap::new()).unwrap();
     assert_eq!(written.lines().next(), Some("#:schema x"));
 }
 
 #[test]
 fn a_name_another_block_holds_is_refused() {
-    for taken in ["audit", "broken"] {
+    {
+        let taken = "broken";
         let next = with(&read(FILE), taken, pickup("R", "p", "1h", 2));
         assert_eq!(
-            edit_pickup(Some(FILE), &next),
+            edit_automations(Some(FILE), &next),
             Err(EditRefused::NameTaken {
                 name: taken.to_owned()
             })
         );
     }
-}
-
-#[test]
-fn a_new_file_holds_the_schema_line_and_reads_back() {
-    let next = with(
-        &scoped(&PickupSettings::default(), &["WEB"], &[], &[]),
-        "implement",
-        pickup("Ready", "/go", "15m", 3),
-    );
-    let written = edit_pickup(None, &next).unwrap();
-    assert!(written.starts_with(super::super::SCHEMA_LINE));
-    assert_eq!(read(&written), next);
 }

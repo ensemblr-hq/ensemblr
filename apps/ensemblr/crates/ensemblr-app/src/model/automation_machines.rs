@@ -1,13 +1,17 @@
 //! Which Machine runs automations, as the app shows it (ADR 0276): the
-//! runner whose automations a Repository pane shows, and one row per Machine
-//! with one state ([`rows`]). The Fleet's card is in [`card`], and what the choosing dialog offers is in [`choice`]. Plain
-//! data; no GPUI, no I/O.
+//! runner whose automations a Repository pane shows and the line under its
+//! Runs on ([`page`]). The default Machine's card is in [`card`], each
+//! Machine's limit in [`limits`], what a runner lacks in [`lack`], and what the
+//! choosing dialog offers is in [`choice`]. Plain data; no GPUI, no I/O.
 
 pub(crate) mod card;
 pub(crate) mod choice;
-pub(crate) mod rows;
+pub(crate) mod lack;
+pub(crate) mod limits;
+pub(crate) mod page;
+pub(crate) mod scope;
 
-use ensemblr_client::{AutomationHost, AutomationList, Stopping};
+use ensemblr_client::{AutomationHost, MachineRef, Stopping};
 use ensemblr_core::fleet::MachineKey;
 use ensemblr_core::fleet::automations::Held;
 use ensemblr_core::{EnvironmentId, ProjectId};
@@ -41,8 +45,6 @@ pub(crate) struct Machine {
     pub(crate) host: Option<AutomationHost>,
     /// Its clone of the pane's repository.
     pub(crate) checkout: Option<Checkout>,
-    /// That clone's automations, as far as they are known.
-    pub(crate) list: Option<AutomationList>,
 }
 
 impl Machine {
@@ -50,20 +52,6 @@ impl Machine {
     /// doesn't say so, so a view tags it.
     pub(crate) fn is_this_member(&self) -> bool {
         self.own && self.key.is_some()
-    }
-
-    /// A Machine `env` called `name` the app has heard nothing from.
-    pub(crate) fn unheard(env: EnvironmentId, name: String) -> Self {
-        Self {
-            env,
-            name,
-            own: false,
-            key: None,
-            contact: Connection::Connecting,
-            host: None,
-            checkout: None,
-            list: None,
-        }
     }
 }
 
@@ -96,26 +84,55 @@ pub(crate) struct Runner {
     pub(crate) off: Option<Off>,
     /// Why it starts nothing now, as it says itself.
     pub(crate) held: Option<Held>,
+    /// What the Machine is called that runs a repository with the same issues,
+    /// while that holds this runner.
+    pub(crate) shares_with: Option<String>,
+    /// The unknown work that holds this runner.
+    pub(crate) held_by: Option<UnknownWork>,
     /// The names of the members that haven't stopped.
     pub(crate) stopping: Vec<String>,
     /// The names of the members that don't let it in.
     pub(crate) turned_away: Vec<String>,
+    /// The repository has a Machine of its own, so the default doesn't move it.
+    pub(crate) own: bool,
 }
 
-/// The line over the Machine rows.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Above {
-    /// Automations run on this Machine.
-    Runs(String),
-    /// They move to `to` once `stopping` have stopped.
-    Moving {
-        /// The selected Machine.
-        to: String,
-        /// The members that haven't stopped.
-        stopping: Vec<String>,
-    },
-    /// Nothing is selected, or the selected Machine was removed.
-    NoneChosen,
+/// What one Environment says of one repository.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Said<'a> {
+    /// The Machine that runs it.
+    pub(crate) selected: Option<&'a MachineRef>,
+    /// It has a Machine of its own.
+    pub(crate) own: bool,
+    /// The Machines it waits for, those of another repository included.
+    pub(crate) stopping: &'a [Stopping],
+    /// Why the Environment starts nothing for it.
+    pub(crate) held: Option<&'a Held>,
+}
+
+/// What `host` says of `repository`: its own row when it lists one, else what
+/// it says of the default.
+///
+/// # Arguments
+///
+/// * `host` - What the Environment says.
+/// * `repository` - The repository's `origin`; `None` without a git remote.
+pub(crate) fn said<'a>(host: &'a AutomationHost, repository: Option<&str>) -> Said<'a> {
+    let row = repository.and_then(|key| host.repositories.iter().find(|row| row.repository == key));
+    row.map_or(
+        Said {
+            selected: host.selected.as_ref(),
+            own: false,
+            stopping: &host.stopping,
+            held: host.held.as_ref(),
+        },
+        |row| Said {
+            selected: row.selected.as_ref(),
+            own: !row.follows,
+            stopping: &row.stopping,
+            held: row.held.as_ref(),
+        },
+    )
 }
 
 /// The Machine `env` among `machines`.
@@ -212,13 +229,23 @@ fn names(stopping: &[Stopping]) -> Vec<String> {
 ///
 /// * `pane` - The Environment whose clone the pane shows.
 /// * `machines` - Every Environment the app knows, duplicates left out.
+/// * `repository` - The clone's `origin`; `None` without a git remote.
 ///
 /// # Returns
 ///
 /// The runner; the pane's own Environment, held off, while its Fleet has
-/// none selected.
-pub(crate) fn runner(pane: EnvironmentId, machines: &[Machine]) -> Runner {
+/// none selected for the repository.
+pub(crate) fn runner(
+    pane: EnvironmentId,
+    machines: &[Machine],
+    repository: Option<&str>,
+) -> Runner {
     let here = find(pane, machines);
+    let held = |machine: Option<&Machine>| {
+        machine
+            .and_then(|machine| machine.host.as_ref())
+            .and_then(|host| said(host, repository).held.cloned())
+    };
     let mut runner = Runner {
         env: pane,
         name: here.map(|machine| machine.name.clone()).unwrap_or_default(),
@@ -226,17 +253,20 @@ pub(crate) fn runner(pane: EnvironmentId, machines: &[Machine]) -> Runner {
             .and_then(|machine| machine.checkout.as_ref())
             .map(|checkout| checkout.project),
         off: here.and_then(|machine| off_of(machine.contact)),
-        held: here
-            .and_then(|machine| machine.host.as_ref())
-            .and_then(|host| host.held.clone()),
+        held: held(here),
+        shares_with: shares_with(held(here).as_ref(), machines),
+        held_by: unknown_work(held(here).as_ref(), machines),
         stopping: Vec::new(),
         turned_away: Vec::new(),
+        own: false,
     };
     let Some(host) = authority(pane, machines) else {
         return runner;
     };
-    runner.stopping = names(&host.stopping);
-    let Some(selected) = &host.selected else {
+    let word = said(host, repository);
+    runner.stopping = names(word.stopping);
+    runner.own = word.own;
+    let Some(selected) = word.selected else {
         runner.off = Some(Off::NoSelection);
         runner.held = Some(Held::NoSelection);
         return runner;
@@ -252,11 +282,12 @@ pub(crate) fn runner(pane: EnvironmentId, machines: &[Machine]) -> Runner {
         off: off_of(contact)
             .or_else(|| checkout.is_none().then_some(Off::NoRepository))
             .or(stale),
-        held: there
-            .and_then(|machine| machine.host.as_ref())
-            .and_then(|host| host.held.clone()),
+        held: held(there),
+        shares_with: shares_with(held(there).as_ref(), machines),
+        held_by: unknown_work(held(there).as_ref(), machines),
         stopping: runner.stopping,
         turned_away: there.map(turned_away).unwrap_or_default(),
+        own: runner.own,
     }
 }
 
@@ -270,20 +301,54 @@ pub(crate) fn turned_away(machine: &Machine) -> Vec<String> {
     })
 }
 
-/// The line over the rows of a pane of `pane`; none outside a Fleet.
-pub(crate) fn above(pane: EnvironmentId, machines: &[Machine]) -> Option<Above> {
-    let host = authority(pane, machines)?;
-    Some(match &host.selected {
-        None => Above::NoneChosen,
-        Some(selected) if host.stopping.is_empty() => Above::Runs(selected.name.clone()),
-        Some(selected) => Above::Moving {
-            to: selected.name.clone(),
-            stopping: names(&host.stopping),
-        },
-    })
-}
-
 #[cfg(test)]
 pub(crate) mod testing;
 #[cfg(test)]
 mod tests;
+
+/// Work from a pickup that can't be told by its issues, and so holds others.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct UnknownWork {
+    /// The Fleet name of the Machine that has it.
+    pub(crate) machine: String,
+    /// The Workspace it is in.
+    pub(crate) workspace: String,
+}
+
+/// What `machines` call the member `key`, or its key when none has a name for it.
+fn name_of(key: MachineKey, machines: &[Machine]) -> String {
+    machines
+        .iter()
+        .find(|known| known.key == Some(key))
+        .map_or_else(|| key.to_string(), |known| known.name.clone())
+}
+
+/// The name among `machines` of the Machine that a shared-issues hold in `held`
+/// is about; `None` for any other hold.
+fn shares_with(held: Option<&Held>, machines: &[Machine]) -> Option<String> {
+    match held? {
+        Held::SharedIssues { machine, .. } => Some(name_of(*machine, machines)),
+        _ => None,
+    }
+}
+
+/// Resolves the Machine named by an unknown-work hold in `held` against
+/// `machines`, returning its Fleet name, or its key when no name is known, with
+/// the Workspace.
+fn unknown_work(held: Option<&Held>, machines: &[Machine]) -> Option<UnknownWork> {
+    let Held::SharedIssues {
+        repository: workspace,
+        machine,
+        from,
+    } = held?
+    else {
+        return None;
+    };
+    if !from.is_unknown() {
+        return None;
+    }
+    Some(UnknownWork {
+        machine: name_of(*machine, machines),
+        workspace: workspace.clone(),
+    })
+}

@@ -25,7 +25,7 @@ One Ensemblr daemon and the Projects and Workspaces it holds. A Machine with Ens
 _Avoid_: Server, Host, Node, Instance
 
 **Fleet**:
-One user's paired Machines. A Machine joins once, through any Machine already in the Fleet, and its app then reaches every Environment there. The Fleet shares its Linear, Kaneo and Infisical accounts, its Secret rows and the picked Issue links of each repository, and a Machine that leaves forgets them (ADR 0259, 0278).
+One user's paired Machines. A Machine joins once, through any Machine already in the Fleet, and its app then reaches every Environment there. The Fleet shares its Linear, Kaneo and Infisical accounts, its Secret rows and the picked Issue links of each repository, and a Machine that leaves forgets them (ADR 0259, 0278). Its list also says which Machine runs each repository's Automations and which teams, projects and repositories its Issue pickups take issues from (ADR 0316).
 _Avoid_: Group, Mesh, Cluster, Account
 
 **Project**:
@@ -214,7 +214,7 @@ The name that makes a Tracker issue ready for an Issue pickup: a workflow status
 _Avoid_: Trigger status, Ready state, Tag
 
 **Automations Machine**:
-The one Machine of a Fleet that runs its Automations, selected by the user for every Project. A Machine that was selected before it is stopping until its own work has ended (ADR 0276). In code, `AutomationHost` is what one Environment answers about the selection and `fleet::runner` is the part of its daemon that enforces it. Neither is a name for this Machine.
+The Machine of a Fleet that runs a repository's Automations: the default selected by the user, or the choice for that repository (ADR 0316). Pickups and commands move together. A repository without a git remote follows the default. A Machine that was selected before it is stopping until its own work has ended (ADR 0276). In code, `AutomationHost` is what one Environment answers about the selection and `fleet::runner` is the part of its daemon that enforces it. Neither is a name for this Machine.
 _Avoid_: Runner, Leader, Primary, Host, Dispatcher
 
 **Automation checkout**:

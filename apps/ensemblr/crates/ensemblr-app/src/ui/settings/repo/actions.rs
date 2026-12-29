@@ -272,7 +272,6 @@ pub(super) mod harness {
     use std::sync::Mutex;
 
     use ensemblr_client::settings::{RepoFile, RepoKeyView, RepoSettingsView};
-    use ensemblr_core::automation::pickup::PickupSettings;
     use ensemblr_core::paths::Places;
     use ensemblr_core::settings::Scripts;
     use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
@@ -314,7 +313,7 @@ pub(super) mod harness {
                     infisical: None,
                     diagnostics: Vec::new(),
                     stranded: false,
-                    pickup: PickupSettings::default(),
+                    automations: std::collections::BTreeMap::new(),
                 }),
             }})),
             _ => None,
@@ -382,6 +381,7 @@ pub(super) mod harness {
         let route = Route {
             pane,
             project: Some(project_id(project)),
+            env: None,
         };
         app.update(cx, |app, cx| app.show(View::Settings(route), cx));
         (app, runtime)

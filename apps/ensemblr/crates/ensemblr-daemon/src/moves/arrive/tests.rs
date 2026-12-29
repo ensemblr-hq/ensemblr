@@ -133,6 +133,7 @@ fn moved_state(ids: (WorkspaceId, SessionId, HarnessSessionId), transcript: bool
     let branch = BranchName::new("feature").unwrap();
     let mut payloads = vec![
         ensemblr_event::to_json(&WorkspaceEvent::Created {
+            pickup: None,
             project: ProjectId::from_uuid(uuid::Uuid::now_v7()),
             name: WorkspaceName::new("Moving").unwrap(),
             naming: NameState::default(),

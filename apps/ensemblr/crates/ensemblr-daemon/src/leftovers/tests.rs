@@ -81,7 +81,7 @@ fn stale_run(shared: &Shared, project: ProjectId) -> AutomationRunId {
         pickup: None,
     };
     let mut store = shared.state.store();
-    store::record_run(&mut store, project, &run, 1).unwrap();
+    store::record_run(&mut store, project, &run, 1, None).unwrap();
     store::cancel_stale(&mut store, 2).unwrap();
     run.id
 }
@@ -157,5 +157,19 @@ async fn a_group_the_release_before_left_counts_as_a_run_over_restarts_until_it_
     drop(entry);
     job.kill().unwrap();
     job.wait().unwrap();
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_pruned_run_with_a_leftover_group_holds_every_repository() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    shared.state.store().local(|sql| {
+        sql.execute("INSERT INTO process_groups (grp, started, boot) VALUES (2147483000, '0', 'unrelated-boot')", [])?;
+        sql.execute("INSERT INTO automation_groups (grp, started, run) VALUES (2147483000, '0', '0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d01')", [])?;
+        Ok(())
+    }).unwrap();
+    assert!(unknown_left(&shared));
+    assert!(super::automations_left_for(&shared, &[]));
     shared.close();
 }

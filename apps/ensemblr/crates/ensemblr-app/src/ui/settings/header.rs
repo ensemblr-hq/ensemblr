@@ -17,7 +17,8 @@ use gpui_component::{IconName, h_flex};
 
 use super::nav;
 use crate::command::environments::CopySettings;
-use crate::model::settings::Route;
+use crate::model::automation_machines::Machine;
+use crate::model::settings::{Pane, Route};
 use crate::state::app::AppState;
 use crate::state::environments::list::Choice;
 use crate::strings::environments as words;
@@ -107,6 +108,15 @@ pub(super) fn switcher(
     )
 }
 
+/// Whether every one of `machines` that holds the repository is in the Fleet:
+/// then one of them runs its automations, whichever clone is shown.
+fn runs_as_one(machines: &[Machine]) -> bool {
+    machines
+        .iter()
+        .filter(|machine| machine.checkout.is_some())
+        .all(|machine| machine.key.is_some())
+}
+
 /// Which computer's copy of `project` the Repository pane of `route` shows,
 /// as a picker for the right of its title. Picking another computer opens
 /// the pane on that computer's clone.
@@ -115,7 +125,7 @@ pub(super) fn switcher(
 /// through `cx`, hold a clone, unless another computer's copy of the repository
 /// `route` picked stands in as `project`: then the picker stays to name the
 /// computer edits go to. A pane that fell back to an unrelated repository has
-/// no such picker.
+/// no such picker, nor has Automations while the whole Fleet shares one answer.
 pub(super) fn copies(
     app: &Entity<AppState>,
     route: Route,
@@ -128,6 +138,10 @@ pub(super) fn copies(
         .project
         .is_some_and(|picked| picked != project && state.connected_copy(picked) == Some(project));
     if choices.len() < 2 && !stands_in {
+        return None;
+    }
+    if route.pane == Pane::RepoAutomations && runs_as_one(&state.automation_machines(Some(project)))
+    {
         return None;
     }
     let env = state.project_key(project).env;
@@ -148,6 +162,7 @@ pub(super) fn copies(
                         let route = Route {
                             pane: route.pane,
                             project: Some(clone.id),
+                            env: None,
                         };
                         nav::show(&app, route, cx);
                     }
@@ -155,4 +170,30 @@ pub(super) fn copies(
             ))
             .into_any_element(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Machine, runs_as_one};
+    use crate::model::automation_machines::testing::fleet;
+
+    #[test]
+    fn a_clone_outside_the_fleet_keeps_the_picker_on_automations() {
+        let machines = fleet();
+        assert!(runs_as_one(&machines));
+
+        let rented = Machine {
+            key: None,
+            ..machines[2].clone()
+        };
+        assert!(!runs_as_one(
+            &[&machines[..2], std::slice::from_ref(&rented)].concat()
+        ));
+
+        let empty = Machine {
+            checkout: None,
+            ..rented
+        };
+        assert!(runs_as_one(&[&machines[..2], &[empty]].concat()));
+    }
 }

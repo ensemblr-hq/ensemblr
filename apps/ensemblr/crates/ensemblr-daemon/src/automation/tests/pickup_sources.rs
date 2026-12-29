@@ -215,22 +215,22 @@ async fn a_gitlab_issue_is_held_until_its_own_project_says_it_moved_on() {
     };
 
     assert!(
-        holds_an_issue(&fixture.shared).await,
+        holds_an_issue(&fixture.shared, None).await,
         "GitLab can't tell of it"
     );
     says("opened", "ready");
-    assert!(holds_an_issue(&fixture.shared).await);
+    assert!(holds_an_issue(&fixture.shared, None).await);
     origin_at(&fixture, "", "https://git.example.com/o/other.git");
     on_gitlab(&fixture, &[]);
     assert!(
-        holds_an_issue(&fixture.shared).await,
+        holds_an_issue(&fixture.shared, None).await,
         "another repository's list says nothing of it"
     );
 
     says("opened", "building");
-    assert!(!holds_an_issue(&fixture.shared).await);
+    assert!(!holds_an_issue(&fixture.shared, None).await);
     says("closed", "ready");
-    assert!(!holds_an_issue(&fixture.shared).await);
+    assert!(!holds_an_issue(&fixture.shared, None).await);
 }
 
 /// Waits until no pickup Session of the fixture's Project is at work.
@@ -366,21 +366,30 @@ async fn an_idle_sessions_issue_is_held_by_its_own_repository_and_its_own_blocks
     until_idle(&fixture).await;
     ready(&fixture, &[]);
 
-    assert!(holds_an_issue(&fixture.shared).await);
+    assert!(holds_an_issue(&fixture.shared, None).await);
     origin_at(&fixture, "", "https://github.com/o/other.git");
-    assert!(holds_an_issue(&fixture.shared).await, "another remote");
+    assert!(
+        holds_an_issue(&fixture.shared, None).await,
+        "another remote"
+    );
     let config = fixture.users_checkout().join(".git/config");
     std::fs::write(&config, "[remote \"origin\n").unwrap();
-    assert!(holds_an_issue(&fixture.shared).await, "an unreadable one");
+    assert!(
+        holds_an_issue(&fixture.shared, None).await,
+        "an unreadable one"
+    );
     let refused = fixture.temp.path().join("gh/issue-o-r-1.fail");
     labelled(&fixture, 1, &[]);
     std::fs::write(&refused, "HTTP 502").unwrap();
-    assert!(holds_an_issue(&fixture.shared).await, "GitHub can't tell");
+    assert!(
+        holds_an_issue(&fixture.shared, None).await,
+        "GitHub can't tell"
+    );
     std::fs::remove_file(&refused).unwrap();
 
     labelled(&fixture, 1, &["new"]);
     assert!(
-        !holds_an_issue(&fixture.shared).await,
+        !holds_an_issue(&fixture.shared, None).await,
         "it was handed to the other block"
     );
     let asked = asked(&fixture);
@@ -490,80 +499,30 @@ async fn a_refresh_whose_fetch_changes_the_declaration_pushes_the_repository_it_
     assert_eq!(pushed.repository, Some(read("github.com/o/r")));
 }
 
+/// Verifies cold and warm Overview reads leave the external command log unchanged.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_overview_names_every_projects_repository_at_once() {
+async fn overview_never_invokes_git_gh_or_trackers() {
     let fixture = picking(&following_the_default()).await;
+    fetch::refresh(&fixture.shared, fixture.project)
+        .await
+        .unwrap();
+    let before = asked(&fixture);
+    assert_eq!(overviewed(&fixture).await, [None]);
+    assert_eq!(asked(&fixture), before);
     std::fs::write(fixture.temp.path().join("gh/default-repo"), "o/r").unwrap();
-    let second = fixture.add_project("two", &following_the_default()).await;
-    for project in [fixture.project, second] {
-        let refresh = AutomationRequest::Refresh { project };
-        fixture.request(refresh).await.unwrap();
-    }
-    set_default_answers(
-        &fixture,
-        "touch \"$state/asked-$(basename \"$PWD\")\"\n\
-         n=0\n\
-         while [ \"$(ls \"$state\"/asked-* | wc -l)\" -lt 2 ]; do\n\
-             n=$((n+1)); [ $n -gt 600 ] && exit 1; sleep 0.05\n\
-         done\n\
-         echo o/r",
-    );
-
-    let named = overviewed(&fixture).await;
-
-    assert_eq!(
-        named,
-        [Some(read("github.com/o/r")), Some(read("github.com/o/r"))]
-    );
-}
-
-/// A Project that picks from its repository, whose Overview waits half a
-/// second for `gh` to name it.
-async fn picking_with_little_patience() -> Fixture {
-    picking_with(&following_the_default(), |config| Config {
-        survey_patience: Duration::from_millis(500),
-        ..config
-    })
-    .await
-}
-
-/// The Overview of a Project whose repository `gh` doesn't name in time, which
-/// was named before that when `read_before`.
-async fn overviewed_late(read_before: bool) -> Vec<Option<PickupRepository>> {
-    let fixture = picking_with_little_patience().await;
-    std::fs::write(fixture.temp.path().join("gh/default-repo"), "o/r").unwrap();
-    if read_before {
-        fixture.refresh().await;
-    } else {
-        fetch::refresh(&fixture.shared, fixture.project)
-            .await
-            .unwrap();
-    }
-    set_default_answers(&fixture, "exec sleep 60");
-    overviewed(&fixture).await
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn an_overview_calls_a_repository_it_never_read_and_cannot_name_in_time_unknown() {
-    let why = PickupNotice::ForgeUnknown;
-    assert_eq!(
-        overviewed_late(false).await,
-        [Some(PickupRepository::Unknown { why })]
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn an_overview_keeps_the_repository_it_read_when_the_next_lookup_is_late() {
-    assert_eq!(overviewed_late(true).await, [Some(read("github.com/o/r"))]);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn an_overview_keeps_why_it_could_not_read_the_repository_when_the_next_lookup_is_late() {
-    let fixture = picking_with_little_patience().await;
-    set_default_answers(&fixture, "[ -e \"$state/late\" ] && exec sleep 60\nexit 1");
     fixture.refresh().await;
-    std::fs::write(fixture.temp.path().join("gh/late"), "").unwrap();
+    let before = asked(&fixture);
+    assert_eq!(overviewed(&fixture).await, [Some(read("github.com/o/r"))]);
+    assert_eq!(asked(&fixture), before);
+}
 
+/// Verifies Overview retains a cached repository failure without another lookup.
+#[tokio::test(flavor = "multi_thread")]
+async fn overview_keeps_cached_repository_errors_and_unknowns() {
+    let fixture = picking(&following_the_default()).await;
+    set_default_answers(&fixture, "exit 1");
+    fixture.refresh().await;
+    let before = asked(&fixture);
     let why = PickupNotice::Unread {
         tracker: IssueSource::Github,
         problem: SourceProblem::GhFailed,
@@ -572,6 +531,7 @@ async fn an_overview_keeps_why_it_could_not_read_the_repository_when_the_next_lo
         overviewed(&fixture).await,
         [Some(PickupRepository::Unknown { why })]
     );
+    assert_eq!(asked(&fixture), before);
 }
 
 #[tokio::test(flavor = "multi_thread")]

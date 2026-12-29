@@ -22,5 +22,7 @@ integrations-label-dismiss-issue = Απόκρυψη ζητήματος
 integrations-reason-no-linked-issue = Αυτός ο χώρος εργασίας δεν δημιουργήθηκε από ζήτημα.
 # Why a phase 14 command can't run, as a menu's tooltip says it. Case: no-issue-selected.
 integrations-reason-no-issue-selected = Επιλέξτε πρώτα ένα ζήτημα στον πίνακα εργασιών.
+# The same for Create Workspace from Issue. Case: issue-held.
+integrations-reason-issue-held = Ένας χώρος εργασίας έχει ήδη αυτό το ζήτημα.
 
 integrations-fleet-shared = Αυτοί οι λογαριασμοί μοιράζονται με κάθε μηχάνημα του Fleet σας.

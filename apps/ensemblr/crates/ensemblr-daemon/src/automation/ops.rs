@@ -9,14 +9,12 @@ use std::io::{Read as _, Seek as _, SeekFrom};
 use std::pin::Pin;
 use std::sync::Arc;
 
-use ensemblr_core::automation::declaration::{Action, Automation, Shown};
+use ensemblr_core::automation::declaration::{Automation, Shown};
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
 use ensemblr_protocol::{
-    AutomationFailure, AutomationList, AutomationRequest, AutomationResponse, AutomationRunView,
-    AutomationView, Failure, LOG_MAX, PickupNotice, PickupRepository, Response,
+    AutomationFailure, AutomationRequest, AutomationResponse, AutomationRunView, AutomationView,
+    Failure, LOG_MAX, PickupRepository, Response,
 };
-use futures_util::future::join_all;
-use tokio::time::{Instant, timeout_at};
 
 use super::permit::permit;
 use super::run::{self, Mode, Refused};
@@ -28,6 +26,9 @@ use crate::store::StoreError;
 
 /// What a handler answers.
 type Answer = Result<Response, Failure>;
+
+/// Maximum fresh Fleet asks for Run now before returning its remaining admission hold.
+const RUN_NOW_ATTEMPTS: usize = 3;
 
 /// Answers `request` about a Project's automations.
 ///
@@ -92,7 +93,12 @@ async fn route(shared: &Arc<Shared>, request: AutomationRequest) -> Answer {
             automation,
             run,
         } => logs(shared, project, automation, run).map_err(Denied::Refused),
-        AutomationRequest::Overview => overview(shared).await.map_err(Denied::Refused),
+        AutomationRequest::Runs {
+            project,
+            automation,
+            before,
+        } => runs(shared, project, automation, before).map_err(Denied::Refused),
+        AutomationRequest::Overview => overview(shared).map_err(Denied::Refused),
         AutomationRequest::Host
         | AutomationRequest::SetLimit { .. }
         | AutomationRequest::SelectMachine { .. }
@@ -111,6 +117,28 @@ async fn route(shared: &Arc<Shared>, request: AutomationRequest) -> Answer {
             Denied::Refused(failure) => Failure::Automation(failure),
             Denied::Failed(failure) => failure,
         })
+}
+
+/// Reads a history page of `project`'s `automation`, continuing before `before`, with pickup reports attached under one store guard.
+/// Returns the page or `UnknownRun` for an expired, foreign or mismatched cursor.
+///
+/// # Errors
+///
+/// An [`AutomationFailure`] when the store cannot be read or the cursor is unknown.
+fn runs(
+    shared: &Arc<Shared>,
+    project: ProjectId,
+    automation: AutomationName,
+    before: Option<AutomationRunId>,
+) -> Result<AutomationResponse, AutomationFailure> {
+    let guard = shared.state.store();
+    let (mut runs, next) = store::runs_before(&guard, project, automation, before)
+        .map_err(store_failed)?
+        .ok_or(AutomationFailure::UnknownRun)?;
+    for run in &mut runs {
+        pickup::report::attach(&guard, run).map_err(store_failed)?;
+    }
+    Ok(AutomationResponse::Runs { runs, next })
 }
 
 /// Why a request was turned away.
@@ -139,6 +167,7 @@ const fn project_of(request: &AutomationRequest) -> Option<ProjectId> {
         | AutomationRequest::Enable { project, .. }
         | AutomationRequest::Disable { project, .. }
         | AutomationRequest::RunNow { project, .. }
+        | AutomationRequest::Runs { project, .. }
         | AutomationRequest::Logs { project, .. }
         | AutomationRequest::ForgeLabels { project } => Some(*project),
         AutomationRequest::Overview
@@ -196,53 +225,23 @@ fn list(shared: &Shared, project: ProjectId) -> Result<AutomationResponse, Autom
         .map_err(store_failed)
 }
 
-/// `Overview`: every Project that declares an automation, as of each last good
-/// fetch, without fetching anything. The repositories of those that declare a
-/// pickup are worked out anew, all at once, within `Config::survey_patience`.
-async fn overview(shared: &Shared) -> Result<AutomationResponse, AutomationFailure> {
-    let projects: Vec<ProjectId> = shared.state.records().projects.keys().copied().collect();
-    let deadline = Instant::now() + shared.config.survey_patience;
-    let lists = join_all(
-        projects
-            .into_iter()
-            .map(|project| surveyed(shared, project, deadline)),
-    )
-    .await;
-    let mut lists = lists
-        .into_iter()
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(store_failed)?;
-    lists.retain(|list| !list.automations.is_empty());
-    Ok(AutomationResponse::Overview { projects: lists })
-}
-
-/// The list of `project` as an Overview answers it: the repository of one that
-/// declares a pickup is the one named by `deadline`, else what the daemon has
-/// for it, why it couldn't read it too, else unknown. `Enable` looks it up afresh, so a kept name can't
-/// approve another repository.
+/// Lists what every Project declares using only cached facts in `shared`. One
+/// that was never read is left out: an empty list says that it declares nothing.
 ///
 /// # Errors
-///
-/// A [`StoreError`] when the store can't be read.
-async fn surveyed(
-    shared: &Shared,
-    project: ProjectId,
-    deadline: Instant,
-) -> Result<AutomationList, StoreError> {
-    let declared = shared.automations.cached(shared, project).declared;
-    let mut actions = declared.iter().flat_map(|declared| declared.values());
-    let late = actions.any(|declared| matches!(declared.action, Action::Pickup { .. }))
-        && timeout_at(deadline, view::name_repository(shared, project))
-            .await
-            .is_err();
-    let list = view::list(shared, project)?;
-    if !late || list.repository.is_some() {
-        return Ok(list);
-    }
-    let why = PickupNotice::ForgeUnknown;
-    Ok(AutomationList {
-        repository: Some(PickupRepository::Unknown { why }),
-        ..list
+/// Returns a store refusal when a Project's stored state cannot be read.
+fn overview(shared: &Shared) -> Result<AutomationResponse, AutomationFailure> {
+    let projects: Vec<ProjectId> = shared.state.records().projects.keys().copied().collect();
+    let lists = projects
+        .into_iter()
+        .map(|project| view::list(shared, project))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(store_failed)?;
+    Ok(AutomationResponse::Overview {
+        projects: lists
+            .into_iter()
+            .filter(|list| !list.automations.is_empty() || list.fetch_error.is_none())
+            .collect(),
     })
 }
 
@@ -258,14 +257,17 @@ async fn surveyed(
 /// [`Denied`] when the Project was removed while the request waited for its
 /// gate, or the store fails.
 async fn refresh(shared: &Arc<Shared>, project: ProjectId) -> Result<AutomationResponse, Denied> {
-    let gate = shared.automations.gate(project);
-    let _held = gate.lock().await;
-    ensure_exists(shared, project)?;
-    if store::active(&shared.state.store(), project)
-        .map_err(store_failed)?
-        .is_none()
-    {
-        drop(fetch::refresh(shared, project).await);
+    let fetched = {
+        let gate = shared.automations.gate(project);
+        let _held = gate.lock().await;
+        ensure_exists(shared, project)?;
+        store::active(&shared.state.store(), project)
+            .map_err(store_failed)?
+            .is_none()
+            && fetch::refresh(shared, project).await.is_ok()
+    };
+    if fetched && let Err(error) = pickup::takes::refresh(shared, project).await {
+        tracing::warn!(%project, %error, "couldn't refresh pickup source publication");
     }
     view::name_repository(shared, project).await;
     Ok(list(shared, project)?)
@@ -304,6 +306,25 @@ fn declared_of(
         .and_then(|declared| declared.get(&automation).cloned())
 }
 
+/// Reads the repository `project`'s pickups take issues from, publishes the
+/// domains of the one being turned on with the others', and asks the Fleet. All
+/// of it waits for a network, so the caller doesn't hold the Project's gate.
+///
+/// # Errors
+///
+/// [`AutomationFailure::StoreFailed`] when the domains can't be published.
+async fn prepare(
+    shared: &Arc<Shared>,
+    project: ProjectId,
+) -> Result<Option<PickupRepository>, AutomationFailure> {
+    let repository = view::name_repository(shared, project).await;
+    pickup::takes::refresh(shared, project)
+        .await
+        .map_err(store_failed)?;
+    runner::ask(shared).await;
+    Ok(repository)
+}
+
 /// `Enable`: turns `automation` on, recording the fingerprint of what the user
 /// was shown. The checkout is fetched first when the Project is idle, and what is
 /// declared, the Issue links in effect and, for a pickup, the repository its
@@ -332,30 +353,26 @@ async fn enable(
     shown: &Shown,
 ) -> Result<AutomationResponse, Denied> {
     let membership = runner::membership(shared);
+    let gate = shared.automations.gate(project);
+    let pickup = matches!(shown, Shown::Pickup { .. });
     {
-        let gate = shared.automations.gate(project);
         let _held = gate.lock().await;
         ensure_exists(shared, project)?;
-        let idle = store::active(&shared.state.store(), project)
-            .map_err(store_failed)?
-            .is_none();
-        let error = if idle {
-            fetch::refresh(shared, project)
-                .await
-                .err()
-                .map(|error| error.0)
-        } else {
-            None
-        };
-        if let Some(reason) = error
-            && !checkout::exists(shared, project)
-        {
-            return Err(AutomationFailure::NoCheckout { reason }.into());
+        if pickup {
+            runner::repository(shared, project).map_err(|held| runner::refusal(shared, held))?;
         }
-        let repository = match shown {
-            Shown::Pickup { .. } => view::name_repository(shared, project).await,
-            Shown::Command { .. } => None,
-        };
+        refresh_if_idle(shared, project).await?;
+    }
+    let _candidate = pickup.then(|| pickup::takes::Candidate::new(shared, project, automation));
+    let repository = if pickup {
+        prepare(shared, project).await?
+    } else {
+        None
+    };
+    {
+        let _held = gate.lock().await;
+        ensure_exists(shared, project)?;
+        let origin = runner::repository(shared, project);
         let _turn = runner::still(shared, membership)
             .await
             .ok_or_else(|| runner::moved_on(shared))?;
@@ -374,6 +391,9 @@ async fn enable(
         if declared.action.shown(links.shown(), repository.as_deref()) != *shown {
             view::push(shared, project);
             return Err(AutomationFailure::CommandChanged { automation }.into());
+        }
+        if pickup {
+            check_overlap(shared, origin)?;
         }
         let now = shared.automations.now();
         store::enable(
@@ -394,6 +414,24 @@ async fn enable(
             automation: Box::new(automation),
         })?,
     )
+}
+
+/// Refreshes `project` in `shared` before approval when it has no active automation.
+/// # Errors
+/// Returns storage failures, or `NoCheckout` when an initial refresh failed.
+async fn refresh_if_idle(
+    shared: &Arc<Shared>,
+    project: ProjectId,
+) -> Result<(), AutomationFailure> {
+    if store::active(&shared.state.store(), project)
+        .map_err(store_failed)?
+        .is_none()
+        && let Err(error) = fetch::refresh(shared, project).await
+        && !checkout::exists(shared, project)
+    {
+        return Err(AutomationFailure::NoCheckout { reason: error.0 });
+    }
+    Ok(())
 }
 
 /// `Disable`: turns `automation` off, under the Project's gate, which a run's
@@ -422,6 +460,7 @@ async fn disable(
         cancel_unspawned(shared, project, automation);
     }
     view::push(shared, project);
+    pickup::takes::schedule(shared, project);
     runner::changed(shared);
     one(shared, project, automation).map(|automation| AutomationResponse::Disabled {
         automation: Box::new(automation),
@@ -472,13 +511,27 @@ async fn run_now(
     project: ProjectId,
     automation: AutomationName,
 ) -> Result<AutomationResponse, Denied> {
-    runner::ask(shared).await;
-    check_runnable(shared, project, automation)?;
-    let now = shared.automations.now();
-    match run::start(shared, project, automation, Mode::RunNow, now).await {
-        Ok(started) => Ok(AutomationResponse::Started { run: started }),
-        Err(refused) => Err(refusal(shared, automation, refused)),
+    for _ in 0..RUN_NOW_ATTEMPTS {
+        runner::ask(shared).await;
+        match check_runnable(shared, project, automation) {
+            Err(Denied::Refused(AutomationFailure::Held {
+                held: ensemblr_core::fleet::automations::Held::Unasked,
+                ..
+            })) => continue,
+            checked => checked?,
+        }
+        let now = shared.automations.now();
+        match run::start(shared, project, automation, Mode::RunNow, now).await {
+            Ok(started) => return Ok(AutomationResponse::Started { run: started }),
+            Err(Refused::Held(ensemblr_core::fleet::automations::Held::Unasked)) => {}
+            Err(refused) => return Err(refusal(shared, automation, refused)),
+        }
     }
+    Err(refusal(
+        shared,
+        automation,
+        Refused::Held(ensemblr_core::fleet::automations::Held::Unasked),
+    ))
 }
 
 /// Refuses Run now before anything is fetched: an automation the checkout
@@ -568,4 +621,32 @@ fn read_tail(path: &std::path::Path) -> std::io::Result<(String, bool)> {
     let mut bytes = Vec::new();
     file.take(max).read_to_end(&mut bytes)?;
     Ok((String::from_utf8_lossy(&bytes).into_owned(), truncated))
+}
+
+/// Checks captured `repository` overlap on `shared` under the change lock.
+/// Returns a refusal when this Machine is selected and prospective sources clash,
+/// or when its repository cannot be read in a Fleet.
+fn check_overlap(
+    shared: &Shared,
+    repository: Result<Option<String>, ensemblr_core::fleet::automations::Held>,
+) -> Result<(), AutomationFailure> {
+    use ensemblr_core::fleet::automations::{for_repository, select, selected, stopped};
+
+    let Some(me) = shared.fleet.secret().map(|secret| secret.public()) else {
+        return Ok(());
+    };
+    let list = shared.fleet.list();
+    let repository = repository.map_err(|held| runner::refusal(shared, held))?;
+    let scope = for_repository(&list, repository.as_deref());
+    if selected(&scope) != Some(me) {
+        return Ok(());
+    }
+    let Some(duty) = scope.automations.get(me) else {
+        return Ok(());
+    };
+    let prospective = stopped(&list, repository.as_deref(), me, duty.picked);
+    let repositories = repository.into_iter().collect::<Vec<_>>();
+    select(&prospective, &repositories, Some(me), me)
+        .map(|_| ())
+        .map_err(|held| runner::refusal(shared, held))
 }

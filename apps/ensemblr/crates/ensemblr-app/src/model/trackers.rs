@@ -241,6 +241,8 @@ pub(crate) struct Filters {
     pub(crate) assignee: AssigneeFilter,
     /// In what order.
     pub(crate) sort: Sort,
+    /// The Board shows only the Workspaces pickups started, and no issue.
+    pub(crate) pickups: bool,
 }
 
 impl Filters {

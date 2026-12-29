@@ -347,6 +347,57 @@ fn a_read_only_issue_offers_no_edit(cx: &mut TestAppContext) {
     );
 }
 
+/// Tells `screen`'s app of Workspace 5 of Project `project` on `machine`, whose
+/// pickup batch holds the open issue under the name its repository had before.
+fn batch_holds(screen: &mut Screen<'_>, machine: ensemblr_core::EnvironmentId, project: u128) {
+    let mut batch = crate::model::workspaces::testing::workspace(5, project, "warm-otter");
+    batch.pickup = Some(ensemblr_client::WorkspacePickup {
+        automation: "implement".parse().expect("a name"),
+        issues: vec![github("acme/before", 42, 2).key],
+        pages: vec![ensemblr_client::IssuePage {
+            url: "https://github.com/acme/before/issues/42".to_owned(),
+            id: Some("node-api".to_owned()),
+        }],
+        released: false,
+    });
+    screen.app.update(screen.cx, |app, cx| {
+        let event = ensemblr_client::WorkspacesEvent::WorkspaceChanged(batch);
+        app.hear_from(machine, event, cx);
+    });
+}
+
+#[gpui::test]
+fn an_issue_a_batch_holds_opens_that_workspace_after_a_rename(cx: &mut TestAppContext) {
+    let mut held = api_issue();
+    held.row.issue.state = IssueState::Completed;
+    held.detail.issue.state = IssueState::Completed;
+    let mut screen = screen(&held, cx);
+    screen.open(API);
+    batch_holds(&mut screen, env(1), 1);
+
+    screen.click("issues-new-workspace");
+
+    let selected = screen.app.read_with(screen.cx, |app, _| app.selected());
+    assert_eq!(
+        selected,
+        Some(crate::model::workspaces::testing::workspace_id(5))
+    );
+    assert_eq!(takers(&screen.fake), 0);
+}
+
+#[gpui::test]
+fn an_issue_held_on_a_machine_that_is_away_only_names_its_workspace(cx: &mut TestAppContext) {
+    let mut screen = screen(&api_issue(), cx);
+    screen.open(API);
+    batch_holds(&mut screen, env(2), 101);
+    screen
+        .app
+        .update(screen.cx, |app, cx| app.lose_environment(env(2), cx));
+
+    assert!(screen.shows("issues-held"));
+    assert!(!screen.shows("issues-new-workspace"));
+}
+
 #[gpui::test]
 fn a_closed_issue_without_a_workspace_offers_none(cx: &mut TestAppContext) {
     let mut held = api_issue();

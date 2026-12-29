@@ -24,6 +24,7 @@ pub(crate) fn label(command: SettingsCommand) -> &'static str {
         SettingsCommand::CloseSettings => tr("settings-command-close-settings"),
         SettingsCommand::OpenSettingsPane(pane) => pane_name(pane),
         SettingsCommand::OpenRepoSettings => tr("settings-command-open-repo-settings"),
+        SettingsCommand::OpenRepoAutomations => tr("settings-command-open-repo-automations"),
         SettingsCommand::ShowPalette => tr("settings-command-show-palette"),
         SettingsCommand::RunSetupWizard => tr("settings-command-run-setup-wizard"),
         SettingsCommand::RecheckSetup => tr("settings-command-recheck-setup"),
@@ -55,8 +56,12 @@ pub(crate) fn pane_name(pane: SettingsPane) -> &'static str {
         SettingsPane::General => tr("settings-pane-general"),
         SettingsPane::Models => tr("settings-pane-models"),
         SettingsPane::Harnesses => tr("settings-pane-harnesses"),
-        SettingsPane::Environment | SettingsPane::RepoEnvironment => tr("settings-pane-variables"),
-        SettingsPane::Git | SettingsPane::RepoGit => tr("settings-pane-git"),
+        SettingsPane::Environment
+        | SettingsPane::RepoEnvironment
+        | SettingsPane::Git
+        | SettingsPane::RepoGit
+        | SettingsPane::Automations
+        | SettingsPane::RepoAutomations => shared_pane_name(pane),
         SettingsPane::Appearance => tr("settings-pane-appearance"),
         SettingsPane::Integrations => tr("settings-pane-integrations"),
         SettingsPane::Environments => tr("settings-pane-environments"),
@@ -69,6 +74,15 @@ pub(crate) fn pane_name(pane: SettingsPane) -> &'static str {
         SettingsPane::RepoSettingsFile => tr("settings-pane-settings-file"),
         SettingsPane::RepoActions => tr("settings-pane-actions"),
         SettingsPane::RepoSecurity => tr("settings-pane-security"),
+    }
+}
+
+/// Returns the name of a `pane` offered under both You and Repository.
+fn shared_pane_name(pane: SettingsPane) -> &'static str {
+    match pane {
+        SettingsPane::Environment | SettingsPane::RepoEnvironment => tr("settings-pane-variables"),
+        SettingsPane::Git | SettingsPane::RepoGit => tr("settings-pane-git"),
+        _ => tr("automations-title"),
     }
 }
 

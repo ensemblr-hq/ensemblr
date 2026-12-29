@@ -3,7 +3,7 @@
 //! daemon's start and a Fleet's leave change at once (ADR 0276).
 
 use ensemblr_core::{AutomationRunId, ProjectId};
-use rusqlite::{Connection, Transaction, params};
+use rusqlite::{Transaction, params};
 
 use super::{STOPPED_REASON, corrupt};
 use crate::store::{Store, StoreError};
@@ -30,21 +30,6 @@ pub(crate) fn unfinished(store: &Store) -> Result<Vec<(ProjectId, AutomationRunI
             ))
         })
         .collect()
-    })
-}
-
-/// Whether the user has any automation on here.
-///
-/// # Errors
-///
-/// A [`StoreError`] when the read fails.
-pub(crate) fn any_enabled(store: &Store) -> Result<bool, StoreError> {
-    store.read(|connection: &Connection| {
-        Ok(connection.query_row(
-            "SELECT EXISTS (SELECT 1 FROM automation_enabled)",
-            [],
-            |row| row.get(0),
-        )?)
     })
 }
 

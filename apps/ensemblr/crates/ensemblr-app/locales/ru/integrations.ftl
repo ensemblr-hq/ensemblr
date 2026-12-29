@@ -22,5 +22,7 @@ integrations-label-dismiss-issue = Убрать задачу с доски
 integrations-reason-no-linked-issue = Это рабочее пространство создано не из задачи.
 # Why a phase 14 command can't run, as a menu's tooltip says it. Case: no-issue-selected.
 integrations-reason-no-issue-selected = Сначала выберите задачу на доске.
+# The same for Create Workspace from Issue. Case: issue-held.
+integrations-reason-issue-held = Эта задача уже занята другим пространством.
 
 integrations-fleet-shared = Эти аккаунты общие для всех систем вашего Fleet.

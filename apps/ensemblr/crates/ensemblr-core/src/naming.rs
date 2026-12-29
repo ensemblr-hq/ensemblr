@@ -401,6 +401,7 @@ mod tests {
 
     fn workspace(ownership: Ownership) -> Workspace {
         let event = WorkspaceEvent::Created {
+            pickup: None,
             project: "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e".parse().unwrap(),
             name: WorkspaceName::new("poulenc").unwrap(),
             naming: NameState {

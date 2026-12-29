@@ -28,6 +28,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_f
 use super::header::{self, Pick};
 use super::nav;
 use super::pane::{self, PaneContext};
+use super::repo;
 use crate::command::settings::{OpenConfigFile, RecheckSetup, SETTINGS_CONTEXT};
 use crate::model::View;
 use crate::model::settings::{Pane, Route};
@@ -69,6 +70,8 @@ pub(crate) struct SettingsView {
     /// switcher sets it, and opening Settings from a Workspace on another
     /// Environment starts on that one.
     env: Option<EnvironmentId>,
+    /// The route last shown, so one that names an Environment picks it once.
+    routed: Option<Route>,
     /// The route the last pane was built for.
     shown: Option<PaneKey>,
     /// What of the app's state Settings shows: the view and the Projects.
@@ -124,6 +127,7 @@ impl SettingsView {
             configs: BTreeMap::new(),
             scroll: ScrollHandle::new(),
             env: None,
+            routed: None,
             shown: None,
             last_seen: Seen::default(),
             subscriptions,
@@ -246,6 +250,12 @@ impl SettingsView {
     /// afresh each time.
     fn build_shown(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let (route, project) = self.route(cx);
+        if self.routed != Some(route) {
+            if route.env.is_some() {
+                self.edit(route.env, cx);
+            }
+            self.routed = Some(route);
+        }
         let env = self.edited(route.pane, cx);
         // Copy settings to… copies from what the page shows.
         if cx.try_global::<header::Editing>() != Some(&header::Editing(env)) {
@@ -421,6 +431,15 @@ impl SettingsView {
             .then(|| shown.and_then(|config| Self::block_error(&config, cx)))
             .flatten();
         let line = Some(words::pane_line(route.pane)).filter(|line| !line.is_empty());
+        let action = pane.as_ref().and_then(|pane| repo::title_action(pane, cx));
+        let trailing = (switcher.is_some() || action.is_some()).then(|| {
+            h_flex()
+                .items_center()
+                .gap_2()
+                .children(switcher)
+                .children(action)
+                .into_any_element()
+        });
         let scrolling = div()
             .id("settings-pane")
             .size_full()
@@ -429,7 +448,7 @@ impl SettingsView {
             .child(settings_parts::page_with(
                 names::pane_name(route.pane),
                 line.map(IntoElement::into_any_element),
-                switcher,
+                trailing,
                 settings_parts::sections()
                     .children(error)
                     .children(waiting)

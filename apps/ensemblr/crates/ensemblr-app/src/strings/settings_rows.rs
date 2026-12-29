@@ -26,7 +26,8 @@ pub(crate) const PROMPT_UNSENT: Msg = msg("settings-rows-prompt-unsent");
 /// What a pane is for, under its title.
 pub(crate) fn pane_line(pane: SettingsPane) -> &'static str {
     match pane {
-        SettingsPane::RepoEnvironment
+        SettingsPane::RepoAutomations
+        | SettingsPane::RepoEnvironment
         | SettingsPane::RepoSecrets
         | SettingsPane::RepoIssues
         | SettingsPane::RepoGit
@@ -41,6 +42,7 @@ pub(crate) fn pane_line(pane: SettingsPane) -> &'static str {
 /// What a You pane is for.
 fn you_pane_line(pane: SettingsPane) -> &'static str {
     match pane {
+        SettingsPane::Automations => tr("settings-rows-pane-automations"),
         SettingsPane::About => tr("settings-rows-pane-about"),
         SettingsPane::General => tr("settings-rows-pane-general"),
         SettingsPane::Models => tr("settings-rows-pane-models"),
@@ -60,6 +62,7 @@ fn you_pane_line(pane: SettingsPane) -> &'static str {
 /// What a Project's pane is for.
 fn project_pane_line(pane: SettingsPane) -> &'static str {
     match pane {
+        SettingsPane::RepoAutomations => tr("settings-rows-pane-repo-automations"),
         SettingsPane::RepoEnvironment => tr("settings-rows-pane-repo-environment"),
         SettingsPane::RepoSecrets => tr("settings-rows-pane-repo-secrets"),
         SettingsPane::RepoIssues => tr("settings-rows-pane-repo-issues"),

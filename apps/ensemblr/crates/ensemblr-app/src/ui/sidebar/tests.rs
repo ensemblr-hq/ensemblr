@@ -561,6 +561,7 @@ fn a_projects_settings_button_opens_its_repository_settings(cx: &mut TestAppCont
     let route = crate::model::settings::Route {
         pane: ensemblr_core::setup::SettingsPane::RepoEnvironment,
         project: Some(id),
+        env: None,
     };
     assert_eq!(
         app.read_with(cx, |app, _| app.view()),
@@ -752,4 +753,32 @@ fn an_emptied_inbox_closes_its_popover(cx: &mut TestAppContext) {
     });
 
     sidebar.read_with(cx, |sidebar, _| assert_eq!(sidebar.popover, None));
+}
+
+/// A Workspace a pickup started wears its mark on the row's second line.
+#[gpui::test]
+fn a_pickup_s_row_shows_its_mark(cx: &mut TestAppContext) {
+    cx.update(|cx| ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx));
+    let app = cx.new(|_| crate::ui::snapshots::fixtures::pickups());
+    let layout = cx.new(|_| Layout::in_memory());
+    layout.update(cx, |layout, cx| {
+        layout.update(|saved| saved.open.sidebar = true, cx);
+    });
+    let chrome = crate::ui::testing::linux();
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let main =
+            cx.new(|cx| crate::ui::main_window::MainWindow::new(app, layout, chrome, window, cx));
+        gpui::base::Root::new(main, window, cx)
+    });
+    ensemblr_ui::probe::clear();
+    window.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(900.)));
+    window.run_until_parked();
+    window.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+    let marked = workspace_id(1);
+    let row = ensemblr_ui::probe::bounds(&format!("workspace-{marked}")).expect("its row draws");
+    let mark = ensemblr_ui::probe::bounds(&format!("row-pickup-{marked}")).expect("its mark draws");
+    assert!(inside(mark, row), "{mark:?} in {row:?}");
+    assert!(ensemblr_ui::probe::bounds(&format!("row-pickup-{}", workspace_id(3))).is_none());
 }

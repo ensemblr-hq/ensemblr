@@ -1,25 +1,4 @@
-## Every word about the one Machine that runs a Fleet's automations (ADR 0276): Repository → Scripts, Settings → Environments, the dialogs and the notices.
-
-# The section of Repository → Scripts.
-automation-machines-title = Где выполняются автоматизации
-
-# Opens the Fleet section of Settings.
-automation-machines-change = Изменить
-
-# Opens the Fleet section while no Machine is chosen.
-automation-machines-choose = Выбрать систему
-
-# Over the rows. $machine is the selected Machine.
-automation-machines-line-runs = Автоматизации всех репозиториев выполняются на { $machine }.
-
-# Over the rows while the selected Machine waits. $machine is that one, $stopping the names it waits for, $count how many.
-automation-machines-line-moving = { $count ->
-    [one] Автоматизации перейдут на { $machine }, когда остановится { $stopping }. Начатая там работа выполнится до конца.
-   *[other] Автоматизации перейдут на { $machine }, когда остановятся { $stopping }. Начатая там работа выполнится до конца.
-}
-
-# Over the rows while nothing is chosen.
-automation-machines-line-none = Система не выбрана, поэтому ни одна автоматизация не выполняется.
+## Every word about the Machines that run a Fleet's automations (ADR 0276, 0316): the Default Machine card of You → Automations, Runs on of Repository → Automations and their dialogs.
 
 # A row's pill: the Machine runs another Ensemblr version.
 automation-machines-state-needs-update = Нужно обновление
@@ -30,56 +9,8 @@ automation-machines-state-unreachable = Недоступна
 # A row's pill: the app is dialing the Machine.
 automation-machines-state-connecting = Подключение
 
-# A row's pill: the selected Machine lacks the repository.
-automation-machines-state-no-repository = Нет репозитория
-
-# A row's pill: the Machine finishes its work before another takes over.
-automation-machines-state-stopping = Останавливается
-
-# A row's pill: the selected Machine waits for another to stop.
-automation-machines-state-waiting = Ожидает
-
-# A row's pill: the selected Machine hasn't asked its Fleet yet.
-automation-machines-state-checking = Проверяет
-
-# Under a row of another version.
-automation-machines-note-older = До обновления она всё ещё может выполнять то, что на ней включили.
-
-# Under the selected Machine's row while it can't be reached.
-automation-machines-note-unreached = Эта система не может до неё достучаться. Возможно, там всё ещё выполняются автоматизации.
-
-# Under the selected Machine's row when it lacks the repository.
-automation-machines-note-no-repository = Этого репозитория на ней нет. Создайте там рабочее пространство, чтобы клонировать его.
-
-# Under the selected Machine's row just after it started or woke.
-automation-machines-note-checking = Сначала она спросит Fleet, потом начнёт.
-
-# Under a Machine reached over SSH only.
-automation-machines-outside = Вне вашего Fleet: она выполняет то, что на ней включено, какую бы систему вы ни выбрали.
-
-# Over the pane of a Machine outside the Fleet. $machine is it, $selected the selected Machine.
-automation-machines-outside-selected = { $machine } не в вашем Fleet и поэтому может выполнять те же автоматизации, что и { $selected }.
-
-# The same while nothing is selected. $machine is it.
-automation-machines-outside-alone = { $machine } не в вашем Fleet и поэтому сама выполняет то, что вы включите здесь.
-
-# A Machine lacks a tracker account. $tracker is Linear or Kaneo.
-automation-machines-lacks-tracker = Там не выполнен вход в { $tracker }. Подключите его в Настройках, раздел «Интеграции».
-
-# A Machine lacks a forge sign-in. $forge is GitHub or GitLab; the command follows.
-automation-machines-lacks-forge = Чтобы брать задачи, нужен вход в { $forge }.
-
-# The label of a Machine's limit picker.
-automation-machines-limit-label = Одновременно
-
 # The limit picker's first choice.
-automation-machines-limit-as-set = Как задано
-
-# What the first choice means.
-automation-machines-limit-as-set-detail = Как указано в каждом репозитории
-
-# Under the rows.
-automation-machines-limit-hint = Одновременно: над сколькими задачами одного репозитория работает система. Действует для всех репозиториев на ней и не меняет файлы.
+automation-machines-limit-as-set = Предел каждого подхвата
 
 # A switch's tooltip: the runner can't be reached. $machine is it.
 automation-machines-held-unreachable = { $machine } недоступна.
@@ -91,20 +22,35 @@ automation-machines-held-no-repository = Этого репозитория не�
 # A switch's tooltip: the runner runs another version. $machine is it.
 automation-machines-held-update = { $machine } требует обновления.
 
-# The notice shown once after the upgrade.
-automation-machines-notice = Ваши автоматизации остановлены: теперь Fleet выполняет их на одной системе.
-
-# The notice's button.
-automation-machines-notice-button = Выбрать систему
-
 # In "Copy settings to…".
 automation-machines-copy-note = Какие автоматизации включены и какая система их выполняет, не меняется.
 
 # The Fleet's card.
-runs-on-title = Автоматизации выполняются на
+runs-on-title = Система по умолчанию
 
 # Under it.
-runs-on-body = Только эта система выполняет автоматизации и берёт задачи всех репозиториев. Пока она выключена, ничего не выполняется.
+runs-on-body = Выполняет автоматизации всех репозиториев, у которых нет своей системы. Пока она выключена, они не выполняются.
+
+# Over the repositories with a Machine of their own, under the default.
+runs-on-except = Кроме
+
+# One of them. $repository is its name, $machine the Machine that runs it.
+runs-on-exception = { $repository } на { $machine }
+
+# One of them whose own Machine left the Fleet, a button that opens its page. $repository is its name.
+runs-on-exception-removed = { $repository }: выберите систему
+
+# What a sentence calls the repositories without a git remote.
+automation-machines-no-remote-repository = репозиторий без удалённого репозитория git
+
+# While a Machine hasn't stopped work of another repository that takes the same issues. $machine is it.
+runs-on-waiting-shared = Ждём, пока { $machine } остановит работу над задачами, общими с этим репозиторием.
+
+# The same when it can't be reached.
+runs-on-waiting-shared-unreachable = Ждём, пока { $machine } остановит работу над задачами, общими с этим репозиторием. Эта система недоступна.
+
+# The same when it runs another Ensemblr version.
+runs-on-waiting-shared-older = Ждём, пока { $machine } остановит работу над задачами, общими с этим репозиторием. Этой системе нужно обновление.
 
 # The picker while nothing is chosen.
 runs-on-choose = Выбрать систему
@@ -120,7 +66,7 @@ runs-on-waiting-unreachable = Ждём остановки { $machine }. Она �
 runs-on-waiting-older = Ждём остановки { $machine }. Ей нужно обновление.
 
 # Stops waiting for an unreachable Machine.
-runs-on-give-up = Она не вернётся
+runs-on-give-up = Больше не ждать
 
 # An alert about a member on another version. $machine is it.
 runs-on-older = На { $machine } другая версия Ensemblr. До обновления она всё ещё может выполнять то, что на ней включили.
@@ -141,11 +87,11 @@ runs-on-limit-again = После переноса снова готовая за
 runs-on-limit-backup = Система, восстановленная из старой резервной копии, может считать себя выбранной, пока не свяжется с Fleet.
 
 # The question's title. $machine is the one given up on.
-give-up-title = { $machine } не вернётся?
+give-up-title = Больше не ждать { $machine }?
 
 # Its body. $selected stops waiting for it.
-give-up-body = { $selected } перестанет её ждать.
-give-up-body-alone = Ваш Fleet перестанет её ждать.
+give-up-body = Сделайте это, если она не вернётся. { $selected } больше не будет ждать её остановки.
+give-up-body-alone = Сделайте это, если она не вернётся. Ваш Fleet больше не будет ждать её остановки.
 
 # After it, a paragraph of its own: what a Machine that is still on does. $machine is it.
 give-up-still-on = Если { $machine } где-то ещё включена, она может запускать автоматизации, пока снова не свяжется с вашим Fleet. Уже запущенное доработает до конца.
@@ -159,11 +105,74 @@ give-up-unreachable = Сейчас недоступны: { $machines }. Они �
 # Added to the removal of the selected Machine.
 give-up-remove-selected = Автоматизации остановятся, пока вы не выберете другую систему.
 
+# Added to the removal of a Machine that repositories chose for themselves. $repositories are their names.
+give-up-remove-repositories = Автоматизации репозиториев { $repositories } остановятся, пока вы не выберете для них другую систему.
+
 # The choosing dialog's title. $machine is the one chosen.
 choose-machine-title = Выполнять автоматизации на { $machine }?
 
 # Its first sentence on a move. $machine runs them now.
-choose-machine-move = Сначала остановится { $machine }. Начатая там работа выполнится до конца.
+choose-machine-move = { $count ->
+        [one] { $machine } закончит уже начатую работу для { $repositories }. Остальные ваши репозитории останутся там, где они есть.
+        [few] { $machine } закончат уже начатую работу для { $repositories }. Остальные ваши репозитории останутся там, где они есть.
+        [many] { $machine } закончат уже начатую работу для { $repositories }. Остальные ваши репозитории останутся там, где они есть.
+       *[other] { $machine } закончат уже начатую работу для { $repositories }. Остальные ваши репозитории останутся там, где они есть.
+    }
+
+# The title for repositories with a choice of their own. $repository is their names.
+choose-machine-title-repository = Запускать автоматизации { $repository } на { $machine }?
+
+# The title when they go by the default again. $machine runs the default.
+choose-machine-title-follow = Запускать автоматизации { $repository } на системе по умолчанию, { $machine }?
+
+# The first sentence when the repository keeps its Machine and stops following the default.
+choose-machine-stays = Репозиторий { $repository } останется на { $machine }, когда изменится система по умолчанию.
+
+# The first sentence when a repository follows the default on the Machine it has.
+choose-machine-follows = С этого момента репозиторий { $repository } следует за системой по умолчанию.
+
+# The first sentence for a repository that no Machine ran yet.
+choose-machine-first-repository = После этого другие системы вашего Fleet не запускают автоматизации репозитория { $repository }.
+
+# Under the default's choice: a repository that keeps its own Machine.
+choose-machine-stays-own = Репозиторий { $repository } остаётся на { $machine }, своей системе.
+
+# The same for a repository whose own Machine left the Fleet.
+choose-machine-stays-removed = Автоматизации репозитория { $repository } не запустятся, пока вы не выберете для него другую систему.
+
+# The chosen Machine has no clone of the repository.
+choose-machine-not-cloned = { $count ->
+        [one] Репозитория { $repository } нет на { $machine }, поэтому его автоматизации не запустятся, пока вы не создадите там пространство.
+        [few] Этих репозиториев нет на { $machine }: { $repository }. Их автоматизации не запустятся, пока вы не создадите там пространство для каждого.
+        [many] Этих репозиториев нет на { $machine }: { $repository }. Их автоматизации не запустятся, пока вы не создадите там пространство для каждого.
+       *[other] Этих репозиториев нет на { $machine }: { $repository }. Их автоматизации не запустятся, пока вы не создадите там пространство для каждого.
+    }
+
+# The chosen Machine has the repository, which declares nothing.
+choose-machine-empty-repository = Репозиторий { $repository } пока не объявляет автоматизаций на { $machine }.
+
+# Why the choice is refused. $first and $second are repositories. $source is the kind of what they share and $name its name.
+choose-machine-shared = { $source ->
+        [linear-team] { $first } и { $second } берут задачи из одной команды Linear, { $name }. Они должны выполняться на одной системе.
+        [linear-project] { $first } и { $second } берут задачи из одного проекта Linear, { $name }. Они должны выполняться на одной системе.
+        [kaneo] { $first } и { $second } берут задачи из одного проекта Kaneo, { $name }. Они должны выполняться на одной системе.
+       *[forge] { $first } и { $second } оба берут задачи из { $name }. Они должны выполняться на одной системе.
+    }
+
+# The other ways out. Issues is the Repository page of that name.
+choose-machine-shared-fix = Выберите { $machine } и для { $second } или измените связи этого репозитория в «Задачах».
+
+# The button that moves the repositories that share issues together. $count is how many they are.
+choose-machine-run-together = { $count ->
+        [2] Запускать оба на { $machine }
+        [one] Запускать все на { $machine }
+        [few] Запускать все на { $machine }
+        [many] Запускать все на { $machine }
+       *[other] Запускать все на { $machine }
+    }
+
+# The button that opens a repository's Issues page.
+choose-machine-issues-of = Задачи: { $repository }
 
 # Its first sentence on a first choice.
 choose-machine-first = После этого другие системы вашего Fleet не выполняют автоматизации.
@@ -173,9 +182,6 @@ choose-machine-turn-on = Включить там
 
 # A pickup's ready marker. $marker is a status or label.
 choose-machine-marked = Задачи с отметкой { $marker }
-
-# Repositories the chosen Machine doesn't have. $machine is it, $repositories their names.
-choose-machine-missing = Нет на { $machine }: { $repositories }
 
 # The button. $machine is the one chosen.
 choose-machine-ok = Выполнять на { $machine }
@@ -195,3 +201,19 @@ choose-machine-selected-unread = Не удалось прочитать, что 
 
 # An automation changed while the dialog was open. $name is the automation.
 choose-machine-changed = { $name } изменилась, пока окно было открыто. Проверьте её ещё раз.
+# When the default or a repository's Machine changed under the dialog.
+choose-machine-stale = Место выполнения автоматизаций изменилось после того, как вы открыли это окно, поэтому больше ничего не изменено. Закройте его и выберите снова.
+# After a refusal, when some switches were turned before it. $names are automations.
+choose-machine-switched = На { $machine } уже изменены эти переключатели: { $names }.
+choose-machine-move-default = { $count ->
+        [one] { $machine } закончит уже начатую работу.
+        [few] { $machine } закончат уже начатую работу.
+        [many] { $machine } закончат уже начатую работу.
+       *[other] { $machine } закончат уже начатую работу.
+    }
+choose-machine-moves = { $count ->
+        [one] Переедет репозиторий { $repositories }.
+        [few] Переедут репозитории: { $repositories }.
+        [many] Переедут репозитории: { $repositories }.
+       *[other] Переедут репозитории: { $repositories }.
+    }

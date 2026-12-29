@@ -168,15 +168,16 @@ pub(crate) async fn open(
 
 /// [`open`], unless `may` fails in the transaction that records the Session: then
 /// none is recorded and no Harness starts. `may` runs with the store locked, so
-/// it reads only what it is given.
+/// it reads only what it is given. Its result is retained until the record and
+/// feed are installed, then dropped before Harness startup.
 ///
 /// # Errors
 ///
 /// What [`open`] fails with, and `internal` when `may` does.
-pub(crate) async fn open_if(
+pub(crate) async fn open_if<G: Send>(
     shared: &Arc<Shared>,
     opened: Opened,
-    may: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError> + Send,
+    may: impl FnOnce(&Transaction<'_>) -> Result<G, StoreError> + Send,
 ) -> Result<Arc<SessionFeed>, Failure> {
     if let Some(message) = &opened.prompt {
         checked(message)?;
@@ -229,7 +230,14 @@ pub(crate) async fn open_if(
         #[cfg(test)]
         workspaces::pause::pause_for_test(shared, workspaces::pause::PauseAt::BeforeSession).await;
         let picks = backend.picks_id();
-        record_opened(shared, &opened, id, choice, lineage, picks, may)?
+        let mut admission = None;
+        let local = |sql: &Transaction<'_>| {
+            admission = Some(may(sql)?);
+            Ok(())
+        };
+        let feed = record_opened(shared, &opened, id, choice, lineage, picks, local)?;
+        drop(admission);
+        feed
     };
     #[cfg(test)]
     workspaces::pause::pause_for_test(shared, workspaces::pause::PauseAt::BeforeHarness).await;

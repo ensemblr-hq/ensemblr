@@ -144,6 +144,7 @@ fn list(automation: AutomationView) -> AutomationList {
         project: PROJECT.parse().unwrap(),
         automations: vec![automation],
         busy: false,
+        repository_unreadable: false,
         fetch_error: None,
         active_pickups: 0,
         links: Vec::new(),

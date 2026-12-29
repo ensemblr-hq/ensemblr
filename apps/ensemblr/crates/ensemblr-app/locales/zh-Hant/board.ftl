@@ -29,3 +29,11 @@ board-all-projects = 所有專案
 board-new-workspace = 新增工作區
 # A filter that matches no card.
 board-no-matches = 沒有符合條件的卡片。
+
+board-pickup-tip = 由自動接手「{ $pickup }」啟動
+board-filters-pickups = 篩選：自動接手
+board-workspaces = 工作區
+board-workspaces-all = 全部
+board-workspaces-pickups = 由自動接手啟動
+board-issue-held = 在工作區 { $workspace } 中
+board-issue-open = 開啟 { $workspace }

@@ -21,6 +21,7 @@ pub fn workspace_summary(
     branch: BranchName,
 ) -> WorkspaceSummary {
     WorkspaceSummary {
+        pickup: None,
         id,
         project,
         name,

@@ -1,32 +1,22 @@
 //! A Project's automations in words (ADR 0250): the rows of Repository →
-//! Scripts' Automations section, the refusals the daemon gives for them,
+//! Automations, the refusals the daemon gives for them,
 //! and what the app says of an automation elsewhere (a job in the queue, a
 //! Session an automation started). One function or constant per thing
 //! named; `backticked` parts are paths and commands, which the section sets
 //! in the code font.
 
 use ensemblr_client::{AutomationFailure, Failure, RunOutcome};
-use ensemblr_core::automation::state::AutomationState;
-use ensemblr_core::fleet::automations::Held;
+use ensemblr_core::fleet::automations::{Held, TakesFrom};
 use ensemblr_lang::Msg;
 
-use crate::model::automations::RunNow;
 use crate::strings::{msg, tr, tr_with};
-
-/// The section's title.
-pub(crate) const TITLE: Msg = msg("automations-title");
-
-/// What the section is for, under its title.
-pub(crate) const INTRO: Msg = msg("automations-intro");
-
-/// The Project declares no automation.
-pub(crate) const EMPTY: Msg = msg("automations-empty");
 
 /// The automations are on their way.
 pub(crate) const LOADING: Msg = msg("automations-loading");
 
 /// An automation's row has no run to show yet.
 pub(crate) const NEVER_RAN: Msg = msg("automations-never-ran");
+pub(crate) const BUSY_TIP: Msg = msg("automations-run-now-busy");
 
 /// Why a command is shown again: it changed while the section was open.
 ///
@@ -50,27 +40,6 @@ pub(crate) fn every(every: &str) -> String {
 /// How long a run may take before it is stopped: `timeout` is a span.
 pub(crate) fn timeout(timeout: &str) -> String {
     tr_with("automations-timeout", &[("timeout", timeout.into())])
-}
-
-/// An automation's state chip.
-pub(crate) fn state(state: AutomationState) -> &'static str {
-    match state {
-        AutomationState::Off => tr("automations-state-off"),
-        AutomationState::On => tr("automations-state-on"),
-        AutomationState::Changed
-        | AutomationState::LinksChanged
-        | AutomationState::RepositoryChanged => tr("automations-state-changed"),
-        AutomationState::Failing => tr("automations-state-failing"),
-    }
-}
-
-/// Why a changed automation does not run: its command is not the one the
-/// user turned on.
-pub(crate) const CHANGED_REASON: Msg = msg("automations-changed-reason");
-
-/// When the next run is due: `span` is how long from now, such as `12m`.
-pub(crate) fn next_due(span: &str) -> String {
-    tr_with("automations-next-due", &[("span", span.into())])
 }
 
 /// A run's outcome.
@@ -110,21 +79,8 @@ pub(crate) fn switch_label(name: &str) -> String {
     tr_with("automations-switch", &[("name", name.into())])
 }
 
-/// The button that opens the latest run's log.
-pub(crate) const SHOW_LOG: Msg = msg("automations-show-log");
-
 /// The button that runs an automation now.
 pub(crate) const RUN_NOW: Msg = msg("automations-run-now");
-
-/// What Run now's tooltip says: why the button is off, or what it does.
-pub(crate) fn run_now_tip(availability: RunNow) -> &'static str {
-    match availability {
-        RunNow::Ready => tr("automations-run-now-go"),
-        RunNow::Off => tr("automations-run-now-off"),
-        RunNow::Changed => tr("automations-run-now-changed"),
-        RunNow::Busy => tr("automations-run-now-busy"),
-    }
-}
 
 /// Why the Machine `machine` starts nothing while the members `by` don't let it
 /// in, and what to do.
@@ -138,13 +94,47 @@ pub(crate) fn turned_away(machine: &str, by: &[String]) -> String {
     )
 }
 
+/// The kind of `from` and the name it goes by, as a sentence picks its words.
+pub(crate) fn shared_source(from: &TakesFrom) -> (&'static str, &str) {
+    match from {
+        TakesFrom::LinearTeam { name, .. } => ("linear-team", name),
+        TakesFrom::LinearProject { name, .. } => ("linear-project", name),
+        TakesFrom::KaneoProject { name, .. } => ("kaneo", name),
+        TakesFrom::Forge { repository } => ("forge", repository),
+    }
+}
+
+/// Why `machine` cannot identify this repository, and where to repair its clone.
+pub(crate) fn repository_unreadable(machine: &str) -> String {
+    let machine = if machine.is_empty() {
+        tr("fleet-member-you")
+    } else {
+        machine
+    };
+    tr_with(
+        "automations-held-repository-unreadable",
+        &[("machine", machine.into())],
+    )
+}
+
+/// Why `machine`'s old pickup work in `workspace` holds starts, and how to
+/// identify or retire it.
+pub(crate) fn unknown_work(machine: &str, workspace: &str) -> String {
+    tr_with(
+        "automations-held-unknown-work",
+        &[("machine", machine.into()), ("workspace", workspace.into())],
+    )
+}
+
 /// Why nothing may start: Run now's tooltip and its refusal share it.
 /// `machine` is the selected one, `named` the ones the reason names: those that
-/// haven't stopped, or those that don't let it in.
+/// haven't stopped, those that don't let it in, the one that runs it, or the
+/// one with the repository that takes the same issues.
 pub(crate) fn held(held: &Held, machine: &str, named: &[String]) -> String {
+    let first = named.first().map_or(machine, String::as_str);
     match held {
         Held::Elsewhere { .. } => {
-            tr_with("automations-held-elsewhere", &[("machine", machine.into())])
+            tr_with("automations-held-elsewhere", &[("machine", first.into())])
         }
         Held::NoSelection => tr("automations-held-none").to_owned(),
         Held::TurnedAway { .. } => turned_away(machine, named),
@@ -154,12 +144,28 @@ pub(crate) fn held(held: &Held, machine: &str, named: &[String]) -> String {
         ),
         Held::Unasked => tr("automations-held-asking").to_owned(),
         Held::Leaving => tr("automations-held-leaving").to_owned(),
+        Held::RepositoryUnreadable => repository_unreadable(first),
+        Held::SharedIssues {
+            repository: workspace,
+            from,
+            ..
+        } if from.is_unknown() => unknown_work(first, workspace),
+        Held::SharedIssues {
+            repository, from, ..
+        } => {
+            let (source, name) = shared_source(from);
+            let repository = repository.rsplit('/').next().unwrap_or(repository);
+            tr_with(
+                "automations-held-shared",
+                &[
+                    ("repository", repository.into()),
+                    ("machine", first.into()),
+                    ("source", source.into()),
+                    ("name", name.into()),
+                ],
+            )
+        }
     }
-}
-
-/// The log panel's title, for `name`'s latest run.
-pub(crate) fn log_title(name: &str) -> String {
-    tr_with("automations-log-title", &[("name", name.into())])
 }
 
 /// The log is on its way.
@@ -254,5 +260,54 @@ pub(crate) fn failure(failure: &AutomationFailure) -> String {
             tr("automations-failure-selection-changed").to_owned()
         }
         AutomationFailure::NotAMember => tr("automations-failure-not-a-member").to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Unknown work names its holder rather than an empty repository in held explanations.
+    #[test]
+    fn unknown_pickup_work_names_its_holder_and_recovery() {
+        let _language = ensemblr_lang::serial();
+        ensemblr_lang::set(ensemblr_lang::Language::English);
+        let reason = Held::SharedIssues {
+            repository: "Fix the login".into(),
+            machine: ensemblr_core::fleet::MachineKey([3; 32]),
+            from: Box::new(TakesFrom::Forge {
+                repository: String::new(),
+            }),
+        };
+        assert_eq!(
+            held(&reason, "studio", &["build-box".to_owned()]),
+            "A pickup's Workspace on build-box, Fix the login, is still open, and which issues it holds can't be read there. Archive that Workspace, or clone its repository again if it is missing."
+        );
+    }
+
+    /// Unreadable clones have the same recovery text in status and held tooltips.
+    #[test]
+    fn unreadable_repository_status_and_tooltip_share_the_recovery() {
+        let _language = ensemblr_lang::serial();
+        ensemblr_lang::set(ensemblr_lang::Language::English);
+        let text = held(&Held::RepositoryUnreadable, "studio", &[]);
+        assert_eq!(
+            text,
+            "studio can't read this repository's git remote. Check the clone there."
+        );
+        assert_eq!(
+            held(&Held::RepositoryUnreadable, "default", &["studio".into()]),
+            text
+        );
+        assert_eq!(
+            text,
+            crate::strings::automations_page::status(
+                &crate::model::automations::status::Cause::Held(
+                    crate::model::automations::status::Hold::RepositoryUnreadable {
+                        machine: "studio".into()
+                    }
+                )
+            )
+        );
     }
 }

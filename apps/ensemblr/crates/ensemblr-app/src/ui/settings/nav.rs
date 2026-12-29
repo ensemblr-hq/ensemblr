@@ -35,16 +35,27 @@ const PICKER_HEIGHT: f32 = 30.;
 /// A Project's avatar in the picker and its menu.
 const AVATAR: f32 = 16.;
 
+/// Where the first You row stands among the nav's items, after the heading.
+const YOU_START: usize = 1;
+
+/// What stands between the last You row and the first Repository one: the gap,
+/// the heading and the Project picker.
+const REPO_LEAD: usize = 3;
+
 /// A pane's icon in the nav.
 pub(super) fn icon(pane: Pane) -> Icon {
     let lucide = shared::svg_icon;
     match pane {
+        Pane::Environment
+        | Pane::RepoEnvironment
+        | Pane::Git
+        | Pane::RepoGit
+        | Pane::Automations
+        | Pane::RepoAutomations => shared_icon(pane),
         Pane::About => Icon::new(IconName::Info),
         Pane::General => Icon::new(IconName::Settings2),
         Pane::Models => Icon::new(IconName::Cpu),
         Pane::Harnesses => Icon::new(IconName::Bot),
-        Pane::Environment | Pane::RepoEnvironment => lucide(icons::VARIABLE),
-        Pane::Git | Pane::RepoGit => lucide(icons::GIT_BRANCH),
         Pane::Appearance => Icon::new(IconName::Palette),
         Pane::Integrations => lucide(icons::PLUG),
         Pane::Environments => Icon::new(IconName::Globe),
@@ -57,6 +68,15 @@ pub(super) fn icon(pane: Pane) -> Icon {
         Pane::RepoSettingsFile => lucide(icons::FILE_COG),
         Pane::RepoActions => lucide(icons::WORKFLOW),
         Pane::RepoSecurity => lucide(icons::SHIELD),
+    }
+}
+
+/// Returns the icon of a `pane` offered under both You and Repository.
+fn shared_icon(pane: Pane) -> Icon {
+    match pane {
+        Pane::Environment | Pane::RepoEnvironment => shared::svg_icon(icons::VARIABLE),
+        Pane::Git | Pane::RepoGit => shared::svg_icon(icons::GIT_BRANCH),
+        _ => Icon::default().path("icons/repeat.svg"),
     }
 }
 
@@ -73,6 +93,14 @@ pub(super) fn nav(
         .into_any_element();
     let you = Pane::YOU.map(|pane| pane_row(pane, route.pane == pane, true, cx));
     let repo = Pane::REPO.map(|pane| pane_row(pane, route.pane == pane, project.is_some(), cx));
+    let active = Pane::YOU
+        .iter()
+        .position(|pane| *pane == route.pane)
+        .map(|at| at + YOU_START)
+        .or_else(|| {
+            let at = Pane::REPO.iter().position(|pane| *pane == route.pane)?;
+            Some(YOU_START + Pane::YOU.len() + REPO_LEAD + at)
+        });
     let items = std::iter::once(shared::heading(words::YOU, cx))
         .chain(you)
         .chain([
@@ -82,7 +110,7 @@ pub(super) fn nav(
         ])
         .chain(repo)
         .collect();
-    shared::column(back, items).into_any_element()
+    shared::column(back, items, active).into_any_element()
 }
 
 /// A pane's row: its icon and name, the selection's fill when it shows.
@@ -139,8 +167,8 @@ fn project_picker(
     cx: &mut App,
 ) -> AnyElement {
     let projects = rows(app.read(cx), project);
-    let picked = projects.iter().find(|(id, _)| Some(*id) == project);
-    let shown_id = picked.map(|(id, _)| *id);
+    let picked = picked(app.read(cx), &projects, project);
+    let shown_id = picked.as_ref().map(|(id, _)| *id);
     let shown = picked.map_or_else(
         || {
             if projects.is_empty() {
@@ -149,7 +177,7 @@ fn project_picker(
                 words::PICK_PROJECT.to_string()
             }
         },
-        |(_, name)| name.clone(),
+        |(_, name)| name,
     );
     let pane = if route.pane.is_repo() {
         route.pane
@@ -179,11 +207,29 @@ fn project_picker(
             let route = Route {
                 pane,
                 project: Some(id),
+                env: None,
             };
             show(&app, route, cx);
         },
     );
     div().px_1().py_1().child(button).into_any_element()
+}
+
+/// What the picker's button names: the row of `project` among `rows`, else
+/// `project` as `app` still holds it while its Environment is away.
+fn picked(
+    app: &AppState,
+    rows: &[(ProjectId, String)],
+    project: Option<ProjectId>,
+) -> Option<(ProjectId, String)> {
+    let project = project?;
+    rows.iter()
+        .find(|(id, _)| *id == project)
+        .cloned()
+        .or_else(|| {
+            app.retained_project(project)
+                .map(|held| (project, held.name.to_string()))
+        })
 }
 
 /// The avatar of Project `id` of `app`, as a menu item's lead.
@@ -197,13 +243,18 @@ fn mark_lead(app: &Entity<AppState>, id: ProjectId) -> Lead {
 
 /// The Project a Repository pane is about: the `route`'s, or a connected
 /// clone of it, else the selected Workspace's, else the picker's first row.
+/// A route to a Project on a given Environment is about that Project while no
+/// clone of it is connected, never about another repository.
 ///
 /// Returns `None` when `app` lists no Project. The route isn't rewritten, so
 /// a picked copy shows again once its Environment reconnects.
 pub(super) fn project_of(route: Route, app: &AppState) -> Option<ProjectId> {
     route
         .project
-        .and_then(|project| app.connected_copy(project))
+        .and_then(|project| {
+            app.connected_copy(project)
+                .or_else(|| route.env.map(|_| project))
+        })
         .or_else(|| {
             app.selected()
                 .and_then(|workspace| app.store().workspace(workspace))
@@ -285,11 +336,31 @@ mod tests {
     }
 
     #[test]
+    fn a_route_to_a_computer_never_shows_another_repository() {
+        let mut app = AppState::two_environments();
+        let route = Route {
+            pane: Pane::RepoAutomations,
+            project: Some(project_id(102)),
+            env: Some(env(2)),
+        };
+        app.fold_into(Slot::Other(0), Feed::Event(WorkspacesEvent::Disconnected));
+
+        assert_eq!(project_of(route, &app), Some(project_id(102)));
+        assert_eq!(
+            picked(&app, &rows(&app, None), Some(project_id(102))),
+            Some((project_id(102), "only there".to_owned()))
+        );
+        let moved = Route::opened_from(View::Settings(route), Pane::RepoScripts);
+        assert_eq!(project_of(moved, &app), Some(project_id(102)));
+    }
+
+    #[test]
     fn a_pane_follows_its_repository_when_its_computer_drops_out() {
         let mut app = AppState::two_environments();
         let route = Route {
             pane: Pane::RepoScripts,
             project: Some(project_id(101)),
+            env: None,
         };
         assert_eq!(project_of(route, &app), Some(project_id(101)));
         app.fold_into(Slot::Other(0), Feed::Event(WorkspacesEvent::Disconnected));

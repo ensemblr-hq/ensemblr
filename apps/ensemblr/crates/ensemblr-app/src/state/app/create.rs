@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use ensemblr_client::{ClientError, NewWorkspace, SourceRequest};
 use ensemblr_core::integrations::TrackerIssue;
+use ensemblr_core::message::Message;
 use ensemblr_core::{EnvironmentId, ProjectId, WorkspaceId};
 use gpui::{AnyWindowHandle, AppContext as _, Context, Task};
 
@@ -57,6 +58,43 @@ impl AppState {
         let source = (None, SourceRequest::DefaultBranch);
         let made = self.create(self.project_key(project), source, false, window, cx);
         cx.background_spawn(async move { made.await.map_err(|error| failures::of(&error)) })
+    }
+
+    /// Makes a Workspace of `project`, types `message` into its first tab,
+    /// unsent, and opens it. Nothing happens while one is being made.
+    ///
+    /// # Arguments
+    ///
+    /// * `project` - The Project.
+    /// * `message` - What is typed.
+    /// * `window` - Where a refusal is told.
+    ///
+    /// # Returns
+    ///
+    /// Whether the Workspace was made, or the daemon's refusal.
+    ///
+    /// # Errors
+    ///
+    /// The daemon's refusal, in words.
+    pub(crate) fn create_workspace_with_draft(
+        &mut self,
+        project: ProjectId,
+        message: Message,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<(), String>> {
+        let made = self.create_workspace_here(project, window, cx);
+        cx.spawn(async move |this, cx| {
+            let Some(workspace) = made.await? else {
+                return Ok(());
+            };
+            let _gone = this.update(cx, |app, cx| {
+                crate::state::trackers::seed_draft(app, workspace, message);
+                cx.emit(super::Ask::Reveal(project));
+                app.select(workspace, cx);
+            });
+            Ok(())
+        })
     }
 
     /// Creates a Workspace in the clone `at`, on the Environment it names,

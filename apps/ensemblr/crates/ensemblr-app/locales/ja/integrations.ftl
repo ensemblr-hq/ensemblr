@@ -22,5 +22,7 @@ integrations-label-dismiss-issue = 課題を非表示
 integrations-reason-no-linked-issue = このワークスペースは課題から作成されていません。
 # Why a phase 14 command can't run, as a menu's tooltip says it. Case: no-issue-selected.
 integrations-reason-no-issue-selected = 先にボードで課題を選択してください。
+# The same for Create Workspace from Issue. Case: issue-held.
+integrations-reason-issue-held = この課題はすでにワークスペースにあります。
 
 integrations-fleet-shared = これらのアカウントは、フリート内のすべてのマシンで共有されます。

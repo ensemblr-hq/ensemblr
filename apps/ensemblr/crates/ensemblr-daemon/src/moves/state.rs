@@ -456,6 +456,7 @@ mod tests {
     fn created(project: ProjectId) -> WorkspaceEvent {
         let branch = BranchName::new("feature").unwrap();
         WorkspaceEvent::Created {
+            pickup: None,
             project,
             name: WorkspaceName::new("Moving").unwrap(),
             naming: NameState::default(),

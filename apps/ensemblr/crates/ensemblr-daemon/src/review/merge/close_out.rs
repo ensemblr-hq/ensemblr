@@ -1,7 +1,7 @@
 //! The close-out's steps (plan §1.9): the card to Done, the linked issue
 //! through its tracker's port, the further issues the description's closing
-//! lines name (ADR 0300), the local Base branch fast-forwarded, and archive
-//! on merge, never for an agent's merge. A step that fails is logged and
+//! lines name (ADR 0300), the local Base branch fast-forwarded, the automations
+//! it now declares read, and archive on merge, never for an agent's merge. A step that fails is logged and
 //! recorded as such, and the rest still run; `ClosedOut` says what happened,
 //! once.
 
@@ -12,7 +12,9 @@ use ensemblr_core::WorkspaceId;
 use ensemblr_core::review::ReviewEvent;
 use ensemblr_core::review::closing::ClosingIssues;
 use ensemblr_core::review::events::CloseOut;
-use ensemblr_core::review::merge::{IssueCloseOut, MergeOrigin, UnconnectedTracker, linked_issue};
+use ensemblr_core::review::merge::{
+    IssueCloseOut, LocalBaseSync, MergeOrigin, UnconnectedTracker, linked_issue,
+};
 use ensemblr_core::review::settings;
 use tokio::time::Instant;
 
@@ -46,6 +48,7 @@ pub(super) async fn run(
     let (issue, unconnected) = close_linked(shared, &facts).await;
     let further = close_further(shared, &facts, &description).await;
     let base = base_sync::run(shared, &facts).await;
+    crate::automation::fetch::follow_base(shared, facts.project, base == LocalBaseSync::Disabled);
     let done = CloseOut {
         issue,
         unconnected,

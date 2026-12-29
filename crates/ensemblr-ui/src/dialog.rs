@@ -42,8 +42,8 @@
 
 use gpui::base::motion::Transition;
 use gpui::{
-    App, AppContext as _, Context, Empty, Entity, FocusHandle, Hsla, IntoElement, Keystroke,
-    Pixels, Render, SharedString, Task, Window, px,
+    AnyElement, App, AppContext as _, Context, Empty, Entity, FocusHandle, Hsla, IntoElement,
+    Keystroke, Pixels, Render, SharedString, Task, Window, px,
 };
 use gpui_component::ActiveTheme as _;
 use gpui_component::button::ButtonVariant;
@@ -184,6 +184,12 @@ pub trait Dialog: Render + Sized {
     /// without one, a × by its title. Whether it has one is settled as it
     /// opens; the words may follow its state.
     fn button(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        None
+    }
+
+    /// What stays in sight over the buttons while the body scrolls, such as
+    /// where a form is saved. Only a dialog with a button draws it.
+    fn over_buttons(&self, _cx: &Context<'_, Self>) -> Option<AnyElement> {
         None
     }
 

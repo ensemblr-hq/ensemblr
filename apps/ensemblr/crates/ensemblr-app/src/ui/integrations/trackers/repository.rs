@@ -2,7 +2,7 @@
 //! that take it, and nothing else.
 
 use ensemblr_core::ProjectId;
-use ensemblr_core::integrations::{LinearAccountId, TrackerKey};
+use ensemblr_core::integrations::{IssueAccountId, TrackerIssue, TrackerKey};
 use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use ensemblr_ui::state::Fill;
@@ -30,7 +30,7 @@ pub(super) enum Target {
     /// An exact Issues view row, including when it is absent from the Backlog.
     Selected {
         /// It.
-        issue: Box<ensemblr_core::integrations::TrackerIssue>,
+        issue: Box<TrackerIssue>,
         /// A forge issue's own id, which the Workspace is made for alone.
         id: Option<String>,
         /// The Projects that take it, as their daemons said.
@@ -41,10 +41,8 @@ pub(super) enum Target {
     /// A Linear issue the Issues view asked a Workspace for, which several
     /// of `projects` take: the daemon's refusal named them.
     Linear {
-        /// The account that read it.
-        account: LinearAccountId,
-        /// Its identifier, `TSC-312`.
-        identifier: String,
+        /// It.
+        issue: Box<TrackerIssue>,
         /// The Projects the refusal named.
         projects: Vec<ProjectId>,
     },
@@ -101,17 +99,12 @@ impl RepositoryChoice {
                     cx,
                 );
             }
-            Target::Linear {
-                account,
-                identifier,
-                projects,
-            } => {
+            Target::Linear { issue, projects } => {
                 if !projects.contains(&project) {
                     return false;
                 }
-                let (account, identifier) = (*account, identifier.clone());
                 self.app.update(cx, |app, cx| {
-                    app.work_on_linear_issue_in(account, identifier, project, handle, cx);
+                    app.work_on_linear_issue_in(issue, project, handle, cx);
                 });
             }
         }
@@ -146,17 +139,14 @@ impl Dialog for RepositoryChoice {
     /// Ends the Issues view's opening mark of a Linear issue the user didn't
     /// create a Workspace for.
     fn dismissed(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) {
-        let Target::Linear {
-            account,
-            identifier,
-            ..
-        } = &self.target
-        else {
+        let Target::Linear { issue, .. } = &self.target else {
             return;
         };
-        let (account, identifier) = (*account, identifier.clone());
+        let Some(account) = issue.account.and_then(IssueAccountId::linear) else {
+            return;
+        };
         self.app.update(cx, |app, cx| {
-            app.finish_opening_linear_issue(account, &identifier, cx);
+            app.finish_opening_linear_issue(account, &issue.identifier, cx);
         });
     }
 }
@@ -234,7 +224,7 @@ mod tests {
     use gpui::{KeyUpEvent, Keystroke, TestAppContext};
     use serde_json::json;
 
-    use crate::model::workspaces::testing::{project, project_id, workspace_id};
+    use crate::model::workspaces::testing::{project, project_id, workspace, workspace_id};
     use crate::state::app::AppState;
     use crate::state::fake_daemon::{FakeDaemon, done, subscribed};
 
@@ -359,7 +349,12 @@ mod tests {
     /// ask as taken by Projects 1 and 3, and opens a Workspace for any ask
     /// that carries a checkout.
     fn linear_daemon() -> FakeDaemon {
-        FakeDaemon::start(|request| {
+        linear_daemon_with(Vec::new())
+    }
+
+    /// [`linear_daemon`] with the live `workspaces`.
+    fn linear_daemon_with(workspaces: Vec<serde_json::Value>) -> FakeDaemon {
+        FakeDaemon::start(move |request| {
             match (request["type"].as_str(), request["integrations"].as_str()) {
                 (Some("subscribe_workspaces"), _) => subscribed(
                     &json!([
@@ -367,7 +362,7 @@ mod tests {
                         project(2, "nimbus"),
                         project(3, "orbit")
                     ]),
-                    &json!([]),
+                    &json!(workspaces),
                 ),
                 (Some("integrations"), Some("open_linear_issue"))
                     if request["work_dir"].is_null() =>
@@ -398,13 +393,11 @@ mod tests {
         let fake = linear_daemon();
         let (app, _runtime, window) = super::super::connected(&fake, cx);
         wait_until_projects(&app, window);
-        let account = LinearAccountId::from_uuid(uuid::Uuid::from_u128(42));
         let choice = window.update(|window, cx| {
             super::show(
                 &app,
                 super::Target::Linear {
-                    account,
-                    identifier: "ENG-1".to_owned(),
+                    issue: Box::new(eng_1()),
                     projects: vec![project_id(3), project_id(1)],
                 },
                 window,
@@ -432,7 +425,7 @@ mod tests {
         window.update(|window, cx| {
             let handle = window.window_handle();
             app.update(cx, |app, cx| {
-                app.work_on_linear_issue(account.into(), "ENG-1".to_owned(), handle, cx);
+                app.work_on_linear_issue(&eng_1(), handle, cx);
             });
         });
         window.update(|_, cx| assert!(app.read(cx).issues().is_opening(account.into(), "ENG-1")));
@@ -474,7 +467,7 @@ mod tests {
         window.update(|window, cx| {
             let handle = window.window_handle();
             app.update(cx, |app, cx| {
-                app.work_on_linear_issue(account.into(), "ENG-1".to_owned(), handle, cx);
+                app.work_on_linear_issue(&eng_1(), handle, cx);
             });
         });
         let row = format!("choose-repository-{}", project_id(1)).leak() as &'static str;
@@ -490,6 +483,61 @@ mod tests {
             cx.update(|_, cx| !app.read(cx).issues().is_opening(account.into(), "ENG-1"))
         });
         assert_eq!(asked_linear(&fake).len(), 1, "no second ask");
+    }
+
+    /// Checks that the ask the app repeats by itself for the selected
+    /// Workspace's Project doesn't go out once a batch took the issue while the
+    /// first one was under way, and does otherwise.
+    #[gpui::test]
+    fn the_automatic_retry_asks_the_holder_first(cx: &mut TestAppContext) {
+        for taken in [false, true] {
+            let selected = serde_json::to_value(workspace(1, 1, "warm-otter")).expect("a summary");
+            let fake = linear_daemon_with(vec![selected]);
+            let (app, _runtime, window) = super::super::connected(&fake, cx);
+            wait_until_projects(&app, window);
+            let account = LinearAccountId::from_uuid(uuid::Uuid::from_u128(42));
+            let mut batch = workspace(5, 3, "busy-heron");
+            batch.pickup = Some(ensemblr_client::WorkspacePickup {
+                automation: "implement".parse().expect("a name"),
+                issues: vec![eng_1().key],
+                pages: Vec::new(),
+                released: false,
+            });
+            window.update(|window, cx| {
+                let handle = window.window_handle();
+                app.update(cx, |app, cx| {
+                    app.select(workspace_id(1), cx);
+                    app.work_on_linear_issue(&eng_1(), handle, cx);
+                    if taken {
+                        let event = ensemblr_client::WorkspacesEvent::WorkspaceChanged(batch);
+                        app.receive(crate::state::app::Feed::Event(event), cx);
+                    }
+                });
+            });
+            crate::ui::chat::view::tests::settle(window, |cx| {
+                cx.update(|_, cx| !app.read(cx).issues().is_opening(account.into(), "ENG-1"))
+            });
+
+            let asked = asked_linear(&fake);
+            if taken {
+                assert_eq!(asked.len(), 1, "no second Workspace");
+                window.update(|_, cx| {
+                    assert_eq!(app.read(cx).selected(), Some(workspace_id(5)));
+                });
+            } else {
+                assert_eq!(asked.len(), 2);
+                assert_eq!(asked[1]["work_dir"], "/home/you/code/concierge");
+            }
+        }
+    }
+
+    /// The Linear issue `ENG-1`, read through account 42.
+    fn eng_1() -> ensemblr_core::integrations::TrackerIssue {
+        ensemblr_core::integrations::TrackerIssue {
+            identifier: "ENG-1".to_owned(),
+            account: Some(LinearAccountId::from_uuid(uuid::Uuid::from_u128(42)).into()),
+            ..crate::ui::create_from::testing::long_backlog().remove(0)
+        }
     }
 
     /// The asks for a Linear issue's Workspace that `fake` has had.

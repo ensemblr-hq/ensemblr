@@ -26,6 +26,25 @@ pub(super) struct GithubRow {
     pub(super) issue: GhIssue,
 }
 
+impl GithubRow {
+    /// Returns the key the Backlog shows this issue under, with the repository
+    /// spelled as the Project's source names it.
+    pub(super) fn key(&self) -> TrackerKey {
+        let repo = self.repo.clone();
+        if self.gitlab {
+            TrackerKey::Gitlab {
+                repo,
+                iid: self.issue.number,
+            }
+        } else {
+            TrackerKey::Github {
+                repo,
+                number: self.issue.number,
+            }
+        }
+    }
+}
+
 /// Where a Project's GitHub source stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct SourceRow {

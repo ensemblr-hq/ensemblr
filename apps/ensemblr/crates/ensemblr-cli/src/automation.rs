@@ -203,12 +203,15 @@ async fn list(client: &Client, project: ProjectArgument, json: bool) -> Result<(
         return out(&json::pretty(&list)?);
     }
     if let Some(error) = &list.fetch_error {
-        eprintln!("The automation checkout isn't fresh: {}", visible(error));
+        eprintln!(
+            "Couldn't get the latest settings from the git remote: {}. Nothing new starts until that works; these are the last version read.",
+            visible(error)
+        );
     }
     if list.busy {
         eprintln!("A run of this Project is queued or running.");
     }
-    if let Some((held, clause)) = machine::held_now(client).await {
+    if let Some((held, clause)) = machine::held_now(client, project).await {
         eprintln!("{}", held_sentence(&held, &clause));
     }
     out(&table(&list.automations))
@@ -304,7 +307,7 @@ async fn enable(client: &Client, project: ProjectId, name: AutomationName) -> Re
     }
     let view = enabled.map_err(refused(project))?;
     out(&format!("{} is on.\n", view.name))?;
-    match machine::held_now(client).await {
+    match machine::held_now(client, project).await {
         Some((_, clause)) => out(&format!("It won't run here: {clause}.\n")),
         None => Ok(()),
     }

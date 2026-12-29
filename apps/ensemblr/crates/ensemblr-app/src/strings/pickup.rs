@@ -1,5 +1,5 @@
-//! Issue pickup in words (ADR 0275): Repository → Scripts' section, its
-//! dialog, the ready marker's menu and a run's record. Tracker, forge and
+//! Issue pickup in words (ADR 0275): its rows on Repository →
+//! Automations, its dialog, the ready marker's menu and a run's record. Tracker, forge and
 //! branch names are arguments, never translated.
 
 use ensemblr_client::integrations::SourceProblem;
@@ -9,16 +9,10 @@ use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::IssueSource;
 use ensemblr_lang::Msg;
 
-use crate::model::pickup::Problem;
+use crate::model::automations::draft::Problem;
 use crate::model::pickup_choices::{Held, MarkerKind, Missing};
 use crate::strings::{msg, tr, tr_with};
 
-pub(crate) const TITLE: Msg = msg("pickup-title");
-pub(crate) const INTRO: Msg = msg("pickup-intro");
-pub(crate) const EMPTY: Msg = msg("pickup-empty");
-pub(crate) const LOADING: Msg = msg("pickup-loading");
-pub(crate) const ADD: Msg = msg("pickup-add");
-pub(crate) const EDIT: Msg = msg("pickup-edit");
 pub(crate) const REMOVE: Msg = msg("pickup-remove");
 pub(crate) const KEEP: Msg = msg("pickup-keep");
 pub(crate) const CHOOSE: Msg = msg("pickup-choose");
@@ -26,24 +20,6 @@ pub(crate) const MORE: Msg = msg("pickup-more");
 pub(crate) const FILE_CHANGED: Msg = msg("pickup-file-changed");
 pub(crate) const FILE_UNWRITABLE: Msg = msg("pickup-file-unwritable");
 pub(crate) const SCOPE_TITLE: Msg = msg("pickup-scope-title");
-pub(crate) const LINEAR_TEAMS: Msg = msg("pickup-scope-linear-teams");
-pub(crate) const LINEAR_TEAMS_ALL: Msg = msg("pickup-scope-linear-teams-all");
-pub(crate) const LINEAR_TEAMS_HINT: Msg = msg("pickup-scope-linear-teams-hint");
-pub(crate) const LINEAR_PROJECTS: Msg = msg("pickup-scope-linear-projects");
-pub(crate) const LINEAR_PROJECTS_ALL: Msg = msg("pickup-scope-linear-projects-all");
-pub(crate) const KANEO_PROJECTS: Msg = msg("pickup-scope-kaneo-projects");
-pub(crate) const ADD_TEAM: Msg = msg("pickup-scope-add-team");
-pub(crate) const ADD_LINEAR_PROJECT: Msg = msg("pickup-scope-add-linear-project");
-pub(crate) const ADD_KANEO_PROJECT: Msg = msg("pickup-scope-add-kaneo-project");
-pub(crate) const FROM_APP: Msg = msg("pickup-scope-from-app");
-pub(crate) const MERGED_NONE: Msg = msg("pickup-scope-merged-none");
-pub(crate) const UNKNOWN: Msg = msg("pickup-scope-unknown");
-pub(crate) const REPOSITORY: Msg = msg("pickup-scope-repository");
-pub(crate) const MARKED: Msg = msg("pickup-row-marked");
-pub(crate) const CHANGED: Msg = msg("pickup-row-changed");
-pub(crate) const LINKS_CHANGED: Msg = msg("pickup-row-links-changed");
-pub(crate) const NOT_MERGED: Msg = msg("pickup-row-not-merged");
-pub(crate) const SWITCH_NOT_MERGED: Msg = msg("pickup-row-switch-not-merged");
 pub(crate) const FORM_ADD_TITLE: Msg = msg("pickup-form-add-title");
 pub(crate) const FORM_NAME: Msg = msg("pickup-form-name");
 pub(crate) const FORM_PROMPT: Msg = msg("pickup-form-prompt");
@@ -52,11 +28,10 @@ pub(crate) const FORM_EVERY: Msg = msg("pickup-form-every");
 pub(crate) const FORM_AT_MOST: Msg = msg("pickup-form-at-most");
 pub(crate) const FORM_AT_MOST_UNIT: Msg = msg("pickup-form-at-most-unit");
 pub(crate) const FORM_AT_MOST_UNIT_BATCHED: Msg = msg("pickup-form-at-most-unit-batched");
-pub(crate) const FORM_BATCH: Msg = msg("pickup-form-batch");
+/// The example in the empty field of the ready status or label.
+pub(crate) const MARKER_EXAMPLE: Msg = msg("pickup-form-marker-example");
 pub(crate) const BATCHED: Msg = msg("pickup-row-batched");
 pub(crate) const UNBATCHED: Msg = msg("pickup-row-unbatched");
-pub(crate) const FORM_TURNS_OFF: Msg = msg("pickup-form-turns-off");
-pub(crate) const FORM_STALE: Msg = msg("pickup-form-stale");
 pub(crate) const FORM_ADD: Msg = msg("pickup-form-add");
 pub(crate) const FORM_SAVE: Msg = msg("pickup-form-save");
 pub(crate) const FORM_SAVING: Msg = msg("pickup-form-saving");
@@ -64,9 +39,6 @@ pub(crate) const READING_STATUSES: Msg = msg("pickup-choices-reading");
 pub(crate) const NO_TEAM: Msg = msg("pickup-choices-no-team");
 pub(crate) const NO_PROJECT: Msg = msg("pickup-choices-no-project");
 pub(crate) const REMOVE_OK: Msg = msg("pickup-remove-ok");
-pub(crate) const SHOW_RUN: Msg = msg("pickup-run-show");
-pub(crate) const STARTED: Msg = msg("pickup-run-started");
-pub(crate) const LEFT_OUT: Msg = msg("pickup-run-left-out");
 pub(crate) const TAKEN: Msg = msg("pickup-run-taken");
 pub(crate) const OVER_LIMIT: Msg = msg("pickup-run-over-limit");
 pub(crate) const INTERRUPTED: Msg = msg("pickup-run-interrupted");
@@ -78,21 +50,6 @@ pub(crate) const GONE: Msg = msg("pickup-run-gone");
 /// A list with nothing in it, naming the tracker that picks up nothing.
 pub(crate) fn scope_none(source: IssueSource) -> String {
     tr_with("pickup-scope-none", &[("tracker", source.name().into())])
-}
-
-/// Under a list of the file that the links picked for `source` replace.
-pub(crate) fn scope_picked(source: IssueSource) -> String {
-    tr_with("pickup-scope-picked", &[("tracker", source.name().into())])
-}
-
-/// The × button of the chip `name`.
-pub(crate) fn remove_tip(name: &str) -> String {
-    tr_with("pickup-scope-remove-tip", &[("name", name.into())])
-}
-
-/// What the Base branch names where the Workspace's list differs.
-pub(crate) fn scope_merged(entries: &str) -> String {
-    tr_with("pickup-scope-merged", &[("entries", entries.into())])
 }
 
 /// How many are at work of how many allowed.
@@ -125,26 +82,6 @@ pub(crate) fn run_reason(reason: &str) -> String {
     } else {
         reason.to_owned()
     }
-}
-
-/// A latest run that only checked for archive, `ago` a span.
-pub(crate) fn checked(ago: &str) -> String {
-    tr_with("pickup-row-latest-checked", &[("ago", ago.into())])
-}
-
-/// The latest run's counts, `ago` a span.
-pub(crate) fn latest(ago: &str, started: usize, left: usize) -> String {
-    if started == 0 && left == 0 {
-        return tr_with("pickup-row-latest-none", &[("ago", ago.into())]);
-    }
-    tr_with(
-        "pickup-row-latest",
-        &[
-            ("ago", ago.into()),
-            ("started", started.into()),
-            ("left", left.into()),
-        ],
-    )
 }
 
 /// Over the keys `branch` changes.
@@ -290,9 +227,12 @@ pub(crate) fn marker_label(kind: MarkerKind) -> &'static str {
     }
 }
 
-/// Where the dialog saves.
-pub(crate) fn saved_in(workspace: &str) -> String {
-    tr_with("pickup-form-saved-in", &[("workspace", workspace.into())])
+/// Where an edit is saved, in `workspace` or a new one, and when it counts.
+pub(crate) fn saved_in(workspace: Option<&str>) -> String {
+    workspace.map_or_else(
+        || tr("pickup-form-saved-new").to_owned(),
+        |workspace| tr_with("pickup-form-saved-in", &[("workspace", workspace.into())]),
+    )
 }
 
 /// What is wrong with a field.
@@ -306,6 +246,8 @@ pub(crate) fn problem(problem: Problem) -> &'static str {
         Problem::Every => tr("pickup-problem-every"),
         Problem::EveryShort => tr("pickup-problem-every-short"),
         Problem::AtMost => tr("pickup-problem-at-most"),
+        Problem::Command => super::automations_page::PROBLEM_COMMAND.get(),
+        Problem::Timeout => super::automations_page::PROBLEM_TIMEOUT.get(),
     }
 }
 
@@ -377,11 +319,6 @@ pub(crate) fn remove_body(workspace: &str, merged: bool) -> String {
     } else {
         tr_with("pickup-remove-body-unmerged", &args)
     }
-}
-
-/// The record panel's title.
-pub(crate) fn run_title(name: &str) -> String {
-    tr_with("pickup-run-title", &[("name", name.into())])
 }
 
 /// A Workspace that wasn't made, and why.

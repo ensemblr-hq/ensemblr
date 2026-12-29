@@ -8,16 +8,18 @@
 use std::future::Future;
 use std::path::PathBuf;
 
-use ensemblr_client::settings::{MergePreview, MergeToken, RepoSettingsView};
+use ensemblr_client::settings::{MergePreview, MergeToken, RepoFile, RepoSettingsView};
 use ensemblr_client::{BranchInfo, Client, ClientError, Failure};
-use ensemblr_core::automation::pickup::PickupSettings;
+use ensemblr_core::automation::declaration::Automation;
 use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::settings::Scripts;
 use ensemblr_core::{ProjectId, WorkspaceId};
-use gpui::{Context, Entity, SharedString, Task};
+use gpui::{AnyWindowHandle, AppContext as _, Context, Entity, SharedString, Task};
 
+use crate::model::automations::draft::Change;
 use crate::state::app::AppState;
 use crate::strings::failures;
+use crate::strings::pickup::FILE_CHANGED;
 
 /// Where the settings file merge stands.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -44,6 +46,38 @@ pub(crate) enum Merge {
         /// The copy of the checkout's file from before.
         snapshot: PathBuf,
     },
+}
+
+/// Which Workspace a change is written to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SaveIn {
+    Workspace(WorkspaceId),
+    /// A Workspace made for it first.
+    New,
+}
+
+/// Why nothing was saved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SaveFailed {
+    pub(crate) why: SharedString,
+    /// The Workspace made before the write was refused.
+    pub(crate) made: Option<WorkspaceId>,
+    /// The file holds another block than the change was made on.
+    pub(crate) changed: bool,
+    /// That other block; `None` when the file declares none.
+    pub(crate) held: Option<Automation>,
+}
+
+impl SaveFailed {
+    /// A refusal for `why`, which `made` a Workspace.
+    fn new(why: impl Into<SharedString>, made: Option<WorkspaceId>) -> Self {
+        Self {
+            why: why.into(),
+            made,
+            changed: false,
+            held: None,
+        }
+    }
 }
 
 /// What every Repository pane shows in a snapshot or a view test, which
@@ -285,48 +319,138 @@ impl RepoSettings {
         );
     }
 
-    /// Writes the pickup blocks and scope lists `next` onto the Workspace
-    /// read from, then reads again. The daemon refuses when the file no longer
-    /// holds `was`; the returned task says so, for the pickup rows or the
-    /// dialog alone, and the fresh read lets the change be made again.
-    pub(crate) fn write_pickup(
+    /// Applies `change` to the automations of one Workspace's `settings.toml`
+    /// and writes the file, creating the Workspace first for [`SaveIn::New`].
+    /// The file is read just before, so the change is made against what is
+    /// there now. The pane then reads that Workspace. The write goes through
+    /// when the pane is gone by then.
+    ///
+    /// # Arguments
+    ///
+    /// * `into` - The Workspace written to.
+    /// * `change` - The block added, replaced or removed.
+    /// * `window` - Where a refusal to make a Workspace is told.
+    ///
+    /// # Returns
+    ///
+    /// The Workspace written.
+    ///
+    /// # Errors
+    ///
+    /// What the daemon refused, with the Workspace when one was made for this
+    /// call, so a retry can write into it instead of making a second.
+    pub(crate) fn save_automation(
         &mut self,
-        was: PickupSettings,
-        next: PickupSettings,
+        into: SaveIn,
+        change: Change,
+        window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
-    ) -> Task<Result<(), SharedString>> {
-        let Some(workspace) = self.workspace else {
-            return Task::ready(Ok(()));
+    ) -> Task<Result<WorkspaceId, SaveFailed>> {
+        let disconnected = || {
+            Task::ready(Err(SaveFailed::new(
+                crate::strings::repo_settings::NOT_CONNECTED.get(),
+                None,
+            )))
         };
-        let app = self.app.read(cx);
-        let (Some(client), Some(io)) = (self.client(app), app.io().cloned()) else {
-            let failure = crate::strings::repo_settings::NOT_CONNECTED.get();
-            return Task::ready(Err(failure.into()));
+        let Some(project) = self.project else {
+            return disconnected();
         };
-        let running = io.run(async move { client.write_pickup(workspace, was, next).await });
+        let made = match into {
+            SaveIn::Workspace(workspace) => Task::ready(Ok(Some(workspace))),
+            SaveIn::New => self
+                .app
+                .update(cx, |app, cx| app.create_workspace_here(project, window, cx)),
+        };
+        let created = matches!(into, SaveIn::New);
         self.pending += 1;
         self.failure = None;
         cx.notify();
-        cx.spawn(async move |this, cx| {
-            let outcome = running.await.unwrap_or(Err(ClientError::Disconnected));
-            let written = outcome.map(drop).map_err(|error| {
-                tracing::warn!(%error, "the daemon refused a pickup settings write");
-                match error {
-                    ClientError::Daemon(Failure::SettingsChanged) => {
-                        crate::strings::pickup::FILE_CHANGED.get().to_owned()
-                    }
-                    ClientError::Daemon(Failure::InvalidRequest { field }) if field == "next" => {
-                        crate::strings::pickup::FILE_UNWRITABLE.get().to_owned()
-                    }
-                    error => failures::of(&error),
+        let this = cx.entity();
+        cx.spawn(async move |_, cx| {
+            let outcome = match made.await {
+                Ok(Some(workspace)) => {
+                    let written = this.update(cx, |this, cx| this.apply_to(workspace, change, cx));
+                    written
+                        .await
+                        .map(|()| workspace)
+                        .map_err(|failed| SaveFailed {
+                            made: created.then_some(workspace),
+                            ..failed
+                        })
                 }
-            });
-            let _gone = this.update(cx, |this, cx| {
+                Ok(None) => Err(SaveFailed::new(
+                    crate::strings::automations_page::BUSY.get(),
+                    None,
+                )),
+                Err(why) => Err(SaveFailed::new(why, None)),
+            };
+            this.update(cx, |this, cx| {
                 this.pending = this.pending.saturating_sub(1);
+                let kept = match &outcome {
+                    Ok(workspace) => Some(*workspace),
+                    Err(failed) => failed.made,
+                };
+                if let Some(workspace) = kept {
+                    this.workspace = Some(workspace);
+                }
                 this.load(cx);
                 cx.notify();
             });
-            written.map_err(SharedString::from)
+            outcome
+        })
+    }
+
+    /// Reads `workspace`'s file, applies `change` to it and writes the result.
+    fn apply_to(
+        &self,
+        workspace: WorkspaceId,
+        change: Change,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<(), SaveFailed>> {
+        let app = self.app.read(cx);
+        let (Some(project), Some(client), Some(io)) =
+            (self.project, self.client(app), app.io().cloned())
+        else {
+            let failure = crate::strings::repo_settings::NOT_CONNECTED.get();
+            return Task::ready(Err(SaveFailed::new(failure, None)));
+        };
+        let running = io.run(async move {
+            let view = client.read_repo_settings(project, Some(workspace)).await?;
+            if let RepoFile::Unparseable { line, column } = view.file {
+                let why = crate::strings::repo_settings::unparseable(line, column);
+                return Ok(Some(SaveFailed::new(why, None)));
+            }
+            let Some(next) = change.applied(&view.automations) else {
+                return Ok(Some(SaveFailed {
+                    changed: true,
+                    held: view.automations.get(&change.name).cloned(),
+                    ..SaveFailed::new(FILE_CHANGED.get(), None)
+                }));
+            };
+            client
+                .write_automations(workspace, view.automations, next)
+                .await?;
+            Ok(None)
+        });
+        cx.background_spawn(async move {
+            match running.await.unwrap_or(Err(ClientError::Disconnected)) {
+                Ok(None) => Ok(()),
+                Ok(Some(refused)) => Err(refused),
+                Err(error) => {
+                    tracing::warn!(%error, "the daemon refused a pickup settings write");
+                    Err(match error {
+                        ClientError::Daemon(Failure::SettingsChanged) => {
+                            SaveFailed::new(FILE_CHANGED.get(), None)
+                        }
+                        ClientError::Daemon(Failure::InvalidRequest { field })
+                            if field == "next" =>
+                        {
+                            SaveFailed::new(crate::strings::pickup::FILE_UNWRITABLE.get(), None)
+                        }
+                        error => SaveFailed::new(failures::of(&error), None),
+                    })
+                }
+            }
         })
     }
 

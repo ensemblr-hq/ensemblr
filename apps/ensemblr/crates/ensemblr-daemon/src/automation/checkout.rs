@@ -6,11 +6,11 @@
 //! the working tree a run may have edited or linked elsewhere, so only
 //! merged settings take effect (security rule 3).
 //!
-//! The checkout is moved only by [`refresh`], and the engine calls it only
+//! The checkout is moved only by [`verify`], which is called only
 //! while none of the Project's runs is queued or running, so a run always
 //! executes the revision its declaration was read from.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ensemblr_core::integrations::LinkTracker;
@@ -70,7 +70,7 @@ pub(crate) struct CheckoutError(pub(crate) String);
 ///
 /// # Returns
 ///
-/// `true` once [`refresh`] has made it.
+/// `true` once [`verify`] has made it.
 pub(crate) fn exists(shared: &Shared, project: ProjectId) -> bool {
     places::checkout_dir(&shared.config.places, project)
         .join(".git")
@@ -151,7 +151,7 @@ fn parsed(project: ProjectId, revision: &str, text: &str) -> Result<Cached, Chec
         declared: Some(std::sync::Arc::new(settings.automations.clone())),
         settings: Some(std::sync::Arc::new(settings)),
         unread_links,
-        fetch_error: None,
+        ..Cached::default()
     })
 }
 
@@ -159,7 +159,7 @@ fn parsed(project: ProjectId, revision: &str, text: &str) -> Result<Cached, Chec
 /// cache that text parses to.
 #[derive(Debug)]
 pub(crate) struct Verified {
-    /// The commit the checkout is at.
+    /// The commit.
     pub(crate) revision: String,
     /// The settings file's text at that commit, untouched.
     pub(crate) text: String,
@@ -167,33 +167,35 @@ pub(crate) struct Verified {
     pub(crate) cached: Cached,
 }
 
-/// Reads the settings file the checkout holds at `revision` as a bounded
-/// regular blob. A symbolic link, anything else that isn't a regular file, a
-/// blob over [`SMALL_FILE_MAX`] bytes, bytes that aren't UTF-8 and text that
-/// isn't TOML refuse the
-/// revision. Nothing is stored or cached: the caller keeps what this returns
-/// and publishes it once the store holds it.
+/// Reads `project`'s settings file at `revision`, a fetched commit of its Base
+/// branch, as a bounded regular blob, then puts the checkout in `shared`'s
+/// places there, making it first when the Project has none and declares
+/// an automation: one that declares none needs no second copy of its files. A
+/// symbolic link, anything else that isn't a regular file, a blob over
+/// [`SMALL_FILE_MAX`] bytes, bytes that aren't UTF-8 and text that isn't TOML
+/// refuse the revision. Nothing is stored or cached: the caller keeps what this
+/// returns and publishes it once the store holds it.
 ///
-/// The caller holds the Project's gate and has just moved the checkout to
-/// `revision` with [`refresh`].
-///
-/// # Arguments
-///
-/// * `shared` - the daemon's state.
-/// * `project` - the Project.
-/// * `revision` - the commit the checkout is at.
+/// The caller holds the Project's gate and has seen none of its runs queued
+/// or running.
 ///
 /// # Errors
 ///
-/// A [`CheckoutError`] naming why the settings couldn't be read or parsed.
+/// A [`CheckoutError`] naming why the settings couldn't be read or parsed, or
+/// the checkout couldn't be placed.
 pub(crate) async fn verify(
     shared: &Shared,
     project: ProjectId,
     revision: &str,
 ) -> Result<Verified, CheckoutError> {
-    let checkout = places::checkout_dir(&shared.config.places, project);
-    let text = settings_at(&shared.config, &checkout, revision).await?;
+    let clone = clone_of(shared, project)?;
+    let text = settings_at(&shared.config, &clone, revision).await?;
     let cached = parsed(project, revision, &text)?;
+    let declares = cached.declared.as_ref().is_some_and(|it| !it.is_empty());
+    if declares || exists(shared, project) {
+        let checkout = places::checkout_dir(&shared.config.places, project);
+        place(&shared.config, &clone, &checkout, revision).await?;
+    }
     Ok(Verified {
         revision: revision.to_owned(),
         text,
@@ -201,14 +203,8 @@ pub(crate) async fn verify(
     })
 }
 
-/// The text of the settings file at `revision` in the repository of
-/// `checkout`: empty when the revision has none.
-///
-/// # Arguments
-///
-/// * `config` - the daemon's config.
-/// * `checkout` - the automation checkout, whose repository is read.
-/// * `revision` - the commit to read the file at.
+/// The text of the settings file at `revision` in the repository `clone`, read
+/// with the git of `config`: empty when the revision has none.
 ///
 /// # Errors
 ///
@@ -216,13 +212,13 @@ pub(crate) async fn verify(
 /// isn't UTF-8 or git can't be run.
 async fn settings_at(
     config: &Config,
-    checkout: &Path,
+    clone: &Path,
     revision: &str,
 ) -> Result<String, CheckoutError> {
     let refused = |why: &str| CheckoutError(format!("the settings file at {revision} {why}"));
     let listed = git(
         config,
-        checkout,
+        clone,
         &["ls-tree", revision, "--", FILE],
         GIT_TIMEOUT,
         false,
@@ -241,7 +237,7 @@ async fn settings_at(
     }
     let size = git(
         config,
-        checkout,
+        clone,
         &["cat-file", "-s", object],
         GIT_TIMEOUT,
         false,
@@ -256,7 +252,7 @@ async fn settings_at(
     }
     let bytes = git_bytes(
         config,
-        checkout,
+        clone,
         &["cat-file", "blob", object],
         GIT_TIMEOUT,
         false,
@@ -265,53 +261,47 @@ async fn settings_at(
     String::from_utf8(bytes).map_err(|_| refused("isn't UTF-8"))
 }
 
-/// Fetches the Base branch and moves the checkout, detached, to its remote
-/// tip, making the checkout first when the Project has none.
+/// The clone of `project` in `shared`.
 ///
-/// The caller holds the Project's gate and has seen none of its runs queued
-/// or running.
+/// # Errors
 ///
-/// # Arguments
-///
-/// * `shared` - the daemon's state.
-/// * `project` - the Project.
-///
-/// # Returns
-///
-/// The Base branch's remote tip the checkout is at.
+/// A [`CheckoutError`] when the Project is unknown.
+fn clone_of(shared: &Shared, project: ProjectId) -> Result<PathBuf, CheckoutError> {
+    let records = shared.state.records();
+    records
+        .projects
+        .get(&project)
+        .map(|entry| entry.place.path.clone())
+        .ok_or_else(|| CheckoutError("the Project is unknown".to_owned()))
+}
+
+/// The remote tip of `project`'s Base branch in `shared`, with `fetch` after
+/// fetching it, else as whoever fetched it last left it: `None` when nobody
+/// did. It moves nothing but the remote-tracking ref, so it needs no gate.
 ///
 /// # Errors
 ///
 /// A [`CheckoutError`] naming what failed: the Project is unknown, no Base
-/// branch is known, the fetch failed or timed out, or git couldn't place the
-/// checkout.
-pub(crate) async fn refresh(shared: &Shared, project: ProjectId) -> Result<String, CheckoutError> {
-    let clone = {
-        let records = shared.state.records();
-        records
-            .projects
-            .get(&project)
-            .map(|entry| entry.place.path.clone())
-            .ok_or_else(|| CheckoutError("the Project is unknown".to_owned()))?
-    };
-    let checkout = places::checkout_dir(&shared.config.places, project);
+/// branch is known, or the fetch or a lookup failed or timed out.
+pub(crate) async fn base_tip(
+    shared: &Shared,
+    project: ProjectId,
+    fetch: bool,
+) -> Result<Option<String>, CheckoutError> {
+    let clone = clone_of(shared, project)?;
     let (remote, branch) = base_branch(shared, project, &clone).await?;
-    git(
-        &shared.config,
-        &clone,
-        &fetch_args(&remote, &branch),
-        FETCH_TIMEOUT,
-        true,
-    )
-    .await
-    .map_err(|error| CheckoutError(format!("couldn't fetch the branch {branch}: {}", error.0)))?;
-    let tip = format!("refs/remotes/{remote}/{branch}");
-    let revision = bounded(cli::rev_parse(&shared.config, &clone, &tip))
+    if fetch {
+        let args = fetch_args(&remote, &branch);
+        git(&shared.config, &clone, &args, FETCH_TIMEOUT, true)
+            .await
+            .map_err(|error| {
+                CheckoutError(format!("couldn't fetch the branch {branch}: {}", error.0))
+            })?;
+    }
+    let name = format!("refs/remotes/{remote}/{branch}");
+    bounded(cli::rev_parse(&shared.config, &clone, &name))
         .await
-        .ok_or_else(|| CheckoutError(format!("couldn't read the branch {branch}")))?
-        .ok_or_else(|| CheckoutError(format!("the remote has no branch {branch}")))?;
-    place(&shared.config, &clone, &checkout, &revision).await?;
-    Ok(revision)
+        .ok_or_else(|| CheckoutError(format!("couldn't read the branch {branch}")))
 }
 
 /// The arguments of the fetch of `branch` from `remote` into its

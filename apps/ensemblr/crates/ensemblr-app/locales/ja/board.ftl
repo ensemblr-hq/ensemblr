@@ -29,3 +29,11 @@ board-all-projects = すべてのプロジェクト
 board-new-workspace = 新規ワークスペース
 # A filter that matches no card.
 board-no-matches = 一致するカードはありません。
+
+board-pickup-tip = 自動着手「{ $pickup }」が開始
+board-filters-pickups = フィルター: 自動着手
+board-workspaces = ワークスペース
+board-workspaces-all = すべて
+board-workspaces-pickups = 自動着手で開始
+board-issue-held = ワークスペース { $workspace } で作業中
+board-issue-open = { $workspace } を開く

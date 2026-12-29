@@ -1,16 +1,20 @@
 //! `ensemblr automation limit` and `ensemblr automation machine
-//! show|set|give-up`: what this Machine keeps for itself, and which Machine of
-//! the Fleet runs automations (ADR 0276).
+//! show|set|follow|give-up`: what this Machine keeps for itself, and which
+//! Machine of the Fleet runs automations, by default or for one repository
+//! (ADR 0276, 0316).
 
 use std::str::FromStr;
 
 use clap::Subcommand;
-use ensemblr_client::{
-    AutomationFailure, AutomationHost, Client, ClientError, Failure, MachineRef, Stopping,
-};
+use ensemblr_client::{AutomationFailure, Client, ClientError, Failure, MachineGiveUp};
 use ensemblr_core::automation::pickup::PickupLimit;
 use ensemblr_core::fleet::MachineKey;
-use ensemblr_core::fleet::automations::Held;
+
+mod project;
+mod text;
+
+use text::state;
+pub(super) use text::{held_now, held_sentence, held_text};
 
 use crate::render::visible;
 use crate::{CliError, fleet, json, out};
@@ -24,10 +28,23 @@ pub(crate) enum MachineCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Run automations on a member of the Fleet, and nowhere else.
+    /// Make a member of the Fleet the default Machine, or with --project run
+    /// those repositories on it and leave the default as it is.
     Set {
         /// The member's name, or the start of its fingerprint.
         member: String,
+        /// Projects by name, id, or canonical host/path; omit to move the default.
+        #[arg(long = "project")]
+        projects: Vec<String>,
+        /// Don't ask first.
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Make repositories follow the default Machine again.
+    Follow {
+        /// Projects by name, id, or canonical host/path.
+        #[arg(long = "project", required = true)]
+        projects: Vec<String>,
         /// Don't ask first.
         #[arg(long)]
         yes: bool,
@@ -102,7 +119,12 @@ pub(super) async fn limit(client: &Client, limit: Option<LimitArgument>) -> Resu
 pub(super) async fn machine(client: &Client, command: MachineCommand) -> Result<(), CliError> {
     match command {
         MachineCommand::Show { json } => show(client, json).await,
-        MachineCommand::Set { member, yes } => set(client, &member, yes).await,
+        MachineCommand::Set {
+            member,
+            projects,
+            yes,
+        } => set(client, &member, &projects, yes).await,
+        MachineCommand::Follow { projects, yes } => follow(client, &projects, yes).await,
         MachineCommand::GiveUp { member, yes } => give_up(client, &member, yes).await,
     }
 }
@@ -117,7 +139,12 @@ async fn show(client: &Client, json: bool) -> Result<(), CliError> {
 }
 
 /// `machine set`: asks, unless `yes`, then selects `member`.
-async fn set(client: &Client, member: &str, yes: bool) -> Result<(), CliError> {
+async fn set(
+    client: &Client,
+    member: &str,
+    projects: &[String],
+    yes: bool,
+) -> Result<(), CliError> {
     let host = client.automation_host().await.map_err(refusal)?;
     if !host.fleet {
         return Err(CliError::Failed(
@@ -131,38 +158,77 @@ async fn set(client: &Client, member: &str, yes: bool) -> Result<(), CliError> {
         .members
         .get(&key)
         .map_or_else(|| key.fingerprint(), |found| visible(&found.name));
-    let stops = match &host.selected {
-        Some(old) if old.key != key => format!(
-            " {} stops first; work already started there runs to its end.",
-            visible(&old.name)
-        ),
-        _ => String::new(),
-    };
-    if !yes && !fleet::ask(&format!("Run automations on {name}?{stops}"))? {
+    let repositories = project::resolve(client, projects).await?;
+    if !yes && !fleet::ask(&text::selection_question(&host, &repositories, key, &name))? {
         return out("Nothing changed.\n");
     }
     let host = client
-        .select_automation_machine(key)
+        .select_automation_repositories(repositories.clone(), Some(key), None)
         .await
-        .map_err(refusal)?;
+        .map_err(|error| scoped_refusal(error, &repositories))?;
     out(&format!(
         "{}Turn on what it should run with `ensemblr automation enable`, on {name}.\n",
         state(&host)
     ))
 }
 
+/// Makes `projects` follow the default, returning its host or a refusal.
+async fn follow(client: &Client, projects: &[String], yes: bool) -> Result<(), CliError> {
+    let repositories = project::resolve(client, projects).await?;
+    if !yes
+        && !fleet::ask(&format!(
+            "Use the default Machine for {}?",
+            repositories.join(", ")
+        ))?
+    {
+        return out("Nothing changed.\n");
+    }
+    let host = client
+        .select_automation_repositories(repositories.clone(), None, None)
+        .await
+        .map_err(|error| scoped_refusal(error, &repositories))?;
+    out(&state(&host))
+}
+
+/// Adds the requested repositories to a refusal so both sides are named.
+fn scoped_refusal(error: ClientError, repositories: &[String]) -> CliError {
+    let error = refusal(error);
+    match error {
+        CliError::Failed(reason) if !repositories.is_empty() => CliError::Failed(format!(
+            "{}: {reason}",
+            repositories
+                .iter()
+                .map(|it| visible(it))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+        other => other,
+    }
+}
+
 /// `machine give-up`: asks, unless `yes`, then takes `member` off the list the
 /// selected Machine waits for.
 async fn give_up(client: &Client, member: &str, yes: bool) -> Result<(), CliError> {
     let host = client.automation_host().await.map_err(refusal)?;
-    let waited = waited_for(&host.stopping, member)?;
+    let waited = waited_for(&host.give_up, member)?;
     let name = visible(&waited.machine.name);
     let selected = host
         .selected
         .as_ref()
         .map_or_else(|| "The selected Machine".to_owned(), |it| visible(&it.name));
+    let scopes = waited
+        .scopes
+        .iter()
+        .map(|scope| {
+            scope
+                .repository
+                .as_deref()
+                .map_or_else(|| "the default".to_owned(), visible)
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
     let question = format!(
-        "{name} won't come back? {selected} stops waiting for it. If it is still on somewhere, \
+        "Stop waiting for {name} ({scopes})? Do this if it won't come back. {selected} then no longer waits for it to stop. If it is still on somewhere, \
          it can run automations too until it reaches your Fleet again, and what is running there \
          then goes on to its end."
     );
@@ -170,7 +236,7 @@ async fn give_up(client: &Client, member: &str, yes: bool) -> Result<(), CliErro
         return out("Nothing changed.\n");
     }
     let host = client
-        .give_up_automation_machine(waited.machine.key, waited.pick)
+        .give_up_automation_machine(waited.machine.key, waited.scopes.clone())
         .await
         .map_err(refusal)?;
     out(&state(&host))
@@ -182,7 +248,10 @@ async fn give_up(client: &Client, member: &str, yes: bool) -> Result<(), CliErro
 /// # Errors
 ///
 /// [`CliError::Usage`] when none or more than one does.
-fn waited_for<'a>(stopping: &'a [Stopping], text: &str) -> Result<&'a Stopping, CliError> {
+fn waited_for<'a>(
+    stopping: &'a [MachineGiveUp],
+    text: &str,
+) -> Result<&'a MachineGiveUp, CliError> {
     let compact = |text: &str| {
         text.chars()
             .filter(|c| !c.is_whitespace())
@@ -191,7 +260,7 @@ fn waited_for<'a>(stopping: &'a [Stopping], text: &str) -> Result<&'a Stopping, 
     };
     let wanted = compact(text);
     let starts = |key: MachineKey| !wanted.is_empty() && key.to_hex().starts_with(&wanted);
-    let named: Vec<&Stopping> = stopping
+    let named: Vec<&MachineGiveUp> = stopping
         .iter()
         .filter(|entry| entry.machine.name.eq_ignore_ascii_case(text.trim()))
         .collect();
@@ -214,91 +283,6 @@ fn waited_for<'a>(stopping: &'a [Stopping], text: &str) -> Result<&'a Stopping, 
             text.trim()
         ))),
     }
-}
-
-/// Who runs automations, who turns this Machine away and who is waited for, a
-/// line each.
-fn state(host: &AutomationHost) -> String {
-    if !host.fleet {
-        return "This Machine is not in a Fleet, so it runs its own automations.\n".to_owned();
-    }
-    let mut selected = host.selected.as_ref().map_or_else(
-        || "No Machine is chosen, so no automation runs.\n".to_owned(),
-        |machine| format!("Automations run on {}.\n", visible(&machine.name)),
-    );
-    if let Some(held @ Held::TurnedAway { .. }) = &host.held {
-        let by: Vec<&MachineRef> = host.turned_away.iter().collect();
-        let clause = held_text(held, host.selected.as_ref(), &by);
-        selected = format!("{selected}{}\n", held_sentence(held, &clause));
-    }
-    host.stopping.iter().fold(selected, |text, entry| {
-        format!(
-            "{text}Waiting for {} to stop.\n",
-            visible(&entry.machine.name)
-        )
-    })
-}
-
-/// Why this Machine starts nothing, when it doesn't, with [`held_text`]'s
-/// clause for it; `None` when it does, or when the daemon can't say, since this
-/// only adds a note to other output.
-pub(super) async fn held_now(client: &Client) -> Option<(Held, String)> {
-    let host = client.automation_host().await.ok()?;
-    let named: Vec<&MachineRef> = if host.turned_away.is_empty() {
-        host.stopping.iter().map(|entry| &entry.machine).collect()
-    } else {
-        host.turned_away.iter().collect()
-    };
-    let clause = held_text(host.held.as_ref()?, host.selected.as_ref(), &named);
-    host.held.clone().map(|held| (held, clause))
-}
-
-/// One English clause for why a Machine starts nothing.
-pub(super) fn held_text(
-    held: &Held,
-    selected: Option<&MachineRef>,
-    about: &[&MachineRef],
-) -> String {
-    match held {
-        Held::Elsewhere { .. } => format!(
-            "automations run on {}, not on this Machine",
-            selected.map_or_else(|| "another Machine".to_owned(), |it| visible(&it.name))
-        ),
-        Held::NoSelection => {
-            "no Machine is chosen; choose one with `ensemblr automation machine set NAME`"
-                .to_owned()
-        }
-        Held::TurnedAway { .. } => {
-            let names: Vec<String> = about.iter().map(|it| visible(&it.name)).collect();
-            format!(
-                "{} won't let this Machine in, as happens once it was removed from the Fleet; \
-                 a Machine that is gone for good can be taken out with `ensemblr fleet remove NAME`",
-                names.join(", ")
-            )
-        }
-        Held::WaitingFor { .. } => {
-            let names: Vec<String> = about.iter().map(|it| visible(&it.name)).collect();
-            format!("waiting for {} to stop", names.join(", "))
-        }
-        Held::Unasked => "this Machine asks the Fleet before it starts anything".to_owned(),
-        Held::Leaving => "this Machine is leaving the Fleet".to_owned(),
-    }
-}
-
-/// `clause`, [`held_text`]'s for `held`, as a sentence: its first letter
-/// capital, a full stop after it. A clause that starts with a Machine's name
-/// keeps the name as it is written.
-pub(super) fn held_sentence(held: &Held, clause: &str) -> String {
-    if matches!(held, Held::TurnedAway { .. }) {
-        return format!("{clause}.");
-    }
-    let mut letters = clause.chars();
-    let first: String = letters
-        .next()
-        .into_iter()
-        .flat_map(char::to_uppercase)
-        .collect();
-    format!("{first}{}.", letters.as_str())
 }
 
 /// The daemon's refusal of a choice or a limit, in one English line.
@@ -324,79 +308,4 @@ fn refusal(error: ClientError) -> CliError {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The Machine `byte` names.
-    fn machine(byte: u8, name: &str) -> MachineRef {
-        MachineRef {
-            key: MachineKey([byte; 32]),
-            environment: "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e".parse().unwrap(),
-            name: name.to_owned(),
-        }
-    }
-
-    #[test]
-    fn a_machine_turned_away_is_told_by_whom_and_the_way_out() {
-        let by = machine(1, "macbook");
-        let held = Held::TurnedAway {
-            machines: vec![by.key],
-        };
-
-        let says = held_text(&held, None, &[&by]);
-
-        assert!(
-            says.starts_with("macbook won't let this Machine in"),
-            "{says}"
-        );
-        assert!(says.contains("`ensemblr fleet remove NAME`"), "{says}");
-    }
-
-    #[test]
-    fn the_state_of_a_machine_turned_away_names_who_did_it() {
-        let by = machine(1, "macbook");
-        let host = AutomationHost {
-            environment: by.environment,
-            fleet: true,
-            selected: Some(machine(2, "studio")),
-            stopping: Vec::new(),
-            held: Some(Held::TurnedAway {
-                machines: vec![by.key],
-            }),
-            turned_away: vec![by],
-            limit: None,
-            needs_selection: false,
-        };
-
-        let says = state(&host);
-
-        assert!(
-            says.starts_with("Automations run on studio.\nmacbook won't let this Machine in"),
-            "{says}"
-        );
-        assert!(says.ends_with("`ensemblr fleet remove NAME`.\n"), "{says}");
-    }
-
-    #[test]
-    fn a_refused_choice_says_why_and_names_who_is_waited_for() {
-        let busy = AutomationFailure::Held {
-            held: Held::WaitingFor {
-                machines: vec![MachineKey([1; 32])],
-            },
-            selected: Some(Box::new(machine(2, "studio"))),
-            machines: vec![machine(1, "macbook"), machine(3, "mini")],
-        };
-        for (failure, says) in [
-            (busy, "waiting for macbook, mini to stop"),
-            (
-                AutomationFailure::SelectionChanged,
-                "the choice changed meanwhile; nothing was done",
-            ),
-            (AutomationFailure::NotAMember, "no such member of the Fleet"),
-        ] {
-            let refused = refusal(ClientError::Daemon(Failure::Automation(failure)));
-
-            assert!(matches!(&refused, CliError::Failed(text) if text == says));
-        }
-    }
-}
+mod tests;

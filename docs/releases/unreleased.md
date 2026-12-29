@@ -2,7 +2,7 @@
 
 **Ensemblr 0.2 can no longer migrate.** If you're on 0.2, install the current version and add your Projects by hand. A 0.2 install that still updates itself gets this release with no migration, and on macOS it doesn't open again by itself. If your Mac runs macOS 13 or older, or your Linux has a glibc older than 2.39, this release won't run there: turn off **Update Ensemblr automatically** in 0.2's settings.
 
-This release puts Concierge in the macOS Share menu, removes the move from 0.2 and fixes updates, Plan Mode and queued messages. It also tightens Concierge's sandbox on macOS. On 0.3.0 or later, the apps download this update by themselves; click **Restart** when offered. If this release fails to start after the update, the app can put back the version it replaced, as long as that version can read the data and its backup passes a check.
+This release puts Concierge in the macOS Share menu, gives Ensemblr's automations pages of their own, removes the move from 0.2 and fixes updates, Plan Mode and queued messages. It also tightens Concierge's sandbox on macOS. On 0.3.0 or later, the apps download this update by themselves; click **Restart** when offered. If this release fails to start after the update, the app can put back the version it replaced, as long as that version can read the data and its backup passes a check.
 
 **If you have a Fleet, update every Machine in it.** Until a Machine runs this release, it shows **Needs an update** and the others can't reach it.
 
@@ -45,6 +45,18 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 - On Linux, a new file at the top of a Folder no longer disappears when the agent stops. Where a Folder can't keep one, creating it fails with an error.
 - The Composer's Ensemblr Bridge menu no longer cuts off or overflows its rows in Greek and Russian.
 
+## New in Ensemblr
+
+- The Issues view lists the open GitHub and GitLab issues of your Projects' repositories beside the Linear and Kaneo ones. You can search and edit them there and start a Workspace from one, also when it is assigned.
+- Each repository has an **Automations** page in Settings, with its issue pickups and scheduled commands. A row says what stands in its way and has the button that fixes it.
+- You can add and edit scheduled commands in the app, as well as pickups. The change goes to a new Workspace unless you pick another. An automation still runs only after you merge it and turn it on.
+- **Set up the factory** on that page opens a chat in a new Workspace with `/factory:adopt` typed in. Nothing starts until you send it.
+- In a Fleet, a repository can run its automations on a Machine of its own, while the others stay on the default. Choose it under **Runs on**, or with `ensemblr automation machine set <MEMBER> --project <PROJECT>`. Repositories that can take the same issue have to share a Machine, and Ensemblr refuses a choice that would split them.
+- **Settings → You → Automations** lists the automations of every repository on your connected Machines, with where they run, what they do now and what the latest run did.
+- **Runs…** shows the last 50 runs of an automation, with links to the issues and Workspaces of each.
+- Ensemblr tells you once when an automation can't run, starts to fail or is ready to turn on. A Machine that sleeps or can't be reached causes no notice, nor does one failed fetch after it wakes.
+- The Board and the sidebar mark the Workspaces that pickups made, and the Board can show only those. In the Backlog, an issue that a batch gave to an agent names the Workspace that has it, and the Issues view opens that Workspace. No second one can be made from the issue.
+
 ## Changes in Ensemblr
 
 - Merging a pull request now also closes the Linear and Kaneo issues that lines such as `Closes ENG-12` in its description name, when the repository's Issue links take them or they are sub-issues of the Workspace's issue. The merge dialog and `ensemblr pr merge` name them first and say why any stays open.
@@ -58,6 +70,9 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 - **Merge Back** asks before it merges and says that files git ignores in the Child worktree, such as `.env`, are deleted. The approval card for an agent's merge says so too.
 - Factory triage cancels or closes an untouched issue that leaves nothing to build or is out of scope, and marks a duplicate with a link to its original. Agents still can't complete an issue. A merge no longer moves a Kaneo issue into a Canceled or Duplicate column.
 - **Run in a terminal** says which Workspace's Dock the sign-in terminal is in.
+- Pickups and scheduled commands moved from **Scripts** to **Automations** in the repository's settings. The default Machine and **Issues at once** moved from **Environments** to **Settings → You → Automations**.
+- Which Linear and Kaneo issues a repository takes is now set only under **Issues**. The app no longer edits the `[linear]` and `[kaneo]` lists in `settings.toml`, but still reads them. Removing the last entry asks first.
+- **It won't come back** is now **Stop waiting**.
 
 ## Fixes in Ensemblr
 
@@ -85,6 +100,8 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 - A Workspace Move cut off by a restart now finishes: it copies the files, removes the old archive and runs setup.
 - In Russian, the button that discards a Child worktree says **Удалить**, like its title.
 - A Kaneo column with the word triage in its name, such as **Needs triage**, now counts as triage. Starting work never moves an issue into it, factory triage can close an issue that waits there, and such an issue no longer shows among the started ones.
+- A merged automation shows up in Settings without waiting for a run or a refresh. One merged outside Ensemblr shows once its Base branch is fetched, also from a terminal.
+- An issue is picked up again when Ensemblr stopped after making its Workspace and before starting the agent.
 
 ## Both apps
 
@@ -93,6 +110,7 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 - On Linux, a sandboxed Pi can lock its sign-in, settings and trust files even when a lock was already there as it started.
 - When Claude Code won't resume a conversation because another account or API key started it, the apps show its reason.
 - On macOS, the content panel in dark mode with blur has the same fill as on Linux.
+- **Settings** scrolls its list of pages to the one on screen.
 
 ## Agent versions
 

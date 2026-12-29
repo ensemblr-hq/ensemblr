@@ -264,7 +264,7 @@ mod tests {
             &Notice {
                 summary: "private task name".to_owned(),
                 body: "private repository name".to_owned(),
-                opens: Some(Opens {
+                opens: Some(Opens::Workspace {
                     workspace: WorkspaceId::from_uuid(uuid::Uuid::from_u128(1)),
                     session: Some(SessionId::from_uuid(uuid::Uuid::from_u128(2))),
                 }),

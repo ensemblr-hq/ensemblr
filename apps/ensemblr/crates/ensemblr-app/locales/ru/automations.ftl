@@ -4,10 +4,8 @@
 automations-title = Автоматизации
 
 # What the section is for, under its title.
-automations-intro = Команды, объявленные в .ensemblr/settings.toml этого проекта. Каждая запускается с заданным интервалом, как только её включат.
 
 # The Project declares no automation.
-automations-empty = Этот проект не объявляет автоматизаций.
 
 # The automations are on their way.
 automations-loading = Чтение автоматизаций…
@@ -19,7 +17,7 @@ automations-never-ran = Ещё не запускалась
 automations-notice-changed = { $name } изменилась, пока страница была открыта. Показано, что она выполняет теперь; проверьте, прежде чем включать.
 
 # The Project's automation checkout couldn't be updated. $reason is the daemon's reason.
-automations-fetch-error = Не удалось обновить копию автоматизаций проекта: { $reason }
+automations-fetch-error = Не удалось получить последние настройки из удалённого репозитория git: { $reason }. Пока это не удастся, ничего нового не запустится. В строках показана последняя прочитанная версия.
 
 # How often an automation fires. $every is a span such as 15m.
 automations-every = Каждые { $every }
@@ -28,22 +26,16 @@ automations-every = Каждые { $every }
 automations-timeout = Останавливается через { $timeout }
 
 # State chip: the automation is off.
-automations-state-off = Выключена
 
 # State chip: the automation is on.
-automations-state-on = Включена
 
 # State chip: the declared command is not the one that was turned on.
-automations-state-changed = Изменена
 
 # State chip: the latest run failed.
-automations-state-failing = Сбои
 
 # Why a changed automation does not run.
-automations-changed-reason = Команда изменилась с тех пор, как её включили. Включите снова, чтобы она запускалась.
 
 # When the next run is due. $span is the time from now, such as 12m.
-automations-next-due = Следующий запуск через { $span }
 
 # A run's outcome: waiting in the Compute queue.
 automations-outcome-queued = В очереди
@@ -76,25 +68,18 @@ automations-last-run-exit = { $outcome } { $span } назад · код { $code 
 automations-switch = Запускать { $name } с её интервалом
 
 # Opens the latest run's log.
-automations-show-log = Показать журнал
 
 # Runs an automation now.
 automations-run-now = Запустить сейчас
 
 # Run now's tooltip while it can run.
-automations-run-now-go = Запустить сейчас
 
 # Run now's tooltip while the automation is off.
-automations-run-now-off = Сначала включите её.
 
 # Run now's tooltip while the command changed.
-automations-run-now-changed = То, что она выполняет, изменилось. Сначала включите её снова.
 
 # Run now's tooltip while a run holds the Project.
 automations-run-now-busy = Проект занят запуском. Дождитесь его конца.
-
-# The log panel's title. $name is the automation.
-automations-log-title = Последний запуск { $name }
 
 # The log is on its way.
 automations-log-loading = Чтение журнала…
@@ -144,6 +129,8 @@ automations-failure-store-failed = Ensemblr не смог прочитать и�
 
 # Run now's tooltip and refusal: another Machine runs automations. $machine is it.
 automations-held-elsewhere = Выполняется только на { $machine }.
+automations-held-repository-unreadable = На { $machine } не удаётся прочитать удалённый репозиторий git для этого репозитория. Проверьте клон там.
+automations-held-unknown-work = На { $machine } всё ещё открыто пространство { $workspace }, созданное подхватом, и там нельзя прочитать, какие задачи оно держит. Заархивируйте это пространство или снова клонируйте его репозиторий, если его нет.
 
 # The same, and a switch's tooltip: no Machine is chosen.
 automations-held-none = Сначала выберите систему, которая выполняет автоматизации.
@@ -165,3 +152,11 @@ automations-failure-selection-changed = Выбор тем временем из�
 
 # The daemon refused: the key names no member.
 automations-failure-not-a-member = Этой системы больше нет в вашем Fleet.
+
+# Why nothing starts: $repository, on $machine, takes the same issues. $source is the kind of what they share and $name its name.
+automations-held-shared = { $source ->
+        [linear-team] Репозиторий { $repository } на { $machine } берёт задачи из той же команды Linear, { $name }. Оба должны выполняться на одной системе.
+        [linear-project] Репозиторий { $repository } на { $machine } берёт задачи из того же проекта Linear, { $name }. Оба должны выполняться на одной системе.
+        [kaneo] Репозиторий { $repository } на { $machine } берёт задачи из того же проекта Kaneo, { $name }. Оба должны выполняться на одной системе.
+       *[forge] Репозиторий { $repository } на { $machine } тоже берёт задачи из { $name }. Оба должны выполняться на одной системе.
+    }

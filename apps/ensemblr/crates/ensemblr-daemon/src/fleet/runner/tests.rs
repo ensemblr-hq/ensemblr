@@ -9,16 +9,17 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ensemblr_core::fleet::automations::{Held, select, selected, stopping};
+use ensemblr_core::fleet::automations::{Held, TakesFrom, select, selected, stopping};
 use ensemblr_core::fleet::{FleetList, FleetMember, Listen, ListenSetting, MachineKey};
 use ensemblr_core::paths::Places;
 use ensemblr_fleet::{FleetReader, FleetWriter, MachineSecret};
 use ensemblr_protocol::frame::{read_message, write_message};
 use ensemblr_protocol::handshake::{Hello, HelloReply, PROTOCOL_MISMATCH};
 use ensemblr_protocol::{
-    AutomationFailure, AutomationRequest, AutomationUpdate, ClientFrame, Failure, FleetRequest,
-    FleetResponse, FleetView, Outcome, PROTOCOL_VERSION, RequestId, Response, ServerFrame,
-    TunnelAnswer, TunnelFailure, TunnelRequest, Update, parse_tunnel_line, tunnel_line,
+    AutomationFailure, AutomationHost, AutomationRequest, AutomationUpdate, ClientFrame, Failure,
+    FleetRequest, FleetResponse, FleetView, Outcome, PROTOCOL_VERSION, RequestId, Response,
+    ServerFrame, ShownMachines, TunnelAnswer, TunnelFailure, TunnelRequest, Update,
+    parse_tunnel_line, tunnel_line,
 };
 use futures_util::FutureExt;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
@@ -72,7 +73,7 @@ fn selected_beside_another(top: &Path) -> (Arc<Shared>, MachineKey) {
     list.members.insert(me, member(me));
     list.members.insert(other, member(other));
     *lock(&shared.fleet.secret) = Some(Arc::new(secret));
-    *lock(&shared.fleet.list) = select(&list, me, me);
+    *lock(&shared.fleet.list) = select(&list, &[], Some(me), me).unwrap();
     (shared, other)
 }
 
@@ -97,7 +98,7 @@ async fn join(shared: &Arc<Shared>) -> MachineKey {
 async fn add_and_select(shared: &Arc<Shared>, other: FleetMember, selected: MachineKey) {
     let mut list = shared.fleet.list();
     list.members.insert(other.key, other);
-    let list = select(&list, selected, selected);
+    let list = select(&list, &[], Some(selected), selected).unwrap();
     requests::merge(shared, &list).await.unwrap();
 }
 
@@ -300,7 +301,17 @@ async fn a_choice_made_in_the_fleet_it_left_selects_nobody_in_the_next_one() {
     let key = peer.secret.public();
     let choosing = tokio::spawn({
         let shared = Arc::clone(&shared);
-        async move { answer(&shared, AutomationRequest::SelectMachine { key }).await }
+        async move {
+            answer(
+                &shared,
+                AutomationRequest::SelectMachine {
+                    repositories: Vec::new(),
+                    key: Some(key),
+                    shown: None,
+                },
+            )
+            .await
+        }
     });
     let call = peer.called(&shared).await;
 
@@ -313,6 +324,80 @@ async fn a_choice_made_in_the_fleet_it_left_selects_nobody_in_the_next_one() {
     );
     assert_eq!(selected(&shared.fleet.list()), Some(me));
     shared.close();
+}
+
+/// Answers a selection made over what `shown` returns of the keys of this
+/// Machine, the default until now, and of the peer, once the peer said `heard`
+/// changed the Fleet's list; returns what that comes to and which Machines run
+/// what afterwards.
+async fn selects_over(
+    follow: bool,
+    shown: impl Fn(MachineKey) -> ShownMachines,
+    heard: impl Fn(&FleetList, MachineKey) -> FleetList,
+) -> Result<AutomationHost, Failure> {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let peer = Peer::new().await;
+    let me = join(&shared).await;
+    add_and_select(&shared, peer.entry(), me).await;
+    let theirs = heard(&shared.fleet.list(), peer.secret.public());
+    let request = AutomationRequest::SelectMachine {
+        repositories: follow.then(|| WEBSITE.to_owned()).into_iter().collect(),
+        key: (!follow).then_some(me),
+        shown: Some(shown(me)),
+    };
+    let told = async { peer.called(&shared).await.answer(theirs.clone()).await };
+    let (answered, ()) = tokio::join!(answer(&shared, request), told);
+    if answered.is_err() {
+        assert_eq!(shared.fleet.list().automations, theirs.automations);
+        assert_eq!(shared.fleet.list().repositories, theirs.repositories);
+    }
+    shared.close();
+    answered
+}
+
+/// A repository of the Fleet.
+const WEBSITE: &str = "github.com/acme/website";
+
+/// `default` runs everything, as a chooser showed it.
+fn everything_on(default: MachineKey) -> ShownMachines {
+    ShownMachines {
+        default: Some(default),
+        ..ShownMachines::default()
+    }
+}
+
+#[tokio::test]
+async fn using_the_default_is_refused_when_the_fleet_knows_of_another_default() {
+    let answered = selects_over(true, everything_on, |list, peer| {
+        select(list, &[], Some(peer), peer).unwrap()
+    })
+    .await;
+
+    assert_eq!(
+        answered,
+        Err(Failure::Automation(AutomationFailure::SelectionChanged))
+    );
+}
+
+#[tokio::test]
+async fn a_default_is_refused_when_a_repository_got_a_machine_of_its_own() {
+    let answered = selects_over(false, everything_on, |list, peer| {
+        select(list, &[WEBSITE.to_owned()], Some(peer), peer).unwrap()
+    })
+    .await;
+
+    assert_eq!(
+        answered,
+        Err(Failure::Automation(AutomationFailure::SelectionChanged))
+    );
+}
+
+#[tokio::test]
+async fn a_selection_over_what_was_shown_is_made() {
+    let answered = selects_over(true, everything_on, |list, _| list.clone()).await;
+
+    assert!(answered.is_ok(), "{answered:?}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -361,7 +446,8 @@ async fn a_machine_that_wakes_before_its_network_hears_of_the_move_and_fires_not
     requests::merge(&shared, &list).await.unwrap();
     let hear_of_it = async {
         let call = peer.called(&shared).await;
-        call.answer(select(&list, theirs, theirs)).await;
+        call.answer(select(&list, &[], Some(theirs), theirs).unwrap())
+            .await;
     };
     tokio::join!(ask(&shared), hear_of_it);
 
@@ -578,7 +664,7 @@ async fn a_selected_machine_asks_first_and_again_after_a_sleep_but_not_after_a_s
     assert_eq!(allowed(&shared), Ok(()));
 
     sleep(&shared, Duration::from_secs(60));
-    assert_eq!(turn(&shared).await.err(), Some(Held::Unasked));
+    assert_eq!(turn(&shared, None).await.err(), Some(Held::Unasked));
     ask(&shared).await;
     assert_eq!(allowed(&shared), Ok(()));
     shared.close();
@@ -610,7 +696,7 @@ async fn a_start_that_waited_for_a_move_finds_itself_refused() {
     up_for(&shared, TRYING);
     ask(&shared).await;
     let moving = still(&shared, membership(&shared)).await.unwrap();
-    let mut starting = pin!(turn(&shared));
+    let mut starting = pin!(turn(&shared, None));
     tokio::select! {
         biased;
         _ = &mut starting => panic!("it didn't wait for the change"),
@@ -619,7 +705,7 @@ async fn a_start_that_waited_for_a_move_finds_itself_refused() {
 
     let list = shared.fleet.list();
     let me = selected(&list).unwrap();
-    *lock(&shared.fleet.list) = select(&list, other, me);
+    *lock(&shared.fleet.list) = select(&list, &[], Some(other), me).unwrap();
     drop(moving);
 
     assert_eq!(
@@ -689,10 +775,30 @@ async fn every_reason_reads_as_a_sentence_that_names_machines_and_no_key() {
         (Held::Unasked, "waiting to hear from its Fleet"),
         (Held::NoSelection, "no Machine is chosen"),
         (Held::Leaving, "leaving its Fleet"),
+        (
+            Held::SharedIssues {
+                repository: "github.com/acme/api".to_owned(),
+                machine: other,
+                from: Box::new(TakesFrom::LinearTeam {
+                    organization: "org-id".to_owned(),
+                    id: "team-id".to_owned(),
+                    name: "Web".to_owned(),
+                }),
+            },
+            "github.com/acme/api on far away: Linear team Web",
+        ),
     ] {
         let text = says(held);
         assert!(text.contains(expected), "{text}");
-        for leaked in ["Held", "MachineKey", "{", "0909", "Unasked", "WaitingFor"] {
+        for leaked in [
+            "Held",
+            "MachineKey",
+            "{",
+            "0909",
+            "Unasked",
+            "WaitingFor",
+            "team-id",
+        ] {
             assert!(!text.contains(leaked), "{text}");
         }
     }
@@ -988,7 +1094,7 @@ async fn a_refusal_waits_for_the_command_that_holds_the_change_lock() {
     let shared = selected_beside(top.path(), &peer).await;
     up_for(&shared, TRYING);
     tokio::join!(ask(&shared), takes(&peer, &shared));
-    let starting = turn(&shared).await.unwrap();
+    let starting = turn(&shared, None).await.unwrap();
 
     let refusing = peer.entry();
     let known = Known::now(&shared);
@@ -1211,4 +1317,308 @@ async fn a_tunnel_that_passes_carries_the_apps_hello_while_the_change_lock_is_he
         }
         shared.close();
     }
+}
+
+#[tokio::test]
+async fn a_move_does_not_wait_for_another_repositorys_agents() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let project: ensemblr_core::ProjectId = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d01".parse().unwrap();
+    shared.state.store().local(|sql| {
+        crate::automation::charge::charge(sql, project, Some("example.test/studio/busy"))?;
+        sql.execute("INSERT INTO automation_runs (id, project, automation, cause, outcome, queued_at) VALUES (?1, ?2, 'build', 'interval', 'running', 1)", rusqlite::params!["0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d02", project.to_string()])?;
+        Ok(())
+    }).unwrap();
+    assert!(settle::is_running(
+        &shared,
+        Some("example.test/studio/busy")
+    ));
+    assert!(!settle::is_running(
+        &shared,
+        Some("example.test/studio/free")
+    ));
+}
+
+/// Growing a publication commits its sources and requires a new completed Fleet ask.
+#[tokio::test]
+async fn growing_asks_the_fleet_again() {
+    use ensemblr_core::fleet::automations::TakesFrom;
+    let fixture = crate::control::ops::workspace::tests::fixture::Fixture::new().await;
+    let shared = &fixture.shared;
+    let peer = Peer::new().await;
+    let me = join(shared).await;
+    add_and_select(shared, peer.entry(), me).await;
+    tokio::join!(ask(shared), takes(&peer, shared));
+    assert_eq!(allowed(shared), Ok(()));
+    let project = *shared.state.records().projects.keys().next().unwrap();
+    let sources = std::collections::BTreeSet::from([TakesFrom::LinearTeam {
+        organization: "acme".into(),
+        id: "studio".into(),
+        name: "studio".into(),
+    }]);
+    crate::automation::pickup::takes::tests::put(shared, project, None, sources).await;
+    crate::automation::pickup::takes::before_stop(shared)
+        .await
+        .unwrap();
+    assert_eq!(allowed(shared), Err(Held::Unasked));
+    tokio::join!(ask(shared), takes(&peer, shared));
+    assert_eq!(allowed(shared), Ok(()));
+    shared.close();
+}
+
+/// Growth during an unfinished exchange prevents its old admission round from counting.
+#[tokio::test]
+async fn an_ask_under_way_does_not_count() {
+    let top = tempfile::tempdir().unwrap();
+    let peer = Peer::new().await;
+    let shared = selected_beside(top.path(), &peer).await;
+    let mut asking = tokio::spawn({
+        let shared = Arc::clone(&shared);
+        async move { ask(&shared).await }
+    });
+    let waiting = peer.called(&shared).await;
+    {
+        let _change = shared.fleet.change.lock().await;
+        super::sources_grew(&shared);
+    }
+    waiting.answer(shared.fleet.list()).await;
+    let next = tokio::select! {
+        biased;
+        call = timeout(PATIENCE, peer.called(&shared)) => call.unwrap(),
+        _ = &mut asking => panic!("the exchange begun before growth counted"),
+    };
+    assert_eq!(allowed(&shared), Err(Held::Unasked));
+    next.answer(shared.fleet.list()).await;
+    asking.await.unwrap();
+    assert_eq!(allowed(&shared), Ok(()));
+    shared.close();
+}
+
+/// A delayed confirmation cannot release a new synthetic-zero debt in another scope.
+#[tokio::test]
+async fn a_stale_give_up_cannot_pay_a_new_repositorys_zero() {
+    use ensemblr_core::fleet::automations::{for_repository, stopped};
+    let top = tempfile::tempdir().unwrap();
+    let (shared, other) = selected_beside_another(top.path());
+    let me = shared.fleet.secret().unwrap().public();
+    let r = "git.test/acme/website".to_owned();
+    let s = "git.test/acme/server".to_owned();
+    let list = select(&shared.fleet.list(), &[], Some(other), me).unwrap();
+    let list = select(&list, std::slice::from_ref(&r), Some(me), me).unwrap();
+    *lock(&shared.fleet.list) = list.clone();
+    let shown = answer(&shared, AutomationRequest::Host).await.unwrap();
+    let old = shown
+        .give_up
+        .iter()
+        .find(|it| it.machine.key == other)
+        .unwrap()
+        .scopes
+        .clone();
+    assert_eq!(old.len(), 1);
+    assert_eq!(old[0].stopping.revision, 0);
+    let list = stopped(&list, Some(&r), other, old[0].stopping);
+    let list = select(&list, std::slice::from_ref(&s), Some(me), me).unwrap();
+    *lock(&shared.fleet.list) = list;
+    assert_eq!(
+        answer(
+            &shared,
+            AutomationRequest::GiveUpMachine {
+                key: other,
+                scopes: old
+            }
+        )
+        .await,
+        Err(Failure::Automation(AutomationFailure::SelectionChanged))
+    );
+    assert!(
+        stopping(&for_repository(&shared.fleet.list(), Some(&s)))
+            .iter()
+            .any(|(key, _)| *key == other)
+    );
+    let shown = answer(&shared, AutomationRequest::Host).await.unwrap();
+    let scopes = shown
+        .give_up
+        .iter()
+        .find(|it| it.machine.key == other)
+        .unwrap()
+        .scopes
+        .clone();
+    answer(
+        &shared,
+        AutomationRequest::GiveUpMachine { key: other, scopes },
+    )
+    .await
+    .unwrap();
+    let paid = shared.fleet.list();
+    assert!(
+        !stopping(&for_repository(&paid, Some(&s)))
+            .iter()
+            .any(|(key, _)| *key == other)
+    );
+    assert_eq!(selected(&paid), Some(other));
+    assert_eq!(paid.automations.get(other).unwrap().stopped, None);
+}
+
+/// One confirmation pays each actual stop without stamping a newer pick over another row.
+#[tokio::test]
+async fn giving_up_a_machine_clears_every_stop_it_owes() {
+    use ensemblr_core::fleet::automations::for_repository;
+    let top = tempfile::tempdir().unwrap();
+    let (shared, other) = selected_beside_another(top.path());
+    let me = shared.fleet.secret().unwrap().public();
+    let r = "git.test/acme/website".to_owned();
+    let list = select(&shared.fleet.list(), &[], Some(other), me).unwrap();
+    let list = select(&list, std::slice::from_ref(&r), Some(me), me).unwrap();
+    let list = select(&list, &[], Some(me), me).unwrap();
+    *lock(&shared.fleet.list) = list;
+    let shown = answer(&shared, AutomationRequest::Host).await.unwrap();
+    let scopes = shown
+        .give_up
+        .iter()
+        .find(|it| it.machine.key == other)
+        .unwrap()
+        .scopes
+        .clone();
+    assert_eq!(scopes.len(), 2);
+    assert!(
+        scopes
+            .iter()
+            .any(|it| it.repository.is_some() && it.stopping.revision == 0)
+    );
+    let duplicate = vec![scopes[0].clone(), scopes[0].clone()];
+    assert_eq!(
+        answer(
+            &shared,
+            AutomationRequest::GiveUpMachine {
+                key: other,
+                scopes: duplicate
+            }
+        )
+        .await,
+        Err(Failure::Automation(AutomationFailure::SelectionChanged))
+    );
+    answer(
+        &shared,
+        AutomationRequest::GiveUpMachine {
+            key: other,
+            scopes: scopes.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    let paid = shared.fleet.list();
+    for scope in scopes {
+        let row = for_repository(&paid, scope.repository.as_deref());
+        assert_eq!(
+            row.automations.get(other).unwrap().stopped,
+            Some(scope.stopping)
+        );
+        assert!(!stopping(&row).iter().any(|(key, _)| *key == other));
+    }
+}
+
+/// Verifies an unselected member skips network waits but a locally pinned scope asks.
+#[tokio::test(start_paused = true)]
+async fn an_unselected_member_asks_only_after_its_repository_is_selected() {
+    use ensemblr_core::fleet::automations::{for_repository, stopped};
+    let root = tempfile::tempdir().unwrap();
+    let (shared, other) = selected_beside_another(root.path());
+    let me = shared.fleet.secret().unwrap().public();
+    let list = select(&shared.fleet.list(), &[], Some(other), me).unwrap();
+    let list = stopping(&list)
+        .into_iter()
+        .fold(list, |list, (machine, pick)| {
+            stopped(&list, None, machine, pick)
+        });
+    *lock(&shared.fleet.list) = list.clone();
+    let before = Instant::now();
+    ask(&shared).await;
+    assert!(before.elapsed() < TRYING);
+    let list = select(&list, &["git.test/acme/website".into()], Some(me), me).unwrap();
+    let list = stopping(&for_repository(&list, Some("git.test/acme/website")))
+        .into_iter()
+        .fold(list, |list, (machine, pick)| {
+            stopped(&list, Some("git.test/acme/website"), machine, pick)
+        });
+    *lock(&shared.fleet.list) = list;
+    assert_eq!(
+        super::allowed_for(&shared, Some("git.test/acme/website")),
+        Err(Held::Unasked)
+    );
+    ask(&shared).await;
+    assert_eq!(
+        super::allowed_for(&shared, Some("git.test/acme/website")),
+        Ok(())
+    );
+    assert!(before.elapsed() >= TRYING);
+}
+
+/// A Project's repository without a row of its own is asked about even while
+/// the default is held for shared issues.
+#[tokio::test]
+async fn a_cached_origin_is_asked_while_the_default_shares_issues() {
+    use ensemblr_core::fleet::automations::TakesFrom;
+    let top = tempfile::tempdir().unwrap();
+    let peer = Peer::new().await;
+    let shared = selected_beside(top.path(), &peer).await;
+    let me = shared.fleet.secret().unwrap().public();
+    let theirs = peer.secret.public();
+    let (pinned, unlisted) = ("git.test/acme/pinned", "git.test/acme/unlisted");
+    let team = |id: &str| {
+        std::collections::BTreeSet::from([TakesFrom::LinearTeam {
+            organization: "acme".into(),
+            id: id.into(),
+            name: id.into(),
+        }])
+    };
+    let mut list = select(&shared.fleet.list(), &[pinned.into()], Some(theirs), me).unwrap();
+    list.takes.insert(
+        me,
+        (
+            1,
+            [
+                (String::new(), team("studio")),
+                (unlisted.to_owned(), team("other")),
+            ]
+            .into(),
+        ),
+    );
+    list.takes
+        .insert(theirs, (1, [(pinned.to_owned(), team("studio"))].into()));
+    *lock(&shared.fleet.list) = list;
+    let project = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d01".parse().unwrap();
+    lock(&shared.fleet.runner.origins).insert(project, Some(unlisted.to_owned()));
+    assert!(matches!(allowed(&shared), Err(Held::SharedIssues { .. })));
+    assert_eq!(
+        super::allowed_for(&shared, Some(unlisted)),
+        Err(Held::Unasked)
+    );
+
+    tokio::join!(ask(&shared), takes(&peer, &shared));
+
+    assert_eq!(super::allowed_for(&shared, Some(unlisted)), Ok(()));
+    shared.close();
+}
+
+/// Verifies a standalone daemon admits a Project without looking up its unreadable clone.
+#[tokio::test]
+async fn no_fleet_admits_a_project_without_reading_its_repository() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let project = ensemblr_core::ProjectId::from_uuid(uuid::Uuid::now_v7());
+    assert_eq!(super::allowed_project(&shared, project), Ok(()));
+    shared.close();
+}
+
+/// Verifies a Fleet reports unreadable repository identity independently of selection.
+#[tokio::test]
+async fn a_fleet_reports_an_unreadable_repository() {
+    let top = tempfile::tempdir().unwrap();
+    let (shared, _) = selected_beside_another(top.path());
+    let project = ensemblr_core::ProjectId::from_uuid(uuid::Uuid::now_v7());
+    assert_eq!(
+        super::allowed_project(&shared, project),
+        Err(Held::RepositoryUnreadable)
+    );
+    shared.close();
 }

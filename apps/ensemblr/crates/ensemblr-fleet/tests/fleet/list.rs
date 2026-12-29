@@ -1,8 +1,9 @@
 //! The list's merge, over generated lists.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 
-use ensemblr_core::fleet::automations::{Duties, Duty, Pick};
+use ensemblr_core::fleet::automations::{Duties, Duty, Pick, TakesFrom};
 use ensemblr_core::fleet::{FleetList, FleetMember, MachineKey, Removal};
 use ensemblr_fleet::{admits, merge, remove};
 
@@ -58,6 +59,25 @@ fn list(rng: &mut Rng) -> FleetList {
         }
     }
     list.automations = duties(rng);
+    list.repositories = ["r", "s"]
+        .into_iter()
+        .map(|key| (key.into(), duties(rng)))
+        .collect();
+    list.takes = (0..4)
+        .filter(|of| !list.removed.contains_key(&key(*of)))
+        .map(|of| {
+            let source = TakesFrom::Forge {
+                repository: format!("git.test/acme/app{}", rng.below(3)),
+            };
+            (
+                key(of),
+                (
+                    rng.below(3),
+                    BTreeMap::from([("r".into(), BTreeSet::from([source]))]),
+                ),
+            )
+        })
+        .collect();
     list
 }
 
@@ -205,4 +225,160 @@ fn remove_keeps_the_first_tombstone_and_leaves_the_input_alone() {
     assert!(list.members.contains_key(&key(1)), "the input is unchanged");
     // A key that was never a member is still tombstoned: it stays out.
     assert!(!admits(&remove(&list, key(7), key(2)), &key(7)));
+}
+
+/// Verifies concurrent row picks and a stop converge in every merge order.
+#[test]
+fn rows_merge_in_any_order() {
+    use ensemblr_core::fleet::automations::{for_repository, select, stopped, stopping};
+    let mut rng = Rng(31);
+    let mut fleet = FleetList::default();
+    for of in 1..=3 {
+        fleet.members.insert(key(of), member(&mut rng, of));
+    }
+    let first = select(&fleet, &[], Some(key(1)), key(1))
+        .expect("a member selection without pickup sources must be valid");
+    let a = select(&first, &["r".into()], Some(key(2)), key(2))
+        .expect("a member selection without pickup sources must be valid");
+    let b = select(&first, &["r".into(), "s".into()], Some(key(3)), key(3))
+        .expect("a member selection without pickup sources must be valid");
+    let (machine, pick) = stopping(&for_repository(&a, Some("r")))[0];
+    let c = stopped(&a, Some("r"), machine, pick);
+    let expected = merge(&merge(&a, &b), &c);
+    for (a, b, c) in [
+        (&a, &b, &c),
+        (&a, &c, &b),
+        (&b, &a, &c),
+        (&b, &c, &a),
+        (&c, &a, &b),
+        (&c, &b, &a),
+    ] {
+        assert_eq!(merge(&merge(a, b), c), expected);
+        assert_eq!(merge(a, &merge(b, c)), expected);
+    }
+    assert_eq!(
+        ensemblr_core::fleet::automations::selected(&for_repository(&expected, Some("r"))),
+        Some(key(3))
+    );
+}
+
+/// Verifies source revisions and content break ties until removal drops them.
+#[test]
+fn sources_use_revision_then_content_and_removal_wins() {
+    let publication = |revision, repository: &str| {
+        (
+            revision,
+            BTreeMap::from([(
+                "r".into(),
+                BTreeSet::from([TakesFrom::Forge {
+                    repository: repository.into(),
+                }]),
+            )]),
+        )
+    };
+    let a = FleetList {
+        takes: BTreeMap::from([(key(1), publication(1, "git.test/acme/a"))]),
+        ..FleetList::default()
+    };
+    let b = FleetList {
+        takes: BTreeMap::from([(key(1), publication(1, "git.test/acme/b"))]),
+        ..FleetList::default()
+    };
+    let c = FleetList {
+        takes: BTreeMap::from([(key(1), publication(2, "git.test/acme/a"))]),
+        ..FleetList::default()
+    };
+    assert_eq!(merge(&a, &b), merge(&b, &a));
+    assert_eq!(merge(&a, &b).takes, b.takes);
+    assert_eq!(merge(&merge(&a, &b), &c).takes, c.takes);
+    assert_eq!(merge(&a, &merge(&b, &c)), merge(&merge(&a, &b), &c));
+    let removed = remove(&b, key(1), key(2));
+    assert!(removed.takes.is_empty());
+    assert!(merge(&removed, &c).takes.is_empty());
+    assert!(merge(&c, &removed).takes.is_empty());
+}
+
+/// Verifies shared-source safety requires a completed exchange of whole lists.
+#[test]
+fn without_a_completed_exchange_shared_sources_are_unseen() {
+    use ensemblr_core::fleet::automations::{for_repository, may_fire, select, stopped, stopping};
+    let mut rng = Rng(47);
+    let base = FleetList {
+        members: (1..=2).map(|of| (key(of), member(&mut rng, of))).collect(),
+        ..FleetList::default()
+    };
+    let base = select(&base, &[], Some(key(1)), key(1))
+        .expect("a member selection without pickup sources must be valid");
+    let base = select(&base, &["r".into()], Some(key(1)), key(1))
+        .expect("a member selection without pickup sources must be valid");
+    let base = select(&base, &["s".into()], Some(key(2)), key(1))
+        .expect("a member selection without pickup sources must be valid");
+    let base = stopping(&for_repository(&base, Some("s")))
+        .into_iter()
+        .fold(base, |list, (machine, pick)| {
+            stopped(&list, Some("s"), machine, pick)
+        });
+    let source = TakesFrom::LinearTeam {
+        organization: "acme".into(),
+        id: "studio".into(),
+        name: "studio".into(),
+    };
+    let published = |machine, repository: &str| FleetList {
+        takes: BTreeMap::from([(
+            key(machine),
+            (
+                1,
+                BTreeMap::from([(repository.into(), BTreeSet::from([source.clone()]))]),
+            ),
+        )]),
+        ..base.clone()
+    };
+    let a = published(1, "r");
+    let b = published(2, "s");
+    assert_eq!(
+        may_fire(&a, Some("r"), Some(key(1)), true, &BTreeSet::new()),
+        Ok(())
+    );
+    assert_eq!(
+        may_fire(&b, Some("s"), Some(key(2)), true, &BTreeSet::new()),
+        Ok(())
+    );
+    let exchanged = merge(&a, &b);
+    assert!(may_fire(&exchanged, Some("r"), Some(key(1)), true, &BTreeSet::new()).is_err());
+    assert!(may_fire(&exchanged, Some("s"), Some(key(2)), true, &BTreeSet::new()).is_err());
+}
+
+/// Leaving and removal discard publications without reviving an older row selection.
+#[test]
+fn leaving_and_removal_clear_or_ignore_rows() {
+    use ensemblr_core::fleet::automations::{for_repository, may_fire, select, selected};
+    let mut rng = Rng(51);
+    let list = FleetList {
+        members: (1..=2).map(|of| (key(of), member(&mut rng, of))).collect(),
+        ..FleetList::default()
+    };
+    let first = select(&list, &["r".into()], Some(key(1)), key(1))
+        .expect("a member selection without pickup sources must be valid");
+    let mut latest = select(&first, &["r".into()], Some(key(2)), key(1))
+        .expect("a member selection without pickup sources must be valid");
+    latest.takes.insert(
+        key(2),
+        (
+            1,
+            BTreeMap::from([(
+                "r".into(),
+                BTreeSet::from([TakesFrom::Forge {
+                    repository: "git.test/acme/website".into(),
+                }]),
+            )]),
+        ),
+    );
+    for by in [key(1), key(2)] {
+        let removed = remove(&latest, key(2), by);
+        let merged = merge(&removed, &first);
+        assert!(merged.takes.is_empty());
+        assert!(merged.repositories.contains_key("r"));
+        assert_eq!(selected(&for_repository(&merged, Some("r"))), None);
+        assert!(may_fire(&merged, Some("r"), Some(key(1)), true, &BTreeSet::new()).is_err());
+    }
 }

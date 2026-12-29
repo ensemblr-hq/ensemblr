@@ -6,7 +6,6 @@
 
 mod agent;
 mod appearance;
-mod automation_machines;
 mod automations;
 mod board;
 pub(crate) mod chat;
@@ -37,7 +36,6 @@ mod notifications;
 mod onboarding;
 mod open_in;
 mod palette;
-mod pickup;
 mod questions;
 mod repo_settings;
 mod repository_removal;
@@ -116,6 +114,7 @@ fn all() -> Vec<surface::Surface> {
     scenes()
         .into_iter()
         .map(surface::Surface::from)
+        .chain(automations::surfaces())
         .chain(kaneo::surfaces())
         .chain(issue_links::surfaces())
         .chain(sidebar::menu_surfaces())
@@ -130,9 +129,6 @@ fn all() -> Vec<surface::Surface> {
         .chain(tooltips::surfaces())
         .chain(newer_version::surfaces())
         .chain(agent::surfaces())
-        .chain(automations::surfaces())
-        .chain(automation_machines::surfaces())
-        .chain(pickup::surfaces())
         .chain(chat::code::surfaces())
         .chain(dictation::surfaces())
         .chain(guide_orchestration::surfaces())

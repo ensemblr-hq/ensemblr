@@ -202,13 +202,11 @@ A repository is the same one on two Machines when its git remote is the same. A 
 
 A Machine that leaves the Fleet forgets all of this and keeps only what was never shared.
 
-[Automations](cli.md#automations) are the exception to sharing: one selected Machine of the Fleet runs them.
+[Automations](cli.md#automations) are the exception to sharing: each repository's run on one Machine of the Fleet.
 
 ### The Fleet section
 
 The **Fleet** section sits under the Environments list. **Fleet…** in the app menu scrolls to it.
-
-![The Fleet section showing this Machine's listening choice, where automations run and the members with their reachability](images/environments-fleet-members.png)
 
 - **This Machine.** Shows **Not in a Fleet** or **In the Fleet**, with your key's fingerprint.
 - **Listening.** Choose **Every interface**, **Chosen addresses** or **Off**. With **Chosen addresses**, tick at least one address or nothing listens. With **Off**, nothing connects to this Machine, and it can still reach the others. **Listening on** shows what is bound now.
@@ -227,26 +225,20 @@ On NixOS, a Machine's firewall must also allow the Fleet's port. See [Installing
 
 ### Choose where automations run
 
-The **Automations run on** card names the one Machine that runs automations and picks up issues, for every repository. When that Machine is off, nothing runs.
+Each repository's automations and issue pickups run on one Machine of the Fleet. Under **Settings → You → Automations**, the **Default Machine** card chooses it for every repository without a Machine of its own, and a repository's own Automations page can pick a different one under **Runs on**. When a Machine is off, what runs on it doesn't run. [Which Machine runs them](automations.md#which-machine-runs-them) has the rules and the steps.
 
-1. Under **Automations run on**, choose **Choose a Machine** and pick one.
+![The Default Machine menu listing ci-mac, build-box and the chosen studio](images/automations-runs-on-menu.png)
 
-   ![The Automations run on menu listing ci-mac, build-box and the chosen studio](images/environments-fleet-choose-menu.png)
-2. In **Run automations on** the Machine's name, tick what to turn on there. Each automation shows its interval and command, and the repositories that are not on that Machine are listed. Unticked ones are turned off there.
-3. Choose **Run on** the Machine's name.
+![The Run automations on build-box? dialog with automations to tick and a Run on build-box button](images/automations-choose-machine.png)
 
-![The Run automations on studio? dialog with automations to tick and a Run on studio button](images/environments-fleet-run-automations.png)
+![The Default Machine card with Limits of this choice open](images/automations-runs-on.png)
 
-The Machine that ran them stops first, and work it has already started runs to its end. If it can't be reached and will not come back, choose **It won't come back**, then **Stop waiting for it**. If it is still on somewhere, it can start automations until it reaches the Fleet again. **Limits of this choice** on the card lists the other cases where two Machines can both run.
-
-![The Automations run on card with Limits of this choice open](images/environments-fleet-limits.png)
-
-![The dialog asking whether build-box won't come back, with a Stop waiting for it button](images/environments-fleet-give-up.png)
+![The dialog Stop waiting for build-box?, with a Stop waiting button](images/automations-give-up.png)
 
 ### Remove a Machine from the Fleet
 
 1. Open the Machine's **⋯** menu, on its card in the Environments list or on its row in the **Fleet** section, and choose **Remove from Fleet…**. You can do this from any Machine in the Fleet.
-2. Read the dialog. It says the Machine cannot reach any Environment there until it joins anew. If it added other Machines, they stay, and the Fleet still counts them. When the Fleet shares sign-ins or Secret rows, the dialog lists under **If** the name **is lost** what the removed Machine still holds and how to make it useless. If it runs your automations, they stop until you choose another Machine.
+2. Read the dialog. It says the Machine cannot reach any Environment there until it joins anew. If it added other Machines, they stay, and the Fleet still counts them. When the Fleet shares sign-ins or Secret rows, the dialog lists under **If** the name **is lost** what the removed Machine still holds and how to make it useless. If it runs your automations, by default or for a single repository, they stop until you choose another Machine.
 3. Choose **Remove from Fleet**.
 
 ![The Remove studio from the Fleet? dialog listing the Linear, Kaneo, Infisical and Secret row steps to take if studio is lost](images/environments-fleet-remove.png)

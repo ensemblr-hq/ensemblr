@@ -30,3 +30,11 @@ board-all-projects = Tutti i progetti
 board-new-workspace = Nuovo spazio di lavoro
 # A filter that matches no card.
 board-no-matches = Nessuna scheda corrispondente.
+
+board-pickup-tip = Avviato dalla presa in carico { $pickup }
+board-filters-pickups = Filtri: prese in carico
+board-workspaces = Spazi di lavoro
+board-workspaces-all = Tutti
+board-workspaces-pickups = Avviati da prese in carico
+board-issue-held = Nello spazio di lavoro { $workspace }
+board-issue-open = Apri { $workspace }

@@ -92,6 +92,15 @@ pub(crate) fn record_events(
         }
     };
     settle(shared, workspace, before.as_ref());
+    if events.iter().any(|event| {
+        matches!(
+            event,
+            WorkspaceEvent::Archived { .. } | WorkspaceEvent::Deleted
+        )
+    }) {
+        crate::automation::pickup::takes::changed(shared);
+        crate::fleet::runner::ended(shared);
+    }
     Ok(())
 }
 
@@ -188,16 +197,35 @@ fn settle(shared: &Shared, workspace: WorkspaceId, before: Option<&Workspace>) {
     }
 }
 
+/// [`publish`] for every live Workspace with a forge issue in its Batch, whose
+/// keys follow the Backlog's cache. The hub drops what didn't change.
+pub(crate) fn publish_batches(shared: &Shared) {
+    let _recording = shared.state.recording();
+    let workspaces: Vec<_> = shared
+        .state
+        .records()
+        .workspaces
+        .values()
+        .filter(|entry| entry.workspace.lifecycle == Lifecycle::Live)
+        .filter(|entry| trackers::has_forge_issue(&entry.workspace.issues))
+        .map(|entry| entry.workspace.id)
+        .collect();
+    for workspace in workspaces {
+        show(shared, workspace);
+    }
+}
+
 /// Puts `workspace` as it is now to the hub, and its Permission mode to its
 /// Sessions' feeds. The caller holds `recording`.
 fn show(shared: &Shared, workspace: WorkspaceId) {
+    let forge = trackers::ForgeKeys::read(shared, |one| one.id == workspace);
     let (detail, sessions) = {
         let records = shared.state.records();
         let Some(entry) = records.workspaces.get(&workspace) else {
             return;
         };
         let sessions: Vec<_> = entry.workspace.sessions.keys().copied().collect();
-        (detail_of(shared, &records, entry), sessions)
+        (detail_of(shared, &records, entry, &forge), sessions)
     };
     for session in sessions {
         if let Some(feed) = shared.live.hub.session(session) {

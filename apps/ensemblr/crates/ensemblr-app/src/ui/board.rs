@@ -154,15 +154,24 @@ impl BoardView {
             backlog.board_project,
             &self.filter_text,
         );
+        let columns = board::with_issues(columns, &issues);
+        let columns = if backlog.board.pickups {
+            board::started_by_pickups(columns, app.store())
+        } else {
+            columns
+        };
         let selection_hidden = backlog.selected.as_ref().is_some_and(|key| {
-            !issues.iter().any(|index| {
-                backlog
-                    .issues()
-                    .get(*index)
-                    .is_some_and(|issue| issue.key == *key)
-            })
+            let listed = (!backlog.board.pickups)
+                .then(|| {
+                    let mut shown = issues
+                        .iter()
+                        .filter_map(|index| backlog.issues().get(*index));
+                    shown.find(|issue| issue.key == *key)
+                })
+                .flatten();
+            listed.is_none_or(|issue| app.issue_holder(issue, None).is_some())
         });
-        self.columns = board::with_issues(columns, &issues);
+        self.columns = columns;
         self.revision = Some(revision);
         for list in &self.lists {
             list.remeasure();
@@ -315,7 +324,8 @@ impl BoardView {
         cx.notify();
     }
 
-    /// Applies the Backlog's source, Assignee and ordering controls.
+    /// Applies the Board's filters: the Backlog's source, Assignee and order,
+    /// and which Workspaces show.
     pub(crate) fn set_issue_filters(&mut self, filters: Filters, cx: &mut Context<'_, Self>) {
         self.app.update(cx, |app, cx| {
             app.trackers.backlog.board = filters;
@@ -342,10 +352,13 @@ impl BoardView {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let issue = self.app.read(cx).trackers.backlog.issue(&key).cloned();
-        let Some(issue) = issue else {
+        let app = self.app.read(cx);
+        let Some(issue) = app.trackers.backlog.issue(&key).cloned() else {
             return;
         };
+        if app.issue_holder(&issue, None).is_some() {
+            return;
+        }
         match board::issue_drop(column) {
             None => {}
             Some(board::IssueDrop::Dismiss) => {

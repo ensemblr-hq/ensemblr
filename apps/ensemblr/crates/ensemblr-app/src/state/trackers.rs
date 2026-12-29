@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 
 use ensemblr_client::across;
-use ensemblr_client::integrations::{IssueSeed, TrackersEvent};
+use ensemblr_client::integrations::TrackersEvent;
 use ensemblr_client::{Client, ClientError, NewWorkspace, SourceRequest, WorkspacesEvent};
 use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
 use ensemblr_core::{EnvironmentId, ProjectId, WorkspaceId};
@@ -28,6 +28,7 @@ use crate::state::app::{AppState, Feed};
 use crate::state::environments::EnvironmentConn;
 use crate::strings::failures;
 use crate::strings::integrations::trackers as words;
+use ensemblr_core::message::Message;
 
 /// What `AppState` keeps for the Backlog.
 #[derive(Default)]
@@ -561,6 +562,14 @@ pub(crate) fn create(
     .detach();
 }
 
+impl AppState {
+    /// The issue selected on the Backlog, unless a Workspace's batch holds it.
+    pub(crate) fn free_issue(&self) -> Option<&TrackerIssue> {
+        let issue = self.trackers.backlog.selected_issue()?;
+        self.issue_holder(issue, None).is_none().then_some(issue)
+    }
+}
+
 /// Why [`create_issue`] made no Workspace.
 #[derive(Debug)]
 pub(crate) enum NotMade {
@@ -569,6 +578,8 @@ pub(crate) enum NotMade {
     /// The destination Machine, named here, isn't signed in to the issue's
     /// account.
     NotSignedIn(String),
+    /// The batch of the Workspace named here holds the issue.
+    Held(String),
 }
 
 impl NotMade {
@@ -577,6 +588,7 @@ impl NotMade {
         match self {
             Self::Failed(error) => failures::of(error),
             Self::NotSignedIn(machine) => words::issue_not_signed_in(machine),
+            Self::Held(workspace) => crate::strings::board::issue_held(workspace),
         }
     }
 }
@@ -596,11 +608,14 @@ impl From<ClientError> for NotMade {
 /// The clone's own Environment, which `at` names, makes the Workspace,
 /// through the account it holds for the issue ([`across::issue_source`]),
 /// which `resolved` already carries when the caller asked, `assigned_ok` and
-/// the forge's `id` among it. Else both are asked of the daemon.
+/// the forge's `id` among it. Else both are asked of the daemon. That a batch
+/// holds the issue is looked at again once that is known, right before the
+/// daemon is asked.
 ///
 /// # Errors
 /// Returns connection, scoped-link resolution or Workspace creation
-/// failures, or that the destination isn't signed in to the issue's account.
+/// failures, that a Workspace's batch holds the issue, or that the destination
+/// isn't signed in to the issue's account.
 pub(crate) fn create_issue(
     app: &Entity<AppState>,
     issue: &TrackerIssue,
@@ -610,6 +625,9 @@ pub(crate) fn create_issue(
     cx: &mut App,
 ) -> Task<Result<WorkspaceId, NotMade>> {
     let (project, env) = (at.id, at.env);
+    if let Some(holder) = app.read(cx).issue_holder(issue, id.as_deref()) {
+        return Task::ready(Err(NotMade::Held(holder.name.to_string())));
+    }
     let (client, io) = {
         let state = app.read(cx);
         (state.client_for(env).cloned(), state.io().cloned())
@@ -626,29 +644,46 @@ pub(crate) fn create_issue(
         }
         cx.notify();
     });
-    let asked = io.run(async move {
-        let source = match resolved {
-            Some(source) => source,
-            None => match across::issue_source(&client, &issue, assigned_ok, id).await? {
-                Some(source) => source,
-                None => return Ok(None),
-            },
-        };
-        let new = NewWorkspace {
-            id: picked,
-            project,
-            source,
-            base: None,
-            name: None,
-            prompt: None,
-        };
-        let created = client.create_workspace(new.clone()).await?;
-        let seed = client.issue_seed(created.summary.id).await;
-        Ok::<_, ClientError>(Some((created, seed, new, issue)))
+    let resolving = io.run({
+        let (client, issue, id) = (client.clone(), issue.clone(), id.clone());
+        async move {
+            match resolved {
+                Some(source) => Ok(Some(source)),
+                None => across::issue_source(&client, &issue, assigned_ok, id).await,
+            }
+        }
     });
     let app = app.clone();
     cx.spawn(async move |cx| {
-        let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
+        let answer = async {
+            let source = resolving
+                .await
+                .unwrap_or(Err(ClientError::Disconnected))?
+                .ok_or(NotMade::NotSignedIn(machine))?;
+            let holder = cx.update(|cx| {
+                let holder = app.read(cx).issue_holder(&issue, id.as_deref());
+                holder.map(|holder| holder.name.to_string())
+            });
+            if let Some(holder) = holder {
+                return Err(NotMade::Held(holder));
+            }
+            let new = NewWorkspace {
+                id: picked,
+                project,
+                source,
+                base: None,
+                name: None,
+                prompt: None,
+            };
+            let making = io.run(async move {
+                let created = client.create_workspace(new.clone()).await?;
+                let seed = client.issue_seed(created.summary.id).await;
+                Ok::<_, ClientError>((created, seed, new))
+            });
+            let made = making.await.unwrap_or(Err(ClientError::Disconnected))?;
+            Ok(made)
+        }
+        .await;
         cx.update(|cx| {
             app.update(cx, |app, cx| {
                 if let Some(backlog) = app
@@ -659,15 +694,17 @@ pub(crate) fn create_issue(
                 }
                 cx.notify();
             });
-            let Some((created, seed, new, issue)) = answer? else {
-                return Err(NotMade::NotSignedIn(machine));
-            };
+            let (created, seed, new) = answer?;
             let workspace = created.summary.id;
             app.update(cx, |app, cx| {
                 app.remember_made(workspace, (env, new), Some(issue), cx);
                 fold_created(app, env, created.summary, cx);
                 if let Ok(seed) = &seed {
-                    seed_draft(app, workspace, seed);
+                    seed_draft(
+                        app,
+                        workspace,
+                        seed_message(&seed.prompt, &seed.attachments),
+                    );
                 }
                 cx.emit(crate::state::app::Ask::Reveal(project));
                 app.select(workspace, cx);
@@ -695,7 +732,7 @@ fn fold_created(
     }
 }
 
-/// Puts `seed` in a new draft tab of `workspace`, the one it opens on, in
+/// Puts `message` in a new draft tab of `workspace`, the one it opens on, in
 /// place of the untouched automatic draft the tab strip may have opened
 /// already (`ChatTabs::drop_untouched`): the daemon tells every client of a
 /// new Workspace before it answers, and the Workspace opens on that tab by
@@ -705,193 +742,12 @@ fn fold_created(
 ///
 /// * `app` - the app.
 /// * `workspace` - the Workspace made.
-/// * `seed` - the issue's prompt and attachments.
-pub(crate) fn seed_draft(app: &mut AppState, workspace: WorkspaceId, seed: &IssueSeed) {
+/// * `message` - what is typed, with its attachments.
+pub(crate) fn seed_draft(app: &mut AppState, workspace: WorkspaceId, message: Message) {
     let chat = app.chat_mut();
     chat.drop_untouched(workspace);
-    chat.open_new_session_draft(
-        workspace,
-        seed_message(&seed.prompt, &seed.attachments),
-        (None, None),
-    );
+    chat.open_new_session_draft(workspace, message, (None, None));
 }
 
 #[cfg(test)]
-mod tests {
-    use ensemblr_client::WorkspacesEvent;
-    use ensemblr_core::EnvironmentId;
-    use gpui::AppContext as _;
-
-    use super::fold_created;
-
-    fn env(n: u128) -> EnvironmentId {
-        EnvironmentId::from_uuid(uuid::Uuid::from_u128(n))
-    }
-
-    use crate::model::environment::ProjectAt;
-    use crate::model::workspaces::Everything;
-    use crate::model::workspaces::testing::{project, project_id, workspace, workspace_id};
-    use crate::state::app::{AppState, Ask, Feed};
-
-    #[gpui::test]
-    fn a_created_workspace_of_another_environment_is_selected_under_that_environment(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let (mine, theirs) = (env(1), env(2));
-        let mut state = AppState::offline();
-        state.fold(Feed::Event(WorkspacesEvent::Resubscribed {
-            projects: vec![project(1, "mine")],
-            workspaces: Vec::new(),
-            sessions: Vec::new(),
-            harnesses: Vec::new(),
-        }));
-        let state = state.with_own_environment(mine).with_ready_environment(
-            theirs,
-            "Studio",
-            Everything {
-                projects: vec![project(101, "remote")],
-                ..Everything::default()
-            },
-        );
-        let app = cx.new(|_| state);
-        app.update(cx, |app, cx| {
-            // The answer lands before the remote Environment's feed.
-            fold_created(app, theirs, workspace(201, 101, "made"), cx);
-            app.select(workspace_id(201), cx);
-            assert_eq!(app.key(workspace_id(201)).env, theirs);
-            assert!(
-                app.store_for(mine)
-                    .is_some_and(|s| s.workspace(workspace_id(201)).is_none())
-            );
-        });
-    }
-
-    /// What [`create_on_studio`] leaves behind.
-    struct Asked {
-        fake: crate::state::fake_daemon::FakeDaemon,
-        app: gpui::Entity<AppState>,
-        /// The Environments the app was told were last used.
-        remembered: std::rc::Rc<std::cell::RefCell<Vec<ProjectAt>>>,
-        answer: Result<ensemblr_core::WorkspaceId, String>,
-    }
-
-    /// Asks, on Studio's clone, for a Workspace of the Kaneo issue this
-    /// Machine read through account 2, while Studio holds the Kaneo accounts
-    /// `held`, lists nothing and makes Workspace 201 when asked. Returns what
-    /// the daemon was asked, the app, what it remembered and the answer.
-    fn create_on_studio(held: serde_json::Value, cx: &mut gpui::TestAppContext) -> Asked {
-        use crate::state::fake_daemon::{FakeDaemon, done};
-        use crate::ui::create_from::testing::kaneo_issue;
-        use serde_json::json;
-
-        FakeDaemon::allow(cx);
-        let fake = FakeDaemon::start(move |request| match request["integrations"].as_str() {
-            Some("overview") => json!({"ok": {"type": "integrations", "integrations": "info",
-                "info": {"keyring": {"keyring": "memory"}, "linear_client_id": true,
-                    "linear": [], "kaneo": held, "infisical": []}}}),
-            Some("resolve_kaneo_link") => {
-                json!({"ok":{"type":"integrations","integrations":"kaneo_issue_resolved","issue":"issue-4"}})
-            }
-            _ if request["type"] == "create_workspace" => {
-                json!({"ok": {"type": "workspace", "summary": workspace(201, 101, "made"),
-                    "notices": []}})
-            }
-            _ => done(),
-        });
-        let runtime = crate::runtime::start().expect("the runtime starts");
-        let io = crate::runtime::Io::new(runtime.handle().clone());
-        let client = runtime
-            .block_on(ensemblr_client::Client::connect(
-                fake.socket(),
-                "account tests",
-            ))
-            .expect("the fake answers");
-        let app = cx.new(|_| {
-            AppState::two_environments()
-                .with_io(&io)
-                .with_environment_client(env(2), client)
-        });
-        let mine = kaneo_issue(
-            4,
-            ("kan-beta", "Beta"),
-            ("p-board", "Board"),
-            (project_id(1), 2),
-        );
-        let remembered = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-        let heard = std::rc::Rc::clone(&remembered);
-        cx.update(|cx| {
-            cx.subscribe(&app, move |_, ask: &Ask, _| {
-                if let Ask::LastEnvironment(at) = ask {
-                    heard.borrow_mut().push(*at);
-                }
-            })
-            .detach();
-        });
-        let made = cx.update(|cx| {
-            let at = ProjectAt::new(env(2), project_id(101));
-            super::create_issue(&app, &mine, (at, None, None), (false, None), None, cx)
-        });
-        let answer = std::rc::Rc::new(std::cell::RefCell::new(None));
-        let kept = std::rc::Rc::clone(&answer);
-        cx.spawn(async move |_| {
-            *kept.borrow_mut() = Some(made.await.map_err(|why| why.words()));
-        })
-        .detach();
-        crate::state::fake_daemon::wait_until(cx, |_| answer.borrow().is_some());
-        let answer = answer.borrow_mut().take().expect("the answer arrived");
-        cx.run_until_parked();
-        Asked {
-            fake,
-            app,
-            remembered,
-            answer,
-        }
-    }
-
-    #[gpui::test]
-    fn a_workspace_on_another_machine_names_that_machines_account(cx: &mut gpui::TestAppContext) {
-        let held = serde_json::json!([{"id": "00000000-0000-0000-0000-000000000008",
-            "user": {"id": "u", "name": "U"}, "state": {"state": "connected"},
-            "organizations": [{"id": "kan-beta"}]}]);
-        let asked = create_on_studio(held, cx)
-            .fake
-            .requests("integrations")
-            .into_iter()
-            .find(|request| request["integrations"] == "resolve_kaneo_link")
-            .expect("Studio resolves the link");
-        assert_eq!(asked["account"], "00000000-0000-0000-0000-000000000008");
-    }
-
-    #[gpui::test]
-    fn an_issue_the_destination_isnt_signed_in_for_is_refused_with_no_request(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let asked = create_on_studio(serde_json::json!([]), cx);
-        assert_eq!(
-            asked.answer,
-            Err(crate::strings::integrations::trackers::issue_not_signed_in(
-                "Studio"
-            ))
-        );
-        assert_eq!(
-            asked.fake.requests("create_workspace"),
-            Vec::<serde_json::Value>::new()
-        );
-    }
-
-    #[gpui::test]
-    fn an_issue_workspace_records_its_source_and_its_environment(cx: &mut gpui::TestAppContext) {
-        let held = serde_json::json!([{"id": "00000000-0000-0000-0000-000000000008",
-            "user": {"id": "u", "name": "U"}, "state": {"state": "connected"},
-            "organizations": [{"id": "kan-beta"}]}]);
-        let asked = create_on_studio(held, cx);
-        assert_eq!(asked.answer, Ok(workspace_id(201)));
-        asked.app.read_with(cx, |app, _| {
-            assert!(app.remembers_source(workspace_id(201)));
-        });
-        assert_eq!(
-            *asked.remembered.borrow(),
-            [ProjectAt::new(env(2), project_id(101))]
-        );
-    }
-}
+mod tests;

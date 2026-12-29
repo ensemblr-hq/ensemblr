@@ -15,6 +15,7 @@ use ensemblr_protocol::{
 
 use super::pickup;
 use super::store;
+use crate::fleet::runner;
 use crate::integrations::links::{self, Links};
 use crate::integrations::trackers::source::{self, Reading};
 use crate::shared::Shared;
@@ -186,6 +187,7 @@ pub(crate) fn list(shared: &Shared, project: ProjectId) -> Result<AutomationList
         project,
         automations,
         busy: active.is_some(),
+        repository_unreadable: runner::repository(shared, project).is_err(),
         active_pickups: u32::try_from(pickup::active(shared, project).len()).unwrap_or(u32::MAX),
         fetch_error: cached
             .fetch_error

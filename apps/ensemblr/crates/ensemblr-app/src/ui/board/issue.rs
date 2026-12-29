@@ -4,13 +4,14 @@
 //! (ADR 0148) or GitHub's icon. A drag to In progress creates a Workspace. A drag to
 //! Canceled dismisses the issue on this Machine.
 
+use ensemblr_core::WorkspaceId;
 use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{IssueSource, TrackerIssue, TrackerKey};
 use ensemblr_ui::focus::Reach as _;
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::state::Fill;
-use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -26,6 +27,7 @@ use super::card::COMPACT_PITCH;
 use crate::command::OpenWorkspace;
 use crate::model::board::CARD_MIN_HEIGHT;
 use crate::model::issue_mark::of_issue;
+use crate::strings::board as board_words;
 use crate::strings::integrations::trackers as words;
 use crate::ui::forge_mark::forge_icon;
 
@@ -36,20 +38,44 @@ pub(super) struct DraggedIssue {
     title: SharedString,
 }
 
+/// The Workspace whose pickup batch holds an issue.
+#[derive(Clone)]
+struct Holder {
+    /// The Workspace to open; `None` while its Machine is away.
+    workspace: Option<WorkspaceId>,
+    name: SharedString,
+}
+
+impl Holder {
+    /// Returns what the issue's card says about it.
+    fn says(&self) -> SharedString {
+        board_words::issue_held(&self.name).into()
+    }
+}
+
 /// The values a card draws, detached from the Backlog borrow.
 #[derive(Clone)]
 struct Face {
     issue: TrackerIssue,
     origin: String,
     pending: bool,
+    held: Option<Holder>,
 }
 
+/// Returns what the card of the Backlog's issue at `index` shows, read from
+/// `view`'s app in `cx`; `None` once the Backlog no longer has it.
 fn face(view: &BoardView, index: u32, cx: &App) -> Option<Face> {
-    let backlog = &view.app.read(cx).trackers.backlog;
+    let app = view.app.read(cx);
+    let backlog = &app.trackers.backlog;
     let index = usize::try_from(index).ok()?;
     let issue = backlog.issues().get(index)?.clone();
     let pending = backlog.pending.as_ref() == Some(&issue.key);
+    let held = app.issue_holder(&issue, None).map(|workspace| Holder {
+        workspace: app.store().workspace(workspace.id).map(|shown| shown.id),
+        name: workspace.name.as_str().to_owned().into(),
+    });
     Some(Face {
+        held,
         origin: words::origin(&issue),
         issue,
         pending,
@@ -82,7 +108,8 @@ fn lead(issue: &TrackerIssue, cx: &App) -> AnyElement {
 /// tracker's icon and the number above the title, where the issue comes from
 /// at the line's end, then the footer. Priority and assignee each keep a slot
 /// of their own there: the assignee takes what's left and is the one cut,
-/// never dropped for the other.
+/// never dropped for the other. A held issue's footer names its holder
+/// instead of both.
 fn surface(face: &Face, cx: &App) -> Div {
     let muted = ensemblr_ui::ink::meta(cx);
     let assignee = face
@@ -93,6 +120,10 @@ fn surface(face: &Face, cx: &App) -> Div {
     let quiet = || div().text_small().text_color(muted);
     let footer = if face.pending {
         h_flex().child(quiet().child(words::CREATING))
+    } else if let Some(holder) = &face.held {
+        h_flex()
+            .min_w_0()
+            .child(quiet().min_w_0().truncate().child(holder.says()))
     } else {
         h_flex()
             .min_w_0()
@@ -176,7 +207,7 @@ pub(super) fn card(view: &BoardView, index: u32, cx: &Context<'_, BoardView>) ->
                 .shadow(super::card::selected_edge(cx))
         });
     div()
-        .child(bound(area, dragged, view, cx))
+        .child(bound(area, dragged, face.held, view, cx))
         .into_any_element()
 }
 
@@ -217,26 +248,36 @@ pub(super) fn compact(view: &BoardView, index: u32, cx: &Context<'_, BoardView>)
                 .text_color(cx.theme().link)
                 .child(face.issue.identifier),
         )
-        .child(
-            div()
+        .child(match &face.held {
+            Some(holder) => div()
+                .min_w_0()
+                .flex_1()
+                .truncate()
+                .text_small()
+                .text_color(ensemblr_ui::ink::meta(cx))
+                .child(holder.says()),
+            None => div()
                 .min_w_0()
                 .flex_1()
                 .truncate()
                 .text_body()
                 .child(face.issue.title),
-        );
+        });
     div()
         .h(px(COMPACT_PITCH))
-        .child(bound(area, dragged, view, cx))
+        .child(bound(area, dragged, face.held, view, cx))
         .into_any_element()
 }
 
 /// Returns `area`, a card's or a row's hit area, bound to the issue
 /// `dragged` carries, as `view` routes it through `cx`: its tooltip, its
-/// selection and creation, the drag and the menu.
+/// selection and creation, the drag and the menu. An issue `held` by a
+/// Workspace opens that one instead, and can't be dragged or started again;
+/// while the holder's Machine is away it is only selected.
 fn bound(
     area: Stateful<Div>,
     dragged: DraggedIssue,
+    held: Option<Holder>,
     view: &BoardView,
     cx: &Context<'_, BoardView>,
 ) -> AnyElement {
@@ -244,54 +285,92 @@ fn bound(
     let focus = view.focus.clone();
     let menu_app = view.app.clone();
     let issue_source = key.source();
-    area.tip(words::ISSUE_CARD_TIP)
-        .on_click(activate(&key, cx))
-        .on_action(create_on_enter(&key, cx))
-        .on_drag(dragged, move |dragged, _, window, cx| {
+    let tip = match &held {
+        Some(holder) => Tip::new(dragged.title.clone()).detail(holder.says()),
+        None => Tip::new(words::ISSUE_CARD_TIP.get()),
+    };
+    let area = area
+        .tip(tip)
+        .on_click(activate(&key, held.as_ref(), cx))
+        .on_action(create_on_enter(&key, held.as_ref(), cx));
+    let area = if held.is_some() {
+        area
+    } else {
+        area.on_drag(dragged, move |dragged, _, window, cx| {
             window.focus(&focus, cx);
             cx.new(|_| dragged.clone())
         })
-        .reachable()
+    };
+    area.reachable()
         .taking_focus()
         .context_menu(move |menu, window, cx| {
-            issue_menu(menu, &menu_app, &key, issue_source, window, cx)
+            issue_menu(
+                menu,
+                &menu_app,
+                &key,
+                held.as_ref(),
+                issue_source,
+                window,
+                cx,
+            )
         })
         .into_any_element()
 }
 
-/// Selects `key` on click and opens its creation flow on Enter or double click.
+/// Selects `key` on click and opens its creation flow on Enter or double
+/// click; a `held` issue's click opens its holder, or only selects it while
+/// the holder's Machine is away.
 fn activate(
     key: &TrackerKey,
+    held: Option<&Holder>,
     cx: &Context<'_, BoardView>,
 ) -> impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static {
     let key = key.clone();
+    let holder = held.map(|holder| holder.workspace);
     cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+        if let Some(Some(workspace)) = holder {
+            this.app.update(cx, |app, cx| app.select(workspace, cx));
+            return;
+        }
         this.select_issue(key.clone(), cx);
-        if crate::ui::integrations::trackers::confirms(event) {
+        if holder.is_none() && crate::ui::integrations::trackers::confirms(event) {
             crate::ui::integrations::trackers::choose(&this.app, Some(key.clone()), window, cx);
         }
     })
 }
 
-/// Opens creation for `key` using the Board's existing Enter binding.
+/// Opens creation for `key`, or a `held` issue's holder, using the Board's
+/// existing Enter binding; while the holder's Machine is away Enter only
+/// selects the issue.
 fn create_on_enter(
     key: &TrackerKey,
+    held: Option<&Holder>,
     cx: &Context<'_, BoardView>,
 ) -> impl Fn(&OpenWorkspace, &mut Window, &mut App) + 'static {
     let key = key.clone();
+    let holder = held.map(|holder| holder.workspace);
     cx.listener(move |this, _: &OpenWorkspace, window, cx| {
-        this.select_issue(key.clone(), cx);
-        crate::ui::integrations::trackers::choose(&this.app, Some(key.clone()), window, cx);
         cx.stop_propagation();
+        if let Some(Some(workspace)) = holder {
+            this.app.update(cx, |app, cx| app.select(workspace, cx));
+            return;
+        }
+        this.select_issue(key.clone(), cx);
+        if holder.is_none() {
+            crate::ui::integrations::trackers::choose(&this.app, Some(key.clone()), window, cx);
+        }
     })
 }
 
 /// Builds the menu for `key` and `source` using `app`, `window` and `cx`.
-/// Returns the populated `menu`, including the tracker’s browser action.
+/// Returns the populated `menu`, including the tracker’s browser action; a
+/// `held` issue's offers its holder in place of a new Workspace, and neither
+/// while the holder's Machine is away.
 fn issue_menu(
     menu: gpui_component::menu::PopupMenu,
     app: &gpui::Entity<crate::state::app::AppState>,
     key: &TrackerKey,
+    held: Option<&Holder>,
     source: IssueSource,
     window: &Window,
     cx: &App,
@@ -307,17 +386,14 @@ fn issue_menu(
         IssueSource::Kaneo => Some(words::OPEN_IN_KANEO.to_string()),
         IssueSource::Github | IssueSource::Gitlab => Some(words::open_in_forge(source)),
     };
-    Menu::new()
-        .rows(open_label.map(|label| {
-            Row::new(label)
-                .icon(IconName::ExternalLink)
-                .on_click(move |_, _, cx| {
-                    if let Some(issue) = open_app.read(cx).trackers.backlog.issue(&open_key) {
-                        cx.open_url(&issue.url);
-                    }
-                })
-        }))
-        .row(
+    let start = match held {
+        Some(holder) => holder.workspace.map(|workspace| {
+            let app = app.clone();
+            Row::new(board_words::issue_open(&holder.name))
+                .icon(IconName::ArrowRight)
+                .on_click(move |_, _, cx| app.update(cx, |app, cx| app.select(workspace, cx)))
+        }),
+        None => Some(
             Row::new(words::CREATE_WORKSPACE)
                 .icon(IconName::Plus)
                 .on_click(move |_, window, cx| {
@@ -328,7 +404,19 @@ fn issue_menu(
                         cx,
                     );
                 }),
-        )
+        ),
+    };
+    Menu::new()
+        .rows(open_label.map(|label| {
+            Row::new(label)
+                .icon(IconName::ExternalLink)
+                .on_click(move |_, _, cx| {
+                    if let Some(issue) = open_app.read(cx).trackers.backlog.issue(&open_key) {
+                        cx.open_url(&issue.url);
+                    }
+                })
+        }))
+        .rows(start)
         .separator()
         .row(
             Row::new(words::DISMISS)

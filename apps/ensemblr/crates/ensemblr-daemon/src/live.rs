@@ -24,6 +24,7 @@ use tokio::runtime::Handle;
 use tokio::sync::{Semaphore, mpsc, watch};
 use tokio::task::spawn_blocking;
 
+use crate::automation::fetch::follow_base;
 use crate::config::Config;
 use crate::git::WorkspaceGit;
 use crate::hub::Hub;
@@ -366,6 +367,7 @@ impl Worker {
         let mut recompute = plan.recompute || batch.rescan || batch.refs || batch.index;
         if let (Some(git), None) = (wanted, &self.watched) {
             self.open(git).await;
+            self.follow_base();
             recompute = true;
         }
         let watched = self.watched.is_some();
@@ -386,6 +388,17 @@ impl Worker {
             self.update(git, plan.batch.paths.clone()).await;
         }
         self.tell(&plan, watched);
+    }
+
+    /// Has the Base branch followed as this Workspace starts to be watched: it
+    /// may have moved while nothing watched the clone.
+    fn follow_base(&self) {
+        if let Some(shared) = self.inner.shared() {
+            let records = shared.state.records();
+            if let Some(entry) = records.workspaces.get(&self.workspace) {
+                follow_base(&shared, entry.workspace.project, false);
+            }
+        }
     }
 
     /// Tells the daemon's followers of this Workspace what `plan` changed,

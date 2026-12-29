@@ -228,14 +228,23 @@ impl IssuesView {
     /// Returns the button that makes or opens the Workspace of `detail`, read
     /// through `cx`, or none where there is nothing to start: an account's
     /// issue needs its account, and a closed GitHub or GitLab issue offers
-    /// only a Workspace that is already there. `open` is what the forge issue
-    /// holds beside its detail.
+    /// only a Workspace that is already there. One whose batch holds the issue
+    /// counts as there, and is only named while its Machine is away. `open` is
+    /// what the forge issue holds beside its detail.
     fn workspace_action(
         &self,
         detail: &IssueDetail,
         open: Option<&ForgeOpen>,
         cx: &App,
     ) -> Option<AnyElement> {
+        let state = self.app.read(cx);
+        let id = open.and_then(|open| open.id.as_deref());
+        let holder = state.issue_holder(&detail.issue, id);
+        if let Some(away) = holder.filter(|held| state.store().workspace(held.id).is_none()) {
+            let named = crate::strings::board::issue_held(away.name.as_str());
+            return Some(held_away(named, cx));
+        }
+        let held = holder.is_some();
         let app = self.app.clone();
         let exact = detail.issue.clone();
         let button = |label: &'static str, creating: bool| {
@@ -251,7 +260,7 @@ impl IssuesView {
                 issue: exact,
                 id: open?.id.clone(),
             };
-            let live = self.app.read(cx).live_forge_workspace(&row).is_some();
+            let live = held || state.live_forge_workspace(&row).is_some();
             if !live && row.issue.state.is_terminal() {
                 return None;
             }
@@ -274,12 +283,8 @@ impl IssuesView {
         let account = detail.issue.account?;
         let identifier = detail.issue.identifier.clone();
         let (label, creating) = self.workspace_button(account, &identifier, cx);
-        let label = if self
-            .app
-            .read(cx)
-            .live_kaneo_workspace(&detail.issue, cx)
-            .is_some()
-        {
+        let live = held || state.live_kaneo_workspace(&detail.issue, cx).is_some();
+        let label = if live && !creating {
             words::OPEN_WORKSPACE.get()
         } else {
             label
@@ -296,12 +301,7 @@ impl IssuesView {
                         return;
                     }
                     app.update(cx, |app, cx| {
-                        app.work_on_linear_issue(
-                            account,
-                            identifier.clone(),
-                            window.window_handle(),
-                            cx,
-                        );
+                        app.work_on_linear_issue(&exact, window.window_handle(), cx);
                     });
                 })
                 .into_any_element(),
@@ -358,6 +358,19 @@ impl IssuesView {
             .child(TextView::new(&markdown).plugin(Titled(pictures)))
             .into_any_element()
     }
+}
+
+/// Says `named`, the Workspace whose batch holds the open issue on a Machine
+/// that is away, where its button would be, in the theme of `cx`.
+fn held_away(named: String, cx: &App) -> AnyElement {
+    div()
+        .debug_selector(|| "issues-held".to_owned())
+        .min_w_0()
+        .truncate()
+        .text_small()
+        .text_color(ensemblr_ui::ink::meta(cx))
+        .child(named)
+        .into_any_element()
 }
 
 /// A section with nothing in it: one quiet line where its content goes.

@@ -7,7 +7,6 @@ use ensemblr_client::{
 };
 use ensemblr_core::AutomationName;
 use ensemblr_core::automation::declaration::Shown;
-use ensemblr_core::automation::pickup::PickupScope;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::paths::Places;
 use gpui::{AppContext as _, Entity, TestAppContext};
@@ -754,15 +753,12 @@ fn a_text_that_changes_as_it_is_turned_on_is_still_said(cx: &mut TestAppContext)
 
 #[gpui::test]
 fn issue_links_that_change_under_a_pickup_that_is_off_are_said(cx: &mut TestAppContext) {
-    use crate::model::pickup::testing::{pickup, view as pickup_view};
+    use crate::model::automations::testing::{declared, pickup};
     let block = pickup("Ready", "/go", "15m");
     let with = |state, links: u8| AutomationList {
         links_shown: [links; 32],
         repository: None,
-        ..list(
-            vec![pickup_view("build", &block, state, PickupScope::default())],
-            false,
-        )
+        ..list(vec![declared("build", &block, state)], false)
     };
     let answer = listed(&with(AutomationState::Off, 1));
     let (_runtime, _fake, app, automations) = connected(move |_| answer.clone(), cx);
@@ -782,19 +778,11 @@ fn issue_links_that_change_under_a_pickup_that_is_off_are_said(cx: &mut TestAppC
 
 #[gpui::test]
 fn a_repository_is_said_only_when_one_read_follows_another(cx: &mut TestAppContext) {
-    use crate::model::pickup::testing::{pickup, view as pickup_view};
+    use crate::model::automations::testing::{declared, pickup};
     let block = pickup("Ready", "/go", "15m");
     let with = move |repository| AutomationList {
         repository,
-        ..list(
-            vec![pickup_view(
-                "build",
-                &block,
-                AutomationState::Off,
-                PickupScope::default(),
-            )],
-            false,
-        )
+        ..list(vec![declared("build", &block, AutomationState::Off)], false)
     };
     let read = |name: Option<&str>| {
         Some(PickupRepository::Read {
@@ -822,3 +810,4 @@ fn a_repository_is_said_only_when_one_read_follows_another(cx: &mut TestAppConte
 }
 
 mod overtaken;
+mod runs;

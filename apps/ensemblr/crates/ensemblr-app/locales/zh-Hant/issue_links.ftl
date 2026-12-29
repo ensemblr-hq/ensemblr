@@ -15,10 +15,10 @@ issue-links-add = 新增
 issue-links-remove = 移除
 
 # The Linear section when nothing is linked.
-issue-links-everything-linear = 來自所有已連線 Linear 帳號的全部議題。
+issue-links-everything-linear = 待處理顯示所有 Linear 議題。自動接手不處理任何議題。
 
 # The Kaneo section when nothing is linked.
-issue-links-everything-kaneo = 來自所有已連線 Kaneo 帳號的全部議題。
+issue-links-everything-kaneo = 待處理顯示所有 Kaneo 議題。自動接手不處理任何議題。
 
 # The Linear section when no Linear account is connected, beside a button that opens Integrations.
 issue-links-unconnected-linear = 尚未連線 Linear 帳號。
@@ -27,19 +27,13 @@ issue-links-unconnected-linear = 尚未連線 Linear 帳號。
 issue-links-unconnected-kaneo = 尚未連線 Kaneo 帳號。
 
 # Under the links when the repository's settings file names them. The part in backticks is a file name.
-issue-links-from-file = 來自此儲存庫的 `settings.toml`。
+issue-links-from-file = 來自 `settings.toml`，由使用此儲存庫的所有人共用。在此變更會產生你自己的 { $tracker } 清單，檔案維持不變。
 
 # Under the links the user picked, which count instead of what the repository's settings file names, if anything. The part in backticks is a file name.
-issue-links-over-file = 這是你自己的選擇，用來取代此儲存庫的 `settings.toml`。
+issue-links-over-file = 你自己的清單，用於你的所有裝置。不使用 `settings.toml`。
 
 # Button beside the line above: drops the user's own choice, so the file's list counts again. A file name, so no backticks.
 issue-links-use-file = 使用 settings.toml
-
-# Under both sections, when this Machine is in a Fleet: every Machine of it has the same links.
-issue-links-shared = 與你的群組共用。
-
-# Under both sections, in a Fleet, for a repository with no git remote.
-issue-links-only-here = 此儲存庫沒有遠端儲存庫，因此連結只會保留在此裝置上。
 
 # Under a link that no connected account has any more.
 issue-links-missing = 在此處已連線的帳號中找不到，不會接收任何議題。
@@ -125,10 +119,19 @@ issue-links-choice = { $name }，{ $about }
 issue-links-choice-linked = { $name }，{ $about }，已新增
 
 # Under a section's links that were picked before the repository had a git remote, beside the Share button.
-issue-links-this-clone = 只有這份複製使用這些連結。它們是在儲存庫有遠端儲存庫之前選擇的。
+issue-links-this-clone = 你自己的清單，僅用於這份複本。不使用 `settings.toml`。
 
 # Button beside the line above: gives those links to every clone of the repository and to the whole Fleet.
 issue-links-share = 共用
 
 # What a screen reader calls the Share button. $tracker is Linear or Kaneo.
 issue-links-share-of = 共用 { $tracker } 連結
+issue-links-over-file-here = 你自己的清單，僅在此裝置上。不使用 `settings.toml`。
+issue-links-remove-last-title = 移除最後一個連結？
+issue-links-remove-last-body = 待處理會顯示所有 { $tracker } 議題，自動接手不再從 { $tracker } 處理任何議題。
+issue-links-open-automations = 開啟自動化
+issue-links-stopped = { $count ->
+       *[other] { $names } 已停止，因為議題連結已變更。
+    }
+issue-links-share-tip = 讓此儲存庫的所有複本都使用這些連結。它們是在儲存庫有 git 遠端之前選擇的。
+issue-links-file-at = 此頁面讀取的是 `{ $path }` 中的副本，而不是工作區中的。

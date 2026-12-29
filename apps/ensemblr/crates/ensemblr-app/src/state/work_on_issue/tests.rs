@@ -2,14 +2,29 @@
 //! Environment.
 
 use ensemblr_client::integrations::ForgeIssueRow;
-use ensemblr_client::{IssuePage, WorkspaceSummary};
+use ensemblr_client::{IssuePage, WorkspaceSummary, WorkspacesEvent};
 use ensemblr_core::integrations::TrackerIssue;
 use ensemblr_core::{EnvironmentId, ProjectId, WorkspaceId};
+use gpui::Context;
 
 use crate::model::workspaces::Everything;
 use crate::model::workspaces::testing::{project, project_id, workspace, workspace_id};
-use crate::state::app::AppState;
+use crate::state::app::{AppState, Feed};
 use crate::ui::create_from::testing::long_backlog;
+
+impl AppState {
+    /// Takes `event` from the feed of the Environment `env`.
+    pub(crate) fn hear_from(
+        &mut self,
+        env: EnvironmentId,
+        event: WorkspacesEvent,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(slot) = self.environments.slot_of(env) {
+            self.receive_from(slot, Feed::Event(event), cx);
+        }
+    }
+}
 
 /// Workspace `n` of Project `n`, made from the issue page at `url` with the
 /// forge's `id`.
@@ -90,6 +105,28 @@ fn a_renamed_repository_matches_by_id_and_a_reused_name_does_not() {
     assert_eq!(app.live_forge_workspace(&renamed), Some(at(201)));
     assert_eq!(app.live_forge_workspace(&reused), None);
     assert_eq!(app.live_forge_workspace(&unnamed), Some(at(201)));
+}
+
+#[gpui::test]
+fn a_released_workspace_is_not_the_one_of_its_issue(cx: &mut gpui::TestAppContext) {
+    let kaneo = crate::ui::snapshots::issues_view::kaneo_fixture(false).issues[0].clone();
+    let url = "https://github.com/octocat/one/issues/42";
+    let released = |mut summary: WorkspaceSummary| {
+        summary.pickup = Some(ensemblr_client::WorkspacePickup {
+            automation: "implement".parse().expect("a name"),
+            issues: Vec::new(),
+            pages: Vec::new(),
+            released: true,
+        });
+        summary
+    };
+    let app = app_with(vec![
+        released(from_page(201, url, Some("I_1"))),
+        released(from_page(202, &kaneo.url, None)),
+    ]);
+
+    assert_eq!(app.live_forge_workspace(&row(url, Some("I_1"))), None);
+    assert_eq!(cx.update(|cx| app.live_kaneo_workspace(&kaneo, cx)), None);
 }
 
 #[gpui::test]

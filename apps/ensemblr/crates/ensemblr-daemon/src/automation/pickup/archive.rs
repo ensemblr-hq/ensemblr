@@ -151,7 +151,7 @@ async fn reserve(shared: &Arc<Shared>, left: &Left) -> Option<Kept> {
     }
     #[cfg(test)]
     workspaces::pause::pause_for_test(shared, workspaces::pause::PauseAt::BeforeLastLook).await;
-    let turn = runner::turn(shared).await.ok()?;
+    let turn = runner::turn(shared, Some(left.by.project)).await.ok()?;
     Some((reserved, gate, turn))
 }
 

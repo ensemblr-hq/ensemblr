@@ -172,7 +172,7 @@ Ensemblr shows the new Project in the sidebar. The setup script, run scripts and
 1. Select a Project in the sidebar. Its row also has a **+** button (**New Workspace in …**) that does the same in one click.
 2. Press `⌘N` on macOS or `Ctrl+N` on Linux, or choose **New Workspace** from the File menu.
 
-Ensemblr cuts a new worktree from the Project's default branch, on a branch of its own, and selects it. It then runs the Project's setup script, if it has one, in the Dock. To start from a different branch, a pull request or a tracker issue, use **Create Workspace from…** (`⇧⌘N` or `Ctrl+Shift+N`). [Workspaces](workspaces.md) covers all of this. Ensemblr can also start work by itself, from a Project's automations or from picked-up issues: see [Automations](automations.md).
+Ensemblr cuts a new worktree from the Project's default branch, on a branch of its own, and selects it. It then runs the Project's setup script, if it has one, in the Dock. To start from a different branch, a pull request or a tracker issue, use **Create Workspace from…** (`⇧⌘N` or `Ctrl+Shift+N`). [Workspaces](workspaces.md) covers all of this. Ensemblr can also start work by itself, from a Project's automations or from picked-up issues, and tells you when one of them needs you: see [Automations](automations.md).
 
 ## Start your first Session
 

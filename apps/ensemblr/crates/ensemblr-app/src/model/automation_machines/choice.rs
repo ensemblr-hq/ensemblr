@@ -29,6 +29,22 @@ pub(crate) struct Survey {
     pub(crate) lists: Vec<AutomationList>,
 }
 
+impl Survey {
+    /// This survey with `lists` in place of those it has of the same Projects.
+    #[must_use]
+    pub(crate) fn with(self, lists: Vec<AutomationList>) -> Self {
+        let kept: Vec<AutomationList> = self
+            .lists
+            .into_iter()
+            .filter(|had| lists.iter().all(|new| new.project != had.project))
+            .collect();
+        Self {
+            lists: kept.into_iter().chain(lists).collect(),
+            ..self
+        }
+    }
+}
+
 /// One automation the target can run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Offered {
@@ -72,6 +88,20 @@ pub(crate) struct Plan {
     pub(crate) unread: bool,
 }
 
+impl Plan {
+    /// Every repository the choice moves that declares an automation, by name.
+    pub(crate) fn moved(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .offers
+            .iter()
+            .map(|offer| offer.label.clone())
+            .chain(self.missing.iter().cloned())
+            .collect();
+        names.sort();
+        names
+    }
+}
+
 /// Whether an automation in `state` runs.
 const fn runs(state: AutomationState) -> bool {
     matches!(state, AutomationState::On | AutomationState::Failing)
@@ -94,26 +124,30 @@ fn runs_the_same(survey: &Survey, key: &str, name: AutomationName, shown: &Shown
         })
 }
 
-/// The dialog's plan for running automations on `target`. Ticked at first:
-/// what runs at the target, and what runs and shows the same on the Machine
-/// selected now, or on any reachable member while none is. A changed one is
-/// never ticked.
+/// Which repositories a choice moves and where each runs now.
+pub(crate) struct Moving<'a> {
+    /// Whether the choice moves the repository with this key.
+    pub(crate) includes: &'a dyn Fn(&str) -> bool,
+    /// The Environment that runs it now.
+    pub(crate) selected: &'a dyn Fn(&str) -> Option<EnvironmentId>,
+}
+
+/// The dialog's plan for running the automations of the repositories `moving`
+/// includes on `target`. Ticked at first: what runs at the target, and what
+/// runs and shows the same on the Machine that runs the repository now, or on
+/// any reachable member while none does. A changed one is never ticked.
 ///
 /// # Arguments
 ///
 /// * `target` - The Machine being chosen.
 /// * `others` - The reachable Environments besides it.
-/// * `selected` - The Machine selected now.
+/// * `moving` - What the choice moves.
 ///
 /// # Returns
 ///
-/// The offers by repository, what the target lacks and whether the selected
-/// Machine was missing.
-pub(crate) fn plan(target: &Survey, others: &[Survey], selected: Option<EnvironmentId>) -> Plan {
-    let reference: Vec<&Survey> = others
-        .iter()
-        .filter(|survey| selected.is_none_or(|env| env == survey.env))
-        .collect();
+/// The offers by repository, what the target lacks and whether a Machine that
+/// runs one now was missing.
+pub(crate) fn plan(target: &Survey, others: &[Survey], moving: &Moving<'_>) -> Plan {
     let mut offers: Vec<Offer> = target
         .lists
         .iter()
@@ -122,7 +156,12 @@ pub(crate) fn plan(target: &Survey, others: &[Survey], selected: Option<Environm
             let repo = target
                 .repos
                 .iter()
-                .find(|repo| repo.project == list.project)?;
+                .find(|repo| repo.project == list.project && (moving.includes)(&repo.key))?;
+            let selected = (moving.selected)(&repo.key);
+            let reference: Vec<&Survey> = others
+                .iter()
+                .filter(|survey| selected.is_none_or(|env| env == survey.env))
+                .collect();
             let automations = list
                 .automations
                 .iter()
@@ -166,13 +205,20 @@ pub(crate) fn plan(target: &Survey, others: &[Survey], selected: Option<Environm
                         .find(|repo| repo.project == list.project)
                 })
         })
-        .filter(|repo| !target.repos.iter().any(|have| have.key == repo.key))
+        .filter(|repo| {
+            (moving.includes)(&repo.key) && !target.repos.iter().any(|have| have.key == repo.key)
+        })
         .map(|repo| repo.label.clone())
         .collect();
     missing.sort();
     missing.dedup();
-    let unread = selected
-        .is_some_and(|env| env != target.env && !others.iter().any(|survey| survey.env == env));
+    let unread = target
+        .repos
+        .iter()
+        .chain(others.iter().flat_map(|survey| &survey.repos))
+        .filter(|repo| (moving.includes)(&repo.key))
+        .filter_map(|repo| (moving.selected)(&repo.key))
+        .any(|env| env != target.env && !others.iter().any(|survey| survey.env == env));
     Plan {
         offers,
         missing,

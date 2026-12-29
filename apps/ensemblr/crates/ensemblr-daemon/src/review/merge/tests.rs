@@ -13,6 +13,7 @@ use ensemblr_core::review::merge::{
     IssueCloseOut, LinkedIssue, LocalBaseSync, MergeMethod, MergeOrigin, MergeOutcome,
 };
 use ensemblr_core::{BoardColumn, Lifecycle};
+use ensemblr_protocol::{NewWorkspace, Request, SourceRequest};
 
 use super::{Closing, LinkedIssueCloser, close_out, merge};
 use crate::review::forge::fixture::{NUMBER, World, git};
@@ -406,4 +407,116 @@ async fn the_agent_merge_tool_respects_carried_history_and_ordinary_defaults() {
             }
         }
     }
+}
+
+/// Merges, on GitHub and so unseen, a branch that adds the automation `audit`
+/// to `world`'s repository.
+fn merge_an_automation(world: &World) {
+    let dir = world.seed.join(".ensemblr");
+    std::fs::create_dir_all(&dir).unwrap();
+    let block = "[automations.audit]\ncommand = \"just audit\"\nevery = \"24h\"\n";
+    std::fs::write(dir.join("settings.toml"), block).unwrap();
+    world.merge_on_github();
+}
+
+/// Waits until the daemon of `world` knows its repository declares `audit`.
+async fn declares_audit(world: &World) {
+    declares(world, 1).await;
+}
+
+/// Waits until the daemon of `world` has read its repository and found `count`
+/// automations.
+async fn declares(world: &World, count: usize) {
+    let project = world.shared.state.records().workspaces[&world.workspace]
+        .workspace
+        .project;
+    let known = async {
+        loop {
+            let cached = world.shared.automations.cached(&world.shared, project);
+            if cached
+                .declared
+                .is_some_and(|declared| declared.len() == count)
+            {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(crate::PATIENCE, known).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_automation_is_known_once_its_pull_request_was_merged() {
+    let world = World::new().await;
+    merge_an_automation(&world);
+
+    close_out(
+        &world.shared,
+        world.workspace,
+        NUMBER,
+        String::new(),
+        MergeOrigin::Button,
+    )
+    .await
+    .unwrap();
+
+    declares_audit(&world).await;
+}
+
+#[tokio::test]
+async fn an_automation_is_known_after_a_merge_that_leaves_the_local_base_alone() {
+    let world = World::new().await;
+    let mut config = UserConfig::default();
+    config.git.update_base_after_merge = false;
+    world.shared.state.set_user_config(config);
+    merge_an_automation(&world);
+
+    let done = close_out(
+        &world.shared,
+        world.workspace,
+        NUMBER,
+        String::new(),
+        MergeOrigin::Button,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(done.base, LocalBaseSync::Disabled);
+    declares_audit(&world).await;
+}
+
+#[tokio::test]
+async fn an_automation_merged_elsewhere_is_known_once_anybody_fetched_the_base() {
+    let world = World::watching().await;
+    declares(&world, 0).await;
+    merge_an_automation(&world);
+
+    git(&world.root(), &["fetch", "--quiet", "origin"]);
+
+    declares_audit(&world).await;
+}
+
+#[tokio::test]
+async fn an_automation_merged_elsewhere_is_known_once_a_new_workspace_fetched_the_base() {
+    let world = World::new().await;
+    merge_an_automation(&world);
+    let project = world.shared.state.records().workspaces[&world.workspace]
+        .workspace
+        .project;
+
+    crate::ops::handle(
+        &world.shared,
+        Request::CreateWorkspace(NewWorkspace {
+            id: None,
+            project,
+            source: SourceRequest::DefaultBranch,
+            base: None,
+            name: None,
+            prompt: None,
+        }),
+    )
+    .await
+    .unwrap();
+
+    declares_audit(&world).await;
 }

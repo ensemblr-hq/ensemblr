@@ -54,6 +54,11 @@ pub(crate) struct State {
     /// request came in, so every summary of them says so. Kept for the
     /// run: it is only read to tell a client of a new Workspace.
     asked_afar: Mutex<HashSet<WorkspaceId>>,
+    /// The Workspaces whose start was interrupted, as `automation_interrupted`
+    /// holds them: read at start and noted where a report is written, so a
+    /// summary reads no store. Nothing else is locked while this one is, so it
+    /// may be taken under any. One deleted since stays, and names nothing.
+    interrupted: Mutex<HashSet<WorkspaceId>>,
     /// Tasks to stop with the daemon.
     tasks: Mutex<Vec<AbortHandle>>,
 }
@@ -176,9 +181,14 @@ impl State {
             source: Box::new(source),
         })?;
         let contents = store.contents().map_err(|source| StartError::Store {
-            path,
+            path: path.clone(),
             source: Box::new(source),
         })?;
+        let interrupted =
+            crate::automation::pickup::interrupted(&store).map_err(|source| StartError::Store {
+                path,
+                source: Box::new(source),
+            })?;
         let mut records = Records::default();
         for (id, (project, place, personal)) in contents.projects {
             let Some(place) = place else {
@@ -244,6 +254,7 @@ impl State {
             setups: Mutex::default(),
             holds: Mutex::default(),
             asked_afar: Mutex::default(),
+            interrupted: Mutex::new(interrupted.into_iter().collect()),
             tasks: Mutex::default(),
         })
     }
@@ -326,6 +337,17 @@ impl State {
     /// Whether another Machine of the Fleet asked for `workspace`.
     pub(crate) fn was_asked_from_another_machine(&self, workspace: WorkspaceId) -> bool {
         lock(&self.asked_afar).contains(&workspace)
+    }
+
+    /// Notes that the start of `workspace` was interrupted.
+    pub(crate) fn note_interrupted(&self, workspace: WorkspaceId) {
+        lock(&self.interrupted).insert(workspace);
+    }
+
+    /// Whether `workspace` holds no issue: its start was interrupted and it
+    /// has no Session.
+    pub(crate) fn released(&self, workspace: &Workspace) -> bool {
+        workspace.sessions.is_empty() && lock(&self.interrupted).contains(&workspace.id)
     }
 
     /// Refuses a request that would change `workspace` or start work in it

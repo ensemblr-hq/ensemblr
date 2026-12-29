@@ -9,6 +9,7 @@ use std::time::Duration;
 use ensemblr_core::integrations::{
     IssueLink, LinearIssueId, LinearOrganizationId, LinkChange, LinkKind, LinkTracker,
 };
+use ensemblr_core::review::merge::LinkedIssue;
 use ensemblr_core::{ProjectId, Source, Tracker, WorkspaceId};
 use ensemblr_protocol::{
     ControlRequest, ControlResponse, ControlUpdate, Failure, IntegrationsFailure,
@@ -108,6 +109,32 @@ async fn the_issues_view_opens_and_reopens_a_started_issue_in_the_selected_accou
         feed.try_recv(),
         Err(mpsc::error::TryRecvError::Empty)
     ));
+}
+
+/// An issue the batch of a live Workspace holds gets no second one.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_issue_a_batch_holds_opens_the_batchs_workspace() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    sign_in(shared, &fake, "org-a").await;
+    takes(&fixture.temp.path().join("repo"), "ENG");
+    let (made, _, _) = opened(&open(shared, "ENG-2", None).await.unwrap());
+    {
+        let mut records = shared.state.records_mut();
+        let source = records.workspaces[&made].workspace.source.clone();
+        let Source::Issue { url, tracker, .. } = source else {
+            panic!("{source:?}");
+        };
+        let archived = records.workspaces.get_mut(&made).unwrap();
+        archived.workspace.lifecycle = ensemblr_core::Lifecycle::Archived;
+        let batch = records.workspaces.get_mut(&fixture.workspace).unwrap();
+        batch.workspace.issues = vec![LinkedIssue { url, tracker }];
+    }
+
+    assert_eq!(
+        opened(&open(shared, "ENG-2", None).await.unwrap()),
+        (fixture.workspace, false, false)
+    );
 }
 
 /// Registers an app with connection `id` to `shared`, returning its snapshot and live feed.
@@ -210,6 +237,40 @@ async fn opens_a_linear_workspace_and_reopens_it_without_seeding_again() {
             Err(mpsc::error::TryRecvError::Empty)
         ));
     }
+}
+
+/// A Workspace whose start was interrupted and that has no Session holds no
+/// issue, neither as its own nor in its batch.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_interrupted_workspace_without_a_session_holds_no_issue() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    sign_in(shared, &fake, "org-a").await;
+    takes(&fixture.temp.path().join("repo"), "ENG");
+    let (made, _, _) = opened(&open(shared, "ENG-2", None).await.unwrap());
+    shared.state.note_interrupted(made);
+
+    let (again, created, _) = opened(&open(shared, "ENG-2", None).await.unwrap());
+
+    assert!(created, "the interrupted one is its source's");
+    assert_ne!(again, made);
+    {
+        let mut records = shared.state.records_mut();
+        let source = records.workspaces[&again].workspace.source.clone();
+        let Source::Issue { url, tracker, .. } = source else {
+            panic!("{source:?}");
+        };
+        let archived = records.workspaces.get_mut(&again).unwrap();
+        archived.workspace.lifecycle = ensemblr_core::Lifecycle::Archived;
+        let batch = records.workspaces.get_mut(&fixture.workspace).unwrap();
+        batch.workspace.issues = vec![LinkedIssue { url, tracker }];
+    }
+    shared.state.note_interrupted(fixture.workspace);
+
+    let (third, created, _) = opened(&open(shared, "ENG-2", None).await.unwrap());
+
+    assert!(created, "the interrupted batch doesn't hold it");
+    assert_ne!(third, fixture.workspace);
 }
 
 /// Verifies that a canonicalized folder under either a checkout or a worktree picks its Project.

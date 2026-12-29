@@ -158,3 +158,4 @@ settings-quick-start-local-only = gh 또는 glab으로 로그인하면 빠른 �
 
 # A GitLab namespace the user owns, among the owners. $path is the namespace.
 settings-quick-start-gitlab-you = { $path }(나)
+settings-command-open-repo-automations = 저장소 자동화…

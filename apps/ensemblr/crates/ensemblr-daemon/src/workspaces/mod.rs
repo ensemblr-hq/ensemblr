@@ -46,7 +46,9 @@ pub(crate) use create::create;
 pub(crate) use create::{Allocated, allocate, arrived, choosing_port};
 pub(crate) use head::checked_out_branch;
 pub(crate) use names::{propose_name, rename, retitle, set_base, set_branch_name, set_pinned};
-pub(crate) use record::{change, insert, publish, publish_all, record, record_events};
+pub(crate) use record::{
+    change, insert, publish, publish_all, publish_batches, record, record_events,
+};
 pub(crate) use restore::{put_back_kept, restore};
 pub(crate) use setup::start as opened;
 pub(crate) use setup::stop_all as stop_setups;
@@ -54,6 +56,7 @@ pub(crate) use sources::{branches, forge_labels, issues, pull_requests};
 pub(crate) use successor::continue_on;
 
 use crate::git::{WorkspaceGit, read};
+use crate::integrations::trackers::ForgeKeys;
 use crate::settings::{self, LayerData};
 use crate::shared::Shared;
 use crate::state::{Records, WorkspaceEntry};
@@ -193,10 +196,17 @@ pub(crate) fn reread_settings(shared: &Shared, workspace: WorkspaceId) {
     change(shared, workspace, |entry| entry.settings = parsed);
 }
 
-/// `entry` as every list shows it.
-fn summary_of(shared: &Shared, records: &Records, entry: &WorkspaceEntry) -> WorkspaceSummary {
+/// `entry` as every list shows it, its Batch keyed by `forge`, which was read
+/// before `records`' lock was taken.
+fn summary_of(
+    shared: &Shared,
+    records: &Records,
+    entry: &WorkspaceEntry,
+    forge: &ForgeKeys,
+) -> WorkspaceSummary {
     let workspace = &entry.workspace;
     WorkspaceSummary {
+        pickup: pickup_of(workspace, forge, shared.state.released(workspace)),
         id: workspace.id,
         project: workspace.project,
         name: workspace.name.clone(),
@@ -231,10 +241,16 @@ fn summary_of(shared: &Shared, records: &Records, entry: &WorkspaceEntry) -> Wor
     }
 }
 
-/// `entry` in full. The hub keeps its own `files`, `watch` and changes.
-fn detail_of(shared: &Shared, records: &Records, entry: &WorkspaceEntry) -> WorkspaceDetail {
+/// `entry` in full, its Batch keyed by `forge` as in [`summary_of`]. The hub
+/// keeps its own `files`, `watch` and changes.
+fn detail_of(
+    shared: &Shared,
+    records: &Records,
+    entry: &WorkspaceEntry,
+    forge: &ForgeKeys,
+) -> WorkspaceDetail {
     WorkspaceDetail {
-        summary: summary_of(shared, records, entry),
+        summary: summary_of(shared, records, entry, forge),
         path: entry.place.path.clone(),
         port: entry.place.port,
         source: entry.workspace.source.clone(),
@@ -252,11 +268,12 @@ pub(crate) fn answer(
     workspace: WorkspaceId,
     notices: Vec<Notice>,
 ) -> Result<Response, Failure> {
+    let forge = ForgeKeys::read(shared, |one| one.id == workspace);
     let records = shared.state.records();
     let summary = records
         .workspaces
         .get(&workspace)
-        .map(|entry| summary_of(shared, &records, entry))
+        .map(|entry| summary_of(shared, &records, entry, &forge))
         .ok_or(Failure::UnknownWorkspace { workspace })?;
     drop(records);
     Ok(Response::Workspace { summary, notices })
@@ -269,13 +286,16 @@ pub(crate) fn list(shared: &Shared, project: Option<ProjectId>, archived: bool) 
     } else {
         Lifecycle::Live
     };
+    let forge = ForgeKeys::read(shared, |one| {
+        one.lifecycle == wanted && project.is_none_or(|project| one.project == project)
+    });
     let records = shared.state.records();
     let mut workspaces: Vec<_> = records
         .workspaces
         .values()
         .filter(|entry| entry.workspace.lifecycle == wanted)
         .filter(|entry| project.is_none_or(|project| entry.workspace.project == project))
-        .map(|entry| summary_of(shared, &records, entry))
+        .map(|entry| summary_of(shared, &records, entry, &forge))
         .collect();
     drop(records);
     workspaces.sort_by(|one, two| (one.project, &one.name).cmp(&(two.project, &two.name)));
@@ -496,4 +516,31 @@ pub(crate) fn drop_rows(
     workspace: WorkspaceId,
 ) -> impl FnOnce(&Transaction<'_>) -> Result<(), StoreError> {
     move |sql| store::drop_workspace(sql, workspace)
+}
+
+/// Returns the persisted pickup origin of `workspace` and its Batch identities,
+/// forge issues keyed by `forge` and with their pages, saying whether it is
+/// `released` and so holds none of them.
+fn pickup_of(
+    workspace: &ensemblr_core::Workspace,
+    forge: &ForgeKeys,
+    released: bool,
+) -> Option<ensemblr_protocol::WorkspacePickup> {
+    workspace
+        .pickup
+        .or_else(|| {
+            workspace
+                .sessions
+                .values()
+                .filter(|session| session.lineage.depth == 0)
+                .filter_map(|session| session.lineage.automation.as_ref())
+                .find(|by| by.pickup && by.project == workspace.project)
+                .map(|by| by.automation)
+        })
+        .map(|automation| ensemblr_protocol::WorkspacePickup {
+            automation,
+            issues: crate::integrations::trackers::batch_keys(&workspace.issues, forge),
+            pages: crate::integrations::trackers::batch_pages(&workspace.issues),
+            released,
+        })
 }

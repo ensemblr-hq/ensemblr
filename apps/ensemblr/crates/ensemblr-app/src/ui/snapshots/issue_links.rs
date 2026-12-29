@@ -2,22 +2,26 @@
 //! what can go wrong, a pick only this clone has, long names, and the dialog
 //! that adds a link.
 
-use ensemblr_client::Failure;
 use ensemblr_client::integrations::{
     IntegrationsFailure, IssueLinksInfo, LinkAccount, LinkChoice, LinkReach, LinkRow, LinkSource,
     LinkState, Listed, TrackerLinksInfo,
 };
 use ensemblr_client::settings::RepoFile;
+use ensemblr_client::{AutomationList, Failure, WorkspacesEvent};
+use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::integrations::{IssueLink, LinkKind};
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Window};
 
 use super::Chromes;
+use super::automations::fixtures::{listed, ready};
 use super::fixtures::crowded;
-use super::repo_settings::{checkout, framed};
+use super::repo_settings::{PROJECT, checkout, framed};
 use super::surface::{Act, Surface};
 use crate::model::settings::Pane;
+use crate::model::workspaces::testing::project_id;
+use crate::state::app::{AppState, Feed};
 use crate::state::issue_links::Fixture;
 use crate::state::repo_settings::Merge;
 
@@ -46,6 +50,15 @@ pub(super) fn surfaces() -> Vec<Surface> {
         surface("repo-issues-unsettled", unsettled, None),
         surface("repo-issues-this-clone", this_clone, None),
         surface("repo-issues-loading", loading, None),
+        surface("repo-issues-stopped", stopped, None),
+        surface(
+            "repo-issues-remove-last",
+            this_clone,
+            Some(|driver| {
+                driver.click("issue-links-remove-linear-0");
+                driver.expect_dialog();
+            }),
+        ),
         surface("repo-issues-dialog", linked, Some(add)),
         surface("repo-issues-dialog-kaneo", linked, Some(add_kaneo)),
         surface("repo-issues-dialog-long", long, Some(add)),
@@ -66,6 +79,24 @@ fn linked(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         kaneo: over_kaneo(LinkSource::Picked, vec![found(&KANEO, 0)]),
     };
     pane(Some(info), chrome, window, cx)
+}
+
+/// Returns the pane while two pickups are stopped for their changed links.
+fn stopped(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let changed = |text| ready(text, AutomationState::LinksChanged, Vec::new());
+    let list = AutomationList {
+        project: project_id(PROJECT),
+        ..listed(vec![changed("explore"), changed("implement")])
+    };
+    let mut app = crowded();
+    app.fold(Feed::Event(WorkspacesEvent::AutomationsChanged(list)));
+    let info = IssueLinksInfo {
+        file: RepoFile::Parsed,
+        reach: LinkReach::OutsideFleet,
+        linear: over_linear(LinkSource::Picked, vec![found(&ANVIL, 0)]),
+        kaneo: over_kaneo(LinkSource::Nowhere, Vec::new()),
+    };
+    pane_over(app, Some(info), chrome, window, cx)
 }
 
 /// Returns the pane with accounts and no link.
@@ -247,10 +278,21 @@ fn pane(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyView {
+    pane_over(crowded(), info, chrome, window, cx)
+}
+
+/// Returns the pane over `info`, or before there is any, in `app`.
+fn pane_over(
+    app: AppState,
+    info: Option<IssueLinksInfo>,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
     cx.set_global(Fixture(info));
     framed(
         Pane::RepoIssues,
-        crowded(),
+        app,
         checkout(),
         Merge::Idle,
         chrome,

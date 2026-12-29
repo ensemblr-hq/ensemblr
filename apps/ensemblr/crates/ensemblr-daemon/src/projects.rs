@@ -30,6 +30,27 @@ use github::github_repository_path;
 /// A Project's folder name when nothing usable is left of its name.
 const FALLBACK_SLUG: &str = "project";
 
+/// Reads the automation repository of `path`, distinguishing an unreadable clone from no remote.
+/// Returns an error when the repository or origin cannot be read, or its URL has a query or fragment.
+pub(crate) fn automation_origin_of(path: &Path) -> Result<Option<String>, String> {
+    let repo = crate::git::read::open(path).map_err(|error| error.to_string())?;
+    let remote = repo
+        .try_find_remote("origin")
+        .transpose()
+        .map_err(|_| "the origin remote could not be decoded".to_owned())?;
+    let url = remote.and_then(|remote| {
+        remote
+            .url(gix::remote::Direction::Fetch)
+            .map(|url| url.to_bstring().to_string())
+    });
+    if url.as_deref().is_some_and(|url| url.contains(['?', '#'])) {
+        return Err("a repository remote cannot contain a query or fragment".to_owned());
+    }
+    Ok(url
+        .as_deref()
+        .and_then(ensemblr_core::project_key::normalize))
+}
+
 /// What `git remote get-url origin` prints in the checkout at `path`;
 /// `None` when it has no `origin` or isn't readable.
 pub(crate) fn origin_url_of(path: &Path) -> Option<String> {
@@ -860,6 +881,24 @@ pub(crate) fn set_personal(
 mod tests {
     use super::clone_source;
     use crate::control::ops::workspace::tests::fixture::Fixture;
+
+    /// Verifies an unreadable configured remote never falls back to the default scope.
+    #[test]
+    fn automation_origin_distinguishes_a_missing_and_a_broken_remote() {
+        let root = tempfile::tempdir().unwrap();
+        assert!(
+            std::process::Command::new("git")
+                .args(["init", "--quiet"])
+                .arg(root.path())
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert_eq!(super::automation_origin_of(root.path()), Ok(None));
+        std::fs::write(root.path().join(".git/config"),
+            "[core]\nrepositoryformatversion = 0\nbare = false\n[remote \"origin\"]\nurl = https://[invalid/acme/website\nfetch = +refs/heads/*:refs/remotes/origin/*\n").unwrap();
+        assert!(super::automation_origin_of(root.path()).is_err());
+    }
 
     #[tokio::test]
     async fn an_explicit_ssh_address_keeps_a_plain_user_and_refuses_any_other() {

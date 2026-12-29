@@ -1,13 +1,11 @@
 //! Fleets of named Machines for the tests of the model and the state.
 
-use ensemblr_client::{AutomationHost, AutomationList, MachineRef, Stopping};
-use ensemblr_core::automation::state::AutomationState;
+use ensemblr_client::{AutomationHost, MachineRef, Stopping};
 use ensemblr_core::fleet::MachineKey;
 use ensemblr_core::fleet::automations::{Held, Pick};
 use ensemblr_core::{EnvironmentId, ProjectId};
 
 use super::{Checkout, Connection, Machine};
-use crate::model::automations::testing::{list, view};
 
 /// Environment `n`.
 pub(crate) fn env(n: u8) -> EnvironmentId {
@@ -59,6 +57,8 @@ pub(crate) fn host(
         Some(_) => None,
     };
     AutomationHost {
+        repositories: Vec::new(),
+        give_up: Vec::new(),
         environment: env(n),
         fleet: true,
         selected,
@@ -90,18 +90,7 @@ pub(crate) fn machine(n: u8, name: &str) -> Machine {
             project: project(n),
             forge_host: Some("github.com".to_owned()),
         }),
-        list: Some(listed(&[AutomationState::On])),
     }
-}
-
-/// A list with one automation in each of `states`.
-pub(crate) fn listed(states: &[AutomationState]) -> AutomationList {
-    let views = states
-        .iter()
-        .enumerate()
-        .map(|(n, state)| view(&format!("job-{n}"), "just job", *state))
-        .collect();
-    list(views, false)
 }
 
 /// This Machine (1), Studio (2) selected, and a build box (3).

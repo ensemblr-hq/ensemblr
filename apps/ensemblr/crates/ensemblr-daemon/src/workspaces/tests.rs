@@ -466,3 +466,43 @@ async fn an_archive_script_that_exits_takes_what_it_left_running_with_it() {
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert!(!marker.exists(), "a worker the script left kept running");
 }
+
+/// Checks closed-root fallback and rejects command, child and foreign Project lineage.
+#[test]
+fn old_pickup_lineage_marks_a_closed_root_but_commands_do_not() {
+    let project = uuid::Uuid::now_v7();
+    let workspace = WorkspaceId::from_uuid(uuid::Uuid::now_v7());
+    let created: ensemblr_core::events::WorkspaceEvent = serde_json::from_value(serde_json::json!({
+        "type": "created", "project": project, "name": "studio", "naming": { "placeholder": false, "provisional": false, "named": false },
+        "branch": "studio", "ownership": "cut", "base": "main", "source": { "kind": "default_branch" }, "column": "in_progress"
+    })).unwrap();
+    let old = ensemblr_core::events::fold_workspace(None, workspace, &created).unwrap();
+    assert!(super::pickup_of(&old, &super::ForgeKeys::default(), false).is_none());
+    for (pickup, depth, same_project, expected) in [
+        (true, 0, true, true),
+        (false, 0, true, false),
+        (true, 1, true, false),
+        (true, 0, false, false),
+    ] {
+        let session = ensemblr_core::SessionId::from_uuid(uuid::Uuid::now_v7());
+        let opened: ensemblr_core::events::WorkspaceEvent = serde_json::from_value(serde_json::json!({
+            "type": "session_opened", "session": session, "harness": "fake", "model": null,
+            "lineage": { "depth": depth, "automation": { "project": if same_project { project } else { uuid::Uuid::now_v7() }, "automation": "build", "run": uuid::Uuid::now_v7(), "pickup": pickup } }
+        })).unwrap();
+        let with_session =
+            ensemblr_core::events::fold_workspace(Some(old.clone()), workspace, &opened).unwrap();
+        let closed = ensemblr_core::events::fold_workspace(
+            Some(with_session),
+            workspace,
+            &ensemblr_core::events::WorkspaceEvent::SessionClosed {
+                session,
+                at: Some(1),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            super::pickup_of(&closed, &super::ForgeKeys::default(), false).is_some(),
+            expected
+        );
+    }
+}

@@ -7,7 +7,7 @@ pub mod automations;
 pub mod refresh;
 pub mod sync;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::net::IpAddr;
 
@@ -130,6 +130,12 @@ pub struct FleetList {
     pub removed: BTreeMap<MachineKey, Removal>,
     /// Which Machine runs automations, and which have stopped (ADR 0276).
     pub automations: automations::Duties,
+    /// Each repository's permanent selection and stop debts, keyed by origin.
+    #[serde(default)]
+    pub repositories: BTreeMap<String, automations::Duties>,
+    /// Each Machine's revision and pickup sources by repository.
+    #[serde(default)]
+    pub takes: BTreeMap<MachineKey, (u64, BTreeMap<String, BTreeSet<automations::TakesFrom>>)>,
 }
 
 /// Where an Environment listens once its Machine has joined (ADR 0190).

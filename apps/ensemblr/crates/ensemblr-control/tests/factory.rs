@@ -223,3 +223,12 @@ fn explore_closes_and_implement_does_not() {
         }
     }
 }
+
+#[test]
+fn adopt_names_both_automation_pages() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/factory");
+    let skill = fs::read_to_string(root.join("skills/adopt/SKILL.md")).unwrap();
+    assert!(skill.contains("Settings → You → Automations"));
+    assert!(skill.contains("Settings → Repository → Automations"));
+    assert!(!skill.contains("Environments"));
+}

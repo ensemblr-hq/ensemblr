@@ -29,3 +29,11 @@ board-all-projects = Все проекты
 board-new-workspace = Новое пространство
 # A filter that matches no card.
 board-no-matches = Нет подходящих карточек.
+
+board-pickup-tip = Запущено подхватом { $pickup }
+board-filters-pickups = Фильтры: подхват
+board-workspaces = Пространства
+board-workspaces-all = Все
+board-workspaces-pickups = Запущенные подхватом
+board-issue-held = В пространстве { $workspace }
+board-issue-open = Открыть { $workspace }

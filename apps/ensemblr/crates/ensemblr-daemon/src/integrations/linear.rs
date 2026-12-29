@@ -33,7 +33,7 @@ mod directive;
 pub(crate) mod port;
 pub(crate) mod problem;
 mod reads;
-mod ready;
+pub(super) mod ready;
 mod relay;
 mod script;
 mod sign_in;
@@ -504,6 +504,7 @@ pub(crate) async fn refresh(shared: &Arc<Shared>, force: bool) -> Vec<SourceFres
 /// Tells the Backlog and Integrations followers about a cache change or a
 /// successful write to `written` through Ensemblr.
 fn changed(shared: &Arc<Shared>, written: Option<&LinearIssueId>) {
+    crate::automation::pickup::takes::changed(shared);
     trackers::changed(shared);
     super::feed::linear_changed(shared, written);
 }

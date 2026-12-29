@@ -4,10 +4,8 @@
 automations-title = Automations
 
 # What the section is for, under its title.
-automations-intro = Commands this Project's .ensemblr/settings.toml declares. Each one runs on its interval once you turn it on.
 
 # The Project declares no automation.
-automations-empty = This Project declares no automations.
 
 # The automations are on their way.
 automations-loading = Reading the automations…
@@ -19,7 +17,7 @@ automations-never-ran = Hasn't run yet
 automations-notice-changed = { $name } changed while you were looking. What it runs now is shown; check it before you turn it on.
 
 # The Project's automation checkout couldn't be updated. $reason is the daemon's reason.
-automations-fetch-error = The Project's automation checkout couldn't be updated: { $reason }
+automations-fetch-error = Couldn't get the latest settings from the git remote: { $reason }. Nothing new starts until that works. The rows show the last version read.
 
 # How often an automation fires. $every is a span such as 15m.
 automations-every = Every { $every }
@@ -28,22 +26,16 @@ automations-every = Every { $every }
 automations-timeout = Stops after { $timeout }
 
 # State chip: the automation is off.
-automations-state-off = Off
 
 # State chip: the automation is on.
-automations-state-on = On
 
 # State chip: the declared command is not the one that was turned on.
-automations-state-changed = Changed
 
 # State chip: the latest run failed.
-automations-state-failing = Failing
 
 # Why a changed automation does not run.
-automations-changed-reason = The command changed since you turned it on. Turn it on again to run it.
 
 # When the next run is due. $span is the time from now, such as 12m.
-automations-next-due = Next run in { $span }
 
 # A run's outcome: waiting in the Compute queue.
 automations-outcome-queued = Queued
@@ -76,25 +68,18 @@ automations-last-run-exit = { $outcome } { $span } ago · exit { $code }
 automations-switch = Run { $name } on its interval
 
 # Opens the latest run's log.
-automations-show-log = Show log
 
 # Runs an automation now.
 automations-run-now = Run now
 
 # Run now's tooltip while it can run.
-automations-run-now-go = Run it now
 
 # Run now's tooltip while the automation is off.
-automations-run-now-off = Turn it on first.
 
 # Run now's tooltip while what it does changed.
-automations-run-now-changed = What it does changed. Turn it on again first.
 
 # Run now's tooltip while a run holds the Project.
 automations-run-now-busy = A run holds this Project. Wait until it ends.
-
-# The log panel's title. $name is the automation.
-automations-log-title = Latest run of { $name }
 
 # The log is on its way.
 automations-log-loading = Reading the log…
@@ -144,6 +129,8 @@ automations-failure-store-failed = Ensemblr couldn't read or write the automatio
 
 # Run now's tooltip and refusal: another Machine runs automations. $machine is it.
 automations-held-elsewhere = It runs on { $machine } only.
+automations-held-repository-unreadable = { $machine } can't read this repository's git remote. Check the clone there.
+automations-held-unknown-work = A pickup's Workspace on { $machine }, { $workspace }, is still open, and which issues it holds can't be read there. Archive that Workspace, or clone its repository again if it is missing.
 
 # The same, and a switch's tooltip: no Machine is chosen.
 automations-held-none = Choose which Machine runs automations first.
@@ -165,3 +152,10 @@ automations-failure-selection-changed = The choice changed meanwhile, so nothing
 
 # The daemon refused: the key names no member.
 automations-failure-not-a-member = That Machine isn't in your Fleet any more.
+# Why nothing starts: $repository, on $machine, takes the same issues. $source is the kind of what they share and $name its name.
+automations-held-shared = { $source ->
+        [linear-team] { $repository } on { $machine } takes issues from the same Linear team, { $name }. Both have to run on one Machine.
+        [linear-project] { $repository } on { $machine } takes issues from the same Linear project, { $name }. Both have to run on one Machine.
+        [kaneo] { $repository } on { $machine } takes issues from the same Kaneo project, { $name }. Both have to run on one Machine.
+       *[forge] { $repository } on { $machine } takes issues from { $name } too. Both have to run on one Machine.
+    }

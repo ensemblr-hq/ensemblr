@@ -29,3 +29,11 @@ board-all-projects = Όλα τα έργα
 board-new-workspace = Νέος χώρος εργασίας
 # A filter that matches no card.
 board-no-matches = Καμία κάρτα δεν ταιριάζει.
+
+board-pickup-tip = Ξεκίνησε από την ανάληψη { $pickup }
+board-filters-pickups = Φίλτρα: αναλήψεις
+board-workspaces = Χώροι εργασίας
+board-workspaces-all = Όλοι
+board-workspaces-pickups = Ξεκίνησαν από αναλήψεις
+board-issue-held = Στον χώρο εργασίας { $workspace }
+board-issue-open = Άνοιγμα του { $workspace }

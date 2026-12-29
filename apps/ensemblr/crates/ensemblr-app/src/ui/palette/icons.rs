@@ -202,6 +202,15 @@ const COMMAND_ICONS: &[(&[CommandId], Lucide)] = &[
     (&[CommandId::ArchiveWorkspace], Lucide::Inbox),
     (
         &[
+            CommandId::Settings(settings::SettingsCommand::OpenRepoAutomations),
+            CommandId::Settings(settings::SettingsCommand::OpenSettingsPane(
+                SettingsPane::Automations,
+            )),
+        ],
+        Lucide::Repeat,
+    ),
+    (
+        &[
             CommandId::RestoreWorkspace,
             CommandId::Agent(agent::AgentCommand::RestoreCheckpoint),
         ],

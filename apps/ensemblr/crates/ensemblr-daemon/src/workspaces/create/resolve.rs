@@ -18,6 +18,8 @@ use super::request_head;
 /// What a source request comes to once `gh` has answered.
 #[derive(Debug)]
 pub(super) struct Resolved {
+    /// The pickup creating this Workspace, if any.
+    pub(super) pickup: Option<ensemblr_core::AutomationName>,
     /// The forge that supplied a pull or merge request, absent for local sources.
     pub(super) request_forge: Option<ensemblr_core::forge::Forge>,
     pub(super) source: Source,
@@ -164,6 +166,7 @@ pub(super) fn found(source: Source, issues: Vec<LinkedIssue>, named: String) -> 
 /// Wraps `source` without a provisional name, prompt or Base branch, returning the resolution.
 fn unresolved_source(source: Source) -> Resolved {
     Resolved {
+        pickup: None,
         request_forge: None,
         source,
         base: None,

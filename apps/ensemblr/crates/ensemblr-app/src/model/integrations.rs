@@ -15,16 +15,20 @@ pub(crate) struct IntegrationsCtx {
     pub(crate) linked_issue: bool,
     /// A Tracker issue is selected on the Board.
     pub(crate) issue_selected: bool,
+    /// A Workspace's batch holds that issue.
+    pub(crate) issue_held: bool,
 }
 
 impl IntegrationsCtx {
     /// The context `app` makes from the live integrations feed and the
     /// selected Workspace's detail.
     pub(crate) fn of(app: &AppState, cx: &App) -> Self {
+        let issue_selected = app.view() == crate::model::View::Board
+            && app.trackers.backlog.selected_issue().is_some();
         Self {
             linked_issue: app.linked_issue(cx).is_some(),
-            issue_selected: app.view() == crate::model::View::Board
-                && app.trackers.backlog.selected_issue().is_some(),
+            issue_selected,
+            issue_held: issue_selected && app.free_issue().is_none(),
         }
     }
 }

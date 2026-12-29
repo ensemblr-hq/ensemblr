@@ -1,19 +1,20 @@
 //! Two Machines of a Fleet, each with a fake daemon: what goes to which, and
 //! that a pushed selection moves the page to the new runner.
 
-use std::cell::Cell;
-use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use ensemblr_client::{
-    AutomationList, FleetList, FleetMember, FleetView, ListenSetting, SocketDial, WorkspacesEvent,
+    AutomationList, FleetList, FleetMember, FleetView, ForgeInfo, ListenSetting, SocketDial,
+    WorkspacesEvent,
 };
 use ensemblr_core::automation::declaration::Shown;
 use ensemblr_core::automation::pickup::PickupLimit;
 use ensemblr_core::automation::state::AutomationState;
+use ensemblr_core::fleet::automations::Held;
+use ensemblr_core::forge::{Forge, ForgeCapabilities};
 use ensemblr_core::{AutomationName, ProjectId};
-use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::{Value, json};
 
 use crate::model::automation_machines::testing::{env, host, key, named};
@@ -23,6 +24,7 @@ use crate::runtime::{self, Io};
 use crate::state::app::{AppState, Feed};
 use crate::state::automations::Automations;
 use crate::state::fake_daemon::{FakeDaemon, PATIENCE, done, subscribed, wait_until};
+use crate::state::pickup_choices::PickupChoices;
 
 /// The other Environment's id, which the Fleet lists as Studio.
 const STUDIO: u8 = 2;
@@ -36,6 +38,13 @@ fn to_json<T: serde::Serialize>(value: T) -> Value {
 fn clone_of(n: u128) -> Value {
     let mut project = project(n, "website");
     project.origin = Some("github.com/acme/website".to_owned());
+    project.forge = Some(ForgeInfo {
+        forge: Forge::Github,
+        host: "github.com".to_owned(),
+        path: "acme/website".to_owned(),
+        web_url: "https://github.com/acme/website".to_owned(),
+        capabilities: ForgeCapabilities::default(),
+    });
     to_json(project)
 }
 
@@ -251,6 +260,8 @@ fn the_limit_goes_to_its_own_machine(cx: &mut TestAppContext) {
 fn select_this_machine(two: &Two, cx: &mut TestAppContext) {
     let here = host(1, Some(named(1, "Laptop")), Vec::new());
     let here = ensemblr_client::AutomationHost {
+        repositories: Vec::new(),
+        give_up: Vec::new(),
         selected: here
             .selected
             .clone()
@@ -310,11 +321,49 @@ fn a_pushed_selection_moves_the_rows_to_the_new_runner(cx: &mut TestAppContext) 
     wait_until(cx, |cx| {
         automations.read_with(cx, |this, _| this.project() == Some(project_id(1)))
     });
-    automations.read_with(cx, |this, _| {
+    automations.read_with(cx, |this, cx| {
         assert_eq!(
-            this.runner().map(|runner| runner.name.as_str()),
-            Some("Laptop")
+            this.runner(cx).map(|runner| runner.name),
+            Some("Laptop".to_owned())
         );
+    });
+}
+
+/// This Machine's daemon, whose clone of the repository can't be read: it has
+/// no `origin`, and its list says so.
+fn unreadable() -> FakeDaemon {
+    let words = answered(
+        "host",
+        &to_json(host(1, Some(named(STUDIO, "Studio")), Vec::new())),
+    );
+    let flagged = AutomationList {
+        repository_unreadable: true,
+        ..nightly(1)
+    };
+    let listed = answered("listed", &to_json(flagged));
+    FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("subscribe_workspaces") => {
+            subscribed(&json!([to_json(project(1, "website"))]), &json!([]))
+        }
+        Some("automation") if request["op"] == "host" => words.clone(),
+        Some("automation") => listed.clone(),
+        _ => done(),
+    })
+}
+
+#[gpui::test]
+fn a_clone_that_cannot_be_read_says_so_of_the_machine_that_has_it(cx: &mut TestAppContext) {
+    let two = two_of(unreadable(), daemon(STUDIO), cx);
+    let automations = page(&two, project_id(1), cx);
+
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.list().is_some())
+    });
+
+    automations.read_with(cx, |this, cx| {
+        let told = this.runner(cx).map(|runner| (runner.name, runner.held));
+        let held = Some(Held::RepositoryUnreadable);
+        assert_eq!(told, Some(("Laptop".to_owned(), held)));
     });
 }
 
@@ -351,31 +400,6 @@ fn clones_are_matched_by_origin(cx: &mut TestAppContext) {
     });
 }
 
-/// A window the app can put a notice in, over `two`'s app, with the notice's
-/// once-only mark cleared.
-fn a_window<'a>(two: &Two, cx: &'a mut TestAppContext) -> &'a mut VisualTestContext {
-    let (_, window) = cx.add_window_view(|window, cx| {
-        let body = cx.new(|_| gpui::Empty);
-        gpui::base::Root::new(body, window, cx)
-    });
-    let marker = two.app.read_with(window, |app, _| {
-        app.places
-            .as_ref()
-            .map(|places| places.app_layout().with_file_name(super::NOTICED))
-    });
-    let _stale = marker.map(std::fs::remove_file);
-    window
-}
-
-/// A word that the automations stopped for want of a selection, with `limit`.
-fn stopped(limit: u8) -> ensemblr_client::AutomationHost {
-    ensemblr_client::AutomationHost {
-        needs_selection: true,
-        limit: PickupLimit::new(limit),
-        ..host(1, None, Vec::new())
-    }
-}
-
 /// Gives the app this Machine's word `said`.
 ///
 /// # Arguments
@@ -389,90 +413,6 @@ fn say(two: &Two, said: ensemblr_client::AutomationHost, cx: &mut TestAppContext
         app.receive(Feed::Event(event), cx);
     });
     cx.run_until_parked();
-}
-
-/// How many notices the window holds.
-fn notices(window: &mut VisualTestContext) -> usize {
-    window.update(|window, cx| {
-        use gpui_component::WindowExt as _;
-        window.notifications(cx).len()
-    })
-}
-
-#[gpui::test]
-fn the_notice_shows_once(cx: &mut TestAppContext) {
-    cx.update(gpui_component::init);
-    cx.update(ensemblr_ui::theme::init);
-    let two = two(cx);
-    let window = a_window(&two, cx);
-
-    for limit in [1, 2] {
-        say(&two, stopped(limit), window);
-    }
-
-    assert_eq!(notices(window), 1);
-}
-
-#[gpui::test]
-fn a_word_heard_before_the_fleets_view_is_said_when_the_view_arrives(cx: &mut TestAppContext) {
-    cx.update(gpui_component::init);
-    cx.update(ensemblr_ui::theme::init);
-    let two = two(cx);
-    two.app.update(cx, |app, _| app.fleet.view = None);
-    let window = a_window(&two, cx);
-    say(&two, stopped(1), window);
-    assert_eq!(notices(window), 0, "no Fleet is known yet");
-
-    two.app
-        .update(window, |app, cx| app.take_fleet_view(fleet(), cx));
-    window.run_until_parked();
-
-    assert_eq!(notices(window), 1);
-}
-
-/// Runs the app until `task` ends.
-fn finished(task: gpui::Task<()>, cx: &mut TestAppContext) {
-    let done = Rc::new(Cell::new(false));
-    let seen = Rc::clone(&done);
-    cx.spawn(|_| async move {
-        task.await;
-        seen.set(true);
-    })
-    .detach();
-    wait_until(cx, |_| done.get());
-}
-
-#[gpui::test]
-fn a_list_that_arrives_after_its_slot_was_taken_is_dropped(cx: &mut TestAppContext) {
-    let (release, held) = mpsc::channel();
-    let two = two_with(holding(STUDIO, Some(Mutex::new(held))), cx);
-    let reading = two.app.update(cx, |app, cx| {
-        app.read_automation_list(env(STUDIO), project_id(u128::from(STUDIO)), cx)
-    });
-    let other = daemon(3);
-    let dial = Arc::new(SocketDial {
-        socket: other.socket().to_path_buf(),
-    });
-    two.app.update(cx, |app, cx| {
-        app.remove_environment(0, cx);
-        app.add_dialed(env(3), "Box", dial, cx);
-    });
-    wait_until(cx, |cx| {
-        two.app.read_with(cx, |app, _| {
-            app.store_for(env(3))
-                .is_some_and(|store| store.automation_host.is_some())
-        })
-    });
-
-    release
-        .send(answered("listed", &to_json(nightly(u128::from(STUDIO)))))
-        .expect("Studio is holding the read");
-    finished(reading, cx);
-
-    two.app.read_with(cx, |app, _| {
-        let store = app.store_for(env(3)).expect("it was added");
-        assert_eq!(store.automations(project_id(u128::from(STUDIO))), None);
-    });
 }
 
 #[gpui::test]
@@ -489,10 +429,10 @@ fn changes_from_a_sleeping_machines_pane_go_to_the_newly_selected_one(cx: &mut T
             this.project() == Some(project_id(1)) && this.list().is_some()
         })
     });
-    automations.read_with(cx, |this, _| {
+    automations.read_with(cx, |this, cx| {
         assert_eq!(
-            this.runner().map(|runner| runner.name.as_str()),
-            Some("Laptop")
+            this.runner(cx).map(|runner| runner.name),
+            Some("Laptop".to_owned())
         );
     });
     let nightly = || AutomationName::new("nightly").expect("a valid name");
@@ -592,4 +532,19 @@ fn a_move_to_a_runner_with_a_pushed_list_still_takes_the_read(cx: &mut TestAppCo
         })
     });
     automations.read_with(cx, |this, _| assert_eq!(this.list(), Some(&nightly(1))));
+}
+
+#[gpui::test]
+fn a_pickups_choices_are_read_where_the_shown_list_is(cx: &mut TestAppContext) {
+    let two = two(cx);
+    let automations = page(&two, project_id(1), cx);
+    let app = two.app.clone();
+    let _choices = cx.new(|cx| PickupChoices::new(&app, &automations, cx));
+    wait_until(cx, |_| !asked(&two.studio, "forge_labels").is_empty());
+    assert_eq!(asked(&two.own, "forge_labels"), Vec::<Value>::new());
+
+    select_this_machine(&two, cx);
+
+    wait_until(cx, |_| !asked(&two.own, "forge_labels").is_empty());
+    assert_eq!(asked(&two.studio, "forge_labels").len(), 1);
 }

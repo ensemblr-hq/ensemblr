@@ -32,3 +32,57 @@ notifications-reason-progress = Actualización de progreso
 
 # Why a message was written: the agent finished.
 notifications-reason-done = Terminado
+
+# The title when an automation can't run. $automation is its name, $repository the repository's.
+notifications-automation-cant-run = { $automation } no puede ejecutarse en { $repository }
+
+# The title when an automation starts to fail.
+notifications-automation-failing = { $automation } está fallando en { $repository }
+
+# Under that title.
+notifications-automation-failing-body = Su última ejecución falló.
+
+# The body when git couldn't fetch, so nothing of a repository runs.
+notifications-automation-fetch-failed-body = No se pudo obtener la configuración más reciente del remoto de git. Hasta que funcione, no empieza nada nuevo.
+
+# The title when a merged automation can be turned on.
+notifications-automation-ready = { $automation } está lista para activarse en { $repository }
+
+# Under that title.
+notifications-automation-ready-body = Su rama se ha fusionado.
+
+# The title when several automations can't run for one reason.
+notifications-automation-cant-run-many = { $count ->
+    [one] 1 automatización no puede ejecutarse
+   *[other] { $count } automatizaciones no pueden ejecutarse
+}
+
+# The title when several automations of one repository start to fail.
+notifications-automation-failing-many = { $count ->
+    [one] 1 automatización está fallando en { $repository }
+   *[other] { $count } automatizaciones están fallando en { $repository }
+}
+
+# Under that title.
+notifications-automation-failing-many-body = Sus últimas ejecuciones fallaron.
+
+# The title when several automations of one repository can be turned on.
+notifications-automation-ready-many = { $count ->
+    [one] 1 automatización está lista para activarse en { $repository }
+   *[other] { $count } automatizaciones están listas para activarse en { $repository }
+}
+
+# Under that title.
+notifications-automation-ready-many-body = Su rama se ha fusionado.
+
+# On a lock screen, with no names.
+notifications-automation-cant-run-private = Una automatización no puede ejecutarse
+
+# On a lock screen, with no names.
+notifications-automation-failing-private = Una automatización está fallando
+
+# On a lock screen, with no names.
+notifications-automation-ready-private = Una automatización está lista para activarse
+
+# The button on the toast, which opens the repository's automations.
+notifications-automation-review = Revisar

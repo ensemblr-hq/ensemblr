@@ -265,6 +265,9 @@ pub struct WorktreeSummary {
 /// One Workspace, as every list shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkspaceSummary {
+    /// Its pickup origin and the issues of its Batch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pickup: Option<WorkspacePickup>,
     /// Its id.
     pub id: WorkspaceId,
     /// Its Project.
@@ -362,13 +365,20 @@ impl IssuePage {
         let Source::Issue { url, tracker, .. } = source else {
             return None;
         };
+        Self::named(url, tracker)
+    }
+
+    /// Returns the page `url` of the GitHub, GitLab or Kaneo issue `tracker`
+    /// names; `None` for any other.
+    #[must_use]
+    pub fn named(url: &str, tracker: &Tracker) -> Option<Self> {
         let id = match tracker {
             Tracker::Github { id, .. } | Tracker::Gitlab { id, .. } => id.clone(),
             Tracker::Kaneo(_) => None,
             Tracker::Linear(_) | Tracker::Other => return None,
         };
         Some(Self {
-            url: url.clone(),
+            url: url.to_owned(),
             id,
         })
     }
@@ -463,4 +473,21 @@ pub struct WorkspaceDetail {
     /// Its dock: the terminals and the font they draw in (phase 9). Its
     /// setup script's output is the setup terminal's.
     pub dock: Dock,
+}
+
+/// The pickup that created a Workspace, with only its Batch issue identities.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspacePickup {
+    /// The declaring automation.
+    pub automation: ensemblr_core::AutomationName,
+    /// Batch identities; empty for ordinary single-issue pickup.
+    pub issues: Vec<ensemblr_core::integrations::TrackerKey>,
+    /// The pages of the Batch's GitHub and GitLab issues, whose ids tell an
+    /// issue from another one after its repository was renamed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pages: Vec<IssuePage>,
+    /// Its start was interrupted and it has no Session, so it holds no issue.
+    /// Its mark and its issues stay.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub released: bool,
 }

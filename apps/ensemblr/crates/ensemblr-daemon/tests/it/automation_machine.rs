@@ -196,7 +196,10 @@ async fn only_the_selected_machine_runs_an_automation_both_have_on() {
     assert_eq!((a.latest().await, b.latest().await), (None, None));
     assert_eq!(a.refused().await, Held::NoSelection);
 
-    b.client().select_automation_machine(key_a).await.unwrap();
+    b.client()
+        .select_automation_repositories(Vec::new(), Some(key_a), None)
+        .await
+        .unwrap();
     a.may_start().await;
     let elsewhere = Held::Elsewhere { machine: key_a };
     for (now, cause) in [
@@ -217,7 +220,10 @@ async fn only_the_selected_machine_runs_an_automation_both_have_on() {
     assert_eq!(a.latest().await.unwrap().cause, Cause::RunNow);
     assert_eq!(b.refused().await, elsewhere);
 
-    a.client().select_automation_machine(key_b).await.unwrap();
+    a.client()
+        .select_automation_repositories(Vec::new(), Some(key_b), None)
+        .await
+        .unwrap();
     b.may_start().await;
     b.tick(T0 + 91 * MINUTE).await;
     let before = a.latest().await;

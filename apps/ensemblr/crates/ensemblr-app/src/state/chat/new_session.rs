@@ -34,4 +34,18 @@ impl ChatTabs {
             },
         );
     }
+
+    /// What each unsent draft tab of `workspace` holds.
+    #[cfg(test)]
+    pub(crate) fn draft_texts(&self, workspace: WorkspaceId) -> Vec<String> {
+        self.workspaces
+            .get(&workspace)
+            .map_or_else(Vec::new, |tabs| {
+                tabs.drafts
+                    .iter()
+                    .filter_map(|number| self.drafts.get(&TabKey::Draft(*number)))
+                    .map(|draft| draft.message.text.clone())
+                    .collect()
+            })
+    }
 }

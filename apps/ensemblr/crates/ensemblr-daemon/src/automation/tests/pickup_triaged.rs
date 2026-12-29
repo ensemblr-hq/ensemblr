@@ -381,6 +381,7 @@ async fn a_run_that_failed_archives_nothing_though_its_report_names_nothing() {
         triaged.fixture.project,
         &run,
         T0 + MINUTE,
+        None,
     )
     .unwrap();
 

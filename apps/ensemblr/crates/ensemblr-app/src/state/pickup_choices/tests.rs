@@ -12,6 +12,7 @@ use crate::model::pickup_choices::Labels;
 use crate::model::workspaces::testing::{project, project_id};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
+use crate::state::automations::Automations;
 use crate::state::fake_daemon::{FakeDaemon, done, overview, subscribed, wait_until};
 
 /// A daemon holding Project 1 on GitHub, whose one label is `ready`.
@@ -57,6 +58,12 @@ fn app(fake: &FakeDaemon, cx: &mut TestAppContext) -> (tokio::runtime::Runtime, 
     (runtime, app)
 }
 
+/// The choices of `app`'s Project 1.
+fn choices_of(app: &Entity<AppState>, cx: &mut TestAppContext) -> Entity<PickupChoices> {
+    let automations = cx.new(|cx| Automations::new(app.clone(), Some(project_id(1)), cx));
+    cx.new(|cx| PickupChoices::new(app, &automations, cx))
+}
+
 /// The forge's labels as `choices` has them.
 fn labels(choices: &Entity<PickupChoices>, cx: &mut TestAppContext) -> Option<Labels> {
     choices.read_with(cx, |choices, _| {
@@ -89,7 +96,7 @@ fn choices_opened_before_the_connection_are_read_once_it_answers(cx: &mut TestAp
     let fake = daemon();
     let (_runtime, app) = app(&fake, cx);
 
-    let choices = cx.new(|cx| PickupChoices::new(&app, Some(project_id(1)), cx));
+    let choices = choices_of(&app, cx);
 
     wait_until(cx, |cx| labels(&choices, cx) == Some(read()));
 }
@@ -101,7 +108,7 @@ fn choices_are_read_again_after_the_connection_came_back(cx: &mut TestAppContext
     wait_until(cx, |cx| {
         app.read_with(cx, |app, _| app.store().project(project_id(1)).is_some())
     });
-    let choices = cx.new(|cx| PickupChoices::new(&app, Some(project_id(1)), cx));
+    let choices = choices_of(&app, cx);
     wait_until(cx, |cx| labels(&choices, cx) == Some(read()));
     assert_eq!(asked(&fake), 1);
 

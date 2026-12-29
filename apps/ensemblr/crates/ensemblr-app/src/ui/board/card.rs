@@ -79,6 +79,8 @@ struct Face {
     second: Div,
     project: SharedString,
     branch: SharedString,
+    /// The Workspace as the store holds it, for its pickup mark.
+    summary: ensemblr_client::WorkspaceSummary,
     stats: Option<Div>,
     /// The count of its live child worktrees, while it has any.
     worktrees: Option<Stateful<Div>>,
@@ -111,6 +113,7 @@ fn face(app: &Entity<AppState>, id: WorkspaceId, cx: &App) -> Option<Face> {
             .or_else(|| crate::ui::status_mark::work_line(standing, cx))
             .unwrap_or_else(|| crate::ui::sidebar::rows::status_line(summary, cx)),
         branch: summary.branch.as_str().to_owned().into(),
+        summary: summary.clone(),
         project: store
             .project(summary.project)
             .map(|project| project.name.as_str().to_owned())
@@ -211,6 +214,12 @@ fn surface(face: Face, width: f32, cx: &App) -> Div {
                 .pl(under_name)
                 .text_small()
                 .text_color(ensemblr_ui::ink::meta(cx))
+                .children(crate::ui::pickup_mark::mark(
+                    &face.summary,
+                    "card",
+                    width >= INDENT_FROM,
+                    cx,
+                ))
                 .child(
                     div()
                         .flex_1()
@@ -393,6 +402,12 @@ pub(super) fn compact(
                 })
                 .child(mark(&face, "list-mark", cx))
                 .child(div().flex_1().min_w_0().truncate().child(face.name.clone()))
+                .children(crate::ui::pickup_mark::mark(
+                    &face.summary,
+                    "compact",
+                    false,
+                    cx,
+                ))
                 .when(face.unread, |row| {
                     row.child(ensemblr_ui::tab_strip::unread_dot(cx))
                 })

@@ -1,14 +1,8 @@
-## Issue pickup in Repository → Scripts (ADR 0275): its rows, its Add and Edit dialog, the ready marker's menu and a run's record. Tracker names, branches, Workspace names, spans and file names stay as written.
+## Issue pickup in Repository → Automations (ADR 0275): its rows, its Add and Edit dialog, the ready marker's menu and a run's record. Tracker names, branches, Workspace names, spans and file names stay as written.
 
 # The section's title.
-pickup-title = 課題の自動着手
 # What the section is for.
-pickup-intro = 準備ができた課題に取り組むエージェントを起動します。
-pickup-empty = このプロジェクトでは課題に自動着手しません。
-pickup-loading = 自動着手の設定を読み込み中…
 # Button that opens the dialog for a new pickup.
-pickup-add = 自動着手を追加
-pickup-edit = 編集
 # Menu item of a row.
 pickup-remove = 削除…
 # Menu item on a pickup the Workspace removes: puts the block back.
@@ -23,31 +17,14 @@ pickup-file-unwritable = 何も保存されていません。書き込むと set
 
 # The card of teams and projects whose issues are picked up.
 pickup-scope-title = 課題の取得元
-pickup-scope-linear-teams = Linear のチーム
-pickup-scope-linear-teams-hint = ここでバックログに表示する Linear の課題も決まります。
-pickup-scope-linear-teams-all = これらのプロジェクトのすべてのチーム
-pickup-scope-linear-projects = Linear のプロジェクト
-pickup-scope-linear-projects-all = これらのチームのすべてのプロジェクト
-pickup-scope-kaneo-projects = Kaneo のプロジェクト
 # A list of teams or projects with nothing in it. $tracker is Linear or Kaneo.
 pickup-scope-none = なし：{ $tracker } の課題には自動着手しません
-pickup-scope-add-team = チームを追加
-pickup-scope-add-linear-project = Linear プロジェクトを追加
-pickup-scope-add-kaneo-project = Kaneo プロジェクトを追加
 # Tooltip of a chip's × button. $name is the team or project.
-pickup-scope-remove-tip = { $name } を削除
 # Under a list that the Workspace changes. $entries is the list on the base branch.
-pickup-scope-merged = ベースブランチ上：{ $entries }
-pickup-scope-merged-none = ベースブランチ上：なし
 # Under a list of the file that isn't used, because the user picked links for the tracker in Repository → Issues. $tracker is Linear or Kaneo.
-pickup-scope-picked = 使われません。代わりに「{ settings-pane-issues }」で { $tracker } 用に選んだ内容が使われます。
-pickup-scope-from-app = 「{ settings-pane-issues }」で選んだものです。
 # Tooltip of a chip no connected account knows.
-pickup-scope-unknown = 接続済みのどのアカウントにもこの項目はありません。
-pickup-scope-repository = リポジトリ
 
 # Before the ready status or label of a row, which follows it.
-pickup-row-marked = 次の印が付いた課題
 # $active is how many picked-up Sessions are at work, $limit how many are allowed.
 pickup-row-at-work = { $limit } 件中 { $active } 件が作業中
 # $limit is the most Sessions at once, 1 to 10.
@@ -55,23 +32,16 @@ pickup-row-at-most = 同時に最大 { $limit } 件
 pickup-row-batched = 準備ができた課題はすべて 1 つのセッションで処理
 pickup-row-unbatched = 課題ごとに 1 つのセッション
 # $ago is a span such as 4m. $started and $left are counts of issues.
-pickup-row-latest = 最終実行は { $ago } 前：開始 { $started } 件、対象外 { $left } 件
 # $ago is a span such as 4m.
-pickup-row-latest-none = 最終実行は { $ago } 前：準備ができた課題はありませんでした
-pickup-row-latest-checked = 最終実行は { $ago } 前：アーカイブできるか確認しました
-pickup-row-changed = オンにしたあとでステータスまたはプロンプトが変更されました。確認して、もう一度オンにしてください。
 # Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
-pickup-row-links-changed = オンにしたあとで「{ settings-pane-issues }」で選んだ内容が変更されました。確認して、もう一度オンにしてください。
 pickup-repository-changed = オンにしたときは { $approved } の課題でしたが、今は { $now } の課題です。これを使うには、もう一度オンにしてください。
 pickup-repository-gone = オンにしたときは { $approved } の課題でしたが、今はどのリポジトリも読み込みません。もう一度オンにしてください。
 pickup-repository-new = オンにしたときはどのリポジトリも読み込んでいませんでしたが、今は { $now } の課題です。これを使うには、もう一度オンにしてください。
-pickup-row-not-merged = 未マージ
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = { $branch } のマージ後：
 # A pickup the Workspace removes. $branch is its branch.
 pickup-row-removed = { $branch } で削除されます。マージされるまでは実行されます。
 # Tooltip of the switch of a pickup that isn't merged.
-pickup-row-switch-not-merged = 先にマージしてください。ベースブランチ上の設定のみ実行されます。
 
 pickup-skip-linear = Linear の課題には自動着手しません。チームかプロジェクトを1つ以上指定してください。
 pickup-skip-kaneo = Kaneo の課題には自動着手しません。プロジェクトを1つ以上指定してください。
@@ -89,9 +59,9 @@ pickup-form-add-title = 課題の自動着手を追加
 # $name is the pickup.
 pickup-form-edit-title = { $name } を編集
 pickup-form-name = 名前
-pickup-form-status = 準備完了を示すステータス
-pickup-form-label = 準備完了を示すラベル
-pickup-form-status-or-label = 準備完了を示すステータスまたはラベル
+pickup-form-status = このステータスの課題に着手
+pickup-form-label = このラベルの課題に着手
+pickup-form-status-or-label = このステータスまたはラベルの課題に着手
 pickup-form-prompt = プロンプト
 pickup-form-prompt-hint = 課題のリンクはこのあとに追加されます。
 # Field label: how often it looks for issues.
@@ -101,12 +71,9 @@ pickup-form-at-most = 上限
 # After the At most field.
 pickup-form-at-most-unit = 件を同時に処理
 pickup-form-at-most-unit-batched = 件のセッションを同時に実行
-pickup-form-batch = 準備ができた課題をまとめて処理
-pickup-form-batch-help = 1 つのセッションが準備ができた課題をすべて引き受けます（一度に最大 { $count } 件）。
+pickup-form-batch-help = 一度に最大 { $count } 件。
 # $workspace is the Workspace whose settings.toml is written.
 pickup-form-saved-in = { $workspace } に保存されます。そのブランチがマージされると反映されます。
-pickup-form-turns-off = マージ時にオフになり、再びオンにするまで実行されません。
-pickup-form-stale = このダイアログを開いたあとにファイルが変更されました。閉じて開き直してください。
 pickup-form-add = 追加
 pickup-form-save = 保存
 pickup-form-saving = 保存中…
@@ -139,14 +106,9 @@ pickup-choices-partly-projects = 一部のプロジェクトにありません: 
 pickup-remove-title = { $name } を削除しますか？
 # $workspace is the Workspace whose settings.toml is written.
 pickup-remove-body = { $workspace } の settings.toml から削除されます。そのブランチがマージされるまでは自動着手が実行されます。
-pickup-remove-body-unmerged = { $workspace } の settings.toml から削除されます。
+pickup-remove-body-unmerged = { $workspace } の settings.toml から削除します。
 pickup-remove-ok = 削除
 
-pickup-run-show = 実行を表示
-# $name is the pickup.
-pickup-run-title = { $name } の最新の実行
-pickup-run-started = 開始
-pickup-run-left-out = 対象外
 # A reason issues were left out; their identifiers follow it.
 pickup-run-taken = すでにワークスペースがあります
 pickup-run-over-limit = 上限超過
@@ -175,3 +137,6 @@ pickup-run-unread = { $tracker } を読み込めませんでした。
 pickup-run-unread-missing = { $tracker } を読み込めませんでした：{ $tool } がインストールされていません。
 pickup-run-unread-signed-out = { $tracker } を読み込めませんでした：{ $tool } にサインインしていません。
 pickup-run-unread-limited = { $tracker } を読み込めませんでした：リクエストが制限されています。
+# Same as English.
+pickup-form-marker-example = Ready for agent
+pickup-form-saved-new = 新しいワークスペースに保存されます。そのブランチがマージされると反映されます。

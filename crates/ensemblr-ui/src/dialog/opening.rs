@@ -14,9 +14,9 @@ use std::task::{Context as Polling, Poll, Waker};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, EntityId, FocusHandle, Hsla,
+    AnyElement, App, AppContext as _, Bounds, Context, Entity, EntityId, FocusHandle, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
-    Subscription, Window, WindowId, div, px,
+    Subscription, Window, WindowId, canvas, div, fill, point, px, size,
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::dialog::{AlertDialog, DialogEntrance, DialogFooter};
@@ -384,7 +384,7 @@ impl<V: Dialog> Opening<V> {
             .title(parts.title.clone())
             .child(room(BODY_TOP))
             .child(body)
-            .child(room(BODY_FOOT))
+            .child(room(BODY_FOOT).child(foot_fade(surface(cx))))
             .child(self.life.spot.body_mark());
         match &parts.footer {
             Some(footer) => dialog.footer(footer.clone()),
@@ -567,8 +567,9 @@ impl<V: Dialog> Opening<V> {
     fn footer(self: &Rc<Self>, cx: &mut App) -> AnyElement {
         let (canceled, submitted, captured) = (Rc::clone(self), Rc::clone(self), Rc::clone(self));
         let question = self.question;
-        let (label, decline, ready, variant) = self.view.update(cx, |view, cx| {
+        let (over, label, decline, ready, variant) = self.view.update(cx, |view, cx| {
             (
+                view.over_buttons(cx),
                 view.button(cx),
                 view.decline(cx),
                 view.ready(cx),
@@ -626,6 +627,7 @@ impl<V: Dialog> Opening<V> {
             })
             .w_full()
             .gap(px(space::STACK))
+            .children(over)
             .children(self.refusal(cx))
             .child(buttons)
             .into_any_element()
@@ -766,6 +768,30 @@ fn edge(cx: &App) -> Hsla {
     } else {
         cx.theme().border
     }
+}
+
+/// The fade into `surface` over the last lines of a body that runs on under
+/// its foot, as in a low window; nothing at the body's end.
+///
+/// It stands in the last row of the body, whose clip says where the foot is,
+/// and paints there over the rows before it.
+fn foot_fade(surface: Hsla) -> impl IntoElement {
+    canvas(
+        |bounds, window, _| {
+            let clip = window.content_mask().bounds;
+            (bounds.bottom() > clip.bottom() + px(1.)).then_some(clip)
+        },
+        move |_, clip, window, _| {
+            let Some(clip) = clip else { return };
+            let tall = px(crate::chrome::OVERLAY_FADE);
+            let foot = Bounds::new(
+                point(clip.left(), clip.bottom() - tall),
+                size(clip.size.width, tall),
+            );
+            window.paint_quad(fill(foot, crate::chrome::fade_fill(surface)));
+        },
+    )
+    .size_full()
 }
 
 /// [`RING_ROOM`] of empty height, inside the body's clip.

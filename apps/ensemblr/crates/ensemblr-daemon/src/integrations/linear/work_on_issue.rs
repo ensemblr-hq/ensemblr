@@ -195,32 +195,35 @@ fn lookup_failure(identifier: &str, why: &IssueLookupFailure) -> Failure {
     Failure::Integrations(problem)
 }
 
-/// Returns the live Workspace in `shared` linked to `issue` in `organization`, if any.
+/// Returns the live Workspace in `shared` made from `issue` in `organization`,
+/// else the one whose batch holds it, if any. One whose start was interrupted
+/// holds nothing while it has no Session.
 fn existing(
     shared: &Shared,
     organization: &LinearOrganizationId,
     issue: &LinearIssueId,
 ) -> Option<WorkspaceId> {
-    shared
-        .state
-        .records()
-        .workspaces
-        .values()
-        .find_map(|entry| {
-            let workspace = &entry.workspace;
-            if workspace.lifecycle != Lifecycle::Live {
-                return None;
-            }
-            match &workspace.source {
-                Source::Issue {
-                    tracker: Tracker::Linear(linked),
-                    ..
-                } if &linked.organization == organization && &linked.issue == issue => {
-                    Some(workspace.id)
-                }
-                _ => None,
-            }
+    let names = |tracker: &Tracker| {
+        matches!(tracker, Tracker::Linear(linked)
+            if &linked.organization == organization && &linked.issue == issue)
+    };
+    let records = shared.state.records();
+    let live = || {
+        records
+            .workspaces
+            .values()
+            .map(|entry| &entry.workspace)
+            .filter(|workspace| workspace.lifecycle == Lifecycle::Live)
+            .filter(|workspace| !shared.state.released(workspace))
+    };
+    live()
+        .find(|workspace| {
+            matches!(&workspace.source, Source::Issue { tracker, .. } if names(tracker))
         })
+        .or_else(|| {
+            live().find(|workspace| workspace.issues.iter().any(|held| names(&held.tracker)))
+        })
+        .map(|workspace| workspace.id)
 }
 
 /// Selects a local Project for `identifier` on `shared`. Matches `work_dir`

@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ensemblr_core::automation::pickup::marks;
+use ensemblr_core::fleet::automations::TakesFrom;
 use ensemblr_core::integrations::{
     IssueLink, IssueSource, KaneoAccountId, KaneoIssueId, KaneoIssueRef, KaneoNamed,
     KaneoProjectId, LinkTracker, TrackerKey,
@@ -37,6 +38,16 @@ type Claimed<'a> = (&'a KaneoAccountInfo, &'a KaneoProject);
 /// read starts none of them, since a key could name a project it didn't answer
 /// for.
 pub(super) async fn ready(shared: &Arc<Shared>, ask: &Ask<'_>) -> Ready {
+    read(shared, ask, true).await
+}
+
+/// Resolves `ask`'s domains in `shared` without searching issues.
+pub(in crate::integrations) async fn domains(shared: &Arc<Shared>, ask: &Ask<'_>) -> Ready {
+    read(shared, ask, false).await
+}
+
+/// Reads linked containers in `shared` and searches `ask` only when `search` is true.
+async fn read(shared: &Arc<Shared>, ask: &Ask<'_>, search: bool) -> Ready {
     let rows = match accounts::try_all(shared) {
         Ok(rows) => rows,
         Err(error) => {
@@ -48,7 +59,7 @@ pub(super) async fn ready(shared: &Arc<Shared>, ask: &Ask<'_>) -> Ready {
     let (false, Some(named @ [_, ..])) = (rows.is_empty(), links) else {
         return Ready::unasked(notice(LinkTracker::Kaneo, !rows.is_empty(), ask.links));
     };
-    match found(shared, &rows, named, ask.marker).await {
+    match found(shared, &rows, named, search.then_some(ask.marker)).await {
         Ok(found) => found,
         Err(failure) => unread(&failure),
     }
@@ -122,7 +133,7 @@ async fn found(
     shared: &Arc<Shared>,
     rows: &[KaneoAccountInfo],
     links: &[IssueLink],
-    marker: &str,
+    marker: Option<&str>,
 ) -> Result<Ready, Failure> {
     let listed = projects(shared, rows).await?;
     let (claimed, doubled, unknown) = claimed(&listed, links);
@@ -138,11 +149,28 @@ async fn found(
             .collect(),
         ..Ready::default()
     };
+    ready
+        .sources
+        .extend(claimed.iter().map(|(_, project)| TakesFrom::KaneoProject {
+            organization: project.workspace_id.clone(),
+            id: project.id.clone(),
+            name: project.name.clone(),
+        }));
+    let Some(marker) = marker else {
+        return Ok(ready);
+    };
     let any_project = !claimed.is_empty();
     let (mut cut, mut any_status) = (false, false);
     for (account, project) in claimed {
         let left = MOST - ready.issues.len();
-        let (tasks, more, has) = tasks(shared, account.id, project, marker, left).await?;
+        let (tasks, more, has) = match tasks(shared, account.id, project, marker, left).await {
+            Ok(found) => found,
+            Err(failure) => {
+                let mut failed = unread(&failure);
+                failed.sources = ready.sources;
+                return Ok(failed);
+            }
+        };
         cut |= more;
         any_status |= has;
         let tables = cache::Tables {

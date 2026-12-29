@@ -40,6 +40,7 @@ pub(crate) fn build(
     cx: &mut App,
 ) -> AnyView {
     match pane {
+        Pane::Automations => super::automations::pane(context, cx),
         Pane::About => about::pane(context, window, cx),
         Pane::General => general::pane(context, window, cx),
         Pane::Models => models::pane(context, window, cx),
@@ -52,7 +53,8 @@ pub(crate) fn build(
         Pane::Diagnostics => diagnostics::pane(context, window, cx),
         Pane::Shortcuts => shortcuts::pane(context, window, cx),
         Pane::Experimental => experimental::pane(context, window, cx),
-        Pane::RepoEnvironment
+        Pane::RepoAutomations
+        | Pane::RepoEnvironment
         | Pane::RepoSecrets
         | Pane::RepoIssues
         | Pane::RepoGit

@@ -4,10 +4,8 @@
 automations-title = 자동화
 
 # What the section is for, under its title.
-automations-intro = 이 프로젝트의 .ensemblr/settings.toml이 선언한 명령입니다. 켜면 각각 정해진 간격으로 실행됩니다.
 
 # The Project declares no automation.
-automations-empty = 이 프로젝트는 선언한 자동화가 없습니다.
 
 # The automations are on their way.
 automations-loading = 자동화를 읽는 중…
@@ -19,7 +17,7 @@ automations-never-ran = 아직 실행되지 않았습니다
 automations-notice-changed = 보는 동안 { $name }이(가) 바뀌었습니다. 지금 실행하는 내용을 표시했습니다. 켜기 전에 확인하세요.
 
 # The Project's automation checkout couldn't be updated. $reason is the daemon's reason.
-automations-fetch-error = 프로젝트의 자동화 체크아웃을 업데이트하지 못했습니다: { $reason }
+automations-fetch-error = git 원격 저장소에서 최신 설정을 가져오지 못했어요: { $reason }. 가져올 때까지 새 작업은 시작되지 않아요. 목록에는 마지막으로 읽은 내용이 표시돼요.
 
 # How often an automation fires. $every is a span such as 15m.
 automations-every = { $every }마다
@@ -28,22 +26,16 @@ automations-every = { $every }마다
 automations-timeout = { $timeout } 후 중지
 
 # State chip: the automation is off.
-automations-state-off = 꺼짐
 
 # State chip: the automation is on.
-automations-state-on = 켜짐
 
 # State chip: the declared command is not the one that was turned on.
-automations-state-changed = 변경됨
 
 # State chip: the latest run failed.
-automations-state-failing = 실패 중
 
 # Why a changed automation does not run.
-automations-changed-reason = 켠 뒤에 명령이 바뀌었습니다. 실행하려면 다시 켜세요.
 
 # When the next run is due. $span is the time from now, such as 12m.
-automations-next-due = 다음 실행: { $span } 후
 
 # A run's outcome: waiting in the Compute queue.
 automations-outcome-queued = 대기 중
@@ -76,25 +68,18 @@ automations-last-run-exit = { $outcome } · { $span } 전 · 종료 코드 { $co
 automations-switch = { $name }을(를) 정해진 간격으로 실행
 
 # Opens the latest run's log.
-automations-show-log = 로그 보기
 
 # Runs an automation now.
 automations-run-now = 지금 실행
 
 # Run now's tooltip while it can run.
-automations-run-now-go = 지금 실행하기
 
 # Run now's tooltip while the automation is off.
-automations-run-now-off = 먼저 켜세요.
 
 # Run now's tooltip while the command changed.
-automations-run-now-changed = 실행하는 내용이 바뀌었습니다. 먼저 다시 켜세요.
 
 # Run now's tooltip while a run holds the Project.
 automations-run-now-busy = 실행 중인 작업이 이 프로젝트를 쓰고 있습니다. 끝날 때까지 기다리세요.
-
-# The log panel's title. $name is the automation.
-automations-log-title = { $name }의 마지막 실행
 
 # The log is on its way.
 automations-log-loading = 로그를 읽는 중…
@@ -144,6 +129,8 @@ automations-failure-store-failed = Ensemblr가 자동화 상태를 읽거나 쓰
 
 # Run now's tooltip and refusal: another Machine runs automations. $machine is it.
 automations-held-elsewhere = { $machine }에서만 실행돼요.
+automations-held-repository-unreadable = { $machine }에서 이 저장소의 git 원격 저장소를 읽을 수 없어요. 해당 기기의 복제본을 확인하세요.
+automations-held-unknown-work = { $machine }에 자동 착수로 만든 워크스페이스 '{ $workspace }'이(가) 아직 열려 있는데 어떤 이슈를 맡았는지 읽을 수 없어요. 그 워크스페이스를 보관하거나, 저장소가 없다면 다시 복제하세요.
 
 # The same, and a switch's tooltip: no Machine is chosen.
 automations-held-none = 먼저 자동화를 실행할 기기를 선택하세요.
@@ -165,3 +152,11 @@ automations-failure-selection-changed = 그사이 선택이 바뀌어서 아무�
 
 # The daemon refused: the key names no member.
 automations-failure-not-a-member = 그 기기는 더 이상 플릿에 없어요.
+
+# Why nothing starts: $repository, on $machine, takes the same issues. $source is the kind of what they share and $name its name.
+automations-held-shared = { $source ->
+        [linear-team] { $machine }의 { $repository } 저장소는 같은 Linear 팀 { $name }의 이슈를 가져와요. 둘 다 한 기기에서 실행해야 해요.
+        [linear-project] { $machine }의 { $repository } 저장소는 같은 Linear 프로젝트 { $name }의 이슈를 가져와요. 둘 다 한 기기에서 실행해야 해요.
+        [kaneo] { $machine }의 { $repository } 저장소는 같은 Kaneo 프로젝트 { $name }의 이슈를 가져와요. 둘 다 한 기기에서 실행해야 해요.
+       *[forge] { $machine }의 { $repository } 저장소도 { $name }의 이슈를 가져와요. 둘 다 한 기기에서 실행해야 해요.
+    }

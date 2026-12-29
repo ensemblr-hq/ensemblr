@@ -303,6 +303,7 @@ pub(super) fn says_empty(view: &BoardView, kind: BoardColumn, cx: &App) -> &'sta
     let backlog = &view.app.read(cx).trackers.backlog;
     let filtered = !view.filter_text.trim().is_empty()
         || backlog.board_project.is_some()
+        || backlog.board.pickups
         || (kind == BoardColumn::Backlog && backlog.board != Filters::default());
     if filtered {
         words::NO_MATCHES.get()

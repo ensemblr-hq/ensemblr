@@ -181,6 +181,7 @@ fn a_commit_answers_with_the_workspace_as_the_target_lists_it() {
 /// A summary with nothing set but what a Move's tests read.
 fn summary() -> WorkspaceSummary {
     WorkspaceSummary {
+        pickup: None,
         id: workspace(),
         project: ID.parse().unwrap(),
         name: WorkspaceName::new("poulenc").unwrap(),

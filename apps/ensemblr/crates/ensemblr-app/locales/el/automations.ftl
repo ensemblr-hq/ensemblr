@@ -4,10 +4,8 @@
 automations-title = Αυτοματισμοί
 
 # What the section is for, under its title.
-automations-intro = Εντολές που δηλώνει το .ensemblr/settings.toml αυτού του έργου. Κάθε μία τρέχει στο διάστημά της μόλις ενεργοποιηθεί.
 
 # The Project declares no automation.
-automations-empty = Αυτό το έργο δεν δηλώνει αυτοματισμούς.
 
 # The automations are on their way.
 automations-loading = Ανάγνωση των αυτοματισμών…
@@ -19,7 +17,7 @@ automations-never-ran = Δεν έχει τρέξει ακόμη
 automations-notice-changed = Το { $name } άλλαξε ενώ κοιτούσατε. Εμφανίζεται ό,τι εκτελεί τώρα· ελέγξτε το πριν το ενεργοποιήσετε.
 
 # The Project's automation checkout couldn't be updated. $reason is the daemon's reason.
-automations-fetch-error = Δεν ήταν δυνατή η ενημέρωση του checkout αυτοματισμών του έργου: { $reason }
+automations-fetch-error = Δεν ήταν δυνατή η λήψη των τελευταίων ρυθμίσεων από το git remote: { $reason }. Μέχρι να πετύχει, δεν ξεκινά τίποτα νέο. Οι γραμμές δείχνουν την τελευταία έκδοση που διαβάστηκε.
 
 # How often an automation fires. $every is a span such as 15m.
 automations-every = Κάθε { $every }
@@ -28,22 +26,16 @@ automations-every = Κάθε { $every }
 automations-timeout = Σταματά μετά από { $timeout }
 
 # State chip: the automation is off.
-automations-state-off = Ανενεργός
 
 # State chip: the automation is on.
-automations-state-on = Ενεργός
 
 # State chip: the declared command is not the one that was turned on.
-automations-state-changed = Άλλαξε
 
 # State chip: the latest run failed.
-automations-state-failing = Αποτυγχάνει
 
 # Why a changed automation does not run.
-automations-changed-reason = Η εντολή άλλαξε από τότε που την ενεργοποιήσατε. Ενεργοποιήστε την ξανά για να τρέξει.
 
 # When the next run is due. $span is the time from now, such as 12m.
-automations-next-due = Επόμενη εκτέλεση σε { $span }
 
 # A run's outcome: waiting in the Compute queue.
 automations-outcome-queued = Σε αναμονή
@@ -76,25 +68,18 @@ automations-last-run-exit = { $outcome } πριν από { $span } · έξοδο
 automations-switch = Εκτέλεση του { $name } στο διάστημά του
 
 # Opens the latest run's log.
-automations-show-log = Εμφάνιση αρχείου καταγραφής
 
 # Runs an automation now.
 automations-run-now = Εκτέλεση τώρα
 
 # Run now's tooltip while it can run.
-automations-run-now-go = Εκτέλεσή του τώρα
 
 # Run now's tooltip while the automation is off.
-automations-run-now-off = Ενεργοποιήστε τον πρώτα.
 
 # Run now's tooltip while the command changed.
-automations-run-now-changed = Αυτό που εκτελεί άλλαξε. Ενεργοποιήστε τον ξανά πρώτα.
 
 # Run now's tooltip while a run holds the Project.
 automations-run-now-busy = Μια εκτέλεση δεσμεύει αυτό το έργο. Περιμένετε να τελειώσει.
-
-# The log panel's title. $name is the automation.
-automations-log-title = Τελευταία εκτέλεση του { $name }
 
 # The log is on its way.
 automations-log-loading = Ανάγνωση του αρχείου καταγραφής…
@@ -144,6 +129,8 @@ automations-failure-store-failed = Το Ensemblr δεν μπόρεσε να δι
 
 # Run now's tooltip and refusal: another Machine runs automations. $machine is it.
 automations-held-elsewhere = Εκτελείται μόνο στο { $machine }.
+automations-held-repository-unreadable = Το { $machine } δεν μπορεί να διαβάσει το git remote αυτού του αποθετηρίου. Ελέγξτε εκεί τον κλώνο.
+automations-held-unknown-work = Στο { $machine } είναι ακόμη ανοιχτός ο χώρος εργασίας { $workspace } μιας ανάληψης και δεν μπορεί να διαβαστεί εκεί ποια ζητήματα κρατά. Αρχειοθετήστε αυτόν τον χώρο ή κλωνοποιήστε ξανά το αποθετήριό του, αν λείπει.
 
 # The same, and a switch's tooltip: no Machine is chosen.
 automations-held-none = Επιλέξτε πρώτα ποιο μηχάνημα εκτελεί τους αυτοματισμούς.
@@ -165,3 +152,11 @@ automations-failure-selection-changed = Η επιλογή άλλαξε στο μ
 
 # The daemon refused: the key names no member.
 automations-failure-not-a-member = Αυτό το μηχάνημα δεν είναι πια στο Fleet σας.
+
+# Why nothing starts: $repository, on $machine, takes the same issues. $source is the kind of what they share and $name its name.
+automations-held-shared = { $source ->
+        [linear-team] Το { $repository } στο { $machine } παίρνει ζητήματα από την ίδια ομάδα Linear, { $name }. Και τα δύο πρέπει να εκτελούνται σε ένα μηχάνημα.
+        [linear-project] Το { $repository } στο { $machine } παίρνει ζητήματα από το ίδιο έργο Linear, { $name }. Και τα δύο πρέπει να εκτελούνται σε ένα μηχάνημα.
+        [kaneo] Το { $repository } στο { $machine } παίρνει ζητήματα από το ίδιο έργο Kaneo, { $name }. Και τα δύο πρέπει να εκτελούνται σε ένα μηχάνημα.
+       *[forge] Το { $repository } στο { $machine } παίρνει επίσης ζητήματα από το { $name }. Και τα δύο πρέπει να εκτελούνται σε ένα μηχάνημα.
+    }

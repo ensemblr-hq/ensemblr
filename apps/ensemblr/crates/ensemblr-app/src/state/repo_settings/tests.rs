@@ -4,7 +4,6 @@
 use std::path::PathBuf;
 
 use ensemblr_client::settings::{RepoFile, RepoSettingsView};
-use ensemblr_core::automation::pickup::PickupSettings;
 use ensemblr_core::settings::{Infisical, RunIcon, RunScript, Scripts};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::{Value, json};
@@ -88,7 +87,7 @@ fn view(scripts: Scripts) -> RepoSettingsView {
         infisical: None,
         diagnostics: Vec::new(),
         stranded: false,
-        pickup: PickupSettings::default(),
+        automations: std::collections::BTreeMap::new(),
     }
 }
 

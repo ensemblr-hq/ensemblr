@@ -109,7 +109,9 @@ const fn submenu(place: MenuPlace, id: CommandId) -> Option<Msg> {
             CommandId::CopyBranchName | CommandId::Settings(SettingsCommand::CopyWorkspacePath) => {
                 return Some(words::COPY_SUBMENU);
             }
-            CommandId::Settings(SettingsCommand::OpenRepoSettings)
+            CommandId::Settings(
+                SettingsCommand::OpenRepoSettings | SettingsCommand::OpenRepoAutomations,
+            )
             | CommandId::Integrations(IntegrationsCommand::ShowRepoSecrets) => {
                 return Some(words::REPOSITORY_SUBMENU);
             }
@@ -524,6 +526,7 @@ fn workspace_icon(id: CommandId, pinned: bool) -> Option<Icon> {
         CommandId::CopyBranchName => path("icons/git-branch.svg"),
         CommandId::Settings(SettingsCommand::CopyWorkspacePath) => Some(IconName::Folder.into()),
         CommandId::Settings(SettingsCommand::OpenRepoSettings) => Some(IconName::Settings.into()),
+        CommandId::Settings(SettingsCommand::OpenRepoAutomations) => path("icons/repeat.svg"),
         CommandId::Integrations(IntegrationsCommand::ShowRepoSecrets) => path("icons/key.svg"),
         CommandId::Environment(EnvironmentCommand::MoveTo) => Some(IconName::Globe.into()),
         CommandId::ArchiveWorkspace => path("icons/archive.svg"),
@@ -775,7 +778,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(submenus, [("Settings", 12), ("Appearance", 3)]);
+        assert_eq!(submenus, [("Settings", 13), ("Appearance", 3)]);
         let dark = super::Checks {
             open_at_login: false,
             theme: Some(ThemeChoice::Dark),

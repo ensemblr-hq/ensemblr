@@ -7,15 +7,92 @@
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
+use std::time::Duration;
 
 use ensemblr_core::automation::pickup::PickupScope;
 use ensemblr_core::{AutomationName, ProjectId};
 
 use super::checkout::{self, CheckoutError, Verified};
-use super::{Cached, store, view};
+use super::{Cached, pickup, store, view};
 use crate::shared::Shared;
 
-/// Fetches `project`'s checkout and caches what it declares, or the error;
+/// How long following the Base branch waits before it looks again whether a run still holds
+/// the Project.
+const BUSY_PAUSE: Duration = Duration::from_secs(30);
+
+/// Reads what `project` in `shared` declares again in the background when its
+/// Base branch has another remote tip than was verified last, whoever fetched
+/// it. `fetch` fetches it first. It does so with no automation on too, since
+/// that is how the apps hear of one just merged. A run that holds the Project
+/// is waited for, by one task for each Project.
+pub(crate) fn follow_base(shared: &Arc<Shared>, project: ProjectId, fetch: bool) {
+    let state = Arc::clone(shared);
+    shared.tasks.spawn(async move {
+        if fetch && let Err(error) = checkout::base_tip(&state, project, true).await {
+            tracing::warn!(%project, %error, "couldn't fetch the Base branch");
+        }
+        if !crate::state::lock(&state.automations.following).insert(project) {
+            return;
+        }
+        while !follow_when_idle(&state, project).await {
+            tokio::time::sleep(BUSY_PAUSE).await;
+        }
+    });
+}
+
+/// Brings `project` in `shared` to its fetched tip under its gate. Returns
+/// `false`, having done nothing, while a run holds the Project. A failure is
+/// logged, and tried again once the branch is next seen to move. The Project
+/// counts as waiting until just before the tip is read, so a branch that moves
+/// after that is read again. Of all Projects, `FOLLOWS_AT_ONCE` are here at
+/// once; one that waits for a run gives its place back meanwhile.
+pub(super) async fn follow_when_idle(shared: &Arc<Shared>, project: ProjectId) -> bool {
+    let _place = shared.automations.follows.acquire().await;
+    let gate = shared.automations.gate(project);
+    let _held = gate.lock().await;
+    let exists = shared.state.records().projects.contains_key(&project);
+    let active = store::active(&shared.state.store(), project);
+    if exists && matches!(active, Ok(Some(_))) {
+        return false;
+    }
+    crate::state::lock(&shared.automations.following).remove(&project);
+    let moved = match active {
+        Ok(_) if !exists => Ok(false),
+        Ok(_) => to_fetched_tip(shared, project).await,
+        Err(error) => Err(CheckoutError(error.to_string())),
+    };
+    match moved {
+        Ok(true) => pickup::takes::schedule(shared, project),
+        Ok(false) => {}
+        Err(error) => tracing::warn!(%project, %error, "couldn't follow the Base branch"),
+    }
+    true
+}
+
+/// Moves `project`'s checkout in `shared` to the tip fetched last and keeps what
+/// it declares there. Returns `false` when it was verified there already, or
+/// nothing was ever fetched. A tip that went back to the verified one after
+/// another was refused is verified again, which clears that one's error. The
+/// caller holds the gate, with no run open.
+///
+/// # Errors
+///
+/// The [`CheckoutError`] of the lookup, or of [`settle`].
+async fn to_fetched_tip(shared: &Shared, project: ProjectId) -> Result<bool, CheckoutError> {
+    let Some(tip) = checkout::base_tip(shared, project, false).await? else {
+        return Ok(false);
+    };
+    let held = store::checkout(&shared.state.store(), project)
+        .map_err(|error| CheckoutError(error.to_string()))?;
+    let refused = shared.automations.cached(shared, project).refused;
+    if refused.is_none() && held.is_some_and(|(revision, _)| revision == tip) {
+        return Ok(false);
+    }
+    settle(shared, project, Ok(tip)).await.map(|()| true)
+}
+
+/// Fetches `project`'s checkout in `shared` and caches what it declares, or the error;
 /// the declaration stays as the last good fetch left it when this one fails.
 /// The verified settings and every approval whose command they no longer
 /// declare are committed in one transaction, and the cache is published only
@@ -30,11 +107,6 @@ use crate::shared::Shared;
 /// layouts, which on Linux went past the compiler's query depth limit in the
 /// tests.
 ///
-/// # Arguments
-///
-/// * `shared` - the daemon's state.
-/// * `project` - the Project.
-///
 /// # Errors
 ///
 /// The [`CheckoutError`] of the fetch or of keeping what it verified.
@@ -43,45 +115,56 @@ pub(crate) fn refresh(
     project: ProjectId,
 ) -> Pin<Box<dyn Future<Output = Result<(), CheckoutError>> + Send + '_>> {
     Box::pin(async move {
-        let before = shared.automations.cached(shared, project);
-        let kept = match checkout::refresh(shared, project).await {
-            Ok(revision) => keep(shared, project, &revision).await,
-            Err(error) => Err(error),
-        };
-        let (result, invalidated) = match kept {
-            Ok(invalidated) => (Ok(()), invalidated),
-            Err(error) => {
-                shared
-                    .automations
-                    .put_fetch_error(shared, project, Some(error.0.clone()));
-                (Err(error), false)
-            }
-        };
-        let after = shared.automations.cached(shared, project);
-        if invalidated || shows_differently(&before, &after) {
-            view::push(shared, project);
-        }
-        result
+        let fetched = checkout::base_tip(shared, project, true).await;
+        let tip = fetched.and_then(|tip| {
+            tip.ok_or_else(|| CheckoutError("the remote has no Base branch".to_owned()))
+        });
+        settle(shared, project, tip).await
     })
 }
 
-/// Verifies the checkout at `revision`, commits what it verified and the
-/// approvals it invalidates, and then caches it.
-///
-/// # Arguments
-///
-/// * `shared` - the daemon's state.
-/// * `project` - the Project.
-/// * `revision` - the commit the checkout is at.
-///
-/// # Returns
-///
-/// `true` when at least one approval was newly invalidated.
+/// Moves `project`'s checkout in `shared` to `tip` and keeps what it declares
+/// there, or the error `tip` is, as [`refresh`] says.
 ///
 /// # Errors
 ///
-/// A [`CheckoutError`] when the settings can't be read, or the store can't
-/// keep them; the cache is untouched then.
+/// The [`CheckoutError`] in `tip`, of the move or of keeping what it verified.
+async fn settle(
+    shared: &Shared,
+    project: ProjectId,
+    tip: Result<String, CheckoutError>,
+) -> Result<(), CheckoutError> {
+    let before = shared.automations.cached(shared, project);
+    let fetched = tip.as_ref().ok().cloned();
+    let kept = match tip {
+        Ok(revision) => keep(shared, project, &revision).await,
+        Err(error) => Err(error),
+    };
+    let (result, invalidated) = match kept {
+        Ok(invalidated) => (Ok(()), invalidated),
+        Err(error) => {
+            let said = Some(error.0.clone());
+            shared
+                .automations
+                .put_fetch_error(shared, project, said, fetched);
+            (Err(error), false)
+        }
+    };
+    let after = shared.automations.cached(shared, project);
+    if invalidated || shows_differently(&before, &after) {
+        view::push(shared, project);
+    }
+    result
+}
+
+/// Verifies `project`'s `revision` and has the checkout there, commits what it
+/// verified and the approvals it invalidates to the store in `shared`, and then
+/// caches it. Returns whether an approval was newly invalidated.
+///
+/// # Errors
+///
+/// A [`CheckoutError`] when the checkout can't be moved, the settings can't be
+/// read, or the store can't keep them; the cache is untouched then.
 async fn keep(shared: &Shared, project: ProjectId, revision: &str) -> Result<bool, CheckoutError> {
     let Verified {
         revision,
@@ -101,6 +184,7 @@ async fn keep(shared: &Shared, project: ProjectId, revision: &str) -> Result<boo
         CheckoutError("couldn't keep the automation checkout's settings".to_owned())
     })?;
     shared.automations.put_cached(project, cached);
+    crate::state::lock(&shared.automations.takes_dirty).insert(project);
     Ok(!changed.is_empty())
 }
 
