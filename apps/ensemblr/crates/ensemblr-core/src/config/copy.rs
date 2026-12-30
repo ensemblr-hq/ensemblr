@@ -7,8 +7,9 @@ use super::spec::{Kind, SettingId};
 /// that runs on it, by their dotted keys' starts: the app's look and
 /// dictation follow the app's own Environment, its notifications and updates
 /// follow the Machine, the compute queue is sized to the hardware, the
-/// wizard's mark is that Machine's, and the built-in Concierge is replaced by
-/// the Concierge Bridge (ADR 0112).
+/// wizard's mark is that Machine's, the built-in Concierge is replaced by
+/// the Concierge Bridge (ADR 0112), and a Fleet shares its Shared memory
+/// switch by itself (ADR 0318).
 const MACHINE_BOUND: &[&str] = &[
     "app.appearance.",
     "app.dictation.",

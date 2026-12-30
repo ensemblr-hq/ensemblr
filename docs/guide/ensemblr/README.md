@@ -373,6 +373,7 @@ Once, on a later launch after you finish the setup wizard, a dialog asks for a s
 | [GitLab](gitlab.md) | Opening a GitLab project, signing in with `glab`, self-managed hosts and the `git.forge` setting, merge requests, merge methods and what is unknown on older servers. |
 | [Kaneo](kaneo.md) | Connecting a Kaneo account, its issues, and linking them to Workspaces. |
 | [Integrations](integrations.md) | GitHub, GitLab, Linear, Kaneo, Infisical and the Ensemblr Bridge with Concierge. |
+| [What agents remember](memory.md) | The shared memory: what gets saved, who can save, imports and the Fleet. |
 | [Settings](settings.md) | Every Settings section, appearance, languages, keyboard shortcuts, the command palette, setup checks and fixes, the tray. |
 | [Environments](environments.md) | Machines, Environments, the Fleet, Channels and workspace sync. |
 | [Command-line client](cli.md) | The `ensemblr` command. |
@@ -381,4 +382,5 @@ Once, on a later launch after you finish the setup wizard, a dialog asks for a s
 
 - [Workspaces](workspaces.md)
 - [Sessions](sessions.md)
+- [What agents remember](memory.md)
 - [Settings](settings.md)

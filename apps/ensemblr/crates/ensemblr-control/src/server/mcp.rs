@@ -216,7 +216,9 @@ fn cancelled(app: &App, token: Token, params: &Value) {
 }
 
 /// `tools/call`: the tool's op, its arguments parsed, then the call; a
-/// blocking op streams when the client accepts it.
+/// blocking op streams when the client accepts it. `app` dispatches for
+/// `origin` and `token`; `headers` select streaming, `id` identifies the RPC,
+/// `params` hold its raw input, and `read` starts its timing. Returns the HTTP response.
 async fn call(
     app: &Arc<App>,
     origin: Arc<Origin>,
@@ -246,9 +248,9 @@ async fn call(
         let _registered = registered;
         let reply = async {
             let parsed = policy::withheld(&running.dispatch.audience(&origin), op, origin.spelling)
-                .and_then(|()| args::parse(op, arguments));
+                .and_then(|()| args::parse(op, arguments.clone()));
             match parsed {
-                Ok(parsed) => run(&running, origin, parsed).await,
+                Ok(parsed) => run(&running, origin, parsed, arguments).await,
                 Err(refused) => Err(refused),
             }
         };

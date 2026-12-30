@@ -120,6 +120,9 @@ pub struct SpawnSettings {
     /// control extension, phase 12). Only Pi reads it; empty, the default,
     /// loads none.
     pub extensions: Vec<PathBuf>,
+    /// Whether the Harness keeps its own memory. `false` once the shared
+    /// memory stands in for it; `true` leaves the launch as it always was.
+    pub native_memory: bool,
 }
 
 impl fmt::Debug for SpawnSettings {
@@ -154,6 +157,7 @@ impl fmt::Debug for SpawnSettings {
             .field("native_subagents", &self.native_subagents)
             .field("native_plan_mode", &self.native_plan_mode)
             .field("extensions", &self.extensions)
+            .field("native_memory", &self.native_memory)
             .finish()
     }
 }
@@ -234,6 +238,7 @@ impl SpawnSettings {
             gate_tool_calls: false,
             gate_fails_closed: false,
             gate_shell: false,
+            native_memory: true,
             native_subagents: true,
             native_plan_mode: true,
             extensions: Vec::new(),
@@ -380,6 +385,7 @@ mod tests {
         assert_eq!(settings.mcp_configs, Vec::<String>::new());
         assert!(!settings.gate_tool_calls);
         assert!(!settings.gate_shell);
+        assert!(settings.native_memory);
     }
 
     #[test]

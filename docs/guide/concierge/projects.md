@@ -110,6 +110,8 @@ Open the Project's **Instructions** tab (or **Instructions** in its sidebar menu
 
 Memory is what the Tasks of a Project have learned and keep for the next ones. Tasks save what they learn as they work, whichever agent ran them, and every agent reads it. A Task outside a Project has no Memory.
 
+Ensemblr has a memory of its own, Shared memory. If it's on and Ensemblr is running on the same computer, every Task, in a Project or not, reads what Ensemblr remembers for all repositories when it starts. The Ensemblr Connector doesn't need to be on, and a Task can't add to that memory or change it.
+
 Memory is one Markdown file per thing remembered, plus an index. The **Memory** tab lists the **Index** first, then the files by name, each with its description. Click a file to open it in your editor, or right-click it for [the file menu](#the-file-menu). To remove one, click its trash icon and confirm. Tasks in the Project stop remembering it, and its line in the index goes with it. This can't be undone. You can't delete the index from this tab.
 
 Renaming a Project keeps its Memory.

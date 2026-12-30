@@ -46,8 +46,12 @@ pub(super) fn call(
     op: Op,
     arguments: Value,
 ) -> tokio::task::JoinHandle<Reply> {
-    let (shared, origin, args) = (Arc::clone(shared), origin.clone(), parsed(op, arguments));
-    tokio::spawn(async move { dispatch(&shared, &origin, args).await })
+    let (shared, origin, args) = (
+        Arc::clone(shared),
+        origin.clone(),
+        parsed(op, arguments.clone()),
+    );
+    tokio::spawn(async move { dispatch(&shared, &origin, args, arguments).await })
 }
 
 /// The confirmations waiting once one does, or none after a while.
@@ -577,4 +581,212 @@ async fn a_look_finds_the_workspace_a_call_acts_in() {
     assert!(!approved.frontier, "the user approved it here");
     let run = look(&run_of(project), Op::StartConversation, spawn);
     assert!(run.frontier, "nobody approves for an automation run");
+}
+
+/// Checks single-use, input, Session and turn isolation of root authorizations.
+#[tokio::test]
+async fn claude_memory_authorizations_are_scoped_and_single_use() {
+    let fixture = Fixture::new().await;
+    let mut origin = fixture.root(SessionModes::OFF);
+    let session = origin.session().unwrap();
+    origin.kind = ensemblr_control::OriginKind::Session {
+        session,
+        harness: ensemblr_core::HarnessId::ClaudeCode,
+    };
+    origin.memory = ensemblr_control::audience::MemoryUse::Everywhere;
+    let input = json!({"name":"style", "type":"feedback", "description":"Answer style", "text":"Be brief.", "place":"all"});
+    let policy = &fixture.shared.control.policy;
+    let note = |input: Value, child: bool| {
+        policy.note_memory_call(session, "mcp__ensemblr__ensemblr_save_memory", input, child);
+    };
+    note(input.clone(), true);
+    let refused = dispatch(
+        &fixture.shared,
+        &origin,
+        parsed(Op::SaveMemory, input.clone()),
+        input.clone(),
+    )
+    .await;
+    assert_eq!(code(&refused), Some(Code::DeniedScope));
+    note(input.clone(), false);
+    let other = SessionId::from_uuid(uuid::Uuid::now_v7());
+    assert!(!policy.take_memory_call(other, &parsed(Op::SaveMemory, input.clone()), &input));
+    let mut different = input.clone();
+    different["text"] = json!("Be verbose.");
+    let refused = dispatch(
+        &fixture.shared,
+        &origin,
+        parsed(Op::SaveMemory, different.clone()),
+        different.clone(),
+    )
+    .await;
+    assert_eq!(code(&refused), Some(Code::DeniedScope));
+    let saved = dispatch(
+        &fixture.shared,
+        &origin,
+        parsed(Op::SaveMemory, input.clone()),
+        input.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(saved["saved"], true);
+    let refused = dispatch(
+        &fixture.shared,
+        &origin,
+        parsed(Op::SaveMemory, input.clone()),
+        input.clone(),
+    )
+    .await;
+    assert_eq!(code(&refused), Some(Code::DeniedScope));
+    note(input.clone(), false);
+    policy.clear_memory_calls(session);
+    let refused = dispatch(
+        &fixture.shared,
+        &origin,
+        parsed(Op::SaveMemory, input.clone()),
+        input.clone(),
+    )
+    .await;
+    assert_eq!(code(&refused), Some(Code::DeniedScope));
+    let deletion = json!({"id":saved["id"], "place":"all"});
+    policy.note_memory_call(
+        session,
+        "mcp__ensemblr__ensemblr_delete_memory",
+        deletion.clone(),
+        false,
+    );
+    let deleted = dispatch(
+        &fixture.shared,
+        &origin,
+        parsed(Op::DeleteMemory, deletion.clone()),
+        deletion.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(deleted["deleted"], true);
+    let refused = dispatch(
+        &fixture.shared,
+        &origin,
+        parsed(Op::DeleteMemory, deletion.clone()),
+        deletion.clone(),
+    )
+    .await;
+    assert_eq!(code(&refused), Some(Code::DeniedScope));
+}
+
+/// Posts `input` as `op` to `path` on `url` with `token`, returning the wire answer.
+async fn memory_http(url: &str, token: &str, path: &str, op: Op, input: Value) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let address = url.strip_prefix("http://").unwrap();
+    let body = if path == "/invoke" {
+        json!({"op": op.name(), "args": input})
+    } else {
+        json!({"jsonrpc":"2.0", "id":1, "method":"tools/call", "params":{"name":op.tool().unwrap(), "arguments":input}})
+    }.to_string();
+    let request = format!(
+        "POST {path} HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut answer = Vec::new();
+    tokio::time::timeout(Duration::from_secs(10), stream.read_to_end(&mut answer))
+        .await
+        .unwrap()
+        .unwrap();
+    String::from_utf8(answer).unwrap()
+}
+
+/// Both control transports require a root hook and leave stored memory unchanged on refusal.
+#[tokio::test]
+async fn claude_memory_endpoints_require_the_exact_root_input() {
+    use ensemblr_core::memory::{MemoryDraft, MemoryKind, MemoryPlace, SavedBy};
+    let fixture = Fixture::new().await;
+    let mut origin = fixture.root(SessionModes::OFF);
+    let session = origin.session().unwrap();
+    origin.kind = ensemblr_control::OriginKind::Session {
+        session,
+        harness: ensemblr_core::HarnessId::ClaudeCode,
+    };
+    origin.memory = ensemblr_control::audience::MemoryUse::Everywhere;
+    let registry = Arc::new(ensemblr_control::registry::Registry::default());
+    let token = registry.mint(origin).unwrap().hex();
+    let server = ensemblr_control::server::start(
+        ensemblr_control::server::Config::default(),
+        registry,
+        super::dispatcher(&fixture.shared),
+    )
+    .unwrap();
+    let stored = crate::memory::save(
+        &fixture.shared,
+        MemoryPlace::All,
+        MemoryDraft {
+            name: "existing".to_owned(),
+            kind: MemoryKind::Feedback,
+            description: "Existing rule".to_owned(),
+            text: "Keep me.".to_owned(),
+        },
+        &crate::memory::Replaces::User(None),
+        SavedBy::Imported,
+    )
+    .unwrap();
+    let save = json!({"name":"style", "type":"feedback", "description":"Answer style", "text":"Be brief.", "place":"all"});
+    let delete = json!({"id":stored.id.to_string(), "place":"all"});
+    for path in ["/invoke", "/mcp"] {
+        for (op, input) in [
+            (Op::SaveMemory, save.clone()),
+            (Op::DeleteMemory, delete.clone()),
+        ] {
+            let answer = memory_http(&server.url(), &token, path, op, input).await;
+            assert!(answer.contains("denied-scope"), "{answer}");
+            assert!(
+                answer.contains("Don't save it for this repository instead."),
+                "{answer}"
+            );
+            assert_eq!(
+                crate::memory::read(&fixture.shared, None).unwrap(),
+                vec![stored.clone()]
+            );
+        }
+        fixture.shared.control.policy.note_memory_call(
+            session,
+            "mcp__ensemblr__ensemblr_save_memory",
+            save.clone(),
+            true,
+        );
+        let answer = memory_http(&server.url(), &token, path, Op::SaveMemory, save.clone()).await;
+        assert!(answer.contains("denied-scope"), "{answer}");
+    }
+    let with_null = {
+        let mut input = save.clone();
+        input["replaces"] = Value::Null;
+        input
+    };
+    fixture.shared.control.policy.note_memory_call(
+        session,
+        "mcp__ensemblr__ensemblr_save_memory",
+        save.clone(),
+        false,
+    );
+    let changed = memory_http(&server.url(), &token, "/mcp", Op::SaveMemory, with_null).await;
+    assert!(changed.contains("denied-scope"), "{changed}");
+    let saved = memory_http(&server.url(), &token, "/mcp", Op::SaveMemory, save.clone()).await;
+    assert!(
+        saved.contains("saved") && !saved.contains("denied-scope"),
+        "{saved}"
+    );
+    let repeated = memory_http(&server.url(), &token, "/invoke", Op::SaveMemory, save).await;
+    assert!(repeated.contains("denied-scope"), "{repeated}");
+    let repository = json!({"name":"local-style", "type":"feedback", "description":"Local answer style", "text":"Be brief here.", "place":"repository"});
+    fixture.shared.control.policy.note_memory_call(
+        session,
+        "mcp__ensemblr__ensemblr_save_memory",
+        repository.clone(),
+        true,
+    );
+    let local = memory_http(&server.url(), &token, "/invoke", Op::SaveMemory, repository).await;
+    assert!(
+        local.contains("saved") && !local.contains("denied-scope"),
+        "{local}"
+    );
 }

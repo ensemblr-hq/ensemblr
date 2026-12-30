@@ -205,6 +205,12 @@ fn run(config: Config, detached: bool) -> Result<(), MainError> {
     served
 }
 
+/// Whether the daemon imports Claude Code's memory files: only when its
+/// `harnesses` are on and none is `faked`.
+const fn imports_memories(harnesses: bool, faked: bool) -> bool {
+    harnesses && !faked
+}
+
 /// Starts `base` with the requested Harnesses, then serves until stopped.
 /// Registers signals before opening the socket, including SIGHUP when `detached`.
 async fn serve(base: Config, detached: bool) -> Result<(), MainError> {
@@ -248,6 +254,7 @@ async fn serve(base: Config, detached: bool) -> Result<(), MainError> {
     }
     let refusal_file = base.places.refusal_file();
     let config = Config {
+        import_memories: imports_memories(harnesses, fake.is_some()),
         fake,
         harnesses,
         integrations,

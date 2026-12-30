@@ -17,13 +17,13 @@ pub(crate) mod look;
 pub(crate) mod scope;
 pub(crate) mod spend;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, Weak};
 
 use ensemblr_control::args::workspace;
 use ensemblr_control::policy;
 use ensemblr_control::{Audience, Code, Dispatch, Envelope, OpArgs, Origin, Pending, Reply};
-use ensemblr_core::WorkspaceId;
+use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 
 use super::feed::Feed;
 use super::ledger::Ledger;
@@ -36,12 +36,89 @@ use look::look;
 pub(crate) struct Policy {
     /// The guardrails' ledger and the slots reserved.
     pub(crate) ledger: Ledger,
+    /// Root-hook authorizations, bounded per Session and consumed by dispatch.
+    memory_calls: Mutex<HashMap<SessionId, VecDeque<(ensemblr_control::Op, serde_json::Value)>>>,
     /// The confirmations waiting and the apps following them.
     pub(crate) feed: Feed,
     /// The frontier models the user approved, per Workspace, for this run.
     pub(crate) frontier: Mutex<HashSet<(WorkspaceId, String)>>,
     /// What the Workspace ops keep: Linear's port, the Checks pulls.
     pub(crate) workspace: super::ops::workspace::State,
+}
+
+/// Maximum root memory calls waiting for dispatch in one Session.
+const MEMORY_CALLS_MAX: usize = 8;
+
+impl Policy {
+    /// Records a passed root hook's `input` for `tool` in `session`; other
+    /// tools, sub-agents and invalid inputs leave no authorization.
+    pub(crate) fn note_memory_call(
+        &self,
+        session: SessionId,
+        tool: &str,
+        input: serde_json::Value,
+        sub_agent: bool,
+    ) {
+        if sub_agent {
+            return;
+        }
+        let op = match tool {
+            "mcp__ensemblr__ensemblr_save_memory" => ensemblr_control::Op::SaveMemory,
+            "mcp__ensemblr__ensemblr_delete_memory" => ensemblr_control::Op::DeleteMemory,
+            _ => return,
+        };
+        let Ok(args) = ensemblr_control::args::parse(op, input.clone()) else {
+            return;
+        };
+        if !all_memory(&args) {
+            return;
+        }
+        let mut calls = crate::state::lock(&self.memory_calls);
+        let pending = calls.entry(session).or_default();
+        if pending.len() == MEMORY_CALLS_MAX {
+            pending.pop_front();
+        }
+        pending.push_back((op, input));
+    }
+
+    /// Drops every unused authorization for `session` at turn end or hook failure.
+    pub(crate) fn clear_memory_calls(&self, session: SessionId) {
+        crate::state::lock(&self.memory_calls).remove(&session);
+    }
+
+    /// Consumes one authorization equal to `args` in `session`, returning
+    /// false when none exists. `input` is the original JSON, ignoring object key order.
+    fn take_memory_call(
+        &self,
+        session: SessionId,
+        args: &OpArgs,
+        input: &serde_json::Value,
+    ) -> bool {
+        let mut calls = crate::state::lock(&self.memory_calls);
+        let Some(pending) = calls.get_mut(&session) else {
+            return false;
+        };
+        let found = pending
+            .iter()
+            .position(|(op, noted)| *op == args.op() && noted == input);
+        if let Some(index) = found {
+            pending.remove(index);
+        }
+        if pending.is_empty() {
+            calls.remove(&session);
+        }
+        found.is_some()
+    }
+}
+
+/// Whether `args` mutates memory for all repositories.
+fn all_memory(args: &OpArgs) -> bool {
+    let place = match args {
+        OpArgs::Workspace(workspace::Args::SaveMemory(args)) => args.place,
+        OpArgs::Workspace(workspace::Args::DeleteMemory(args)) => args.place,
+        _ => return false,
+    };
+    place == workspace::MemoryScope::All
 }
 
 /// What the server answers through.
@@ -63,7 +140,18 @@ impl Dispatch for Dispatcher {
         )
     }
 
+    /// Runs `args` from `origin` without a hook input; Claude memory writes fail closed.
     fn call(&self, origin: Arc<Origin>, args: OpArgs) -> Pending {
+        self.call_with_input(origin, args, serde_json::Value::Null)
+    }
+
+    /// Runs `args` from `origin`, matching its original JSON `input` to the root hook.
+    fn call_with_input(
+        &self,
+        origin: Arc<Origin>,
+        args: OpArgs,
+        input: serde_json::Value,
+    ) -> Pending {
         let shared = self.shared.upgrade();
         Box::pin(async move {
             let Some(shared) = shared else {
@@ -72,7 +160,7 @@ impl Dispatch for Dispatcher {
                     "Ensemblr is stopping. Retry once it is back.",
                 ));
             };
-            Box::pin(dispatch(&shared, &origin, args)).await
+            Box::pin(dispatch(&shared, &origin, args, input)).await
         })
     }
 }
@@ -87,8 +175,28 @@ fn audience(shared: &Shared, origin: &Origin) -> Audience {
 
 /// Runs `args` for `origin` against `shared`, from policy through reservation
 /// to the reply. Returns the handler's result or the refusal of the policy,
-/// the arguments, the guardrails or the confirmation.
-async fn dispatch(shared: &Arc<Shared>, origin: &Origin, args: OpArgs) -> Reply {
+/// the arguments, the guardrails or the confirmation. `input` is the original JSON.
+async fn dispatch(
+    shared: &Arc<Shared>,
+    origin: &Origin,
+    args: OpArgs,
+    input: serde_json::Value,
+) -> Reply {
+    if let ensemblr_control::OriginKind::Session {
+        session,
+        harness: HarnessId::ClaudeCode,
+    } = origin.kind
+        && all_memory(&args)
+        && !shared
+            .control
+            .policy
+            .take_memory_call(session, &args, &input)
+    {
+        return Err(Envelope::new(
+            Code::DeniedScope,
+            ensemblr_policy::reason::MEMORY_UNMATCHED,
+        ));
+    }
     let op = args.op();
     let seen = look(shared, origin, &args)?;
     let asks = policy::decide(origin, &args, &seen)?;

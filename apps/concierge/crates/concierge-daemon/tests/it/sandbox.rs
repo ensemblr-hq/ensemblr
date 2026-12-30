@@ -167,11 +167,19 @@ async fn full_access_runs_claude_without_the_sandbox() {
     updates_until(&mut subscription, turn_finished).await;
 
     assert_eq!(harness.sandbox_arguments(), None);
-    assert!(
-        !harness
-            .arguments()
-            .iter()
-            .any(|argument| argument.starts_with("--settings"))
+    let settings: Vec<serde_json::Value> = harness
+        .arguments()
+        .iter()
+        .filter_map(|argument| argument.strip_prefix("--settings="))
+        .map(|inline| serde_json::from_str(inline).unwrap())
+        .collect();
+    assert_eq!(
+        settings,
+        [serde_json::json!({
+            "autoMemoryEnabled": false,
+            "env": { "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1" }
+        })],
+        "a Task outside a Project gets no sandbox settings, only memory off"
     );
 }
 

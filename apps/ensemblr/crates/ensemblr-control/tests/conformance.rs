@@ -63,7 +63,7 @@ fn arguments(op: Op) -> BTreeMap<String, bool> {
 
 /// The arguments Ensemblr added to 0.2's tools: each optional, so 0.2's
 /// calls still parse.
-const ADDED: [(&str, &str); 12] = [
+const ADDED: [(&str, &str); 13] = [
     ("ensemblr_linear_update_issue", "parentId"),
     ("ensemblr_linear_update_issue", "duplicateOf"),
     ("ensemblr_create_workspace", "source"),
@@ -76,14 +76,22 @@ const ADDED: [(&str, &str); 12] = [
     ("ensemblr_merge_pull_request", "workspaceId"),
     ("ensemblr_set_branch_name", "workspaceId"),
     ("ensemblr_start_review", "workspaceId"),
+    ("ensemblr_recall_memory", "names"),
 ];
 
 /// The arguments 0.2 requires that Ensemblr now takes left out: an
 /// automation run's `createWorkspace` has no `projectId` to name (ADR 0251).
-const RELAXED: [(&str, &str); 1] = [("ensemblr_create_workspace", "projectId")];
+const RELAXED: [(&str, &str); 2] = [
+    ("ensemblr_create_workspace", "projectId"),
+    ("ensemblr_recall_memory", "query"),
+];
 
 /// The tools phase 21 added (ADR 0206): not in Ensemblr 0.2's reference.
 const PHASE_21: [Op; 3] = [Op::ListWorktrees, Op::MergeWorktree, Op::DiscardWorktree];
+
+/// The shared memory's tools, added in phase 36 beside 0.2's `recallMemory`
+/// (ADR 0318).
+const PHASE_36: [Op; 2] = [Op::SaveMemory, Op::DeleteMemory];
 
 /// Kaneo tools added in phase 30, outside the frozen 0.2 contract.
 const PHASE_30: [Op; 6] = [
@@ -148,12 +156,13 @@ fn every_tool_and_argument_matches_ensemblr_0_2() {
             !op.def().withheld.has(Withheld::BRIDGE)
                 && !PHASE_21.contains(op)
                 && !PHASE_30.contains(op)
+                && !PHASE_36.contains(op)
         })
         .collect();
     assert_eq!(seen, ours, "the table has ops the fixture lacks");
     assert_eq!(
         Op::ALL.len() - ours.len(),
-        7 + PHASE_21.len() + PHASE_30.len()
+        8 + PHASE_21.len() + PHASE_30.len() + PHASE_36.len()
     );
     assert_eq!(fixture.tools.len(), 51);
     assert_eq!(fixture.invoke.len(), 5);

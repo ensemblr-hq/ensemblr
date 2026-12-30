@@ -393,14 +393,71 @@ pub struct LinearUpdateIssue {
 mod kaneo;
 pub use kaneo::*;
 
-/// `ensemblr_recall_memory` (retired, ADR 0112).
+/// Where an agent's memory belongs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryScope {
+    /// Everything said about this codebase.
+    Repository,
+    /// What is true of the user, or in every repository.
+    All,
+}
+
+/// What a memory is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryType {
+    /// Who the user is.
+    User,
+    /// How the user wants work done.
+    Feedback,
+    /// Work and constraints the repository doesn't record.
+    Project,
+    /// Where something is kept.
+    Reference,
+}
+
+/// `ensemblr_save_memory`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct SaveMemory {
+    /// `a-z`, `0-9`, `-` and `_`, at most 64.
+    pub name: String,
+    /// What it is about.
+    #[serde(rename = "type")]
+    pub kind: MemoryType,
+    /// One line, at most 200 characters.
+    pub description: String,
+    /// The memory itself, at most 8 KB.
+    pub text: String,
+    /// `all` is for what is true of the user or in every repository;
+    /// everything said about one codebase is `repository`.
+    pub place: MemoryScope,
+    /// The ids this text covers, from `recall_memory` or a refused save.
+    pub replaces: Option<Vec<String>>,
+}
+
+/// `ensemblr_recall_memory`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct RecallMemory {
-    /// What to recall.
-    pub query: String,
-    /// How many memories.
+    /// The names to read, at most 10.
+    pub names: Option<Vec<String>>,
+    /// Words every match has, in its name, description or text.
+    pub query: Option<String>,
+    /// How many memories: 1 to 20, 10 when left out.
     pub limit: Option<u32>,
+}
+
+/// `ensemblr_delete_memory`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct DeleteMemory {
+    /// The memory's id, from `recall_memory`.
+    pub id: String,
+    /// Where it lives: `all` is for what is true of the user or in every
+    /// repository; everything said about one codebase is `repository`.
+    pub place: MemoryScope,
 }
 
 /// `ensemblr_get_app_settings`.
@@ -477,7 +534,9 @@ pub enum Args {
     KaneoCreateComment(KaneoCreateComment),
     KaneoCreateIssue(KaneoCreateIssue),
     KaneoUpdateIssue(KaneoUpdateIssue),
+    SaveMemory(SaveMemory),
     RecallMemory(RecallMemory),
+    DeleteMemory(DeleteMemory),
     GetAppSettings(GetAppSettings),
     // Boxed: seven maps are 504 bytes once the workspace turns on
     // serde_json's `preserve_order`, and clippy's `large_enum_variant` fails.
@@ -546,6 +605,7 @@ impl Args {
             Self::LinearCreateIssue(args) => new_issue(args),
             Self::LinearUpdateIssue(args) => issue_change(args),
             Self::UpdateAppSettings(args) => app_settings(args),
+            Self::RecallMemory(args) => recall(args),
             Self::CheckPlanModeTool(args) if args.tool.trim().is_empty() => {
                 Err(invalid("Name the `tool` to check."))
             }
@@ -700,6 +760,17 @@ fn count(field: &str, count: usize) -> Result<(), Envelope> {
             "`{field}` takes from 1 to {COMMENTS_MAX} entries; this has {count}."
         )))
     }
+}
+
+/// A recall takes at most 10 names and from 1 to 20 matches.
+fn recall(args: &RecallMemory) -> Result<(), Envelope> {
+    if args.names.as_ref().is_some_and(|names| names.len() > 10) {
+        return Err(invalid("`names` takes at most 10 entries."));
+    }
+    if args.limit.is_some_and(|limit| !(1..=20).contains(&limit)) {
+        return Err(invalid("`limit` takes from 1 to 20."));
+    }
+    Ok(())
 }
 
 /// `value` isn't empty and is at most `limit` characters.

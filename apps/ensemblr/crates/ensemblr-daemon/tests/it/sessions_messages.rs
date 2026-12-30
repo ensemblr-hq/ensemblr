@@ -53,7 +53,7 @@ async fn the_harness_gets_the_composed_prompt() {
         journal: Some(journal.clone()),
         ..fake(50.0)
     };
-    let world = World::new(config, None).await;
+    let world = World::without_memory(config).await;
     let message = message(&world).await;
 
     let session = world

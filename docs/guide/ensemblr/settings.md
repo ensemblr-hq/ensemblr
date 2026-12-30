@@ -6,7 +6,7 @@ This page covers the Settings window, the languages Ensemblr speaks, the keyboar
 
 Choose **Settings…** from the app menu, or press `⌘,` on macOS and `Ctrl+,` on Linux. Settings takes the place of the Main window's content. On the left, a nav lists the panes in two groups, **You** and **Repository**. **Back** at the top of the nav, or `Esc`, returns you to where you were.
 
-The **You** panes are about you and this computer: **General**, **Models**, **Harnesses**, **Variables**, **Git**, **Appearance**, **Integrations**, **Environments**, **Automations**, **Diagnostics**, **Shortcuts**, **Experimental** and **About**. The palette opens any of them as `Settings: <pane>`, and the **View** menu has a **Settings** submenu with the same list. The app menu also has **Integrations…**.
+The **You** panes are about you and this computer: **General**, **Models**, **Harnesses**, **Memory**, **Variables**, **Git**, **Appearance**, **Integrations**, **Environments**, **Automations**, **Diagnostics**, **Shortcuts**, **Experimental** and **About**. The palette opens any of them as `Settings: <pane>`, and the **View** menu has a **Settings** submenu with the same list. The app menu also has **Integrations…**.
 
 Most rows save as soon as you change them. They write to `config.json`, the file that holds your own settings. A row can show a small badge:
 
@@ -25,7 +25,7 @@ If `config.json` doesn't parse, a notice names the line and column and says whic
 
 ### Settings on another computer
 
-With two or more Environments, a picker beside the pane's title chooses whose settings you edit. It covers **General**, **Models**, **Harnesses**, **Variables**, **Git** and **Experimental**. Rows that only the app on that computer reads are off. A Repository pane has a picker when several computers hold the repository.
+With two or more Environments, a picker beside the pane's title chooses whose settings you edit. It covers **General**, **Models**, **Harnesses**, **Memory**, **Variables**, **Git** and **Experimental**. Rows that only the app on that computer reads are off. A Repository pane has a picker when several computers hold the repository.
 
 ![The computer picker open beside General's title, listing This Mac, studio and two computers that aren't connected](images/settings-machine-picker.png)
 
@@ -169,6 +169,10 @@ When a Harness isn't installed or signed in, its tab offers the fixes described 
 
 ![The Codex tab showing Not signed in, the Sign in button and the Executable row](images/settings-harnesses-codex.png)
 
+## Memory
+
+**Shared memory** is on by default: agents on every Harness use one memory in place of each Harness's own. Under the switch are the memories for all repositories, and an **Unsorted** row for what has no repository page. A repository's own memories are on its **Memory** pane. [What agents remember](memory.md) covers it in full.
+
 ## Variables
 
 The **Variables** pane lists the variables every agent, Run script and terminal gets. Type a `NAME` and a `Value`, then choose **Add**. **Remove** takes one out, after a question. Programs started afterward no longer see it. A name has only letters, digits and underscores and doesn't start with a digit. A Project's own variables win over yours.
@@ -302,7 +306,7 @@ About shows the version, the **Build** (**Debug** or **Release**, or the commit 
 
 ## Repository panes
 
-Below the **You** group, the **Repository** group holds nine panes about one Project: **Variables**, **Secrets**, **Issues**, **Automations**, **Git**, **Scripts**, **Settings file**, **Actions** and **Security**. The list at the top of the group picks the Project. Until you pick one, the panes show the selected Workspace's Project, or the first by name. They are off only when there are no Projects. The picker's choice stays as you move between panes. From a Workspace, the **Workspace** menu's **Repository** submenu and the **Repository Settings…** command open these panes directly.
+Below the **You** group, the **Repository** group holds ten panes about one Project: **Variables**, **Secrets**, **Issues**, **Memory**, **Automations**, **Git**, **Scripts**, **Settings file**, **Actions** and **Security**. The list at the top of the group picks the Project. Until you pick one, the panes show the selected Workspace's Project, or the first by name. They are off only when there are no Projects. The picker's choice stays as you move between panes. From a Workspace, the **Workspace** menu's **Repository** submenu and the **Repository Settings…** command open these panes directly.
 
 Except for **Issues** and **Automations**, each pane reads three layers: the Project's `.ensemblr/settings.toml`, your own settings for this Project, and your `config.json`. The rows in **Git**, and **Setup** and **Archive** in **Scripts**, can show `In effect:` with the value and where it comes from: `settings.toml`, `your override`, `a config.json rule`, `config.json` or `default`. When two or more layers set the key, **Set in … places** lists them. Where you can override a value, a field labeled **Your override** holds yours, and the first choice of a switch, **Default (on)** or **Default (off)**, defers to the lower layers. If the file doesn't parse, its values are ignored and nothing writes to it until you fix it. [Terminals](terminals.md) has the full `.ensemblr/settings.toml` reference.
 

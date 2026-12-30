@@ -74,6 +74,7 @@ pub(super) fn settings(
             places.scratch,
             surroundings,
         )),
+        native_memory: task.harness() == Harness::ClaudeCode && places.project.is_some(),
         permission_mode: Some(PermissionMode::Default),
         gate_tool_calls: matches!(task.harness(), Harness::ClaudeCode | Harness::Codex),
         gate_fails_closed: task.harness() == Harness::Codex,

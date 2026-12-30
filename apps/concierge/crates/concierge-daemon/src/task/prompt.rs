@@ -12,6 +12,8 @@ use concierge_core::{
     AccessLevel, ApprovalMode, Automation, Grant, Harness, Project, Run, RunCause, Task, Trigger,
     TriggerKind,
 };
+use ensemblr_base::memory::{BACKGROUND, Note, block};
+use ensemblr_bridge::ops::SharedMemory;
 
 /// What a Task's `claude` is told beyond the Task itself.
 #[derive(Debug, Clone, Copy, Default)]
@@ -92,6 +94,21 @@ pub(crate) fn system_prompt(
     paragraphs.join("\n\n")
 }
 
+/// Ensemblr's all-repositories `memories` as the block a Task reads, their
+/// texts included, or `None` for none of them.
+pub(crate) fn shared_block(memories: &[SharedMemory]) -> Option<String> {
+    let notes: Vec<Note<'_>> = memories
+        .iter()
+        .map(|memory| Note {
+            name: &memory.name,
+            kind: &memory.kind,
+            description: &memory.description,
+            text: memory.text.as_deref(),
+        })
+        .collect();
+    block(&[("All repositories in Ensemblr", &notes)])
+}
+
 /// What the Task is told about Concierge Skills, and how it makes one:
 /// with the terminal client run as `client`, whose `--help` gives the
 /// format, or, without one, by drafting it for the user to add (ADR 0090).
@@ -124,7 +141,7 @@ fn memory_paragraph(memory: Memory<'_>) -> String {
          relevance by) and `type:` (user, feedback, project or reference), and gets one line \
          in `MEMORY.md`: `- [Title](file.md) — one-line hook`. Update or remove a memory that \
          turns out wrong, and don't save what the Project's files or the conversation already \
-         show. `MEMORY.md` now:\n{index}",
+         show. {BACKGROUND} `MEMORY.md` now:\n{index}",
         memory.directory.display()
     )
 }

@@ -19,6 +19,56 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-12-30 · Shared memory: the daemon (PS-519)
+
+- **Phase:** 36, PS-519.
+- **Decision:** chosen without the user:
+  - A Concierge Task leaves a review no Task started alone only while Shared memory is on. With it off, ADR 0256's adoption is unchanged.
+  - The index and the reminder are joined to the turn's preamble in the daemon, not as `BriefFacts` blocks in `ensemblr-policy`.
+  - The reminder asks the control registry what the process may save, so a Session started while the control server is down gets the index and no reminder.
+  - Recall without arguments lists all repositories first.
+  - A note's text is indented two spaces under its line in `<ensemblr-memory>`, so it can't read as a heading or another note.
+- **Why:** the design leaves these open, or they keep existing behaviour.
+- **How to undo:** `ensemblr-daemon/src/memory.rs`, `memory/`, `control/ops/conversation/spawn.rs` and `ensemblr-base/src/memory.rs`; small.
+- **ADR:** 0318.
+
+### 2026-12-30 · Shared memory: what the import reads, and how it guesses (PS-519)
+
+- **Phase:** 36, PS-519.
+- **Decision:**
+  - A file without a `type` is `project`; without a `name` it takes the file's name; without a `description`, the first line of its text.
+  - The 16,384-byte limit is applied to the whole file, front matter included. A file over it, a link, a file that isn't UTF-8 and one with no text are skipped and counted.
+  - `CLAUDE_CONFIG_DIR` is the login shell's, which is what Claude Code's Sessions get. When it is set, `~/.claude` isn't read.
+  - A walk that would list more than 1,000 folders for one name matches nothing.
+  - A launch waits only until an import was ever stored.
+  - `Config::import_memories` is off in `Config::new`, so no test reads the real `~/.claude`; the daemon binary turns it on unless Harnesses are off or faked.
+- **Why:** the design leaves these open.
+- **How to undo:** `ensemblr-daemon/src/memory/import.rs`; small.
+- **ADR:** 0318.
+
+### 2026-12-30 · Shared memory: unsorted notes and a first `origin` (PS-519)
+
+- **Phase:** 36, PS-519.
+- **Decision:**
+  - A Project's rows move to its new `origin` in place and keep their ids. They never crossed the Fleet.
+  - The move runs wherever a place is resolved. Until a Session does that, the app still lists them under the Project.
+  - A move that fails is logged and tried again the next time; the caller still gets the repository.
+  - An unsorted memory is answered with `place: "unsorted"` and `folder`. A clone without `origin` may file one under its Project.
+- **Why:** the design leaves these open.
+- **How to undo:** `ensemblr-daemon/src/memory.rs`; small.
+- **ADR:** 0318.
+
+### 2026-12-30 · Shared memory: the pages (PS-519)
+
+- **Phase:** 36, PS-519.
+- **Decision:**
+  - A memory added in Settings is named by the first 64 characters of its summary, with the type Feedback.
+  - A row's menu has Edit and Delete; the memory dialog has no Delete.
+  - Nothing new tells the user that joining a Fleet shares memories.
+- **Why:** the screen has no Name or Type field; the other panes delete from the row's menu; there is no Join dialog to put the words in.
+- **How to undo:** `ensemblr-app/src/model/memory.rs` (`name_from`), `ui/settings/memory.rs` (`menu`), or the Fleet messages in eleven languages.
+- **ADR:** 0318.
+
 ### 2026-12-26 · Issue pickup follows the picked Issue links
 
 - **Phase:** 33, PS-430.

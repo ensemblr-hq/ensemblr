@@ -160,3 +160,6 @@ settings-quick-start-this-computer = Solo questo computer
 settings-quick-start-local-only = Accedi con gh o glab e l’avvio rapido potrà pubblicare anche il progetto.
 settings-quick-start-gitlab-you = { $path } (tu)
 settings-command-open-repo-automations = Automazioni del repository…
+
+# A Settings page: what agents remember.
+settings-pane-memory = Memoria

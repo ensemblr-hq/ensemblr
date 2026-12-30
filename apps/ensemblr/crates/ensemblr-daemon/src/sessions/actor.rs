@@ -37,6 +37,8 @@ pub(super) mod activity;
 pub(crate) mod continue_at;
 pub(super) mod ending;
 pub(super) mod errors;
+#[cfg(test)]
+mod memory_tests;
 mod planning;
 mod points;
 mod prompts;
@@ -150,6 +152,10 @@ pub(crate) enum Command {
 
 /// What an actor starts from.
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent launch capabilities and memory snapshot"
+)]
 pub(crate) struct Spawn {
     /// The Session.
     pub(crate) id: SessionId,
@@ -168,6 +174,8 @@ pub(crate) struct Spawn {
     /// This launch gave Pi Ensemblr's extension and tools file
     /// ([`crate::control::launch::pi_wired`]).
     pub(crate) pi_wired: bool,
+    /// Whether this launch retains the Harness native memory.
+    pub(crate) native_memory: bool,
 }
 
 /// Starts the actor of a Session on `session`, registered as running.
@@ -180,7 +188,13 @@ pub(crate) fn spawn(
     feed: Arc<SessionFeed>,
 ) -> mpsc::Sender<Command> {
     let (commands, received) = mpsc::channel(COMMANDS);
-    let gate = Gate::load(shared, spawn.id, spawn.harness, &spawn.worktree);
+    let gate = Gate::load(
+        shared,
+        spawn.id,
+        spawn.harness,
+        spawn.native_memory,
+        &spawn.worktree,
+    );
     feed.update_summary(&shared.live.hub, |summary| summary.problem = None);
     let state = feed.summary().state;
     let out = Publisher {
@@ -212,6 +226,7 @@ pub(crate) fn spawn(
         after_stop: VecDeque::new(),
         drain_on_update: false,
         delivering: None,
+        memory: crate::memory::prompt::Index::new(spawn.native_memory),
     };
     actor.detail(spawn.can_branch);
     crate::connectors::starting(shared, spawn.id, spawn.harness, &spawn.worktree);
@@ -248,6 +263,8 @@ pub(super) struct Actor {
     /// The prompt id of the claimed message or queued row being delivered;
     /// only it may brief and commit its Concierge claim.
     delivering: Option<PromptId>,
+    /// Whether this process still has to be told the shared memory's index.
+    pub(super) memory: crate::memory::prompt::Index,
 }
 
 /// Everything the actor keeps but its Harness session and its gate.
@@ -739,6 +756,7 @@ impl Publisher {
     /// Captures this Publisher's exact turn boundary, once, and tells the
     /// Concierge Task behind the Session how the turn ended: `end`.
     pub(super) fn close_turn(&self, end: TurnEnd) {
+        self.shared.control.policy.clear_memory_calls(self.id);
         let closed = conversation::turn_closed(&self.shared, self.id, self.turn, self.seq);
         if let Some(closed) = closed {
             bridge::ended(&self.shared, self.workspace, self.id, &closed, end);

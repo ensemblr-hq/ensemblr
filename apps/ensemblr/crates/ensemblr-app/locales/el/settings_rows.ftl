@@ -641,3 +641,9 @@ integrations-list-and = { $rest } και { $last }
 integrations-list-comma = {", "}
 
 settings-rows-pane-automations = Πού εκτελούνται οι αυτοματισμοί και σε τι κατάσταση βρίσκονται.
+
+# The line under the Memory page’s title.
+settings-rows-pane-memory = Όσα θυμούνται οι πράκτορες από τη μια συνομιλία στην άλλη.
+
+# The line under a repository’s Memory page title.
+settings-rows-pane-repo-memory = Όσα θυμούνται οι πράκτορες για αυτό το αποθετήριο.

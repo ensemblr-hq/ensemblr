@@ -11,6 +11,8 @@
 //!   so a Task holds one at a time.
 //! - [`LIST_PROJECTS`]: Ensemblr's Projects, by id and name, for
 //!   Concierge's picker of the Projects a Task links.
+//! - [`LIST_MEMORIES`]: what Ensemblr's Shared memory holds for all
+//!   repositories, for a starting Task's prompt (ADR 0318).
 //! - [`RELEASE`]: that token goes, when the process stops.
 //! - [`TAKE`]: the long poll that takes `message_concierge`'s messages and
 //!   acknowledges the last ones. While one is open, or ended less than
@@ -47,7 +49,14 @@ pub const RENEW: &str = "renewConciergeToken";
 pub const EXCHANGE_UPDATES: &str = "exchangeUpdates";
 /// `listConciergeProjects`: `listProjects` is the agents' own op.
 pub const LIST_PROJECTS: &str = "listConciergeProjects";
+/// `listSharedMemories`.
+pub const LIST_MEMORIES: &str = "listSharedMemories";
 
+/// The most memories one [`SharedMemories`] holds.
+pub const MEMORIES_MAX: usize = 200;
+/// The bytes of memory text one [`SharedMemories`] carries: a memory that
+/// would pass them, and every one after it, comes without its text.
+pub const MEMORY_TEXTS_MAX: usize = 64 * 1024;
 /// The longest Task id, in characters.
 pub const TASK_MAX: usize = 64;
 /// The longest title, in characters.
@@ -191,6 +200,34 @@ pub struct ListConciergeProjects {}
 pub struct Projects {
     /// The Projects, by name.
     pub projects: Vec<EnsemblrProject>,
+}
+
+/// `listSharedMemories`' arguments: none.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListSharedMemories {}
+
+/// `listSharedMemories`' result: the all-repositories memories, newest
+/// first, and none while Shared memory is off.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SharedMemories {
+    /// The memories, at most [`MEMORIES_MAX`].
+    #[serde(default)]
+    pub memories: Vec<SharedMemory>,
+}
+
+/// One memory, as the Bridge gives it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SharedMemory {
+    /// Its name.
+    pub name: String,
+    /// Its type's word.
+    pub kind: String,
+    /// Its one-line description.
+    pub description: String,
+    /// Its whole text, or `None` past [`MEMORY_TEXTS_MAX`].
+    #[serde(default)]
+    pub text: Option<String>,
 }
 
 /// `releaseConciergeToken`'s arguments.

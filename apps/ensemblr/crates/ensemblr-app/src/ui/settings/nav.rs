@@ -56,6 +56,7 @@ pub(super) fn icon(pane: Pane) -> Icon {
         Pane::General => Icon::new(IconName::Settings2),
         Pane::Models => Icon::new(IconName::Cpu),
         Pane::Harnesses => Icon::new(IconName::Bot),
+        Pane::Memory | Pane::RepoMemory => Icon::default().path("icons/sticky-note.svg"),
         Pane::Appearance => Icon::new(IconName::Palette),
         Pane::Integrations => lucide(icons::PLUG),
         Pane::Environments => Icon::new(IconName::Globe),

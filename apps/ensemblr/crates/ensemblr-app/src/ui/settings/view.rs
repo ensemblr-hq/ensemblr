@@ -245,9 +245,9 @@ impl SettingsView {
     }
 
     /// Builds the pane the route shows, the first time it shows: panes
-    /// live for the visit, as Concierge's do. Issues lives only while it shows:
-    /// it follows a feed, and what it shows may change without one, so it asks
-    /// afresh each time.
+    /// live for the visit, as Concierge's do. Issues and Memory live only while
+    /// they show: each follows a feed, and what Issues shows may change without
+    /// one, so it asks afresh each time.
     fn build_shown(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let (route, project) = self.route(cx);
         if self.routed != Some(route) {
@@ -264,7 +264,7 @@ impl SettingsView {
         let key = (route.pane, project, env);
         if self.shown != Some(key) {
             if let Some(left) = self.shown.replace(key)
-                && left.0 == Pane::RepoIssues
+                && matches!(left.0, Pane::RepoIssues | Pane::Memory | Pane::RepoMemory)
             {
                 self.panes.remove(&left);
             }
@@ -431,7 +431,9 @@ impl SettingsView {
             .then(|| shown.and_then(|config| Self::block_error(&config, cx)))
             .flatten();
         let line = Some(words::pane_line(route.pane)).filter(|line| !line.is_empty());
-        let action = pane.as_ref().and_then(|pane| repo::title_action(pane, cx));
+        let action = pane.as_ref().and_then(|pane| {
+            repo::title_action(pane, cx).or_else(|| super::memory::title_action(pane, cx))
+        });
         let trailing = (switcher.is_some() || action.is_some()).then(|| {
             h_flex()
                 .items_center()

@@ -116,7 +116,7 @@ fn loaded<'a>(state: &'a RepoSettings, cx: &App) -> Result<&'a RepoSettingsView,
 }
 
 /// One quiet sentence where the rows would be.
-fn empty(text: &'static str, cx: &App) -> AnyElement {
+pub(super) fn empty(text: &'static str, cx: &App) -> AnyElement {
     div()
         .px_4()
         .py_3()
@@ -155,7 +155,7 @@ fn empty_with_action(
 }
 
 /// What the daemon refused, over the rows.
-fn refused(text: &str, cx: &App) -> AnyElement {
+pub(super) fn refused(text: &str, cx: &App) -> AnyElement {
     alert(IconName::CircleX, cx.theme().danger, text.to_owned(), cx)
 }
 

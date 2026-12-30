@@ -420,3 +420,6 @@ chat-timeline-open-in-tab = Άνοιγμα σε καρτέλα
 chat-timeline-open-diff-in-tab = Άνοιγμα diff σε καρτέλα
 chat-timeline-open-in-image-viewer = Άνοιγμα στο πρόγραμμα προβολής εικόνων
 chat-timeline-show-in-folder = Εμφάνιση στον φάκελο
+
+chat-timeline-refused-harness-memory = Το `{ $tool }` προσπάθησε να γράψει στην εγγενή μνήμη. Χρησιμοποίησε την κοινή μνήμη.
+chat-timeline-rule-harness-memory = Κοινή μνήμη

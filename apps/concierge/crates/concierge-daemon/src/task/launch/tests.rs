@@ -162,6 +162,7 @@ fn a_plain_chats_settings_are_the_ones_its_launch_builds() {
             &everywhere(&task, None)
         )
         .ok()
+        .map(|settings| with_connectors(settings, &Plan::default(), None))
     );
     let prompt = planned.and_then(|planned| planned.append_system_prompt);
     assert!(
@@ -254,9 +255,14 @@ fn at_full_access_what_connectors_leave_out_is_given_inline() {
 
     assert_eq!(
         built.settings.as_deref(),
-        Some(r#"{"deniedMcpServers":[{"serverName":"linear"}]}"#)
+        Some(
+            r#"{"deniedMcpServers":[{"serverName":"linear"}],"autoMemoryEnabled":false,"env":{"CLAUDE_CODE_DISABLE_AUTO_MEMORY":"1"}}"#
+        )
     );
-    assert_eq!(with_connectors(bare, &Plan::default(), None).settings, None);
+    let default = with_connectors(bare, &Plan::default(), None);
+    let value: serde_json::Value =
+        serde_json::from_str(default.settings.as_deref().unwrap()).unwrap();
+    assert_eq!(value["autoMemoryEnabled"], false);
     assert_eq!(
         plain_chat_settings(&task, places().home, places().scratch, None, None, &plan)
             .and_then(|planned| planned.settings),
@@ -416,9 +422,11 @@ fn a_codex_task_keeps_its_own_state_below_full_access_and_the_users_at_full_acce
 #[test]
 fn a_task_in_a_project_points_claude_codes_auto_memory_at_the_projects_memory() {
     let plan = Plan::default();
-    assert_eq!(layered_settings(&plan, None), plan.settings());
+    let off = layered_settings(&plan, None);
+    assert_eq!(off["autoMemoryEnabled"], false);
+    assert_eq!(off["env"]["CLAUDE_CODE_DISABLE_AUTO_MEMORY"], "1");
 
-    let layered = layered_settings(&plan, Some(Path::new("/data/memory/p"))).unwrap();
+    let layered = layered_settings(&plan, Some(Path::new("/data/memory/p")));
 
     assert_eq!(layered["autoMemoryDirectory"], "/data/memory/p");
     let built = with_connectors(
@@ -681,4 +689,31 @@ async fn a_scratch_behind_a_link_is_refused_as_concierges_own_folder_and_not_as_
     assert!(own.contains("Concierge's data folder"), "{own}");
     assert!(!own.contains("Detach"), "{own}");
     assert!(folder.starts_with("The Folder "), "{folder}");
+}
+
+#[test]
+fn native_memory_is_only_enabled_for_claude_with_project_memory() {
+    for level in [AccessLevel::Sandboxed, AccessLevel::FullAccess] {
+        for harness in [Harness::ClaudeCode, Harness::Codex, Harness::Pi] {
+            for directory in [None, Some(Path::new("/data/project"))] {
+                let task = task_at(level).with_harness(harness);
+                let places = Places {
+                    project: directory,
+                    ..places()
+                };
+                let built = settings(
+                    &task,
+                    None,
+                    &places,
+                    Surroundings::default(),
+                    &FolderMap::default(),
+                )
+                .unwrap();
+                assert_eq!(
+                    built.native_memory,
+                    harness == Harness::ClaudeCode && directory.is_some()
+                );
+            }
+        }
+    }
 }

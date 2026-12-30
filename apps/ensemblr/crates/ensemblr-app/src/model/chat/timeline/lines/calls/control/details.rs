@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use super::{field, tab, unanswered_questionnaire};
 use crate::strings::control_calls::{self as words, Op};
+use crate::strings::memory as memory_words;
 
 /// The operation and the input and result objects it may name.
 #[derive(Clone, Copy)]
@@ -179,7 +180,7 @@ impl<'a> Facts<'a> {
                 field(self.input, "/query"),
                 count(self.result, "/issues", words::issues).as_deref(),
             ),
-            O::RecallMemory => field(self.input, "/query").map(excerpt),
+            O::SaveMemory | O::DeleteMemory | O::RecallMemory => self.memory_target(),
             O::GetAppSettings | O::UpdateAppSettings => self.settings(),
             O::AskUserQuestion if unanswered_questionnaire(self.result) => {
                 field(self.result, "/summary").map(str::to_owned)
@@ -188,6 +189,28 @@ impl<'a> Facts<'a> {
             O::ExitPlanMode => field(self.result, "/planPath").map(str::to_owned),
             _ => self.list_count(),
         }
+    }
+
+    /// Returns what a memory call wrote, deleted or asked for.
+    fn memory_target(self) -> Option<String> {
+        match self.op {
+            Op::SaveMemory => self.memory(field(self.input, "/description")),
+            Op::DeleteMemory => self.memory(field(self.result, "/description")),
+            _ => join(
+                field(self.input, "/query")
+                    .map(str::to_owned)
+                    .or_else(|| self.recalled())
+                    .as_deref(),
+                count(self.result, "/memories", words::memories).as_deref(),
+            ),
+        }
+    }
+
+    /// Returns the names a recall asked for, on one line.
+    fn recalled(self) -> Option<String> {
+        let names = self.input.pointer("/names")?.as_array()?;
+        let names: Vec<&str> = names.iter().filter_map(Value::as_str).collect();
+        (!names.is_empty()).then(|| names.join(", "))
     }
 
     /// Returns the total returned by a list operation, if the result contains it.
@@ -312,6 +335,16 @@ impl<'a> Facts<'a> {
             .or_else(|| field(self.input, "/title"))
             .or_else(|| field(self.input, "/commentBody"));
         join(identifier, title)
+    }
+
+    /// Returns where a memory call wrote, from the place its input names, and
+    /// what about: its `summary`, when it has one.
+    fn memory(self, summary: Option<&str>) -> Option<String> {
+        let place = field(self.input, "/place").map(|place| match place {
+            "all" => memory_words::ALL.get(),
+            _ => memory_words::THIS_REPOSITORY.get(),
+        });
+        join(place, summary)
     }
 
     /// Returns the settings groups the input changed, without their values.

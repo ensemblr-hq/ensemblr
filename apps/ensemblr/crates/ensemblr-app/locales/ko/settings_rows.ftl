@@ -625,3 +625,9 @@ integrations-list-and = { $rest } 및 { $last }
 integrations-list-comma = {", "}
 
 settings-rows-pane-automations = 자동화가 실행되는 위치와 현재 상태예요.
+
+# The line under the Memory page’s title.
+settings-rows-pane-memory = 에이전트가 다음 대화까지 기억하는 내용이에요.
+
+# The line under a repository’s Memory page title.
+settings-rows-pane-repo-memory = 에이전트가 이 저장소에 대해 기억하는 내용이에요.

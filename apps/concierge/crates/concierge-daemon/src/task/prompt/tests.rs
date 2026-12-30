@@ -5,9 +5,12 @@ use concierge_core::{
     Name, Project, ProjectId, Run, RunCause, RunId, RunMachines, Schedule, SessionId, Task,
     TaskDefinition, TaskId, Trigger, TriggerKind, WebhookSecret,
 };
+use ensemblr_bridge::ops::SharedMemory;
 use uuid::Uuid;
 
-use super::{EnsemblrRoot, Memory, RunOrigin, Surroundings, quoted, shell_word, system_prompt};
+use super::{
+    EnsemblrRoot, Memory, RunOrigin, Surroundings, quoted, shared_block, shell_word, system_prompt,
+};
 
 const LEVELS: [AccessLevel; 4] = [
     AccessLevel::Sandboxed,
@@ -677,4 +680,17 @@ fn a_task_on_another_harness_is_not_told_it_has_the_browser() {
         assert!(prompt.contains("- Grants: none"), "{harness}: {prompt}");
         assert!(!prompt.contains("logged-in browser"), "{harness}: {prompt}");
     }
+}
+
+#[test]
+fn shared_memories_are_separate_from_the_system_prompt() {
+    let memories = [SharedMemory {
+        name: "short-answers".to_owned(),
+        kind: "feedback".to_owned(),
+        description: "Keep answers short".to_owned(),
+        text: Some("Two lines at most.".to_owned()),
+    }];
+    let remembered = shared_block(&memories).unwrap();
+    assert!(remembered.contains("  Two lines at most."));
+    assert_eq!(shared_block(&[]), None);
 }

@@ -49,6 +49,7 @@ mod harness;
 mod info;
 mod integrations;
 mod media;
+mod memory;
 mod message;
 mod moves;
 mod notice;
@@ -133,6 +134,11 @@ pub use integrations::{
     TrackerSource,
 };
 pub use media::{BlockReason, Media, MediaProblem, MediaRequest};
+pub use memory::{
+    DraftProblem, Memory, MemoryDraft, MemoryFailure, MemoryGroup, MemoryId, MemoryInfo,
+    MemoryKind, MemoryList, MemoryPlace, MemoryRequest, MemoryResponse, MemoryRow, MemorySwitch,
+    MemoryUpdate, SavedBy,
+};
 pub use message::{ClientFrame, Outcome, RequestId, ServerFrame, Update};
 pub use moves::{
     MoveBusy, MoveCheck, MoveFailure, MoveManifest, MovePrepared, MoveRequest, MoveResponse,

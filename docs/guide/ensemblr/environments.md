@@ -128,7 +128,7 @@ Switching throws away the empty worktree and whatever its setup script started, 
 
 ### Settings for one Environment
 
-Settings edit one Environment at a time. When you have more than one, the titles of General, Models, Harnesses, Variables, Git and Experimental have a picker named for the Machine being edited. The tooltip says **Choose the computer whose settings these are**. Settings that only the app reads, such as language, are greyed there while you edit another Environment, because they apply to this window. Appearance and Dictation always edit this computer. A picker for a file or folder is also off, with the tip "Type the path on that computer".
+Settings edit one Environment at a time. When you have more than one, the titles of General, Models, Harnesses, Memory, Variables, Git and Experimental have a picker named for the Machine being edited. The tooltip says **Choose the computer whose settings these are**. Settings that only the app reads, such as language, are greyed there while you edit another Environment, because they apply to this window. Appearance and Dictation always edit this computer. A picker for a file or folder is also off, with the tip "Type the path on that computer".
 
 ![The General settings with the computer picker open, two computers marked Not connected](images/environments-settings-picker.png)
 

@@ -151,6 +151,34 @@ impl Codex {
             .ok_or_else(|| self.unexpected(&output))
     }
 
+    /// Returns supported native-memory feature names for this binary and
+    /// version. Only a listing that worked is kept, so a failed one is asked
+    /// again.
+    ///
+    /// # Errors
+    ///
+    /// A reason when the version or feature listing cannot be read.
+    pub(crate) async fn memory_features(&self) -> Result<Vec<String>, String> {
+        type Cache = std::collections::HashMap<(PathBuf, String), Vec<String>>;
+        static CACHE: std::sync::OnceLock<tokio::sync::Mutex<Cache>> = std::sync::OnceLock::new();
+        let version = self.version().await.map_err(|error| error.to_string())?;
+        let key = (self.program.clone(), version.to_string());
+        let mut cache = CACHE.get_or_init(Default::default).lock().await;
+        if let Some(names) = cache.get(&key) {
+            return Ok(names.clone());
+        }
+        let output = ask(&self.program, &self.environment, &["features", "list"])
+            .await
+            .map_err(|error| error.to_string())?;
+        if !output.status.success() {
+            return Err(self.unexpected(&output).to_string());
+        }
+        let text = std::str::from_utf8(&output.stdout).map_err(|error| error.to_string())?;
+        let names = memory_feature_names(text)?;
+        cache.insert(key, names.clone());
+        Ok(names)
+    }
+
     /// The version, with a warning in the log when it's outside
     /// [`TESTED_VERSIONS`].
     ///
@@ -217,6 +245,33 @@ impl Codex {
     fn unexpected(&self, output: &Output) -> CliError {
         CliError::unexpected(&self.program, output)
     }
+}
+
+/// Reads feature-list rows from `text`, returning only supported memory names.
+///
+/// # Errors
+///
+/// A reason when `text` is empty or contains malformed rows.
+fn memory_feature_names(text: &str) -> Result<Vec<String>, String> {
+    let mut names = Vec::new();
+    let mut rows = 0;
+    for line in text.lines().filter(|line| !line.trim().is_empty()) {
+        let fields: Vec<_> = line.split_whitespace().collect();
+        let [name, _, .., "true" | "false"] = fields.as_slice() else {
+            return Err("Codex returned an unreadable feature list".to_owned());
+        };
+        rows += 1;
+        if matches!(
+            *name,
+            "memories" | "external_agent_memory_import" | "chronicle"
+        ) {
+            names.push((*name).to_owned());
+        }
+    }
+    if rows == 0 {
+        return Err("Codex returned an empty feature list".to_owned());
+    }
+    Ok(names)
 }
 
 /// The version in `codex --version`'s output: its last word, as in
@@ -307,6 +362,45 @@ mod tests {
         fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
         Codex::at(path)
+    }
+
+    /// Checks filtering, invalid output, a cached listing shared by cloned
+    /// handles, and a failed listing asked again.
+    #[tokio::test]
+    async fn native_memory_features_are_validated_and_cached_by_version() {
+        assert_eq!(
+            super::memory_feature_names(
+                "memories experimental true\nother stable false\nchronicle under development false"
+            )
+            .unwrap(),
+            vec!["memories", "chronicle"]
+        );
+        assert!(super::memory_feature_names("").is_err());
+        assert!(super::memory_feature_names("memories unknown").is_err());
+        let directory = tempfile::tempdir().unwrap();
+        let codex = scripted_codex(
+            directory.path(),
+            "if [ \"$1\" = --version ]; then echo 'codex-cli 0.180.0'; else echo 'memories experimental true'; fi",
+        );
+        assert_eq!(codex.memory_features().await.unwrap(), vec!["memories"]);
+        let codex = scripted_codex(
+            directory.path(),
+            "if [ \"$1\" = --version ]; then echo 'codex-cli 0.180.0'; else exit 1; fi",
+        );
+        assert_eq!(
+            codex.clone().memory_features().await.unwrap(),
+            vec!["memories"]
+        );
+        let codex = scripted_codex(
+            directory.path(),
+            "if [ \"$1\" = --version ]; then echo 'codex-cli 0.181.0'; else exit 1; fi",
+        );
+        assert!(codex.memory_features().await.is_err());
+        let codex = scripted_codex(
+            directory.path(),
+            "if [ \"$1\" = --version ]; then echo 'codex-cli 0.181.0'; else echo 'chronicle stable true'; fi",
+        );
+        assert_eq!(codex.memory_features().await.unwrap(), vec!["chronicle"]);
     }
 
     #[tokio::test]

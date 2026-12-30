@@ -1,6 +1,6 @@
 //! The gate's own cases; `tests/gate_table.rs` holds the table.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use ensemblr_core::HarnessId;
@@ -30,6 +30,7 @@ fn moment(plan: bool, mode: PermissionMode) -> Moment<'static> {
         linked: &[],
         worktree: Path::new("/work"),
         root: None,
+        memory_folders: &[],
         connectors: &[],
         annotated: &[],
     }
@@ -132,7 +133,8 @@ fn codex_hook_display_names_do_not_change_the_policy_identity() {
         harness: HarnessId::Codex,
         ..moment(true, PermissionMode::WorkspaceTrusted)
     };
-    let Gate::Refuse(refusal) = gate_with_display_name(&moment, &call, Some(&untrusted)) else {
+    let Gate::Refuse(refusal) = gate_with_display_name(&moment, &call, Some(&untrusted), &[])
+    else {
         panic!("a display name bypassed the gate");
     };
     assert_eq!(refusal.code, RefuseReason::Unvouched);
@@ -636,5 +638,73 @@ fn the_command_flock_runs_is_read() {
             Some(RefuseReason::HarnessLaunch),
             "{command}"
         );
+    }
+}
+
+/// Native memory writes and either end of a move are refused for every Harness,
+/// by the path as spelled and as the disk has it.
+#[test]
+fn shared_memory_refuses_native_writes() {
+    let folders = [
+        PathBuf::from("/home/test/.claude/projects"),
+        PathBuf::from("/srv/claude/projects"),
+    ];
+    for harness in [HarnessId::ClaudeCode, HarnessId::Codex, HarnessId::Pi] {
+        let at = Moment {
+            harness,
+            spelling: Spelling::of(harness),
+            memory_folders: &folders,
+            ..moment(false, PermissionMode::WorkspaceTrusted)
+        };
+        for input in [
+            json!({"file_path": "/home/test/.claude/projects/repo/memory/note.md"}),
+            json!({"file_path": "/work/note.md", "moved_from": "/home/test/.claude/projects/repo/memory/note.md"}),
+            json!({"file_path": "/srv/claude/projects/repo/memory/note.md"}),
+        ] {
+            let call = Call {
+                tool: "Write",
+                input: &input,
+                sub_agent: false,
+            };
+            let Gate::Refuse(refusal) = gate(&at, &call) else {
+                panic!("native write passed")
+            };
+            assert_eq!(refusal.code, RefuseReason::HarnessMemory);
+            assert!(refusal.message.contains(&at.spelling.tool("save_memory")));
+            assert_eq!(
+                gate(
+                    &Moment {
+                        memory_folders: &[],
+                        ..at
+                    },
+                    &call
+                ),
+                Gate::Pass
+            );
+            assert_eq!(
+                gate(
+                    &at,
+                    &Call {
+                        tool: "Read",
+                        ..call
+                    }
+                ),
+                Gate::Pass
+            );
+        }
+        let linked = json!({"file_path": "/work/linked/note.md"});
+        let call = Call {
+            tool: "Write",
+            input: &linked,
+            sub_agent: false,
+        };
+        let resolved = [PathBuf::from(
+            "/home/test/.claude/projects/repo/memory/note.md",
+        )];
+        assert!(matches!(
+            gate_with_display_name(&at, &call, None, &resolved),
+            Gate::Refuse(refusal) if refusal.code == RefuseReason::HarnessMemory
+        ));
+        assert_eq!(gate(&at, &call), Gate::Pass);
     }
 }

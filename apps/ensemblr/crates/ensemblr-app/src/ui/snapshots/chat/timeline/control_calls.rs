@@ -14,6 +14,12 @@ pub(super) fn scene(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyVie
     idle_with_ledger(rows(), 1, chrome, window, cx)
 }
 
+/// Shows a completed turn that searched, read, saved, updated, failed to save
+/// and deleted memories.
+pub(super) fn memory(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    idle_with_ledger(memory_rows(), 1, chrome, window, cx)
+}
+
 /// One Ensemblr call with the result its Harness recorded.
 pub(in crate::ui::snapshots) fn row(seq: u64, tool: &str, input: Value, output: &Value) -> Row {
     let output: TimelineEntry = fixtures::entry(
@@ -85,6 +91,62 @@ fn rows() -> Vec<Row> {
             "ensemblr_merge_pull_request",
             json!({"method": "squash"}),
             &json!({"outcome": "failed", "message": "Required checks are pending."}),
+        ),
+    ]
+}
+
+/// The prompt and one call for each way a memory call can read.
+fn memory_rows() -> Vec<Row> {
+    let save = |description: &str| {
+        json!({
+            "name": "test-scope",
+            "type": "feedback",
+            "description": description,
+            "text": "Run the tests of the crate you changed, never the whole suite.",
+            "place": "all",
+        })
+    };
+    vec![
+        fixtures::prompt(1, 1, "Never run the whole test suite. Remember that."),
+        row(
+            2,
+            "mcp__ensemblr__ensemblr_recall_memory",
+            json!({"query": "test suite"}),
+            &json!({"memories": [{"name": "test-scope"}]}),
+        ),
+        row(
+            3,
+            "ensemblr_recall_memory",
+            json!({"names": ["test-scope", "releases"]}),
+            &json!({"memories": [{"name": "test-scope"}, {"name": "releases"}]}),
+        ),
+        row(
+            4,
+            "ensemblr_save_memory",
+            save("Run only the changed crate's tests"),
+            &json!({"saved": true, "replaced": []}),
+        ),
+        row(
+            5,
+            "ensemblr_save_memory",
+            save("Run only the changed crate's tests, with nextest"),
+            &json!({"saved": true, "replaced": ["0190a000-0000-7000-8000-000000000001"]}),
+        ),
+        row(
+            6,
+            "ensemblr_save_memory",
+            save("The staging token"),
+            &json!({"saved": false, "message": "This looks like it holds a secret."}),
+        ),
+        row(
+            7,
+            "ensemblr_delete_memory",
+            json!({"id": "0190a000-0000-7000-8000-000000000001", "place": "repository"}),
+            &json!({
+                "deleted": true,
+                "id": "0190a000-0000-7000-8000-000000000001",
+                "description": "Releases are cut from the main checkout",
+            }),
         ),
     ]
 }

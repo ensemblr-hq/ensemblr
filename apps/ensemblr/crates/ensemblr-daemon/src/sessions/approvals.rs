@@ -101,6 +101,9 @@ pub(super) struct Gate {
     /// Code Session: its `<project>/memory/` files are written without
     /// asking (ADR 0198).
     claude_projects: Option<PathBuf>,
+    /// The [`memory_folders`] protected while native memory is disabled,
+    /// none while it is on.
+    pub(super) memory_folders: Vec<PathBuf>,
     /// Its tab was closed while a turn ran (phase 12's `close_tab`): it
     /// shows closed, and stops once the turn ends.
     pub(super) closing: bool,
@@ -182,12 +185,14 @@ fn take_expired(pending: &mut Vec<Pending>, now: Instant) -> Vec<Pending> {
 }
 
 impl Gate {
-    /// `session`'s allowances from the store, and nothing pending; the
-    /// gate's snapshot of it taken.
+    /// Loads `session`’s allowances from `shared` for `harness` in `worktree`.
+    /// Returns an empty pending gate, protecting native memory unless
+    /// this launch’s `native_memory` is enabled.
     pub(super) fn load(
         shared: &Arc<Shared>,
         session: SessionId,
         harness: HarnessId,
+        native_memory: bool,
         worktree: &Path,
     ) -> Self {
         if super::modes::publish_facts(shared, session, false).is_none() {
@@ -210,12 +215,12 @@ impl Gate {
             });
         let worktree = std::fs::canonicalize(worktree).unwrap_or_else(|_| worktree.to_owned());
         let root = root_worktree(shared, session);
-        // Resolved as a write's path is, so the two compare.
-        let claude_projects =
-            matches!(harness, HarnessId::ClaudeCode | HarnessId::Fake).then(|| {
-                let projects = shared.config.harness_homes.home.join(".claude/projects");
-                resolve(&projects, &worktree)
-            });
+        let claude_projects = (native_memory
+            && matches!(harness, HarnessId::ClaudeCode | HarnessId::Fake))
+        .then(|| {
+            let projects = shared.config.harness_homes.home.join(".claude/projects");
+            resolve(&projects, &worktree)
+        });
         Self {
             shared: Arc::clone(shared),
             id: session,
@@ -223,6 +228,11 @@ impl Gate {
             pending: Vec::new(),
             subagents: HashMap::new(),
             context: context_of(&worktree, root.as_deref()),
+            memory_folders: if native_memory {
+                Vec::new()
+            } else {
+                memory_folders(shared, session, &worktree)
+            },
             claude_projects,
             worktree,
             root,
@@ -285,6 +295,7 @@ impl Gate {
             .is_some_and(|facts| facts.modes.afk)
     }
 
+    /// Returns the paths this launch may write without asking.
     fn place(&self) -> Place<'_> {
         Place {
             worktree: &self.worktree,
@@ -322,6 +333,36 @@ impl Gate {
             .iter()
             .position(|pending| pending.id() == request)
     }
+}
+
+/// The `projects` folders Claude Code's memory can be in for a launch of
+/// `session` in `worktree`, as the disk has them: the default one, that of
+/// the login shell's `CLAUDE_CONFIG_DIR`, which the importer reads, and that
+/// of the Workspace's own. A relative directory is against the worktree.
+fn memory_folders(shared: &Shared, session: SessionId, worktree: &Path) -> Vec<PathBuf> {
+    let workspace = shared
+        .state
+        .records()
+        .session(session)
+        .map(|(entry, _)| entry.workspace.id);
+    let own = workspace
+        .and_then(|workspace| crate::settings::workspace_layers(shared, workspace).ok())
+        .and_then(|layers| super::launch::plain_variables(&layers).remove("CLAUDE_CONFIG_DIR"));
+    let folders: BTreeSet<PathBuf> = [
+        Some(shared.config.harness_homes.home.join(".claude")),
+        shared
+            .config
+            .login
+            .claude_config_directory()
+            .map(PathBuf::from),
+        own.map(PathBuf::from),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|directory| !directory.as_os_str().is_empty())
+    .map(|directory| resolve(&worktree.join(directory).join("projects"), worktree))
+    .collect();
+    folders.into_iter().collect()
 }
 
 /// The `.context/` a Session in `worktree` writes without asking: the

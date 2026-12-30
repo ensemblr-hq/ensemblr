@@ -5,7 +5,8 @@
 #
 # `--version` says codex-cli 0.166.0, or what the file `codex-version`
 # beside FAKE_CODEX_THREADS holds, and `login status` exits 0, or 1
-# while the file FAKE_CODEX_LOGGED_OUT names exists. Under
+# while the file FAKE_CODEX_LOGGED_OUT names exists. `features list`
+# lists the one memory feature, stable and on. Under
 # `app-server` it reads JSON-RPC lines from stdin, appends each to
 # FAKE_CODEX_STDIN, and answers the requests the daemon sends:
 #
@@ -49,6 +50,10 @@ case "$1" in
 	;;
 login)
 	[ -e "$FAKE_CODEX_LOGGED_OUT" ] && exit 1
+	exit 0
+	;;
+features)
+	echo 'memories stable true'
 	exit 0
 	;;
 app-server) ;;

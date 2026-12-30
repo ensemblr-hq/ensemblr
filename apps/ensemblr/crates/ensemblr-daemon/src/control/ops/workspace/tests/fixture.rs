@@ -168,6 +168,7 @@ impl Fixture {
     /// The origin of `session`'s Harness.
     pub(crate) fn origin(&self, session: SessionId, lineage: Lineage) -> Origin {
         Origin {
+            memory: ensemblr_control::audience::MemoryUse::Off,
             kind: OriginKind::Session {
                 session,
                 harness: HarnessId::Fake,
@@ -188,6 +189,7 @@ impl Fixture {
     /// The Workspace's terminal origin.
     pub(crate) fn terminal(&self) -> Origin {
         Origin {
+            memory: ensemblr_control::audience::MemoryUse::Off,
             kind: OriginKind::Terminal {
                 tree: format!("ws:{}:run", self.workspace),
             },

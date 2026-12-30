@@ -21,13 +21,12 @@ use super::{
     runner, session_ended, start_now, stopping, subscribe, unfinished, unfinished_of, wait,
     workspace_closed,
 };
+use crate::PATIENCE;
 use crate::control::ops::workspace::tests::fixture::Fixture;
 use crate::control::ops::workspace::tests::open_harnessless as open;
 use crate::outbox::{ConnectionId, Outbox, Subscriber};
 use crate::shared::Shared;
 use crate::state::lock;
-
-const PATIENCE: Duration = Duration::from_secs(20);
 
 /// Waits until a job run in `worktree` writes `ready`, which it does once its
 /// `TERM` trap is set. A fixed wait isn't enough on a busy machine, where a
@@ -751,13 +750,22 @@ async fn job_detail_keeps_the_last_twenty_runs_by_command_and_folder_across_rest
 }
 
 /// History follows process end time and a detail read racing persistence excludes its own run.
-/// A second worker lets the fixture's terminal prefetch wait without blocking the test.
+/// Stops the fixture's background store users before deliberately holding its store.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn job_detail_orders_runs_by_end_time_even_when_logs_finish_out_of_order() {
     use ensemblr_protocol::PastOutcome;
 
     let fixture = Fixture::new().await;
     let shared = &fixture.shared;
+    shared.close();
+    shared.tasks.end();
+    timeout(PATIENCE, async {
+        while Arc::strong_count(shared) > 1 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
     let command = "true";
     let running = |started_at| {
         let mut job = live_job(&fixture, command);

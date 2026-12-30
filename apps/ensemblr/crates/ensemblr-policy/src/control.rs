@@ -27,6 +27,8 @@ pub const PLAN_BLOCKED: &[&str] = &[
     "kaneoCreateIssue",
     "kaneoUpdateIssue",
     "startReview",
+    "saveMemory",
+    "deleteMemory",
 ];
 
 /// Refused for a planning descendant (a Manager or a Leaf). A depth-2
@@ -98,6 +100,7 @@ pub const PLAN_ALLOWED: &[&str] = &[
     "renewConciergeToken",
     "exchangeUpdates",
     "listConciergeProjects",
+    "listSharedMemories",
 ];
 
 /// What an op's arguments say, as far as the denials care.

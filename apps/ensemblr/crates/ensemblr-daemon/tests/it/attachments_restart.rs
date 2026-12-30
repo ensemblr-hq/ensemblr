@@ -71,7 +71,7 @@ async fn what_was_stored_survives_a_restart_and_reaches_the_harness_in_order() {
         journal: Some(journal.clone()),
         ..fake(50.0)
     };
-    let mut world = World::new(config, None).await;
+    let mut world = World::without_memory(config).await;
     let worktree = worktree(&world).await;
     let shot = world.fixture.temp.path().join("shot.png");
     fs::write(&shot, PNG).unwrap();

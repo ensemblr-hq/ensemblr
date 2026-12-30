@@ -32,6 +32,7 @@ const CODEX: &str = r#"#!/bin/sh
 case "$1" in
   --version) echo 'codex-cli 0.166.0'; exit 0 ;;
   login) exit 0 ;;
+  features) echo 'memories stable true'; exit 0 ;;
 esac
 here=$(dirname "$0")
 while IFS= read -r line; do

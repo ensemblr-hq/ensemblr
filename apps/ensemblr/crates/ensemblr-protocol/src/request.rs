@@ -26,6 +26,7 @@ use crate::dictation::DictationRequest;
 use crate::fleet::FleetRequest;
 use crate::integrations::IntegrationsRequest;
 use crate::media::MediaRequest;
+use crate::memory::MemoryRequest;
 use crate::message::RequestId;
 use crate::moves::MoveRequest;
 use crate::review::ReviewRequest;
@@ -573,6 +574,8 @@ pub enum Request {
     /// A Project's automations (ADR 0250): `AutomationRequest` says which
     /// answer each gets.
     Automation(AutomationRequest),
+    /// The shared memory: `MemoryRequest` says which answer each gets.
+    Memory(MemoryRequest),
     /// The contents of a folder on this Environment's disk, for the folder
     /// browser (ADR 0193) → `Folder`.
     ListFolder {

@@ -31,6 +31,9 @@ use self::settings::{Places, given, read_only_here, settings, working_directory}
 #[derive(Debug)]
 pub(crate) struct Launch {
     pub(crate) settings: SpawnSettings,
+    /// The memory snapshot its first ordinary message carries; `None` when
+    /// Ensemblr didn't answer.
+    pub(crate) shared_memory: Option<String>,
     /// The sandbox it runs in below Full access, or at Full access with a
     /// Folder it only reads, with the Programs on this computer the daemon
     /// runs for it. It has to live as long as the `claude` in it.
@@ -84,7 +87,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     let mut plan = connectors::for_launch(shared, task, working_directory(task, &places)?).await?;
     let link = crate::ensemblr::link_for(shared, &plan).await;
     let ensemblr_roots = crate::ensemblr::read_only_roots(shared, link.as_ref()).await;
-    let ensemblr_root = ensemblr_roots.first().cloned();
+    let remembered = memory_snapshot(shared).await;
     let linked = crate::ensemblr::scope(task, project.as_ref(), plan.ensemblr)?;
     let own_read_only = read_only_here(task, project.as_ref(), &folders)?;
     let given = given(task, project.as_ref(), &folders);
@@ -105,7 +108,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         run: run.as_ref(),
         memory: told_memory(memory.as_deref(), index.as_deref()),
         read_only: &[],
-        ensemblr_root: ensemblr_root.as_deref().map(|path| EnsemblrRoot {
+        ensemblr_root: ensemblr_roots.first().map(|path| EnsemblrRoot {
             path,
             reads: &reads,
         }),
@@ -139,7 +142,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     }
     if !sandboxed {
         let launch = unsandboxed(shared, task, settings, &plan, memory.as_deref());
-        return with_ensemblr(launch, ensemblr, given);
+        return with_ensemblr(launch, ensemblr, given, remembered);
     }
     let reachable = ensemblr_sandbox::Places {
         mandatory_read_only,
@@ -158,7 +161,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     } else {
         contained(shared, task, settings, plan, reachable).await
     };
-    with_ensemblr(launch, ensemblr, given)
+    with_ensemblr(launch, ensemblr, given, remembered)
 }
 
 /// Mints `task` its token for Ensemblr's server when the Connector is on,
@@ -199,15 +202,25 @@ fn ensemblr_names(attachment: Option<&EnsemblrAttachment>) -> (Vec<String>, &[St
     })
 }
 
+/// What a launch's first ordinary message says of Ensemblr's Shared memory,
+/// or `None` when Ensemblr didn't answer.
+async fn memory_snapshot(shared: &Shared) -> Option<String> {
+    let memories = crate::ensemblr::shared_memories(shared).await?;
+    let block = prompt::shared_block(&memories);
+    Some(ensemblr_base::memory::current(block.as_deref()))
+}
+
 /// `launch` holding the `folders` it starts with, and what it got of the
 /// Ensemblr Connector, when it was on.
 fn with_ensemblr(
     launch: Result<Launch, String>,
     attachment: Option<EnsemblrAttachment>,
     folders: Result<Vec<Given>, String>,
+    shared_memory: Option<String>,
 ) -> Result<Launch, String> {
     let mut launch = launch?;
     launch.folders = folders?;
+    launch.shared_memory = shared_memory;
     if let Some(attachment) = attachment {
         launch.connectors.ensemblr = Some(attachment.generation);
         launch.connectors.ensemblr_retry = attachment.retry;
@@ -263,6 +276,7 @@ async fn contained(
         connectors.probe = Some(probed);
     }
     Ok(Launch {
+        shared_memory: None,
         settings,
         sandbox: Some(Sandboxed { prepared, programs }),
         computer_use: None,
@@ -462,6 +476,7 @@ fn unsandboxed(
     } = attach_computer_use(shared, task, &mut settings)?;
     let connectors = Launched::new(plan, settings.working_directory.clone(), overridden);
     Ok(Launch {
+        shared_memory: None,
         settings,
         sandbox: None,
         computer_use,
@@ -520,6 +535,7 @@ async fn guarded(
     );
     connectors.probe = probe;
     Ok(Launch {
+        shared_memory: None,
         settings,
         sandbox: Some(Sandboxed { prepared, programs }),
         computer_use,
@@ -600,7 +616,7 @@ fn runs_sandboxed(
 /// inline: nothing else is layered over the user's own there.
 fn with_connectors(settings: SpawnSettings, plan: &Plan, memory: Option<&Path>) -> SpawnSettings {
     SpawnSettings {
-        settings: layered_settings(plan, memory).map(|settings| settings.to_string()),
+        settings: Some(layered_settings(plan, memory).to_string()),
         ..settings
     }
 }
@@ -609,19 +625,23 @@ fn with_connectors(settings: SpawnSettings, plan: &Plan, memory: Option<&Path>) 
 /// `plan` leaves out or asks first about, and the Project's `memory` as
 /// `autoMemoryDirectory`, so Claude Code's auto-memory is the Memory every
 /// Harness shares (ADR 0090). Flag settings outrank the user's and the
-/// Project's own; only a managed policy's choice wins over them.
-pub(crate) fn layered_settings(plan: &Plan, memory: Option<&Path>) -> Option<Value> {
-    let Some(memory) = memory else {
-        return plan.settings();
-    };
+/// Project's own; only a managed policy's choice wins over them. Without
+/// Project Memory, the returned settings disable Claude Code's auto-memory.
+pub(crate) fn layered_settings(plan: &Plan, memory: Option<&Path>) -> Value {
     let mut layered = plan.settings().unwrap_or_else(|| Value::Object(Map::new()));
+    let Some(memory) = memory else {
+        if let Some(object) = layered.as_object_mut() {
+            ensemblr_claude::turn_memory_off(object);
+        }
+        return layered;
+    };
     if let Some(object) = layered.as_object_mut() {
         object.insert(
             AUTO_MEMORY_DIRECTORY.to_owned(),
             Value::String(memory.to_string_lossy().into_owned()),
         );
     }
-    Some(layered)
+    layered
 }
 
 /// The Claude Code setting that says where its auto-memory is.

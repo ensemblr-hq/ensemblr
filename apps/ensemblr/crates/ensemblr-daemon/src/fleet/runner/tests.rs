@@ -157,6 +157,27 @@ impl Peer {
         }
     }
 
+    /// Answers `shared`'s next memory connection with an empty index.
+    async fn memories(&self, shared: &Shared) {
+        let mut call = self.called(shared).await;
+        call.send(view(shared.fleet.list())).await;
+        let frame: ClientFrame = read_message(&mut call.reader).await.unwrap().unwrap();
+        assert!(matches!(
+            frame.request,
+            ensemblr_protocol::Request::Fleet(FleetRequest::MemoryMarks { .. })
+        ));
+        call.id = frame.id;
+        call.send(FleetResponse::MemoryMarks {
+            marks: Vec::new(),
+            more: false,
+            switch: ensemblr_protocol::MemorySwitch {
+                revision: 0,
+                on: true,
+            },
+        })
+        .await;
+    }
+
     /// Answers the next caller as a member that speaks another version of the
     /// Fleet's wire does.
     async fn outdated(&self, shared: &Shared) {
@@ -485,6 +506,7 @@ async fn takes(peer: &Peer, shared: &Shared) {
     call.answer(shared.fleet.list()).await;
 }
 
+/// A refused member is retried without leaving an extra connection queued.
 #[tokio::test]
 async fn a_member_that_turns_it_away_holds_it_until_it_takes_it_again() {
     let top = tempfile::tempdir().unwrap();
@@ -495,7 +517,11 @@ async fn a_member_that_turns_it_away_holds_it_until_it_takes_it_again() {
 
     assert_eq!(allowed(&shared), turned_away_by(&peer));
     assert_eq!(shared.fleet.gossip.pending_len(), 1, "it is tried again");
-    tokio::join!(gossip::pass_on(&shared, true), takes(&peer, &shared));
+    let answering = async {
+        takes(&peer, &shared).await;
+        peer.memories(&shared).await;
+    };
+    tokio::join!(gossip::pass_on(&shared, true), answering);
     assert_eq!(
         allowed(&shared),
         Err(Held::Unasked),
@@ -1162,6 +1188,7 @@ async fn a_refusal_repeated_while_an_older_pass_is_under_way_keeps_it_held() {
     shared.close();
 }
 
+/// A successful pass exchanges memories and retries a member still holding this Machine.
 #[tokio::test]
 async fn a_member_that_still_holds_it_after_a_pass_that_went_through_is_tried_again() {
     let top = tempfile::tempdir().unwrap();
@@ -1176,6 +1203,7 @@ async fn a_member_that_still_holds_it_after_a_pass_that_went_through_is_tried_ag
     let passed = peer.called(&shared).await;
     refuses_the_tunnel(&shared, &peer).await;
     passed.exchanges(shared.fleet.list()).await;
+    peer.memories(&shared).await;
     passing.await.unwrap();
 
     assert_eq!(allowed(&shared), turned_away_by(&peer));
@@ -1185,6 +1213,7 @@ async fn a_member_that_still_holds_it_after_a_pass_that_went_through_is_tried_ag
             .await
             .exchanges(shared.fleet.list())
             .await;
+        peer.memories(&shared).await;
     };
     tokio::join!(gossip::pass_on(&shared, true), retried);
     assert_eq!(

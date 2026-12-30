@@ -11,7 +11,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use ensemblr_control::audience::{Audience, AudienceKind};
+use ensemblr_control::audience::{Audience, AudienceKind, MemoryUse};
 use ensemblr_control::describe::{description, instructions};
 use ensemblr_control::op::Op;
 use ensemblr_control::plugin::FILES;
@@ -22,6 +22,7 @@ use serde_json::Value;
 
 fn audience(kind: AudienceKind) -> Audience {
     Audience {
+        memory: MemoryUse::Off,
         kind,
         has_chat_tab: !matches!(kind, AudienceKind::Terminal | AudienceKind::Concierge),
         delegation: Delegation::Ensemblr,
@@ -54,6 +55,19 @@ fn audiences() -> Vec<Audience> {
         delegation: Delegation::Native,
         ..root
     });
+    all.push(Audience {
+        memory: MemoryUse::Everywhere,
+        ..root
+    });
+    all.push(Audience {
+        memory: MemoryUse::Repository,
+        ..audience(AudienceKind::Leaf)
+    });
+    all.push(Audience {
+        memory: MemoryUse::Recall,
+        review: true,
+        ..root
+    });
     all
 }
 
@@ -64,7 +78,8 @@ fn holds(audience: Audience, def: &ToolDef) -> bool {
     let concierge = kind == AudienceKind::Concierge;
     let native = kind == AudienceKind::Root && audience.delegation == Delegation::Native;
     let applies = [
-        (Withheld::EVERYONE, true),
+        (Withheld::NO_MEMORY, audience.memory == MemoryUse::Off),
+        (Withheld::NO_SAVE, audience.memory < MemoryUse::Repository),
         (Withheld::SUB, descendant),
         (Withheld::LEAF, kind == AudienceKind::Leaf),
         (Withheld::NO_TAB, !audience.has_chat_tab),
@@ -394,4 +409,44 @@ fn merge_worktree_warns_in_both_tool_spellings() {
         .find(|(path, _)| path.ends_with("workspaces-and-git.md"))
         .expect("the skill ships the reference");
     assert!(skill.contains(WARNING));
+}
+
+#[test]
+fn a_playbook_says_which_memory_its_caller_has() {
+    let with = |memory| {
+        instructions(
+            &Audience {
+                memory,
+                ..audience(AudienceKind::Root)
+            },
+            Spelling::Bare,
+        )
+    };
+    let native = "Claude Code's memory folder (`~/.claude/projects/<project>/memory/`) is the \
+                  exception: a memory saved there asks no one, AFK on or off.";
+
+    let off = with(MemoryUse::Off);
+    assert!(off.contains(&format!("is refused. {native}\n")), "{off}");
+    assert!(!off.contains("## Memory"));
+    assert!(!off.contains("{native_memory}"));
+    for memory in [
+        MemoryUse::Recall,
+        MemoryUse::Repository,
+        MemoryUse::Everywhere,
+    ] {
+        let text = with(memory);
+        assert!(!text.contains("memory folder"), "{memory:?}");
+        assert!(!text.contains("{native_memory}"), "{memory:?}");
+        assert!(text.contains("## Memory"), "{memory:?}");
+        assert_eq!(
+            text.contains("ensemblr_save_memory"),
+            memory != MemoryUse::Recall,
+            "{memory:?}"
+        );
+        assert_eq!(
+            text.contains("You can't save."),
+            memory == MemoryUse::Recall,
+            "{memory:?}"
+        );
+    }
 }

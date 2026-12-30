@@ -198,6 +198,8 @@ pub(crate) const fn groups(pane: Pane) -> &'static [Group] {
         Pane::Experimental => EXPERIMENTAL,
         Pane::Automations
         | Pane::RepoAutomations
+        | Pane::Memory
+        | Pane::RepoMemory
         | Pane::About
         | Pane::Environments
         | Pane::Shortcuts

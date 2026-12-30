@@ -235,6 +235,7 @@ pub(crate) fn unsubscribe(
             || settings_ops::unsubscribe(shared, connection, subscription)
             || crate::compute_queue::unsubscribe(shared, connection, subscription)
             || crate::control::unsubscribe(shared, connection, subscription)
+            || crate::memory::feed::unsubscribe(shared, connection, subscription)
             || crate::integrations::unsubscribe(shared, connection, subscription);
     };
     shared.live.unfollowed(unfollowed);
@@ -252,6 +253,7 @@ pub(crate) fn disconnected(shared: &Arc<Shared>, connection: ConnectionId) {
     crate::compute_queue::disconnected(shared, connection);
     crate::control::disconnected(shared, connection);
     crate::integrations::disconnected(shared, connection);
+    crate::memory::feed::disconnected(shared, connection);
     let unfollowed = shared.live.hub.disconnected(connection);
     shared.live.unfollowed(unfollowed);
 }

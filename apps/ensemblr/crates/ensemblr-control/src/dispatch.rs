@@ -30,4 +30,16 @@ pub trait Dispatch: Send + Sync + 'static {
 
     /// Runs one call whose arguments parsed and checked.
     fn call(&self, origin: Arc<Origin>, args: OpArgs) -> Pending;
+
+    /// Runs parsed `args` from `origin`, retaining the original JSON `_input`
+    /// for dispatchers that require an exact hook authorization match.
+    /// Returns the pending reply.
+    fn call_with_input(
+        &self,
+        origin: Arc<Origin>,
+        args: OpArgs,
+        _input: serde_json::Value,
+    ) -> Pending {
+        self.call(origin, args)
+    }
 }

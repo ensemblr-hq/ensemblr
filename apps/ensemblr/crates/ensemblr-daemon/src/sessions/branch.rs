@@ -226,6 +226,7 @@ pub(super) async fn branch(
         }),
         worktree: fork.parent.worktree,
     };
+    crate::memory::settled(shared).await;
     let settings = launch::settings(shared, fork.workspace, launch)?;
     let _one = shared.sessions.reopening(id).await;
     let origin = BranchOrigin { session, at };
@@ -267,6 +268,7 @@ pub(super) async fn branch(
         workspace: fork.workspace,
         harness,
         pi_wired: crate::control::launch::pi_wired(&settings),
+        native_memory: settings.native_memory,
         worktree: settings.working_directory,
         position: position(&fork, origin),
         resumable: fork.point.is_some(),
