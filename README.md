@@ -1,19 +1,31 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="apps/ensemblr/crates/ensemblr-app/assets/brand/wordmark-dark@2x.png">
-    <img alt="Ensemblr" src="apps/ensemblr/crates/ensemblr-app/assets/brand/wordmark-light@2x.png" width="360">
-  </picture>
-</p>
+<h1 align="center">
+  <a href="https://www.ensemblr.dev"><img src="packaging/linux/ensemblr-icons/512.png" alt="Ensemblr's app icon" width="128" height="128"></a><br>
+  Ensemblr
+</h1>
 
 <p align="center">
   Desktop apps for running AI agents on your own machine, for macOS and Linux.
 </p>
 
 <p align="center">
-  <a href="#download">Download</a> ·
-  <a href="docs/guide/ensemblr/README.md">Ensemblr guide</a> ·
-  <a href="docs/guide/concierge/README.md">Concierge guide</a> ·
-  <a href="https://github.com/ensemblr-hq/ensemblr/releases/latest">Release notes</a>
+  <a href="https://www.ensemblr.dev"><strong>Website</strong></a> ·
+  <a href="#download"><strong>Download</strong></a> ·
+  <a href="docs/guide/ensemblr/README.md"><strong>Ensemblr guide</strong></a> ·
+  <a href="docs/guide/concierge/README.md"><strong>Concierge guide</strong></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/ensemblr-hq/ensemblr/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/release/ensemblr-hq/ensemblr.svg?variant=ghost&amp;font=geist-mono&amp;mode=dark&amp;label=RELEASE&amp;logo=lu:Tag&amp;valueColor=60A5FA"><img alt="Latest release" src="https://shieldcn.dev/github/release/ensemblr-hq/ensemblr.svg?variant=ghost&amp;font=geist-mono&amp;mode=light&amp;label=RELEASE&amp;logo=lu:Tag&amp;valueColor=2563EB"></picture></a>
+  <a href="https://github.com/ensemblr-hq/ensemblr/actions/workflows/ci.yml"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/ci/ensemblr-hq/ensemblr.svg?variant=ghost&amp;font=geist-mono&amp;mode=dark&amp;workflow=ci.yml&amp;branch=master&amp;label=CI&amp;logo=lu:Hammer&amp;valueColor=4ADE80"><img alt="CI status on master" src="https://shieldcn.dev/github/ci/ensemblr-hq/ensemblr.svg?variant=ghost&amp;font=geist-mono&amp;mode=light&amp;workflow=ci.yml&amp;branch=master&amp;label=CI&amp;logo=lu:Hammer&amp;valueColor=16A34A"></picture></a>
+  <a href="LICENSE-APACHE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/LICENSE-Apache--2.0.svg?variant=ghost&amp;font=geist-mono&amp;mode=dark&amp;logo=lu:Scale"><img alt="License: Apache-2.0" src="https://shieldcn.dev/badge/LICENSE-Apache--2.0.svg?variant=ghost&amp;font=geist-mono&amp;mode=light&amp;logo=lu:Scale"></picture></a>
+  <br>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/MACOS-14%2B.svg?variant=ghost&amp;font=geist-mono&amp;mode=dark&amp;logo=apple"><img alt="macOS 14 or later" src="https://shieldcn.dev/badge/MACOS-14%2B.svg?variant=ghost&amp;font=geist-mono&amp;mode=light&amp;logo=apple"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/LINUX-x86--64.svg?variant=ghost&amp;font=geist-mono&amp;mode=dark&amp;logo=linux"><img alt="Linux on x86-64" src="https://shieldcn.dev/badge/LINUX-x86--64.svg?variant=ghost&amp;font=geist-mono&amp;mode=light&amp;logo=linux"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/RUST-GPUI.svg?variant=ghost&amp;font=geist-mono&amp;mode=dark&amp;logo=rust&amp;valueColor=FB923C"><img alt="Written in Rust with GPUI" src="https://shieldcn.dev/badge/RUST-GPUI.svg?variant=ghost&amp;font=geist-mono&amp;mode=light&amp;logo=rust&amp;valueColor=EA580C"></picture>
+</p>
+
+<p align="center">
+  <img src="docs/guide/ensemblr/images/readme-main-window.png" alt="Ensemblr's Main window: the sidebar with Projects and Workspaces, a Session in a chat tab, the composer, the Dock and the right panel listing the agents at work">
 </p>
 
 This repository holds two desktop apps that drive the agent programs you already have installed: Claude Code, Codex and Pi.
@@ -33,8 +45,6 @@ Version 0.3.6:
 | Concierge | [DMG](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.6/EnsemblrConcierge-0.3.6-arm64.dmg) | [DMG](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.6/EnsemblrConcierge-0.3.6-x64.dmg) | [AppImage](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.6/EnsemblrConcierge-0.3.6-x86_64.AppImage) |
 
 The Mac apps need macOS 14 or later and are signed and notarized. The AppImages need glibc 2.39 or later, as on Ubuntu 24.04, Debian 13 or Fedora 40. They also need FUSE; [Installing on Linux](docs/linux-install.md#what-the-distribution-has-to-provide) says what to do without it. Check a download against [`SHA256SUMS`](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.6/SHA256SUMS). For Homebrew and Nix, see [Install](#install).
-
-![Ensemblr's Main window: the sidebar with Projects and Workspaces, a Session in a chat tab, the composer, the Dock and the right panel listing the agents at work](docs/guide/ensemblr/images/readme-main-window.png)
 
 ## Ensemblr
 
