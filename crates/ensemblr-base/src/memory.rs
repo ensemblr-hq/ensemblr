@@ -54,7 +54,7 @@ pub fn block(sections: &[(&str, &[Note<'_>])]) -> Option<String> {
     let mut omitted = 0;
     for (at, (heading, notes)) in sections.iter().enumerate() {
         let (mut later_lines, mut later_bytes) = (0, 0);
-        for (heading, notes) in &sections[at + 1..] {
+        for (heading, notes) in sections.iter().skip(at + 1) {
             if !notes.is_empty() {
                 later_lines += 1 + notes.len();
                 later_bytes += head_line(heading).len() + 1;

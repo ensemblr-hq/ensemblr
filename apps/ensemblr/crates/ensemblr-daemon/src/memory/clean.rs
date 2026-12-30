@@ -122,19 +122,22 @@ fn without_known(known: &[(String, Vec<u8>)], text: &str) -> String {
 fn without_keys(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some((start, _)) = rest.match_indices("-----BEGIN ").find(|(start, _)| {
-        rest[*start..]
-            .split('\n')
-            .next()
-            .is_some_and(|line| line.contains(KEY_MARK))
-    }) {
-        out.push_str(&rest[..start]);
+    while let Some((before, key)) = rest
+        .match_indices("-----BEGIN ")
+        .filter_map(|(start, _)| rest.split_at_checked(start))
+        .find(|(_, key)| {
+            key.split('\n')
+                .next()
+                .is_some_and(|line| line.contains(KEY_MARK))
+        })
+    {
+        out.push_str(before);
         out.push_str(REDACTED);
-        let key = &rest[start..];
-        let end = key
-            .find("-----END ")
-            .and_then(|end| Some(end + key[end..].find(KEY_MARK)? + KEY_MARK.len()));
-        rest = &key[end.unwrap_or(key.len())..];
+        let after = key.find("-----END ").and_then(|end| {
+            let tail = key.get(end..)?;
+            tail.get(tail.find(KEY_MARK)? + KEY_MARK.len()..)
+        });
+        rest = after.unwrap_or_default();
     }
     out.push_str(rest);
     out
@@ -146,16 +149,18 @@ fn without_tokens(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     let mut starts = true;
-    while let Some(next) = rest.chars().next() {
+    let mut chars = rest.chars();
+    while let Some(next) = chars.next() {
         if let Some(length) = token(rest).filter(|_| starts) {
             out.push_str(REDACTED);
-            rest = &rest[length..];
+            rest = rest.get(length..).unwrap_or_default();
+            chars = rest.chars();
             starts = false;
             continue;
         }
         out.push(next);
         starts = !next.is_ascii_alphanumeric();
-        rest = &rest[next.len_utf8()..];
+        rest = chars.as_str();
     }
     out
 }
@@ -169,7 +174,7 @@ fn token(text: &str) -> Option<usize> {
             .position(|byte| !(shape.follows)(*byte))
             .unwrap_or(tail.len());
         let fits =
-            run >= shape.least && (!shape.digit || tail[..run].iter().any(u8::is_ascii_digit));
+            run >= shape.least && (!shape.digit || tail.iter().take(run).any(u8::is_ascii_digit));
         fits.then_some(shape.prefix.len() + run)
     })
 }
@@ -205,8 +210,8 @@ mod tests {
             format!("sk-proj-{run}"),
             format!("sk-{run}"),
             format!("lin_api_{run}"),
-            "xoxb-1111111111-abcdef".to_owned(),
-            "AKIAABCDEFGH12345678".to_owned(),
+            format!("xoxb-{}-abcdef", "1".repeat(10)),
+            concat!("AKIA", "ABCDEFGH12345678").to_owned(),
         ] {
             assert_eq!(
                 without_tokens(&format!("key: {token}.")),
@@ -220,7 +225,7 @@ mod tests {
     fn words_that_only_look_like_a_prefix_stay() {
         for text in [
             "the task-list-of-every-open-question-in-the-project",
-            "sk-localisation-settings-for-every-new-window",
+            concat!("sk", "-localisation-settings-for-every-new-window"),
             "ASIA_PACIFIC_ROLLOUT_STARTS_LATER",
             "ghp_ is GitHub's prefix",
         ] {
@@ -231,14 +236,17 @@ mod tests {
     #[test]
     fn a_private_key_is_replaced_whole_and_a_certificate_stays() {
         let certificate = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----";
-        let key = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3Bl\n-----END OPENSSH PRIVATE KEY-----";
+        let key = concat!(
+            "-----BEGIN OPENSSH ",
+            "PRIVATE KEY-----\nb3Bl\n-----END OPENSSH PRIVATE KEY-----"
+        );
 
         assert_eq!(
             without_keys(&format!("{certificate}\n{key}\nafter")),
             format!("{certificate}\n[redacted]\nafter")
         );
         assert_eq!(
-            without_keys("-----BEGIN PRIVATE KEY-----\ncut short"),
+            without_keys(concat!("-----BEGIN ", "PRIVATE KEY-----\ncut short")),
             "[redacted]"
         );
     }

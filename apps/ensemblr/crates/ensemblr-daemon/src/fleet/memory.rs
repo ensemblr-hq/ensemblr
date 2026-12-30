@@ -414,9 +414,11 @@ mod tests {
         (switch.revision, switch.on)
     }
 
-    /// The switch crosses with nothing remembered, whichever side dials.
+    /// The switch crosses with nothing remembered, whichever side dials, and
+    /// every change counts when it is made, so the side that was changed twice
+    /// while apart wins.
     #[tokio::test(flavor = "multi_thread")]
-    async fn the_switch_follows_the_fleet_with_nothing_remembered() {
+    async fn the_switch_follows_the_fleet_and_more_changes_beat_fewer() {
         let a = node_with(|_| {}).await;
         let b = node_with(|_| {}).await;
         pair(&a, &b).await;
@@ -433,26 +435,13 @@ mod tests {
         pass(&a, &b).await;
         assert_eq!(switched(&a), (2, true));
         assert_eq!(switched(&b), (2, true));
-    }
-
-    /// Every change counts when it is made, so the side that was changed
-    /// twice while apart wins.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn two_changes_made_apart_beat_one_on_the_other_side() {
-        let a = node_with(|_| {}).await;
-        let b = node_with(|_| {}).await;
-        pair(&a, &b).await;
-        quiet(&[&a.daemon, &b.daemon]).await;
-        hush(&a);
-        hush(&b);
 
         turn(&b, false).await;
         turn(&a, false).await;
         turn(&a, true).await;
         pass(&b, &a).await;
-
-        assert_eq!(switched(&a), (2, true));
-        assert_eq!(switched(&b), (2, true));
+        assert_eq!(switched(&a), (4, true));
+        assert_eq!(switched(&b), (4, true));
     }
 
     /// A switch the store can't write is an error the app hears, and nothing

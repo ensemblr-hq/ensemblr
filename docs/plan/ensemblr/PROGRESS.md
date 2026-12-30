@@ -83,6 +83,7 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 33 | Issue pickup and the automations Machine | PS-430 | In progress | ADR 0275, 0276; all parts and the fixes of review round 1 are merged on `psoldunov/issue-pickup`; `just doctor` and `just ci` pass. Left: `just check`, both signoffs, the gaps the phase file lists, the live run on a scratch repository and the run with two Machines |
 | 34 | The built-in factory | PS-433 | In Review | ADR 0284, 0285; built and approved by the council at `465e115ea`; `just check` green on macOS and Linux; the signoffs and the manual test list are open |
 | 35 | GitHub and GitLab issues in the Issues view | PS-514 | In Review | ADR 0314; contract, daemon, New Workspace, app, view, scenes, design pass and guide built; `just linux-check` passed; the live check, `just bench`, `just check` on macOS and the signoffs (in another Workspace, after the merge) are open |
+| 36 | One memory for every Harness and Machine | PS-519 | In Review | ADR 0318; built and approved by the council; open: two real Machines, both real apps together, `just check` and the signoffs |
 
 ## Blockers
 

@@ -129,30 +129,34 @@ impl MemoryPane {
         }
     }
 
-    /// The Shared memory switch of this Machine's daemon, off to the pointer
-    /// until it answers and while it turns. Under it, while it is off, what
-    /// running chats go on doing, and why it wasn't turned.
+    /// The Shared memory switch of this Machine's daemon, drawn once the list
+    /// says where it stands and off to the pointer while the daemon doesn't
+    /// answer and while it turns. Under it, while it is off, what running
+    /// chats go on doing, and why it wasn't turned.
     fn switch(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         let memory = self.memory.read(cx);
-        let on = memory.list().is_none_or(|list| list.on);
-        let switch = Switch::new("shared-memory")
-            .checked(on)
-            .disabled(self.turning || !memory.answers())
-            .on_click(cx.listener(|pane, on: &bool, _, cx| pane.turn(*on, cx)));
+        let on = memory.list().map(|list| list.on);
+        let disabled = self.turning || !memory.answers();
+        let control = on.map(|on| {
+            let switch = Switch::new("shared-memory")
+                .checked(on)
+                .disabled(disabled)
+                .on_click(cx.listener(|pane, on: &bool, _, cx| pane.turn(*on, cx)));
+            div().probe("shared-memory").child(switch)
+        });
         let line = setting_row(
             words::SWITCH.get(),
             Some(words::SWITCH_LINE.get().into()),
-            div()
-                .probe("shared-memory")
-                .child(switch)
-                .into_any_element(),
+            div().children(control).into_any_element(),
             None,
             cx,
         );
         v_flex()
             .gap_3()
             .child(group(vec![line], cx))
-            .children((!on).then(|| note(words::RESTART.get(), cx).px(px(space::CARD))))
+            .children(
+                (on == Some(false)).then(|| note(words::RESTART.get(), cx).px(px(space::CARD))),
+            )
             .children(self.unturned.as_ref().map(|why| refused(why, cx)))
             .into_any_element()
     }

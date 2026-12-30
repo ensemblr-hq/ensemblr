@@ -257,15 +257,15 @@ fn memory_feature_names(text: &str) -> Result<Vec<String>, String> {
     let mut rows = 0;
     for line in text.lines().filter(|line| !line.trim().is_empty()) {
         let fields: Vec<_> = line.split_whitespace().collect();
-        if fields.len() < 3 || !matches!(fields.last(), Some(&"true" | &"false")) {
+        let [name, _, .., "true" | "false"] = fields.as_slice() else {
             return Err("Codex returned an unreadable feature list".to_owned());
-        }
+        };
         rows += 1;
         if matches!(
-            fields[0],
+            *name,
             "memories" | "external_agent_memory_import" | "chronicle"
         ) {
-            names.push(fields[0].to_owned());
+            names.push((*name).to_owned());
         }
     }
     if rows == 0 {

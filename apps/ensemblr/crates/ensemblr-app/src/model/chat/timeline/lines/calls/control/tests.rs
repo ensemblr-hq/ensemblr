@@ -420,20 +420,6 @@ fn a_launch_tracks_the_live_label_of_only_its_destination() {
     assert_session_link(&closed, "Requested title", false);
 }
 
-/// A recall by name says which memories it read.
-#[test]
-fn a_recall_shows_the_names_it_asked_for() {
-    let input = serde_json::json!({"names": ["test-scope", "releases"]});
-    let output = serde_json::json!({"memories": [{}, {}]});
-
-    let line = answered("ensemblr_recall_memory", &input, &output);
-
-    assert_eq!(
-        line.target.as_deref(),
-        Some("test-scope, releases · 2 memories")
-    );
-}
-
 /// A memory tool's line says what was saved; a refused save reads as not saved.
 #[test]
 fn a_save_shows_where_and_what_and_a_refused_one_reads_as_not_saved() {
@@ -461,16 +447,32 @@ fn a_save_shows_where_and_what_and_a_refused_one_reads_as_not_saved() {
     }
 }
 
+/// A recall by name says which memories it read, and a delete what it deleted.
 #[test]
-fn a_delete_shows_where_and_what_it_deleted() {
-    let input = serde_json::json!({"id": "a", "place": "repository"});
-    let output = serde_json::json!({"deleted": true, "description": "Releases are cut from main"});
+fn a_recall_and_a_delete_say_which_memories_they_touched() {
+    let lines = [
+        (
+            "ensemblr_recall_memory",
+            serde_json::json!({"names": ["test-scope", "releases"]}),
+            serde_json::json!({"memories": [{}, {}]}),
+            "test-scope, releases · 2 memories",
+        ),
+        (
+            "ensemblr_delete_memory",
+            serde_json::json!({"id": "a", "place": "repository"}),
+            serde_json::json!({"deleted": true, "description": "Releases are cut from main"}),
+            "This repository · Releases are cut from main",
+        ),
+    ];
 
-    let deleted = answered("ensemblr_delete_memory", &input, &output);
-
-    assert_eq!(deleted.verb, "Deleted a memory");
-    assert_eq!(
-        deleted.target.as_deref(),
-        Some("This repository · Releases are cut from main")
+    for (tool, input, output, target) in lines {
+        let line = answered(tool, &input, &output);
+        assert_eq!(line.target.as_deref(), Some(target), "{tool}");
+    }
+    let deleted = answered(
+        "ensemblr_delete_memory",
+        &serde_json::json!({"id": "a", "place": "repository"}),
+        &serde_json::json!({"deleted": true}),
     );
+    assert_eq!(deleted.verb, "Deleted a memory");
 }

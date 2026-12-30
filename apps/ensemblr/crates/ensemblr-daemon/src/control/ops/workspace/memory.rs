@@ -201,11 +201,13 @@ fn entry(memory: &Memory, text: bool) -> Value {
         "savedBy": saved_by,
         "savedAt": saved_at,
     });
-    if let MemoryPlace::Unfiled { folder } = &memory.place {
-        entry["folder"] = folder.clone().into();
-    }
-    if text {
-        entry["text"] = memory.draft.text.clone().into();
+    if let Some(object) = entry.as_object_mut() {
+        if let MemoryPlace::Unfiled { folder } = &memory.place {
+            object.insert("folder".to_owned(), folder.clone().into());
+        }
+        if text {
+            object.insert("text".to_owned(), memory.draft.text.clone().into());
+        }
     }
     entry
 }

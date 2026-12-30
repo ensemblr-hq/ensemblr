@@ -180,15 +180,7 @@ impl<'a> Facts<'a> {
                 field(self.input, "/query"),
                 count(self.result, "/issues", words::issues).as_deref(),
             ),
-            O::SaveMemory => self.memory(field(self.input, "/description")),
-            O::DeleteMemory => self.memory(field(self.result, "/description")),
-            O::RecallMemory => join(
-                field(self.input, "/query")
-                    .map(str::to_owned)
-                    .or_else(|| self.recalled())
-                    .as_deref(),
-                count(self.result, "/memories", words::memories).as_deref(),
-            ),
+            O::SaveMemory | O::DeleteMemory | O::RecallMemory => self.memory_target(),
             O::GetAppSettings | O::UpdateAppSettings => self.settings(),
             O::AskUserQuestion if unanswered_questionnaire(self.result) => {
                 field(self.result, "/summary").map(str::to_owned)
@@ -196,6 +188,21 @@ impl<'a> Facts<'a> {
             O::AskUserQuestion => count(self.input, "/questions", words::questions),
             O::ExitPlanMode => field(self.result, "/planPath").map(str::to_owned),
             _ => self.list_count(),
+        }
+    }
+
+    /// Returns what a memory call wrote, deleted or asked for.
+    fn memory_target(self) -> Option<String> {
+        match self.op {
+            Op::SaveMemory => self.memory(field(self.input, "/description")),
+            Op::DeleteMemory => self.memory(field(self.result, "/description")),
+            _ => join(
+                field(self.input, "/query")
+                    .map(str::to_owned)
+                    .or_else(|| self.recalled())
+                    .as_deref(),
+                count(self.result, "/memories", words::memories).as_deref(),
+            ),
         }
     }
 

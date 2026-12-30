@@ -386,7 +386,7 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
   every terminal and setup and run script starts through the
   daemon's `terminals` module, never through `spawn::command`, whose quieting
   variables mustn't reach a terminal (ADR 0114).
-- `ensemblr-daemon`'s `memory::on` is the only reader of Shared memory's setting. Everything about a running Harness process reads `SpawnSettings::native_memory`, which its launch settled (ADR 0318).
+- The Shared memory switch is a row in Ensemblr's store, not a setting. A launch reads it through `ensemblr-daemon`'s `memory::on`; the Memory list and the Fleet's exchange read it through `memory::switch::current`. Everything about a running Harness process reads `SpawnSettings::native_memory`, which its launch settled (ADR 0318).
 - Every agent tool call, on every Harness, goes through `ensemblr_policy::gate`
   in the daemon (ADR 0121): Plan Mode, Read only, AFK and the compute queue
   have no other enforcer, and it also refuses a Harness CLI (`codex exec`,

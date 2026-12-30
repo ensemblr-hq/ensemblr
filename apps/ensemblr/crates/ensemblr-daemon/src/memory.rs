@@ -95,8 +95,10 @@ pub(crate) struct Found {
     pub(crate) draft: MemoryDraft,
 }
 
-/// Whether the user turned Shared memory on: what every reader of the switch
-/// but its exchange asks. Takes the daemon's `shared` state.
+/// Whether the user turned Shared memory on: what a launch and everything else
+/// that acts on it asks. The list and the Fleet's exchange need the switch's
+/// count too and read [`switch::current`]. The switch is a row in the store,
+/// not a setting. Takes the daemon's `shared` state.
 ///
 /// # Errors
 ///
@@ -454,7 +456,9 @@ fn import_id(place: &MemoryPlace, draft: &MemoryDraft) -> MemoryId {
     }
     let digest = hash.finalize();
     let mut bytes = [0; 16];
-    bytes.copy_from_slice(&digest[..16]);
+    for (byte, from) in bytes.iter_mut().zip(digest.iter()) {
+        *byte = *from;
+    }
     MemoryId::from_uuid(uuid::Builder::from_custom_bytes(bytes).into_uuid())
 }
 

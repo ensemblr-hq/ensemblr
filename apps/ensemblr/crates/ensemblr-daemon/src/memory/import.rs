@@ -286,7 +286,7 @@ fn body_of(text: &str) -> &str {
     for line in lines {
         end += line.len();
         if fence(line) {
-            return &text[end..];
+            return text.get(end..).unwrap_or_default();
         }
     }
     text

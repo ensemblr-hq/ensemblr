@@ -9,10 +9,12 @@ use ensemblr_client::{Client, FleetView, ListenSetting, MemoryInfo, ProjectInfo,
 use ensemblr_core::fleet::{FleetList, FleetMember, MachineKey};
 use ensemblr_core::memory::{MemoryKind, MemoryPlace, SavedBy};
 use ensemblr_core::{EnvironmentId, ProjectId};
+use ensemblr_ui::probe;
 use gpui::{AppContext as _, Context, Entity, TestAppContext, VisualTestContext};
 use gpui_component::WindowExt;
 use serde_json::{Value, json};
 
+use super::MemoryPane;
 use super::dialogs;
 use super::unsorted::Unsorted;
 use crate::model::workspaces::testing::{project, project_id};
@@ -490,4 +492,38 @@ fn a_clone_without_origin_on_an_unreachable_machine_is_never_written_elsewhere(
 
     assert!(window.update(WindowExt::has_active_dialog), "it says why");
     assert_eq!(here.requests("memory"), [] as [Value; 0]);
+}
+
+#[gpui::test]
+fn a_refused_switch_says_why_and_can_be_pressed_again(cx: &mut TestAppContext) {
+    let fake = daemon(
+        MemoryPlace::All,
+        Some(json!({"code": "memory", "refusal": "gone"})),
+    );
+    let (memory, window, _runtime) = you(&fake, cx);
+    let app = memory.read_with(window, |memory, _| memory.app().clone());
+    let slot = Rc::new(Cell::new(None));
+    let made = slot.clone();
+    let (_, window) = window.add_window_view(move |window, cx| {
+        let pane = cx.new(|cx| MemoryPane::new(app, Scope::You, cx));
+        made.set(Some(pane.clone()));
+        gpui::base::Root::new(pane, window, cx)
+    });
+    let pane = slot.take().expect("the pane is made");
+    wait_until_window(window, |cx| {
+        pane.read_with(cx, |pane, cx| pane.memory.read(cx).answers())
+    });
+    for presses in 1..=2 {
+        probe::clear();
+        window.update(|window, _| window.refresh());
+        window.run_until_parked();
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let switch = probe::bounds("shared-memory").expect("the switch is drawn");
+        window.simulate_click(switch.center(), gpui::Modifiers::default());
+        wait_until_window(window, |cx| {
+            sent(&fake).len() == presses && !pane.read_with(cx, |pane, _| pane.turning)
+        });
+        assert!(pane.read_with(window, |pane, _| pane.unturned.is_some()));
+    }
+    assert_eq!(sent(&fake)[0]["on"], json!(false));
 }
