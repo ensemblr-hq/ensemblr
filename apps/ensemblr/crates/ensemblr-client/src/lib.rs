@@ -54,6 +54,7 @@ pub mod fleet;
 mod folder;
 pub mod integrations;
 mod media;
+mod memory;
 pub mod move_workspace;
 mod moves;
 mod repo_settings;
@@ -132,6 +133,10 @@ pub use ensemblr_protocol::{
     Dock, Running, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp,
 };
 pub use ensemblr_protocol::{
+    DraftProblem, Memory, MemoryDraft, MemoryFailure, MemoryGroup, MemoryId, MemoryInfo,
+    MemoryKind, MemoryList, MemoryPlace, SavedBy,
+};
+pub use ensemblr_protocol::{
     FleetFailure, FleetList, FleetMember, FleetView, HostnameProblem, Listen, ListenSetting,
     MachineKey, Removal,
 };
@@ -139,6 +144,7 @@ pub use ensemblr_protocol::{
     MoveBusy, MoveCheck, MoveFailure, MoveManifest, MovePrepared, MoveState, PendingArrival,
 };
 pub use error::{ClientError, Older};
+pub use memory::{MemoryEvent, MemoryFeed};
 pub use review::{
     ActionSent, ChangesFeed, ChecksFeed, Discarded, Documents, Feed, FeedEvent, FilesFeed,
     Resolved, ReviewFeed,

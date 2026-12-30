@@ -67,7 +67,6 @@ async fn route(shared: &Arc<Shared>, request: Request) -> Result<Response, Failu
         | Request::Move(_)
         | Request::Fleet(_)
         | Request::Automation(_)
-        | Request::Memory(_)
         | Request::ListFolder { .. }
         | Request::LogTail { .. }
         | Request::Dictation(_)
@@ -82,6 +81,7 @@ async fn route(shared: &Arc<Shared>, request: Request) -> Result<Response, Failu
         | Request::CloneHostedProject { .. }
         | Request::RemoveProject { .. }
         | Request::SetPersonalSetting { .. }) => project(shared, request).await,
+        Request::Memory(request) => crate::memory::feed::answer(shared, request),
         Request::RestartHarness { session } => sessions::restart_harness(shared, session).await,
         Request::ContinueAtReset { session, on } => {
             sessions::continue_at_reset(shared, session, on).await

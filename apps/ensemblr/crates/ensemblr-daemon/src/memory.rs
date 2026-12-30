@@ -6,6 +6,7 @@
 //! Fleet's exchange is a union in which a tombstone always wins.
 
 mod clean;
+pub(crate) mod feed;
 pub(crate) mod prompt;
 #[cfg(test)]
 mod tests;
@@ -495,8 +496,10 @@ fn acceptable(id: MemoryId, memory: &Memory) -> bool {
     memory.id == id && memory.place.shared() && memory.draft.check(&SavedBy::Imported).is_ok()
 }
 
-/// Announces a change, once it is committed, to the Fleet's other members.
+/// Announces a change, once it is committed: to the app's subscriptions and
+/// to the Fleet's other members.
 fn changed(shared: &Arc<Shared>) {
+    feed::changed(shared);
     crate::fleet::tell_members(shared);
 }
 
