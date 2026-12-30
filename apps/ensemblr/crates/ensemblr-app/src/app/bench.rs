@@ -193,9 +193,6 @@ async fn play(
         .map_err(|error| error.to_string())?;
     let visible = scenario.visible_workspace;
     cx.update(|cx| app.update(cx, |app, cx| app.select(visible, cx)));
-    if !scenario.steps.is_empty() {
-        transcript::show_streaming(app, main, cx).await?;
-    }
     wait(Duration::from_millis(scenario.warmup_ms), &mut frames, cx).await;
     frames.take();
     let mut phases = Vec::new();
@@ -221,6 +218,9 @@ async fn play_step(
 ) -> Result<Option<Phase>, String> {
     Ok(match step {
         Step::Stream { label, ms } => {
+            if cx.update(|cx| app.read(cx).view()) == View::Workspace {
+                transcript::show_streaming(app, main, frames, cx).await?;
+            }
             Some(stream(label, *ms, scenario.refresh_hz, frames, cx).await?)
         }
         Step::Typing { ms, keys_per_s } => Some(typing(*ms, *keys_per_s, main, cx).await?),
