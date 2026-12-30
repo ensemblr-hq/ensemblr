@@ -47,7 +47,7 @@ A repository that has no Project on this computer or in your Fleet has no page, 
 
 Machines in your Fleet share their memories with each other, including edits and deletions. A Machine that joins brings its memories with it, and one that leaves keeps a copy. Concierge reads the memories for all repositories.
 
-The **Shared memory** switch is the Fleet's too: turn it off on one Machine and the others follow the next time they exchange. If two Machines changed it while apart, the later change wins, and off wins a tie. **Copy settings to…** leaves it out.
+The **Shared memory** switch is the Fleet's too: turn it off on one Machine and the others follow the next time they exchange.
 
 ## Turn it off
 
