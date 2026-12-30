@@ -189,7 +189,7 @@ const NO_SAVE: Withheld = Withheld::NO_SAVE;
 const NONE: Withheld = Withheld::NONE;
 
 /// Every op's row, indexed by `Op as usize`.
-pub static TOOLS: [ToolDef; 74] = [
+pub static TOOLS: [ToolDef; 75] = [
     row(
         Op::SpawnChatTab,
         "spawnChatTab",
@@ -648,6 +648,7 @@ pub static TOOLS: [ToolDef; 74] = [
         Op::ListConciergeProjects,
         ensemblr_bridge::ops::LIST_PROJECTS,
     ),
+    bridge(Op::ListSharedMemories, ensemblr_bridge::ops::LIST_MEMORIES),
 ];
 
 /// The ops a set's flag marks, in table order.
@@ -756,7 +757,8 @@ mod tests {
                 "approveConciergeSettings",
                 "renewConciergeToken",
                 "exchangeUpdates",
-                "listConciergeProjects"
+                "listConciergeProjects",
+                "listSharedMemories"
             ]
         );
         let spawns: Vec<_> = TOOLS
@@ -836,6 +838,7 @@ mod tests {
                 Op::ListConciergeProjects,
                 ensemblr_bridge::ops::LIST_PROJECTS,
             ),
+            (Op::ListSharedMemories, ensemblr_bridge::ops::LIST_MEMORIES),
         ];
         for (op, name) in wire {
             let def = op.def();

@@ -16,8 +16,8 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use ensemblr_bridge::ops::{
-    APPROVE_SETTINGS, EnsemblrProject, LIST_PROJECTS, MINT, Projects, RELEASE, RENEW, TAKE,
-    TAKE_MAX,
+    APPROVE_SETTINGS, EnsemblrProject, LIST_MEMORIES, LIST_PROJECTS, MINT, Projects, RELEASE,
+    RENEW, SharedMemories, SharedMemory, TAKE, TAKE_MAX,
 };
 use ensemblr_bridge::{
     Ack, ApproveConciergeSettings, Approved, ConciergeMessage, ControlFile, MintConciergeToken,
@@ -74,6 +74,11 @@ struct Inner {
     mint_failures: AtomicUsize,
     /// Whether mints wait to be answered.
     mints_held: watch::Sender<bool>,
+    /// What `listSharedMemories` answers; without any it is refused, as an
+    /// Ensemblr without the operation refuses it.
+    memories: Mutex<Option<Vec<SharedMemory>>>,
+    /// Whether `listSharedMemories` is never answered.
+    memories_silent: AtomicBool,
 }
 
 /// A fake Ensemblr whose control file and all state live below [`Self::root`].
@@ -225,6 +230,16 @@ impl FakeEnsemblr {
             })
             .collect();
         *self.inner.projects.lock().unwrap() = projects;
+    }
+
+    /// Makes the fake remember `memories` for all repositories.
+    pub(crate) fn remember(&self, memories: Vec<SharedMemory>) {
+        *self.inner.memories.lock().unwrap() = Some(memories);
+    }
+
+    /// Makes the fake never answer a question about its memories.
+    pub(crate) fn silence_memories(&self) {
+        self.inner.memories_silent.store(true, Ordering::Release);
     }
 
     /// The Ensemblr Projects each mint asked for, oldest first.
@@ -438,6 +453,16 @@ async fn invoke(
         LIST_PROJECTS => ok(success(&Projects {
             projects: inner.projects.lock().unwrap().clone(),
         })),
+        LIST_MEMORIES => {
+            if inner.memories_silent.load(Ordering::Acquire) {
+                std::future::pending::<()>().await;
+            }
+            let remembered = inner.memories.lock().unwrap().clone();
+            remembered.map_or_else(
+                || ok(refused("invalid-args", "There is no such op.")),
+                |memories| ok(success(&SharedMemories { memories })),
+            )
+        }
         RELEASE => release(&inner, args).await,
         RENEW => renew(&inner, args),
         APPROVE_SETTINGS => approve_settings(&inner, args),

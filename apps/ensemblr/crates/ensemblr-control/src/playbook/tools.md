@@ -207,6 +207,9 @@ The issue this Workspace was created from, on Linear, Kaneo, GitHub or GitLab: `
 ## listConciergeProjects
 `/invoke` only, for the Ensemblr Bridge's token. Every Project Ensemblr has, for Concierge's picker of the Projects a Task links: `{projects}`, each `{projectId, name}`, by name.
 
+## listSharedMemories
+`/invoke` only, for the Ensemblr Bridge's token. The Shared memory's all-repositories memories, newest first, for a starting Concierge Task's prompt: `{memories}`, each `{name, kind, description, text}`, at most 200, `text` null past 64 KB. Empty while Shared memory is off.
+
 ## kaneoListIssues
 Requires the owning `organization`. Searches that organization's issues by `query` and `teamId` (the numbering project id), using `accountId` when several accounts match: `{status, message, issues, omittedIssues}`, without descriptions. Check `status` first: `not-connected` means the user hasn't linked Kaneo, which is not an empty list. `refresh: true` reads past the cache. `{tool:kaneo_get_issue}` reads one issue whole; `{tool:kaneo_get_metadata}` has the ids of teams, states, users, projects and labels.
 

@@ -228,6 +228,7 @@ ops! {
     RenewConciergeToken: bridge => Bridge,
     ExchangeUpdates: bridge => Bridge,
     ListConciergeProjects: bridge => Bridge,
+    ListSharedMemories: bridge => Bridge,
 }
 
 impl OpArgs {
