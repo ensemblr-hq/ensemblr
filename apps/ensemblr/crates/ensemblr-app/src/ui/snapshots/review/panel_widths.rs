@@ -4,6 +4,7 @@
 //! and at its widest, with every tool in the bar. The rows of a scrolled
 //! list run under the tools, in increased contrast too.
 
+use ensemblr_client::{DirEntryKind, DirListing};
 use ensemblr_core::WorktreeName;
 use ensemblr_core::review::ChangeStatus::Modified;
 use ensemblr_core::review::DiffSource;
@@ -27,7 +28,7 @@ use crate::ui::snapshots::{Chromes, Scene};
 /// the bar.
 const FLOATS_WIDE: f32 = 620.;
 
-/// How many files the long list holds: more than any window shows.
+/// How many files the long lists hold: more than any window shows.
 const MANY: usize = 80;
 
 /// How far the scrolled scenes scroll: past the room at the top, to where
@@ -99,11 +100,20 @@ pub(in crate::ui::snapshots) fn surfaces() -> Vec<Surface> {
     floating().into_iter().chain(in_bar()).collect()
 }
 
-/// The scenes with the tools floating in the narrowest panel, over rows
-/// scrolled under them but for the keyboard's and the menu's.
+/// The scenes with the tools floating in the narrowest panel, over a list at
+/// its top and over rows scrolled under them.
 fn floating() -> Vec<Surface> {
     vec![
         Surface::both("panel-320-scrolled", long_list, Some(scroll)),
+        Surface::both("panel-320-files", long_tree, None),
+        Surface::both(
+            "panel-320-files-scrolled",
+            long_tree,
+            Some(|d| {
+                d.scroll_down("file-part_03.rs", SCROLLED);
+                d.move_onto("chat-timeline");
+            }),
+        ),
         Surface::both(
             "panel-320-contrast",
             |c, w, cx| {
@@ -208,6 +218,25 @@ fn long_list(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
             .map(|n| file(&format!("src/panels/part_{n:02}.rs"), Modified, 48, 12))
             .collect();
         review.receive_changes(list(files, &[]), cx);
+    });
+    main.into()
+}
+
+/// The narrowest panel on All files, over a root of more files than it shows,
+/// with Go to file alone in the bar.
+fn long_tree(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
+    let (main, review) = sized(RIGHT_MIN, false, (chrome, w, cx));
+    review.update(cx, |review, cx| {
+        let workspace = workspace_id(fixtures::SELECTED);
+        let root = DirListing {
+            dir: None,
+            entries: (0..MANY)
+                .map(|n| data::entry(&format!("part_{n:02}.rs"), DirEntryKind::File, false))
+                .collect(),
+            more: 0,
+        };
+        review.receive_listing(workspace, root, 0, cx);
+        review.update_view(workspace, |view| view.tab = PanelTab::AllFiles, cx);
     });
     main.into()
 }
