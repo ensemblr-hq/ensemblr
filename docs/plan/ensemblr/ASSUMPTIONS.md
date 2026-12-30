@@ -19,6 +19,19 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-12-30 · The M1 Pro benchmark: what is read when a turn ends, and a closed dock's marks (PS-522)
+
+- **Phase:** none, PS-522.
+- **Decision:** the user chose MacFlurry as the reference machine (ADR 0322) and approved the closed dock's still marks. Chosen without them:
+  - When a turn ends, only the Child worktree its Session ran in is read again. Before, every child of the Workspace was. A root agent that edits a child by hand no longer refreshes that child's row when its turn ends; the next merge, discard, ref move or turn in that child does.
+  - The count of changed files beside a child is read with file times compared to the nanosecond, where git compares seconds. A file written in the second its index was written in, but before it, counts as unchanged without being read. The count is only shown; whatever deletes, merges, discards or keeps by a status reads it with git's own care.
+  - The refreshes of one Workspace's children take turns, and so do the counts of its uncommitted files, so that the last answer is the last one read.
+  - The Checks tab's count of uncommitted files doesn't wait in the Workspace's review turn (ADR 0274), because it keeps nothing. It still takes one of the daemon's four slots.
+  - The bench opens the tab of a Session whose turn runs before its steps, and gives a closed dock 250 ms before it counts terminal frames.
+- **Why:** the first two together took the daemon's CPU under the bench's load from 45 % to 16 % on Whopper, and the uncommitted count held up an open diff. The scenario has 20 children on a repository of 11,000 files, and a checkout ends in the second its index is written in, so every turn's end read and hashed every file of three worktrees. The count diffs every uncommitted file on each change of the worktree, and a diff opened meanwhile waited for it. Without the bench's change, its streaming steps had the long, idle transcript on screen.
+- **How to undo:** `workspaces/children/watch.rs`'s `turn_ended` (call `refresh_soon` instead), `git/read.rs`'s `open_to_show` and `review/changes.rs`'s `out_of_turn` in `ensemblr-daemon`; `app/bench/transcript.rs`'s `show_streaming` and `app/bench/dock.rs`'s `SETTLE` in `ensemblr-app`. Minutes each.
+- **ADR:** 0322 for the machine; none for the rest.
+
 ### 2026-12-30 · Plans from a Claude Code Session (PS-520)
 
 - **Decision:** chosen without the user:

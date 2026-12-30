@@ -2,7 +2,7 @@
 
 Applies to Ensemblr. Amends [ADR 0108](0108-ensemblr-stays-smooth-with-50-agents-and-every-phase-is-measured.md). PS-522.
 
-ADR 0108 ties the budgets to the user's Linux desktop. That computer is in daily use, and a run needs its window in view for about ten minutes. When another window is in use, KWin can open the bench's window behind it, and a covered window gets a frame only when something else on the screen redraws. Two runs on 2026-12-30 drew about 20 frames a second for that reason and read as a slow app. The desktop is also much faster than the Macs Ensemblr runs on: 0.3.6's daemon at twice its CPU budget was only found on an M1 Pro.
+ADR 0108 ties the budgets to the user's Linux desktop. That computer is in daily use, and a run needs its window in view for about ten minutes. When another window is in use, KWin can open the bench's window behind it, and a covered window gets a frame only when something else on the screen redraws. Two runs on 2026-12-30 drew about 20 frames a second for long stretches, most likely for that reason, and read as a slow app. The desktop is also much faster than the Macs Ensemblr runs on: 0.3.6's daemon at twice its CPU budget was only found on an M1 Pro.
 
 ## Decision
 
