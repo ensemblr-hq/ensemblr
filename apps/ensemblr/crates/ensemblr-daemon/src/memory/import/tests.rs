@@ -6,7 +6,7 @@ use std::process::Command;
 use std::sync::Arc;
 
 use ensemblr_core::config::UserConfig;
-use ensemblr_core::memory::{Memory, MemoryPlace};
+use ensemblr_core::memory::{Memory, MemoryKind, MemoryPlace};
 use ensemblr_core::paths::Places;
 use ensemblr_fake_harness::{FakeConfig, FakeJournal, Script};
 use ensemblr_protocol::{NewSession, Request, Response};
@@ -249,6 +249,23 @@ async fn a_secret_is_redacted_a_link_not_followed_and_nothing_under_claude_writt
     assert_eq!(memories.len(), 1);
     assert_eq!(memories[0].draft.text, "The token is [redacted].");
     assert_eq!(tree(&claude), before);
+}
+
+/// A folder whose only file is a `MEMORY.md` with notes of its own is one
+/// memory; an index of links alone is none.
+#[tokio::test]
+async fn an_index_that_is_the_only_file_is_taken_when_it_holds_notes() {
+    let world = World::new();
+    let heron = world.repository("heron", "heron");
+    let kite = world.repository("kite", "kite");
+    world.memory(&heron, "MEMORY.md", "# Index\n\nDeploys run on Mondays.\n");
+    world.memory(&kite, "MEMORY.md", "# Index\n\n- [tone](tone.md)\n");
+
+    let memories = world.import().await;
+
+    assert_eq!(memories.len(), 1);
+    assert_eq!(memories[0].place, filed("heron"));
+    assert_eq!(memories[0].draft.kind, MemoryKind::Project);
 }
 
 #[test]

@@ -4,11 +4,18 @@
 
 use ensemblr_core::memory::MemoryDraft;
 
-use crate::integrations::secrets::redact_text;
+use crate::integrations::secrets::pairs;
 use crate::shared::Shared;
 
-/// What stands where a token was.
+/// What stands where a secret was.
 const REDACTED: &str = "[redacted]";
+
+/// The fewest bytes a known value counts from. A memory is prose, where a
+/// shorter one, `LOG_LEVEL=info` or `NODE_ENV=production`, is a word.
+const KNOWN_LEAST: usize = 12;
+
+/// The same for a value with a digit, which prose rarely holds.
+const KNOWN_LEAST_WITH_DIGIT: usize = 8;
 
 /// The first line of a PEM private key ends so, and so does its last.
 const KEY_MARK: &str = "PRIVATE KEY-----";
@@ -81,10 +88,12 @@ const SHAPES: &[Shape] = &[
 /// `draft` with every secret in its name, description and text replaced, and
 /// whether there was one.
 ///
-/// Takes the daemon's `shared` state, whose known values are replaced by
-/// name.
+/// Takes the daemon's `shared` state for its known values. None is named in
+/// its place: two Machines that call one secret differently make the same
+/// memory of one file.
 pub(super) fn redacted(shared: &Shared, draft: &MemoryDraft) -> (MemoryDraft, bool) {
-    let clean = |text: &str| without_tokens(&without_keys(&redact_text(shared, None, text).0));
+    let known = pairs(shared, None);
+    let clean = |text: &str| without_tokens(&without_keys(&without_known(&known, text)));
     let cleaned = MemoryDraft {
         name: clean(&draft.name),
         kind: draft.kind,
@@ -93,6 +102,19 @@ pub(super) fn redacted(shared: &Shared, draft: &MemoryDraft) -> (MemoryDraft, bo
     };
     let found = cleaned != *draft;
     (cleaned, found)
+}
+
+/// `text` with every one of the `known` values long enough to count replaced,
+/// in their order, which is longest first.
+fn without_known(known: &[(String, Vec<u8>)], text: &str) -> String {
+    known
+        .iter()
+        .filter(|(_, value)| {
+            value.len() >= KNOWN_LEAST
+                || value.len() >= KNOWN_LEAST_WITH_DIGIT && value.iter().any(u8::is_ascii_digit)
+        })
+        .filter_map(|(_, value)| std::str::from_utf8(value).ok())
+        .fold(text.to_owned(), |text, value| text.replace(value, REDACTED))
 }
 
 /// `text` with every PEM private key replaced, up to its end line or, for one
@@ -154,7 +176,23 @@ fn token(text: &str) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::{without_keys, without_tokens};
+    use super::{without_keys, without_known, without_tokens};
+
+    #[test]
+    fn a_known_value_counts_only_when_long_enough_and_is_never_named() {
+        let known = |name: &str, value: &str| (name.to_owned(), value.as_bytes().to_vec());
+        let ordinary = "Set NODE_ENV=production and see the information at level info.";
+        let values = [known("NODE_ENV", "production"), known("LOG_LEVEL", "info")];
+
+        assert_eq!(without_known(&values, ordinary), ordinary);
+        for name in ["STAGING_TOKEN", "DEPLOY_TOKEN"] {
+            let values = [known(name, "opaque-value-one"), known("PIN", "s3cretpw")];
+            assert_eq!(
+                without_known(&values, "opaque-value-one then s3cretpw"),
+                "[redacted] then [redacted]"
+            );
+        }
+    }
 
     #[test]
     fn every_token_shape_is_replaced() {

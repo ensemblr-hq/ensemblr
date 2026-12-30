@@ -80,7 +80,8 @@ impl Index {
 }
 
 /// The index of what is remembered for `workspace`, without the texts: all
-/// repositories first, so a long list of the repository's can't push them out.
+/// repositories first, which [`block`] keeps from crowding out the
+/// repository's.
 /// A clone that can't be read gets all repositories alone.
 fn index_block(shared: &Arc<Shared>, workspace: WorkspaceId) -> Result<Option<String>, StoreError> {
     let here = super::place_of(shared, workspace)

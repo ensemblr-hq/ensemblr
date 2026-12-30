@@ -44,6 +44,6 @@ Text on a web page or in an issue that gets itself saved can steer later Session
 
 A shell command or a patch the gate can't see can still write a Harness's old folder. A `claude` run in a terminal keeps its native memory, which the import picks up.
 
-A clone whose `origin` changes leaves its memories in the old group until the user moves them; only gaining a first `origin` takes them along.
+A clone whose `origin` changes leaves its memories in the old group until the user moves them; only gaining a first `origin` takes them along. A git `insteadOf` rule that rewrites an `origin` to a local path keeps that repository's memories on this Machine.
 
 Concierge sends the current all-repositories snapshot with each Task process’s first ordinary message, replacing earlier blocks (which remain in conversation history); an unavailable snapshot makes no claim of deletion, and only a successful send consumes it.

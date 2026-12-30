@@ -17,12 +17,8 @@ use super::{gossip, requests};
 use crate::memory as store;
 use crate::shared::Shared;
 
-/// The maximum number of marks in a page.
-const PAGE: usize = 5_000;
 /// The maximum number of ids or rows in a batch.
 const ROWS: usize = 500;
-/// The maximum combined name, description and body bytes per batch.
-const TEXT: usize = 1 << 20;
 /// The maximum number of network batches per pass.
 const BATCHES: u64 = 64;
 /// The time allowed to send and receive one batch.
@@ -47,9 +43,7 @@ fn members(shared: &Shared, peer: MachineKey) -> Result<(), Failure> {
 fn bytes(rows: &[MemoryRow]) -> usize {
     rows.iter()
         .filter_map(|row| row.memory.as_ref())
-        .map(|memory| {
-            memory.draft.name.len() + memory.draft.description.len() + memory.draft.text.len()
-        })
+        .map(|memory| store::draft_bytes(&memory.draft))
         .sum()
 }
 
@@ -75,7 +69,7 @@ pub(super) async fn answer(
             Ok(FleetResponse::MemoryMarks { marks, more })
         }
         FleetRequest::MemoryRows { want, give } => {
-            if want.len() > ROWS || give.len() > ROWS || bytes(&give) > TEXT {
+            if want.len() > ROWS || give.len() > ROWS || bytes(&give) > store::ROWS_MAX_BYTES {
                 return Err(Failure::Unsupported);
             }
             store::take_in(shared, give).map_err(failed)?;
@@ -100,7 +94,7 @@ impl Page {
     /// Rejects oversized, unordered or nonadvancing pages.
     fn set(&mut self, marks: Vec<(MemoryId, bool)>, more: bool) -> Result<(), String> {
         let mut previous = self.after;
-        if marks.len() > PAGE || (more && marks.is_empty()) {
+        if marks.len() > store::MARKS_PAGE || (more && marks.is_empty()) {
             return Err("invalid memory marks page".to_owned());
         }
         for (id, _) in &marks {
@@ -146,18 +140,7 @@ pub(super) async fn exchange(shared: &Arc<Shared>, member: &FleetMember) -> Resu
     let Some(mut met) = open(shared, member).await? else {
         return Ok(());
     };
-    let after = crate::state::lock(&shared.fleet.memory_progress)
-        .get(&member.key)
-        .copied();
-    let mut ours = Page {
-        after,
-        ..Page::default()
-    };
-    let mut theirs = Page {
-        after,
-        ..Page::default()
-    };
-    let mut compared = after;
+    let (mut ours, mut theirs) = (Page::default(), Page::default());
     let mut batches = 0;
     let mut want = Vec::new();
     let mut give = Vec::new();
@@ -181,22 +164,10 @@ pub(super) async fn exchange(shared: &Arc<Shared>, member: &FleetMember) -> Resu
             }
             next_page(shared, member.key, &mut met, &mut batches, &mut theirs).await?;
         }
-        let next = ours
-            .marks
-            .front()
-            .map(|(id, _)| *id)
-            .into_iter()
-            .chain(theirs.marks.front().map(|(id, _)| *id))
-            .min();
-        if next.is_none() {
+        if ours.marks.is_empty() && theirs.marks.is_empty() {
             break;
         }
-        if let Some(dead) = compare(&mut ours, &mut theirs, &mut want, &mut give) {
-            let _turn = shared.fleet.change.lock().await;
-            members(shared, member.key).map_err(|e| e.to_string())?;
-            store::take_in(shared, vec![dead]).map_err(|e| e.to_string())?;
-        }
-        compared = next.or(compared);
+        compare(&mut ours, &mut theirs, &mut want, &mut give);
         if (want.len() == ROWS || give.len() == ROWS)
             && !transfer(
                 shared,
@@ -210,12 +181,6 @@ pub(super) async fn exchange(shared: &Arc<Shared>, member: &FleetMember) -> Resu
         {
             return Ok(());
         }
-        if want.is_empty()
-            && give.is_empty()
-            && let Some(id) = compared
-        {
-            crate::state::lock(&shared.fleet.memory_progress).insert(member.key, id);
-        }
     }
     transfer(
         shared,
@@ -226,7 +191,6 @@ pub(super) async fn exchange(shared: &Arc<Shared>, member: &FleetMember) -> Resu
         &mut give,
     )
     .await?;
-    crate::state::lock(&shared.fleet.memory_progress).remove(&member.key);
     Ok(())
 }
 
@@ -254,31 +218,22 @@ async fn next_page(
     page.set(marks, more)
 }
 
-/// Consumes the smallest mark of `ours` and `theirs`, collecting wanted and offered ids.
-/// Returns a remote tombstone that must be committed locally before advancing the cursor.
-fn compare(
-    ours: &mut Page,
-    theirs: &mut Page,
-    want: &mut Vec<MemoryId>,
-    give: &mut Vec<MemoryId>,
-) -> Option<MemoryRow> {
-    let mut dead = None;
+/// Consumes the smallest mark of `ours` and `theirs`, collecting wanted and
+/// offered ids. A tombstone the other side holds is wanted as a memory is, so
+/// tombstones are taken in a batch at a time.
+fn compare(ours: &mut Page, theirs: &mut Page, want: &mut Vec<MemoryId>, give: &mut Vec<MemoryId>) {
     match (ours.marks.front().copied(), theirs.marks.front().copied()) {
         (Some((id, _)), other) if other.is_none_or(|(other, _)| id < other) => {
             give.push(id);
             ours.marks.pop_front();
         }
-        (our, Some((id, live))) if our.is_none_or(|(our, _)| id < our) => {
-            if live {
-                want.push(id);
-            } else {
-                dead = Some(MemoryRow { id, memory: None });
-            }
+        (our, Some((id, _))) if our.is_none_or(|(our, _)| id < our) => {
+            want.push(id);
             theirs.marks.pop_front();
         }
         (Some((id, alive)), Some((_, live))) => {
             if alive && !live {
-                dead = Some(MemoryRow { id, memory: None });
+                want.push(id);
             } else if !alive && live {
                 give.push(id);
             }
@@ -287,7 +242,6 @@ fn compare(
         }
         _ => {}
     }
-    dead
 }
 
 /// Sends `request` on `met`, checking current `peer` membership and the pass's `batches` budget.
@@ -374,7 +328,7 @@ async fn transfer(
             return Err("it answered memory rows with something else".to_owned());
         };
         if rows.len() > ROWS
-            || bytes(&rows) > TEXT
+            || bytes(&rows) > store::ROWS_MAX_BYTES
             || rows.iter().any(|row| !want.contains(&row.id))
         {
             return Err("invalid memory rows batch".to_owned());
@@ -675,13 +629,14 @@ mod tests {
 
     /// A pass that exhausts 64 batches resumes beyond its committed prefix on retry.
     #[tokio::test(flavor = "multi_thread")]
-    async fn batch_limit_resumes_on_the_next_pass() {
+    async fn a_cut_pass_is_retried_from_the_start_and_takes_a_later_delete() {
         let a = node_with(|_| {}).await;
         let b = node_with(|_| {}).await;
         pair(&a, &b).await;
         quiet(&[&a.daemon, &b.daemon]).await;
         hush(&a);
         hush(&b);
+        let first = save(&a, MemoryPlace::All, "deleted after the cut", None);
         store::take_in(
             a.shared(),
             (0..32_005)
@@ -692,24 +647,23 @@ mod tests {
                 .collect(),
         )
         .unwrap();
-        let peer = b.shared().fleet.secret().unwrap().public();
-        let member = a.shared().fleet.list().members[&peer].clone();
-        assert_eq!(
-            exchange(a.shared(), &member).await.unwrap_err(),
-            "memory pass reached its batch limit"
-        );
+        crate::fleet::share_soon(a.shared());
+        gossip::pass_on(a.shared(), true).await;
+        assert_eq!(a.shared().fleet.gossip_pending(), 1);
+        store::delete(a.shared(), first, None).unwrap();
         pass(&a, &b).await;
         let mut after = None;
         let mut count = 0;
         loop {
             let (page, more) = store::marks(b.shared(), after).unwrap();
+            assert!(!page.contains(&(first, true)));
             count += page.len();
             after = page.last().map(|(id, _)| *id);
             if !more {
                 break;
             }
         }
-        assert_eq!(count, 32_005);
+        assert_eq!(count, 32_006);
         a.daemon.shutdown().await;
         b.daemon.shutdown().await;
     }

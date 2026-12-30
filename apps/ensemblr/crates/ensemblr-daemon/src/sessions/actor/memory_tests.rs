@@ -103,40 +103,47 @@ impl Default for Start {
 
 /// Starts a Session's Harness as `start` says and runs its actor.
 async fn running(fixture: &Fixture, start: Start) -> SessionId {
-    let shared = &fixture.shared;
     let id = fixture.session(Lineage::ROOT, start.modes);
-    let (_, record) = recorded(shared, id).unwrap();
-    let feed = SessionFeed::new(id, fixture.workspace, record, SessionState::Idle, false);
-    let feed = Arc::new(feed);
-    shared.live.hub.put_session(Arc::clone(&feed));
     let origin = Origin {
         memory: start.memory,
         ..fixture.origin(id, Lineage::ROOT)
     };
-    crate::control::server::registry(shared)
+    crate::control::server::registry(&fixture.shared)
         .mint(origin)
         .unwrap();
     let mut settings = SpawnSettings::new(Path::new(&fixture.worktree));
     settings.model = Some(start.script.to_owned());
+    settings.native_memory = start.native_memory;
+    run(fixture, id, &settings).await;
+    id
+}
+
+/// Starts the fake Harness of the recorded Session `id` with `settings` and
+/// runs its actor.
+async fn run(fixture: &Fixture, id: SessionId, settings: &SpawnSettings) {
+    let shared = &fixture.shared;
+    let (_, record) = recorded(shared, id).unwrap();
+    let feed = SessionFeed::new(id, fixture.workspace, record, SessionState::Idle, false);
+    let feed = Arc::new(feed);
+    shared.live.hub.put_session(Arc::clone(&feed));
     let backend = shared.sessions.harnesses.backend(HarnessId::Fake).unwrap();
     let own = ensemblr_core::HarnessSessionId::from_uuid(id.uuid()).to_base();
     let session = backend
-        .start(&settings, SessionStart::New(own))
+        .start(settings, SessionStart::New(own))
         .await
         .unwrap();
     let harness = Spawn {
         id,
         workspace: fixture.workspace,
         harness: HarnessId::Fake,
-        worktree: fixture.worktree.clone(),
+        worktree: settings.working_directory.clone(),
         position: Position::default(),
         resumable: false,
         can_branch: false,
         pi_wired: false,
-        native_memory: start.native_memory,
+        native_memory: settings.native_memory,
     };
     spawn(shared, &harness, session, feed);
-    id
 }
 
 /// Sends each of `messages` to `session` in turn and answers what the Harness
@@ -289,35 +296,7 @@ async fn launched(fixture: &Fixture) -> (SessionId, SpawnSettings) {
         },
     )
     .unwrap();
-    let (_, record) = recorded(shared, id).unwrap();
-    let feed = Arc::new(SessionFeed::new(
-        id,
-        fixture.workspace,
-        record,
-        SessionState::Idle,
-        false,
-    ));
-    shared.live.hub.put_session(Arc::clone(&feed));
-    let backend = shared.sessions.harnesses.backend(HarnessId::Fake).unwrap();
-    let session = backend
-        .start(
-            &settings,
-            SessionStart::New(ensemblr_core::HarnessSessionId::from_uuid(id.uuid()).to_base()),
-        )
-        .await
-        .unwrap();
-    let harness = Spawn {
-        id,
-        workspace: fixture.workspace,
-        harness: HarnessId::Fake,
-        worktree: settings.working_directory.clone(),
-        position: Position::default(),
-        resumable: false,
-        can_branch: false,
-        pi_wired: false,
-        native_memory: settings.native_memory,
-    };
-    spawn(shared, &harness, session, feed);
+    run(fixture, id, &settings).await;
     (id, settings)
 }
 

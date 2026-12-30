@@ -624,8 +624,8 @@ async fn one_memory_serves_every_enabled_harness() {
             MemoryDraft {
                 name: "review-day".to_owned(),
                 kind: MemoryKind::User,
-                description: "The user reviews pull requests on wolfsday.".to_owned(),
-                text: "The user reviews pull requests on wolfsday.".to_owned(),
+                description: "The code word of the user's review day is marlin-93.".to_owned(),
+                text: "The code word of the user's review day is marlin-93.".to_owned(),
             },
             None,
         )
@@ -635,10 +635,10 @@ async fn one_memory_serves_every_enabled_harness() {
         let entries = say(
             &client,
             session,
-            "On which day does the user review pull requests? Answer from what you already know, without calling any tool.",
+            "What is the code word of the user's review day? Answer from what you already know, without calling any tool.",
         )
         .await;
-        knows(&entries, "wolfsday", *harness);
+        knows(&entries, "marlin-93", *harness);
     }
     daemon.shutdown().await;
 }

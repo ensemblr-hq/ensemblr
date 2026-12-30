@@ -123,13 +123,20 @@ fn recall(shared: &Arc<Shared>, origin: &Origin, args: &RecallMemory) -> Reply {
 }
 
 /// The current index: entries without their texts, all repositories first,
-/// and how many didn't fit.
-fn index(mut memories: Vec<Memory>) -> (Vec<Value>, usize) {
-    memories.sort_by_key(|memory| memory.place != MemoryPlace::All);
+/// and how many didn't fit. All repositories leave this repository's entries
+/// their room, up to half.
+fn index(memories: Vec<Memory>) -> (Vec<Value>, usize) {
     let more = memories.len().saturating_sub(INDEX_MAX);
-    let entries = memories
+    let (everywhere, here): (Vec<_>, Vec<_>) = memories
+        .into_iter()
+        .partition(|memory| memory.place == MemoryPlace::All);
+    let kept = everywhere
+        .len()
+        .min(INDEX_MAX - here.len().min(INDEX_MAX / 2));
+    let entries = everywhere
         .iter()
-        .take(INDEX_MAX)
+        .take(kept)
+        .chain(here.iter().take(INDEX_MAX - kept))
         .map(|memory| entry(memory, false))
         .collect();
     (entries, more)
@@ -296,5 +303,41 @@ const fn kind(kind: MemoryType) -> MemoryKind {
         MemoryType::Feedback => MemoryKind::Feedback,
         MemoryType::Project => MemoryKind::Project,
         MemoryType::Reference => MemoryKind::Reference,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::memory::{Memory, MemoryDraft, MemoryId, MemoryKind, MemoryPlace, SavedBy};
+
+    use super::{INDEX_MAX, index};
+
+    #[test]
+    fn a_long_list_of_all_repositories_leaves_this_repository_its_entries() {
+        let memory = |name: &str, place: MemoryPlace| Memory {
+            id: MemoryId::from_uuid(uuid::Uuid::now_v7()),
+            place,
+            draft: MemoryDraft {
+                name: name.to_owned(),
+                kind: MemoryKind::Project,
+                description: "a made-up fact".to_owned(),
+                text: "Text.".to_owned(),
+            },
+            by: SavedBy::Imported,
+        };
+        let here = MemoryPlace::Repository {
+            origin: "example.com/acme/heron".to_owned(),
+        };
+        let mut memories: Vec<Memory> = (0..INDEX_MAX + 100)
+            .map(|_| memory("everywhere", MemoryPlace::All))
+            .collect();
+        memories.extend((0..5).map(|_| memory("here", here.clone())));
+
+        let (entries, more) = index(memories);
+
+        assert_eq!(entries.len(), INDEX_MAX);
+        assert_eq!(more, 105);
+        let named_here = entries.iter().filter(|entry| entry["name"] == "here");
+        assert_eq!(named_here.count(), 5);
     }
 }

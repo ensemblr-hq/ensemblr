@@ -27,10 +27,10 @@ use crate::shared::Shared;
 use crate::store::StoreError;
 
 /// The ids one page of [`marks`] holds.
-const MARKS_PAGE: usize = 5_000;
+pub(crate) const MARKS_PAGE: usize = 5_000;
 
 /// The text one batch of [`rows`] stops at.
-const ROWS_MAX_BYTES: usize = 1 << 20;
+pub(crate) const ROWS_MAX_BYTES: usize = 1 << 20;
 
 /// The longest a Session's launch waits for the first import.
 const FIRST_IMPORT_WAIT: Duration = Duration::from_secs(10);
@@ -478,10 +478,9 @@ pub(crate) fn rows(shared: &Shared, ids: &[MemoryId]) -> Result<Vec<MemoryRow>, 
                 None if buried(sql, *id)? => None,
                 None => continue,
             };
-            bytes += memory.as_ref().map_or(0, |memory| {
-                let draft = &memory.draft;
-                draft.name.len() + draft.description.len() + draft.text.len()
-            });
+            bytes += memory
+                .as_ref()
+                .map_or(0, |memory| draft_bytes(&memory.draft));
             if bytes > ROWS_MAX_BYTES && !found.is_empty() {
                 break;
             }
@@ -489,6 +488,11 @@ pub(crate) fn rows(shared: &Shared, ids: &[MemoryId]) -> Result<Vec<MemoryRow>, 
         }
         Ok(found)
     })
+}
+
+/// The bytes of `draft` that count towards [`ROWS_MAX_BYTES`].
+pub(crate) fn draft_bytes(draft: &MemoryDraft) -> usize {
+    draft.name.len() + draft.description.len() + draft.text.len()
 }
 
 /// Takes in another Machine's `rows`: a tombstone overwrites or is inserted,

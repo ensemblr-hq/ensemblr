@@ -161,6 +161,9 @@ done
     assert!(!stdin.contains("threadId"), "{stdin}");
 }
 
+/// A wait's deadline, which only guards against a hang.
+const PATIENCE: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// Pins process arguments with native memory on and off, and refuses unreadable features.
 #[tokio::test]
 async fn native_memory_launch_disables_only_supported_features() {
@@ -173,7 +176,7 @@ async fn native_memory_launch_disables_only_supported_features() {
 case "$1" in
 --version) echo 'codex-cli 0.180.0';;
 features) echo 'memories experimental true'; echo 'other stable true';;
-app-server) printf '%s\n' "$@" > arguments; cat >/dev/null;;
+app-server) printf '%s\n' "$@" > arguments.part; mv arguments.part arguments; cat >/dev/null;;
 esac
 "#,
     )
@@ -186,12 +189,13 @@ esac
             ..SpawnSettings::new(work.path())
         };
         let mut session = super::spawn(&codex, None, &settings, id()).await.unwrap();
-        for _ in 0..100 {
-            if work.path().join("arguments").exists() {
-                break;
+        tokio::time::timeout(PATIENCE, async {
+            while !work.path().join("arguments").exists() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
+        })
+        .await
+        .unwrap();
         let arguments = fs::read_to_string(work.path().join("arguments")).unwrap();
         session.stop().await.unwrap();
         assert_eq!(

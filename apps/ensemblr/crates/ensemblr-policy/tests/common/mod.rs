@@ -28,7 +28,7 @@ pub(crate) fn moment(rules: &[ConnectorRule]) -> Moment<'_> {
         linked: &[],
         worktree: Path::new("/home/u/proj"),
         root: None,
-        memory_folder: None,
+        memory_folders: &[],
         connectors: rules,
         annotated: &[],
     }
