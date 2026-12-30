@@ -1530,3 +1530,41 @@ async fn an_interrupt_isnt_repeated_after_a_new_message_or_in_the_next_run() {
         );
     }
 }
+
+#[tokio::test]
+async fn native_memory_off_overrides_the_callers_environment() {
+    for value in [Some("0"), None] {
+        let fake = Fake::new(HANDSHAKE);
+        let settings = SpawnSettings {
+            native_memory: false,
+            environment: vec![(
+                "CLAUDE_CODE_DISABLE_AUTO_MEMORY".into(),
+                value.map(Into::into),
+            )],
+            wrapper: Some(Wrapper {
+                program: "/bin/sh".into(),
+                arguments: vec![
+                    "-c".into(),
+                    r#"[ "$CLAUDE_CODE_DISABLE_AUTO_MEMORY" = 1 ] || exit 71; exec "$@""#.into(),
+                    "memory-check".into(),
+                ],
+                environment: Vec::new(),
+            }),
+            ..fake.settings()
+        };
+        let mut session = fake
+            .backend()
+            .start(&settings, SessionStart::new_session())
+            .await
+            .unwrap();
+        session.stop().await.unwrap();
+        let arguments = fake.arguments();
+        let extra = arguments
+            .iter()
+            .find_map(|arg| arg.strip_prefix("--settings="))
+            .unwrap();
+        let value: Value = serde_json::from_str(extra).unwrap();
+        assert_eq!(value["autoMemoryEnabled"], false);
+        assert_eq!(value["env"]["CLAUDE_CODE_DISABLE_AUTO_MEMORY"], "1");
+    }
+}

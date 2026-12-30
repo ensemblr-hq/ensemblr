@@ -235,6 +235,7 @@ pub(super) fn check_plan_mode_tool(
                     linked: &facts.linked,
                     worktree: &worktree,
                     root: None,
+                    memory_folder: None,
                     connectors: &facts.connectors,
                     annotated: &facts.annotated,
                 };
@@ -268,7 +269,8 @@ pub(super) fn check_plan_mode_tool(
 }
 
 /// The gate for a caller with no Session's modes: no Plan Mode, no AFK,
-/// its Workspace's Permission mode, no trust list.
+/// its Workspace's Permission mode, no trust list. Reads `shared` for
+/// `origin` and returns the verdict on `call` in `worktree`.
 fn unattended(shared: &Shared, origin: &Origin, call: &Call<'_>, worktree: &Path) -> Gate {
     let mode = origin.workspace.and_then(|workspace| {
         let records = shared.state.records();
@@ -297,6 +299,7 @@ fn unattended(shared: &Shared, origin: &Origin, call: &Call<'_>, worktree: &Path
         linked: &[],
         worktree,
         root: None,
+        memory_folder: None,
         connectors: &[],
         annotated: &[],
     };

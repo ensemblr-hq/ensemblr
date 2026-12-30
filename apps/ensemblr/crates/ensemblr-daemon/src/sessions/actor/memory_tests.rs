@@ -6,15 +6,19 @@ use std::sync::Arc;
 
 use ensemblr_control::audience::MemoryUse;
 use ensemblr_control::origin::Origin;
+use ensemblr_core::config::{patch::ConfigChange, spec::SettingId};
 use ensemblr_core::control::Lineage;
 use ensemblr_core::followup::SendHow;
 use ensemblr_core::memory::{MemoryDraft, MemoryKind, MemoryPlace, SavedBy};
 use ensemblr_core::message::Message;
 use ensemblr_core::modes::SessionModes;
+use ensemblr_core::permission::RefuseReason;
+use ensemblr_core::timeline::EntryKind;
 use ensemblr_core::{HarnessId, PermissionMode, SessionId};
 use ensemblr_fake_harness::{FakeCall, FakeConfig, FakeJournal, Script};
 use ensemblr_harness::{SessionStart, SpawnSettings};
-use ensemblr_protocol::SessionState;
+use ensemblr_protocol::{Response, SessionState};
+use serde_json::json;
 
 use super::{Spawn, spawn};
 use crate::control::ops::workspace::tests::fixture::Fixture;
@@ -40,9 +44,22 @@ async fn daemon() -> (Fixture, FakeJournal) {
             let file = PathBuf::from(format!("{name}.jsonl"));
             (name.to_owned(), Script::parse(&file, text).unwrap())
         });
+        let home = config.places.root.join("test-home");
+        config.harness_homes.home = home.clone();
+        let mut scripts = BTreeMap::from(scripts);
+        let text = json!({
+            "step": "tool", "name": "Write",
+            "input": {"file_path": home.join(".claude/projects/repo/memory/note.md")},
+            "result": "saved", "permission": {"wait_ms": 1000, "on_timeout": "deny"}
+        })
+        .to_string();
+        scripts.insert(
+            "remembers".to_owned(),
+            Script::parse(Path::new("remembers.jsonl"), &text).unwrap(),
+        );
         config.fake = Some(FakeConfig {
             journal: Some(journal.clone()),
-            ..FakeConfig::new(BTreeMap::from(scripts))
+            ..FakeConfig::new(scripts)
         });
     })
     .await;
@@ -251,4 +268,189 @@ async fn with_the_harnesses_own_memory_a_turn_is_the_message_alone() {
     let texts = turns(&fixture, &journal, session, &["one"]).await;
 
     assert_eq!(texts, ["one"]);
+}
+
+/// Starts a fake process through the production launch settings, returning its
+/// Session and the settings whose token, index and gate it uses.
+async fn launched(fixture: &Fixture) -> (SessionId, SpawnSettings) {
+    let shared = &fixture.shared;
+    let id = fixture.session(Lineage::ROOT, SessionModes::OFF);
+    let settings = crate::sessions::launch::settings(
+        shared,
+        fixture.workspace,
+        crate::sessions::launch::Launch {
+            model: Some("remembers".to_owned()),
+            control: Some(crate::control::launch::Caller {
+                session: id,
+                harness: HarnessId::Fake,
+                lineage: Lineage::ROOT,
+            }),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let (_, record) = recorded(shared, id).unwrap();
+    let feed = Arc::new(SessionFeed::new(
+        id,
+        fixture.workspace,
+        record,
+        SessionState::Idle,
+        false,
+    ));
+    shared.live.hub.put_session(Arc::clone(&feed));
+    let backend = shared.sessions.harnesses.backend(HarnessId::Fake).unwrap();
+    let session = backend
+        .start(
+            &settings,
+            SessionStart::New(ensemblr_core::HarnessSessionId::from_uuid(id.uuid()).to_base()),
+        )
+        .await
+        .unwrap();
+    let harness = Spawn {
+        id,
+        workspace: fixture.workspace,
+        harness: HarnessId::Fake,
+        worktree: settings.working_directory.clone(),
+        position: Position::default(),
+        resumable: false,
+        can_branch: false,
+        pi_wired: false,
+        native_memory: settings.native_memory,
+    };
+    spawn(shared, &harness, session, feed);
+    (id, settings)
+}
+
+/// One config switch controls the advertised tools, first-turn index, reminder
+/// and native-memory write refusal through a real launch on the fake Harness.
+#[tokio::test]
+async fn the_shared_memory_setting_switches_the_whole_launch_together() {
+    let (fixture, journal) = daemon().await;
+    crate::control::server::started(&fixture.shared);
+    fixture.mode(PermissionMode::WorkspaceTrusted);
+    for enabled in [true, false] {
+        crate::user_config::patch(
+            &fixture.shared,
+            vec![ConfigChange {
+                id: SettingId::SharedMemory,
+                value: Some(json!(enabled)),
+            }],
+        )
+        .await
+        .unwrap();
+        let (session, settings) = launched(&fixture).await;
+        assert_eq!(settings.native_memory, !enabled);
+        let token = settings
+            .environment
+            .iter()
+            .rev()
+            .find_map(|(name, value)| {
+                (name == crate::control::launch::TOKEN)
+                    .then_some(value.as_ref())
+                    .flatten()
+            })
+            .unwrap();
+        let origin = crate::control::server::registry(&fixture.shared)
+            .resolve(token.to_str().unwrap())
+            .unwrap();
+        let endpoint = crate::control::server::endpoint(&fixture.shared).unwrap();
+        let tools = ensemblr_control::server::tool_list(
+            &endpoint.dispatch.audience(&origin),
+            origin.spelling,
+        );
+        for name in [
+            "ensemblr_save_memory",
+            "ensemblr_recall_memory",
+            "ensemblr_delete_memory",
+        ] {
+            assert_eq!(
+                tools.iter().any(|tool| tool["name"] == name),
+                enabled,
+                "{name}"
+            );
+        }
+        let texts = turns(&fixture, &journal, session, &["one"]).await;
+        assert_eq!(indexed(&texts), [enabled]);
+        assert_eq!(texts[0].contains(REMINDER), enabled);
+        tokio::time::timeout(crate::PATIENCE, async {
+            loop {
+                let feed = fixture.shared.live.hub.session(session).unwrap();
+                if feed.summary().state == SessionState::Idle {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        let Response::Timeline { page } = crate::sessions::timeline::read(
+            &fixture.shared,
+            session,
+            crate::sessions::timeline::Page::Latest,
+            100,
+        )
+        .await
+        .unwrap() else {
+            panic!("no timeline")
+        };
+        let refused = page.entries.iter().any(|entry| {
+            matches!(
+                entry.kind,
+                EntryKind::ToolRefused {
+                    reason: RefuseReason::HarnessMemory,
+                    ..
+                }
+            )
+        });
+        assert_eq!(refused, enabled, "{:?}", page.entries);
+        assert_eq!(
+            page.entries.iter().any(|entry| matches!(
+                entry.kind,
+                EntryKind::ToolResult {
+                    is_error: false,
+                    ..
+                }
+            )),
+            !enabled
+        );
+    }
+}
+
+/// A sent clear command owes the next ordinary turn an index again, while
+/// native-memory launches remain without an index or reminder.
+#[tokio::test]
+async fn a_clear_has_the_index_told_again() {
+    let (fixture, journal) = daemon().await;
+    for native_memory in [false, true] {
+        let session = running(
+            &fixture,
+            Start {
+                native_memory,
+                memory: if native_memory {
+                    MemoryUse::Off
+                } else {
+                    MemoryUse::Everywhere
+                },
+                ..Start::default()
+            },
+        )
+        .await;
+        let texts = turns(
+            &fixture,
+            &journal,
+            session,
+            &["one", "two", "/clear", "/probe", "three", "four"],
+        )
+        .await;
+        assert_eq!(texts[2], "/clear");
+        assert!(texts[3].starts_with("/probe"));
+        assert_eq!(
+            indexed(&texts),
+            if native_memory {
+                [false, false, false, false, false, false]
+            } else {
+                [true, false, false, false, true, false]
+            }
+        );
+    }
 }

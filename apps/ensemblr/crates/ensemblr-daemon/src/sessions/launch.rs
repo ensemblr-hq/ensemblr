@@ -114,6 +114,7 @@ pub(crate) fn settings(
     environment.push((OsString::from(name), Some(OsString::from(value))));
     environment.push(explicit_bare_repositories(git_configs.as_deref()));
     let settings = SpawnSettings {
+        native_memory: !crate::memory::on(shared),
         permission_mode: Some(PermissionMode::Default),
         settings: Some(ASK_RULES.to_owned()),
         model: launch.model,

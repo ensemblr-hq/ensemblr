@@ -395,3 +395,6 @@ chat-timeline-open-in-tab = 在分頁中開啟
 chat-timeline-open-diff-in-tab = 在分頁中開啟差異
 chat-timeline-open-in-image-viewer = 在影像檢視器中開啟
 chat-timeline-show-in-folder = 在資料夾中顯示
+
+chat-timeline-refused-harness-memory = `{ $tool }` 嘗試寫入原生記憶。請使用共用記憶。
+chat-timeline-rule-harness-memory = 共用記憶

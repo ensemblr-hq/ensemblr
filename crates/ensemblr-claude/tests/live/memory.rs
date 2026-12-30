@@ -1,7 +1,6 @@
 //! Claude Code with its own memory switched off and the index of memories
 //! passed as a file, as Shared memory launches it.
 
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use ensemblr_claude::{Cli, CliBackend, CliSession};
@@ -10,9 +9,6 @@ use ensemblr_harness::{
 };
 
 use super::{enabled, model, next};
-
-/// The `--settings` that turn auto memory off.
-const OFF: &str = r#"{"autoMemoryEnabled":false,"env":{"CLAUDE_CODE_DISABLE_AUTO_MEMORY":"1"}}"#;
 
 /// Adds the flags the driver has no field for. `$0` is the index file.
 ///
@@ -105,11 +101,7 @@ async fn native_memory_off_keeps_no_folder_and_a_resume_reads_the_new_index_file
         std::fs::write(&index, line).unwrap();
         let settings = SpawnSettings {
             model: Some(model()),
-            settings: Some(OFF.to_owned()),
-            environment: vec![(
-                OsString::from("CLAUDE_CODE_DISABLE_AUTO_MEMORY"),
-                Some(OsString::from("1")),
-            )],
+            native_memory: false,
             wrapper: Some(Wrapper {
                 program: "/bin/sh".into(),
                 arguments: vec!["-c".into(), WITH_INDEX.into(), index.into()],

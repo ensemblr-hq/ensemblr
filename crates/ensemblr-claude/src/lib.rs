@@ -37,6 +37,7 @@ mod control;
 mod incoming;
 mod install;
 mod mcp_status;
+mod memory;
 mod outgoing;
 mod session;
 mod shell;
@@ -53,3 +54,5 @@ pub use session::{CliBackend, CliSession, resume_refused, session_not_found};
 pub use sign_in::{SignIn, SignInEnd, SignInMethod, sign_in_end};
 pub use spare::WarmSpare;
 pub use version::{OLDEST_SUPPORTED, TESTED_VERSIONS, is_outdated, is_tested};
+
+pub use memory::turn_memory_off;

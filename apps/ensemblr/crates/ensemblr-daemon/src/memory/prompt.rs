@@ -1,5 +1,5 @@
 //! What a turn's preamble says of the shared memory: the index, once per
-//! Harness process and again after a compaction, and the reminder to save.
+//! Harness process and again after a compaction or clear, and the reminder to save.
 //!
 //! Both travel with the turn and not in the system prompt, which Claude Code
 //! and Codex keep from a conversation's first start.
@@ -36,7 +36,7 @@ impl Index {
         if native_memory { Self::Off } else { Self::Owed }
     }
 
-    /// Where it stands after its context was compacted.
+    /// Where it stands after its context was compacted or cleared.
     pub(crate) const fn forgotten(self) -> Self {
         match self {
             Self::Off => Self::Off,

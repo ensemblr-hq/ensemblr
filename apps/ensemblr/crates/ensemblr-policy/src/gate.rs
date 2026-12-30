@@ -147,6 +147,8 @@ pub struct Moment<'a> {
     /// sibling children, the other folders beside its own, are refused
     /// (ADR 0207).
     pub root: Option<&'a Path>,
+    /// Resolved Claude projects folder whose memory files may not be written.
+    pub memory_folder: Option<&'a Path>,
     /// The Session's Connectors set to Ask first or Off (ADR 0145).
     pub connectors: &'a [ConnectorRule],
 }
@@ -231,6 +233,18 @@ impl Refusal {
                  change there.",
                 target.display(),
                 dir.display()
+            ),
+        )
+    }
+
+    /// Refuses a native memory write, naming the save tool in `spelling`.
+    #[must_use]
+    pub fn harness_memory(spelling: Spelling) -> Self {
+        Self::new(
+            RefuseReason::HarnessMemory,
+            format!(
+                "Ensemblr keeps one memory for every agent. Save this with `{}` instead of a file.",
+                spelling.tool("save_memory")
             ),
         )
     }
@@ -361,14 +375,25 @@ pub fn gate_with_display_name(
     }
 }
 
-/// The refusal for a write to a linked directory or another worktree, if
-/// `kind` is one.
+/// Returns a refusal for write `kind` from `call` when `moment` protects
+/// its linked directories, other worktrees or native memory.
 fn write_refusal(moment: &Moment<'_>, call: &Call<'_>, kind: ToolKind<'_>) -> Option<Refusal> {
     let ToolKind::Write { path, from } = kind else {
         return None;
     };
     linked(moment, call.tool, [path, from])
         .or_else(|| other_worktree(moment, call.tool, [path, from]))
+        .or_else(|| {
+            let projects = moment.memory_folder?;
+            [path, from].into_iter().flatten().find_map(|path| {
+                ensemblr_core::permission::in_claude_memory(
+                    Path::new(path),
+                    moment.worktree,
+                    projects,
+                )
+                .then(|| Refusal::harness_memory(moment.spelling))
+            })
+        })
 }
 
 /// The verdict on a plan tool: entering Plan Mode is refused, leaving it is

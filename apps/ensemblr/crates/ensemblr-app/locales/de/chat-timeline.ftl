@@ -335,3 +335,6 @@ chat-timeline-open-in-tab = Im Tab öffnen
 chat-timeline-open-diff-in-tab = Diff im Tab öffnen
 chat-timeline-open-in-image-viewer = Im Bildbetrachter öffnen
 chat-timeline-show-in-folder = Im Ordner anzeigen
+
+chat-timeline-refused-harness-memory = `{ $tool }` wollte den eigenen Speicher schreiben. Verwende den gemeinsamen Speicher.
+chat-timeline-rule-harness-memory = Gemeinsamer Speicher
