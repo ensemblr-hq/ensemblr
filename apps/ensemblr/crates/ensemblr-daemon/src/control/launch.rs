@@ -20,10 +20,10 @@ mod stage;
 use std::ffi::OsString;
 use std::time::Duration;
 
-use ensemblr_control::audience::Audience;
+use ensemblr_control::audience::{Audience, MemoryUse};
 use ensemblr_control::origin::{Origin, OriginKind, Token};
 use ensemblr_control::{Op, describe, policy};
-use ensemblr_core::control::{Delegation, Lineage};
+use ensemblr_core::control::{Delegation, Lineage, SpawnKind};
 use ensemblr_core::terminal::TerminalKind;
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_harness::{McpServerState, PendingMcpStatus, Session, SpawnSettings};
@@ -121,12 +121,54 @@ fn decorate_with_token(
         lineage: caller.lineage,
         has_chat_tab: true,
         spelling: Spelling::of(caller.harness),
+        memory: memory_use(shared, &caller, &settings),
     };
     let audience = endpoint.dispatch.audience(&origin);
     let Some(token) = mint(origin) else {
         return settings;
     };
     wire(shared, &endpoint, caller, audience, token, settings)
+}
+
+/// What `caller`'s process may do with the shared memory, settled here for
+/// as long as it runs: nothing with its own memory on; recall alone for a
+/// review or an automation's Session and whatever one started; all
+/// repositories for a Session the user opened; its repository for the rest.
+fn memory_use(shared: &Shared, caller: &Caller, settings: &SpawnSettings) -> MemoryUse {
+    if settings.native_memory {
+        MemoryUse::Off
+    } else if unattended(shared, caller) {
+        MemoryUse::Recall
+    } else if caller.lineage.depth == 0 && caller.lineage.spawn.is_none() {
+        MemoryUse::Everywhere
+    } else {
+        MemoryUse::Repository
+    }
+}
+
+/// Whether `caller`, or any Session above it, is a review or an
+/// automation's. One whose chain can't be proven counts as one: a parent no
+/// longer recorded, or a sub-agent with no proven root.
+fn unattended(shared: &Shared, caller: &Caller) -> bool {
+    let restricted = |lineage: &Lineage| {
+        lineage.spawn == Some(SpawnKind::Review)
+            || lineage.automation.is_some()
+            || (lineage.depth > 0 && lineage.root.is_none())
+    };
+    if restricted(&caller.lineage) {
+        return true;
+    }
+    let Some(parent) = caller.lineage.parent else {
+        return false;
+    };
+    let records = shared.state.records();
+    std::iter::once(parent)
+        .chain(super::dispatch::look::above(&records, parent))
+        .any(|id| {
+            records
+                .session(id)
+                .is_none_or(|(_, record)| restricted(&record.lineage))
+        })
 }
 
 /// `settings` with the Harness's share of the control layer. Its variables go

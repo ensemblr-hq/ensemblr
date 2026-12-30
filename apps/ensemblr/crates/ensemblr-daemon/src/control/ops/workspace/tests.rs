@@ -4,6 +4,7 @@
 //! settings patch, the gate's verdict.
 
 pub(crate) mod fixture;
+mod memory;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -459,6 +460,7 @@ async fn the_concierge_brings_a_linked_projects_tab_forward() {
         .workspace
         .project;
     let task = Origin {
+        memory: Default::default(),
         kind: OriginKind::Concierge {
             task: "task-1".to_owned(),
             title: "Plan".to_owned(),

@@ -3,7 +3,7 @@
 //! them. It answers in three layers, the first refusal winning:
 //!
 //! 1. The op isn't this caller's at all ([`withheld`]): the Bridge token's
-//!    operations (ADRs 0124 and 0126), the retired op, the Concierge-only and
+//!    operations (ADRs 0124 and 0126), the shared memory's, the Concierge-only and
 //!    withheld sets, role and depth, the chat tab, delegation, a review's
 //!    review, and an automation run's five ops (ADR 0251).
 //! 2. What the call names isn't this caller's ([`reach`]).
@@ -28,7 +28,8 @@ use ensemblr_policy::{Role, Spelling};
 
 use crate::args::OpArgs;
 use crate::args::conversation::{Args as Conversation, NEW_WORKTREE};
-use crate::audience::{Audience, AudienceKind, ConfirmKind, Moment, Seen};
+use crate::args::workspace::{Args as Workspace, MemoryScope};
+use crate::audience::{Audience, AudienceKind, ConfirmKind, MemoryUse, Moment, Seen};
 use crate::envelope::{Code, Envelope};
 use crate::op::Op;
 use crate::origin::{Origin, OriginKind};
@@ -55,6 +56,7 @@ pub fn decide(
     };
     let op = args.op();
     withheld(&audience, op, origin.spelling)?;
+    everywhere(&audience, args)?;
     reach(origin, args, seen)?;
     now(
         role(audience.kind),
@@ -63,6 +65,28 @@ pub fn decide(
         facts(args, seen),
         origin.spelling,
     )
+}
+
+/// Refuses a save or a deletion for all repositories from a caller who
+/// writes only its repository's memory.
+///
+/// # Errors
+///
+/// `denied-scope` saying what to do instead.
+fn everywhere(audience: &Audience, args: &OpArgs) -> Result<(), Envelope> {
+    let place = match args {
+        OpArgs::Workspace(Workspace::SaveMemory(save)) => Some(save.place),
+        OpArgs::Workspace(Workspace::DeleteMemory(delete)) => Some(delete.place),
+        _ => None,
+    };
+    if place == Some(MemoryScope::All) && audience.memory < MemoryUse::Everywhere {
+        return Err(Envelope::new(
+            Code::DeniedScope,
+            "Only a conversation the user opened saves for all repositories. Save it for this \
+             repository, or report it.",
+        ));
+    }
+    Ok(())
 }
 
 /// What the denials and the confirmations read of `args`, with what was seen
@@ -113,11 +137,11 @@ fn now(
     }
     let by_mode: &[ConfirmKind] = match (op.def().gate.access, moment.mode) {
         (Access::Read, _)
-        | (Access::Write | Access::Plan, PermissionMode::WorkspaceTrusted)
-        | (Access::Plan, PermissionMode::ApprovalRequired) => &[],
+        | (Access::Write | Access::Plan | Access::Memory, PermissionMode::WorkspaceTrusted)
+        | (Access::Plan | Access::Memory, PermissionMode::ApprovalRequired) => &[],
         (Access::Write, PermissionMode::ApprovalRequired)
         | (Access::Plan, PermissionMode::ReadOnly) => &[ConfirmKind::ControlWrite],
-        (Access::Write, PermissionMode::ReadOnly) => {
+        (Access::Write | Access::Memory, PermissionMode::ReadOnly) => {
             return Err(Envelope::new(
                 Code::DeniedPermission,
                 format!(
@@ -172,6 +196,7 @@ pub fn audience(origin: &Origin) -> Audience {
         },
         review: session && origin.lineage.spawn == Some(SpawnKind::Review),
         concierge_tree: false,
+        memory: origin.memory,
     }
 }
 
@@ -235,7 +260,7 @@ type Rule = (Withheld, fn(&Audience) -> bool, &'static str);
 /// Who each withheld set holds an op back from, and what they are told
 /// (`{tool}` is the op as the caller holds it), in the order they are
 /// checked.
-const WITHHELD: [Rule; 8] = [
+const WITHHELD: [Rule; 9] = [
     (
         Withheld::BRIDGE,
         |audience| audience.kind != AudienceKind::Bridge,
@@ -243,11 +268,16 @@ const WITHHELD: [Rule; 8] = [
          call it. Use the tools you were given instead.",
     ),
     (
-        Withheld::EVERYONE,
-        |_| true,
-        "{tool} is retired: what Ensemblr remembers about a Project is the Concierge's Project \
-         Memory now, and agents don't read it through a tool. Work from the workspace, its \
-         files and its conversations instead.",
+        Withheld::NO_MEMORY,
+        |audience| audience.memory == MemoryUse::Off,
+        "{tool} isn't open here: this caller keeps no shared memory. Work from the workspace, \
+         its files and its conversations instead.",
+    ),
+    (
+        Withheld::NO_SAVE,
+        |audience| audience.memory < MemoryUse::Repository,
+        "{tool} isn't open to a review or an automation's run, which only recall. Put anything \
+         worth keeping in your report.",
     ),
     (
         Withheld::WORKSPACE,
@@ -328,11 +358,14 @@ pub fn withheld(audience: &Audience, op: Op, spelling: Spelling) -> Result<(), E
 
 #[cfg(test)]
 mod tests {
+    use ensemblr_core::PermissionMode;
     use ensemblr_core::control::Delegation;
-    use ensemblr_policy::Spelling;
+    use ensemblr_policy::control::OpFacts;
+    use ensemblr_policy::{Role, Spelling};
+    use serde_json::json;
 
-    use super::{listed, withheld};
-    use crate::audience::{Audience, AudienceKind};
+    use super::{everywhere, listed, now, withheld};
+    use crate::audience::{Audience, AudienceKind, ConfirmKind, MemoryUse, Moment};
     use crate::envelope::Code;
     use crate::op::Op;
 
@@ -342,6 +375,7 @@ mod tests {
         delegation: Delegation::Ensemblr,
         review: false,
         concierge_tree: false,
+        memory: MemoryUse::Off,
     };
 
     /// The code `audience` is refused `op` with, if it is.
@@ -417,5 +451,61 @@ mod tests {
         };
         assert!(listed(&ROOT, Op::StartReview));
         assert!(!listed(&review, Op::StartReview));
+    }
+
+    #[test]
+    fn a_memory_write_asks_nothing_and_read_only_and_plan_mode_refuse_it() {
+        let at = |op, plan, afk, mode| {
+            let moment = Moment { plan, afk, mode };
+            now(Role::Root, op, moment, OpFacts::default(), Spelling::Mcp).map_err(|no| no.code)
+        };
+        let nothing: Result<&[ConfirmKind], Code> = Ok(&[]);
+        for op in [Op::SaveMemory, Op::DeleteMemory] {
+            for mode in [
+                PermissionMode::WorkspaceTrusted,
+                PermissionMode::ApprovalRequired,
+            ] {
+                assert_eq!(at(op, false, true, mode), nothing, "{op:?}");
+            }
+            assert_eq!(
+                at(op, false, false, PermissionMode::ReadOnly),
+                Err(Code::DeniedPermission)
+            );
+            assert_eq!(
+                at(op, true, false, PermissionMode::WorkspaceTrusted),
+                Err(Code::DeniedScope)
+            );
+        }
+        for plan in [false, true] {
+            assert_eq!(
+                at(Op::RecallMemory, plan, false, PermissionMode::ReadOnly),
+                nothing
+            );
+        }
+    }
+
+    #[test]
+    fn only_the_users_own_conversation_writes_for_all_repositories() {
+        let writes = |memory, place| {
+            let args = crate::args::parse(Op::DeleteMemory, json!({"id": "a", "place": place}));
+            let audience = Audience { memory, ..ROOT };
+            args.and_then(|args| everywhere(&audience, &args))
+                .map_err(|no| no.code)
+        };
+        assert_eq!(writes(MemoryUse::Everywhere, "all"), Ok(()));
+        assert_eq!(writes(MemoryUse::Repository, "all"), Err(Code::DeniedScope));
+        assert_eq!(writes(MemoryUse::Repository, "repository"), Ok(()));
+    }
+
+    #[test]
+    fn the_memory_tools_follow_what_the_launch_settled() {
+        let held = |memory| {
+            [Op::SaveMemory, Op::RecallMemory, Op::DeleteMemory]
+                .map(|op| listed(&Audience { memory, ..ROOT }, op))
+        };
+        assert_eq!(held(MemoryUse::Off), [false, false, false]);
+        assert_eq!(held(MemoryUse::Recall), [false, true, false]);
+        assert_eq!(held(MemoryUse::Repository), [true, true, true]);
+        assert_eq!(held(MemoryUse::Everywhere), [true, true, true]);
     }
 }

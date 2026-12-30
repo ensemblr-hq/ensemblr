@@ -254,6 +254,7 @@ async fn the_tool_list_is_cut_per_audience() {
     let leaf = served
         .registry
         .mint(Origin {
+            memory: Default::default(),
             kind: OriginKind::Session {
                 session: "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d73".parse().unwrap(),
                 harness: HarnessId::ClaudeCode,

@@ -29,6 +29,21 @@ pub enum AudienceKind {
     Automation,
 }
 
+/// What a caller may do with the shared memory, settled once at its launch.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum MemoryUse {
+    /// It has no part in it: its Harness keeps its own, or it gets no memory
+    /// tools.
+    #[default]
+    Off,
+    /// It reads what is remembered.
+    Recall,
+    /// It also saves for its repository.
+    Repository,
+    /// It also saves for all repositories.
+    Everywhere,
+}
+
 /// The static half of who is calling: what cuts the tool list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Audience {
@@ -46,6 +61,8 @@ pub struct Audience {
     /// sub-agent may write to that Task with `message_concierge`. Only
     /// the daemon knows it; [`crate::policy::audience`] leaves it `false`.
     pub concierge_tree: bool,
+    /// What it may do with the shared memory.
+    pub memory: MemoryUse,
 }
 
 /// The live half: what the caller's Session is doing now.

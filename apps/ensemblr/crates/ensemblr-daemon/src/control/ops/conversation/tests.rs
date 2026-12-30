@@ -141,6 +141,7 @@ impl World {
     /// The origin `session`'s Harness calls with, as its token stands for.
     fn origin(&self, session: SessionId) -> Origin {
         Origin {
+            memory: Default::default(),
             kind: OriginKind::Session {
                 session,
                 harness: HarnessId::Fake,
@@ -1027,6 +1028,7 @@ async fn the_reads_redact_every_workspaces_tokens_and_secrets() {
     let elsewhere = WorkspaceId::from_uuid(uuid::Uuid::from_u128(99));
     let token = crate::control::server::registry(&world.shared)
         .mint(Origin {
+            memory: Default::default(),
             kind: OriginKind::Session {
                 session: SessionId::from_uuid(uuid::Uuid::from_u128(98)),
                 harness: HarnessId::Fake,
@@ -1087,6 +1089,7 @@ async fn the_reads_redact_every_workspaces_tokens_and_secrets() {
 /// Task, which may start a conversation in one.
 fn tab_origins(world: &World) -> (Origin, Origin) {
     let terminal = Origin {
+        memory: Default::default(),
         kind: OriginKind::Terminal {
             tree: format!("ws:{}:test", world.workspace),
         },

@@ -85,14 +85,17 @@ pub(crate) struct Opened {
 /// `StartSession`: opens a Session the user asked for, a root, →
 /// `SessionStarted`.
 pub(super) async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Response, Failure> {
-    start_on(shared, new, None).await
+    start_on(shared, new, None, Lineage::ROOT).await
 }
 
-/// [`start`], on `harness`'s own default model when `new` names no model.
-pub(super) async fn start_on(
+/// [`start`], on `harness`'s own default model when `new` names no model,
+/// and with `lineage`: a root's, which the app's Review Changes marks as a
+/// review.
+pub(crate) async fn start_on(
     shared: &Arc<Shared>,
     new: NewSession,
     harness: Option<HarnessId>,
+    lineage: Lineage,
 ) -> Result<Response, Failure> {
     let NewSession {
         id,
@@ -114,7 +117,7 @@ pub(super) async fn start_on(
         modes: modes.unwrap_or_default().normalized(),
         linked,
         worktree,
-        lineage: Lineage::ROOT,
+        lineage,
         name: None,
         prompt,
         prompt_id,
@@ -216,6 +219,7 @@ pub(crate) async fn open_if<G: Send>(
             }),
             worktree: opened.worktree,
         };
+        crate::memory::settled(shared).await;
         Some(launch::settings(shared, opened.workspace, launch)?)
     } else {
         None
@@ -767,6 +771,7 @@ async fn reopen(
         }),
         worktree: record.worktree,
     };
+    crate::memory::settled(shared).await;
     let settings = launch::settings(shared, workspace, launch)?;
     let feed = shared
         .live

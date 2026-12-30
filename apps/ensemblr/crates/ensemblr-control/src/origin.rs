@@ -13,6 +13,8 @@ use ensemblr_core::{
 };
 use ensemblr_policy::{Role, Spelling};
 
+use crate::audience::MemoryUse;
+
 /// A control token.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Token([u8; 16]);
@@ -140,6 +142,8 @@ pub struct Origin {
     pub has_chat_tab: bool,
     /// How it spells the tools, for every note that names one.
     pub spelling: Spelling,
+    /// What it may do with the shared memory, settled at its launch.
+    pub memory: MemoryUse,
 }
 
 /// A guardrail's key: the tree whose budgets a call spends.
@@ -185,6 +189,7 @@ impl Origin {
             },
             has_chat_tab: false,
             spelling: Spelling::Bare,
+            memory: MemoryUse::Off,
         }
     }
 
@@ -296,6 +301,7 @@ mod tests {
         };
         let child = Lineage::spawned(root, Some(&Lineage::ROOT), true, SpawnKind::Child);
         let origin = |lineage| Origin {
+            memory: Default::default(),
             kind: OriginKind::Session {
                 session: own,
                 harness: HarnessId::Fake,
@@ -320,6 +326,7 @@ mod tests {
             format!("0192f2a0-7c1e-7d3a-9b4e-{n:012x}").parse().unwrap()
         };
         let origin = |n| Origin {
+            memory: Default::default(),
             kind: OriginKind::Automation {
                 project,
                 automation: ensemblr_core::AutomationName::new("factory-dispatch").unwrap(),

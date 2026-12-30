@@ -150,8 +150,14 @@ Files a Linear issue in `teamId` with a `title` (at most 255 characters) and opt
 ## linearUpdateIssue
 Changes a Linear issue (`issueId`): its `stateId`, `assigneeId`, `priority` (0 to 4), `title` (at most 255 characters), `description` (at most 32000) or `parentId`, at least one of them. A completed state is refused, and so is a state Ensemblr can't classify. A canceled or duplicate state is refused too, except in a `/factory:maintain explore` run while nobody has started the issue. `duplicateOf` (an issue's id or key) links the original and goes only with such a state; a duplicate state needs it. A refusal applies nothing in the call. Take finished work to In Review. `{tool:linear_get_metadata}` has the ids. `parentId` (an issue's id or key) makes this issue its sub-issue: naming the parent it has writes nothing, another parent than that or the issue itself is refused, and `""` detaches it. The parent is written after the other fields; if that step fails, the answer says they were applied. Answers `{status, message, issue?}`. Refused while planning.
 
+## saveMemory
+Saves a note to the memory every agent reads, on every Harness and Machine: a `name` (`a-z`, `0-9`, `-` and `_`, at most 64), its `type` (`user`, `feedback`, `project` or `reference`), a one-line `description` (at most 200 characters), its `text` (at most 8 KB) and its `place`: `repository` for everything said about one codebase, `all` for what is true of the user or in every repository. Only a conversation the user opened saves for `all`. A name in use answers `saved: false` with the stored memories: read them, then save again with `replaces` naming the ids your text covers. Never a secret. Refused while planning.
+
 ## recallMemory
-Retired: Project Memory belongs to the Concierge app now, and Ensemblr refuses this for everyone with `denied-scope`.
+Reads remembered notes of this repository and of all repositories: those named in `names` (at most 10) or those holding every word of `query`, at most `limit` (1 to 20, 10 when left out), each with its text. With neither, the current index: at most 200 entries without texts. Answers `{memories, more, note}`.
+
+## deleteMemory
+Deletes a memory that turned out wrong, by its `id` from `{tool:recall_memory}` and its `place` (`repository` or `all`, the one it lives in). Refused while planning.
 
 ## getAppSettings
 Reads the editable sections of the app's settings: general, models, providers, git, appearance and experimental. Change them with `{tool:update_app_settings}`.

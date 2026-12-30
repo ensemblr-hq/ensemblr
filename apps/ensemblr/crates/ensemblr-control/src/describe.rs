@@ -17,7 +17,7 @@ use ensemblr_core::control::Delegation;
 use ensemblr_policy::Spelling;
 use ensemblr_policy::brief::render;
 
-use crate::audience::{Audience, AudienceKind};
+use crate::audience::{Audience, AudienceKind, MemoryUse};
 use crate::op::Op;
 
 const DESCRIPTIONS: &str = include_str!("playbook/tools.md");
@@ -35,6 +35,13 @@ const CONCIERGE: &str = include_str!("playbook/concierge.md");
 const KANEO_WRITES: &str = include_str!("playbook/kaneo_writes.md");
 const LINEAR_WRITES: &str = include_str!("playbook/linear_writes.md");
 const WORKSPACE: &str = include_str!("playbook/workspace.md");
+const MEMORY: &str = include_str!("playbook/memory.md");
+const MEMORY_RECALL: &str = include_str!("playbook/memory_recall.md");
+
+/// What stands where `workspace.md` says `{native_memory}` for a caller whose
+/// Harness keeps its own memory.
+const NATIVE_MEMORY: &str = " Claude Code's memory folder (`~/.claude/projects/<project>/memory/`) \
+     is the exception: a memory saved there asks no one, AFK on or off.";
 
 /// `op`'s description for a caller who spells the tools `spelling`.
 #[must_use]
@@ -52,7 +59,12 @@ pub fn instructions(audience: &Audience, spelling: Spelling) -> String {
         .map(|part| part.trim_end())
         .collect::<Vec<_>>()
         .join("\n\n");
-    render(&text, spelling)
+    let native = if audience.memory == MemoryUse::Off {
+        NATIVE_MEMORY
+    } else {
+        ""
+    };
+    render(&text.replace("{native_memory}", native), spelling)
 }
 
 /// Every op's description template, by `Op as usize`, read once.
@@ -104,6 +116,8 @@ fn parts(audience: Audience) -> Vec<&'static str> {
         (reaches_roots, LINEAR_WRITES),
         (reaches_roots, KANEO_WRITES),
         (true, WORKSPACE),
+        (audience.memory >= MemoryUse::Repository, MEMORY),
+        (audience.memory == MemoryUse::Recall, MEMORY_RECALL),
     ];
     role.iter()
         .copied()

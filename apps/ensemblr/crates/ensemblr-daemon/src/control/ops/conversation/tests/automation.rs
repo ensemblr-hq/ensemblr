@@ -54,6 +54,7 @@ async fn list_tabs_says_the_status_of_every_tab_to_every_origin() {
         .await
         .unwrap();
     let concierge = Origin {
+        memory: Default::default(),
         kind: OriginKind::Concierge {
             task: "task-1".to_owned(),
             title: "Plan".to_owned(),

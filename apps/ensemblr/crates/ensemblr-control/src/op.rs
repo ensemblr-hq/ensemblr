@@ -122,8 +122,12 @@ pub enum Op {
     KaneoCreateIssue,
     /// `ensemblr_kaneo_update_issue`.
     KaneoUpdateIssue,
-    /// `ensemblr_recall_memory`: retired (ADR 0112), refused for everyone.
+    /// `ensemblr_save_memory`.
+    SaveMemory,
+    /// `ensemblr_recall_memory`.
     RecallMemory,
+    /// `ensemblr_delete_memory`.
+    DeleteMemory,
     /// `ensemblr_get_app_settings`.
     GetAppSettings,
     /// `ensemblr_update_app_settings`.
@@ -162,7 +166,7 @@ pub enum Op {
 
 impl Op {
     /// Every op, in table order.
-    pub const ALL: [Self; 72] = [
+    pub const ALL: [Self; 74] = [
         Self::SpawnChatTab,
         Self::StartConversation,
         Self::SendFollowUp,
@@ -218,7 +222,9 @@ impl Op {
         Self::KaneoCreateComment,
         Self::KaneoCreateIssue,
         Self::KaneoUpdateIssue,
+        Self::SaveMemory,
         Self::RecallMemory,
+        Self::DeleteMemory,
         Self::GetAppSettings,
         Self::UpdateAppSettings,
         Self::AskUserQuestion,

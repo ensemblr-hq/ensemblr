@@ -160,6 +160,7 @@ mod tests {
     /// The Concierge, as it calls through the Ensemblr Bridge.
     fn concierge() -> Origin {
         Origin {
+            memory: Default::default(),
             kind: OriginKind::Concierge {
                 task: "task".to_owned(),
                 title: "Title".to_owned(),

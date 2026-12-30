@@ -21,6 +21,7 @@ Tools are written bare here; Claude Code and Codex prefix each with `mcp__ensemb
 | Close a tab you opened | `ensemblr_close_tab` |
 | Ask the user to decide | `ensemblr_ask_user_question` |
 | Submit a plan in Plan Mode | `ensemblr_exit_plan_mode` |
+| Keep and read what every agent should know, while Shared memory is on | `ensemblr_save_memory`, `ensemblr_recall_memory`, `ensemblr_delete_memory`; a review and an automation run only recall |
 | Name your tab, the Workspace, what you did | `ensemblr_set_name`, `ensemblr_set_branch_name`, `ensemblr_set_summary` |
 | Run a heavy command | `ensemblr_run_queued`, then `ensemblr_wait_for_job`; `ensemblr_cancel_job` drops one |
 | Start, type into, read and stop terminals | `ensemblr_start_terminal`, `ensemblr_write_terminal`, `ensemblr_read_terminal_output`, `ensemblr_stop_terminal` |
