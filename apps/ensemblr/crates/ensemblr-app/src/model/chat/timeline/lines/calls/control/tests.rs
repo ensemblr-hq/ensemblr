@@ -420,6 +420,20 @@ fn a_launch_tracks_the_live_label_of_only_its_destination() {
     assert_session_link(&closed, "Requested title", false);
 }
 
+/// A recall by name says which memories it read.
+#[test]
+fn a_recall_shows_the_names_it_asked_for() {
+    let input = serde_json::json!({"names": ["test-scope", "releases"]});
+    let output = serde_json::json!({"memories": [{}, {}]});
+
+    let line = answered("ensemblr_recall_memory", &input, &output);
+
+    assert_eq!(
+        line.target.as_deref(),
+        Some("test-scope, releases · 2 memories")
+    );
+}
+
 /// A memory tool's line says what was saved; a refused save reads as not saved.
 #[test]
 fn a_save_shows_its_description_and_a_refused_one_reads_as_not_saved() {

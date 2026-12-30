@@ -7,7 +7,7 @@ use crate::strings::{msg, tr, tr_with};
 
 /// The daemon that keeps the memories doesn't answer.
 pub(crate) const UNANSWERED: Msg = msg("memory-unanswered");
-/// Over the list while the switch is off.
+/// Over the list, or in place of an empty one, while the switch is off.
 pub(crate) const OFF: Msg = msg("memory-off");
 /// Adds a memory.
 pub(crate) const ADD: Msg = msg("memory-add");
@@ -23,16 +23,18 @@ pub(crate) const NAME: Msg = msg("memory-name");
 pub(crate) const TYPE: Msg = msg("memory-type");
 /// The description's label.
 pub(crate) const DESCRIPTION: Msg = msg("memory-description");
+/// What the empty description field shows.
+pub(crate) const DESCRIPTION_HINT: Msg = msg("memory-description-hint");
 /// The text's label.
 pub(crate) const TEXT: Msg = msg("memory-text");
+/// What the empty text field shows.
+pub(crate) const TEXT_HINT: Msg = msg("memory-text-hint");
 /// The label of where a memory applies.
 pub(crate) const PLACE: Msg = msg("memory-place");
 /// The place that is every repository, and its group's title.
 pub(crate) const ALL: Msg = msg("memory-all");
-/// What You → Memory says with nothing for all repositories.
-pub(crate) const EMPTY_ALL: Msg = msg("memory-empty-all");
-/// What a repository's page says with nothing for it.
-pub(crate) const EMPTY_REPOSITORY: Msg = msg("memory-empty-repository");
+/// What a page says with nothing remembered there.
+pub(crate) const EMPTY: Msg = msg("memory-empty");
 /// What the list says before the daemon answers.
 pub(crate) const LOADING: Msg = msg("memory-loading");
 /// The row and dialog of what no repository page shows.
@@ -49,8 +51,6 @@ pub(crate) const MOVE: Msg = msg("memory-move");
 pub(crate) const DELETE: Msg = msg("memory-delete");
 /// The delete question's title.
 pub(crate) const DELETE_TITLE: Msg = msg("memory-delete-title");
-/// What follows a delete.
-pub(crate) const DELETE_LINE: Msg = msg("memory-delete-line");
 /// The Move dialog's button.
 pub(crate) const MOVE_BUTTON: Msg = msg("memory-move-button");
 /// What the Move dialog's picker shows before a choice.
@@ -101,7 +101,7 @@ pub(crate) fn imported() -> &'static str {
     tr("memory-imported")
 }
 
-/// A row's second line: its type, then who saved it.
+/// A row's tooltip: its type, then who saved it.
 pub(crate) fn row_line(kind: &str, by: &str) -> String {
     tr_with(
         "memory-row-line",

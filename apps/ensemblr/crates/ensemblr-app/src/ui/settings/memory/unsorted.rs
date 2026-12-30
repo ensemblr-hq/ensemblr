@@ -1,17 +1,16 @@
-//! The Unsorted dialog: what no repository page shows, by folder or
-//! repository, each with Move to… for all of it, and each memory with Delete.
+//! The Unsorted dialog: what no repository page shows, one row per
+//! folder or repository, each with Move to… for all of it and its memories
+//! under it once opened, each with Delete.
 
 use ensemblr_client::MemoryGroup;
+use ensemblr_core::memory::MemoryPlace;
 use ensemblr_ui::dialog::Dialog;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::settings_parts::{group, note};
-use ensemblr_ui::space;
-use ensemblr_ui::tooltip::Tipped as _;
-use ensemblr_ui::type_ramp::TypeRamp as _;
+use ensemblr_ui::settings_parts::{disclosure, group, named_row};
 use gpui::{
-    AnyElement, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Window, div, px,
+    AnyElement, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
+    Styled as _, Subscription, Window, div,
 };
 use gpui_component::button::Button;
 use gpui_component::{h_flex, v_flex};
@@ -24,6 +23,8 @@ use crate::strings::memory as words;
 /// The dialog's view.
 pub(super) struct Unsorted {
     memory: Entity<MemoryModel>,
+    /// The groups whose memories show.
+    open: Vec<MemoryPlace>,
     _changed: Subscription,
 }
 
@@ -33,11 +34,22 @@ impl Unsorted {
         Self {
             _changed: cx.observe(&memory, |_, _, cx| cx.notify()),
             memory,
+            open: Vec::new(),
         }
     }
 
-    /// The `at`th group, `held`: its name, Move to… for all its rows, and the
-    /// rows, read at `now`.
+    /// Shows the memories of `place`, or hides them again, through `cx`.
+    fn toggle(&mut self, place: &MemoryPlace, cx: &mut Context<'_, Self>) {
+        let was_open = self.open.contains(place);
+        self.open.retain(|open| open != place);
+        if !was_open {
+            self.open.push(place.clone());
+        }
+        cx.notify();
+    }
+
+    /// The `at`th group, `held`, as one row: its name, Move to… for all its
+    /// memories, and how many there are, which opens them, read at `now`.
     fn folder(
         &self,
         at: usize,
@@ -45,7 +57,7 @@ impl Unsorted {
         now: u64,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
-        let name = SharedString::from(shown::title(held));
+        let name = shown::title(held);
         let ids: Vec<_> = held.rows.iter().map(|row| row.id).collect();
         let memory = self.memory.clone();
         let move_all = Button::new(("memory-move-folder", at))
@@ -57,50 +69,43 @@ impl Unsorted {
             .on_click(move |_, window, cx| {
                 dialogs::move_to(&memory, ids.clone(), window, cx);
             });
-        let rows = held
-            .rows
-            .iter()
-            .map(|info| {
-                let key = info.id.to_string();
-                h_flex()
-                    .gap_4()
-                    .items_start()
-                    .px(px(space::CARD))
-                    .py_3()
-                    .child(memory_words(info, now, cx).flex_1())
-                    .child(
-                        div()
-                            .flex_none()
-                            .child(menu(&self.memory, &key, info, None)),
-                    )
-                    .into_any_element()
-            })
-            .collect();
-        v_flex()
-            .gap_2()
-            .child(
-                h_flex()
-                    .gap_4()
-                    .items_end()
-                    .child(
-                        div()
-                            .id(("memory-folder", at))
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_body()
-                            .child(name.clone())
-                            .tip(name),
-                    )
-                    .child(div().flex_none().child(move_all)),
-            )
-            .child(group(rows, cx))
-            .into_any_element()
+        let open = self.open.contains(&held.place);
+        let place = held.place.clone();
+        let toggle = disclosure(
+            ("memory-open-folder", at),
+            open,
+            words::count(held.rows.len()),
+            cx,
+        )
+        .probe("memory-open-folder")
+        .on_click(cx.listener(move |unsorted, _, _, cx| unsorted.toggle(&place, cx)));
+        let rows = held.rows.iter().filter(|_| open).map(|info| {
+            h_flex()
+                .w_full()
+                .gap_4()
+                .items_center()
+                .child(memory_words(info, now, cx))
+                .child(div().flex_none().child(menu(
+                    &self.memory,
+                    &info.id.to_string(),
+                    info,
+                    None,
+                )))
+        });
+        let below = v_flex().items_start().gap_2().child(toggle).children(rows);
+        named_row(
+            ("memory-folder", at),
+            name,
+            None,
+            move_all.into_any_element(),
+            Some(below.into_any_element()),
+            cx,
+        )
     }
 }
 
 impl Render for Unsorted {
-    /// Draws the line that says sorting is optional over each group.
+    /// Draws each group as a row of one list.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let now = ensemblr_ui::clock::now_ms(cx);
         let list = self.memory.read(cx).list().cloned();
@@ -110,10 +115,7 @@ impl Render for Unsorted {
             .enumerate()
             .map(|(at, held)| self.folder(at, held, now, cx))
             .collect();
-        v_flex()
-            .gap_4()
-            .child(note(words::UNSORTED_LINE.get(), cx))
-            .children(folders)
+        group(folders, cx)
     }
 }
 

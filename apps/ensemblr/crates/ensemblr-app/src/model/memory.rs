@@ -57,24 +57,46 @@ pub(crate) fn unsorted(list: &MemoryList) -> Vec<&MemoryGroup> {
         .collect()
 }
 
-/// The name of an Unsorted `group`: its folder or its repository.
+/// The name of an Unsorted `group`: its folder, without the home folder it
+/// starts with, or its repository.
 pub(crate) fn title(group: &MemoryGroup) -> String {
     match &group.place {
         MemoryPlace::All => words::ALL.get().to_owned(),
         MemoryPlace::Repository { origin } => origin.clone(),
         MemoryPlace::Project { .. } => words::REMOVED_PROJECT.get().to_owned(),
-        MemoryPlace::Unfiled { folder } => folder.clone(),
+        MemoryPlace::Unfiled { folder } => in_home(folder).to_owned(),
     }
 }
 
-/// The line under `row`'s description at `now` (ms): its type, who saved it
-/// and when.
-pub(crate) fn line(row: &MemoryInfo, now: u64) -> String {
-    let when = |at: i64| ago(now, u64::try_from(at).unwrap_or(0));
-    let by = match &row.by {
-        SavedBy::Agent { harness, at, .. } => words::by(harness_name(*harness), &when(*at)),
-        SavedBy::User { at, .. } => words::by(words::you(), &when(*at)),
+/// `folder` without the `-Users-<name>-` or `-home-<name>-` in front, as
+/// Claude Code writes a path under the home folder; whole when it has none.
+fn in_home(folder: &str) -> &str {
+    ["-Users-", "-home-"]
+        .iter()
+        .find_map(|homes| folder.strip_prefix(homes))
+        .and_then(|rest| rest.split_once('-'))
+        .map(|(_, path)| path)
+        .filter(|path| !path.is_empty())
+        .unwrap_or(folder)
+}
+
+/// When `row` was saved, seen at `now` (ms), or that it was imported.
+pub(crate) fn saved(row: &MemoryInfo, now: u64) -> String {
+    match &row.by {
+        SavedBy::Agent { at, .. } | SavedBy::User { at, .. } => {
+            ago(now, u64::try_from(*at).unwrap_or(0))
+        }
         SavedBy::Imported => words::imported().to_owned(),
+    }
+}
+
+/// All a tooltip says of `row` at `now` (ms): its type, who saved it and when.
+pub(crate) fn line(row: &MemoryInfo, now: u64) -> String {
+    let when = saved(row, now);
+    let by = match &row.by {
+        SavedBy::Agent { harness, .. } => words::by(harness_name(*harness), &when),
+        SavedBy::User { .. } => words::by(words::you(), &when),
+        SavedBy::Imported => when,
     };
     words::row_line(words::kind(row.kind), &by)
 }
@@ -85,7 +107,7 @@ mod tests {
     use ensemblr_core::memory::{MemoryKind, MemoryPlace, SavedBy};
     use ensemblr_core::{HarnessId, ProjectId};
 
-    use super::{destinations, line, unsorted};
+    use super::{destinations, line, saved, title, unsorted};
 
     /// The id that ends in `n`.
     fn id<T: std::str::FromStr<Err: std::fmt::Debug>>(n: &str) -> T {
@@ -132,7 +154,21 @@ mod tests {
             line(&agent, 2 * 86_400_000),
             "Feedback · Claude Code, 2 days ago"
         );
+        assert_eq!(saved(&agent, 2 * 86_400_000), "2 days ago");
         assert_eq!(line(&row(SavedBy::Imported), 0), "Feedback · Imported");
+    }
+
+    #[test]
+    fn an_unfiled_folder_is_named_without_the_home_folder() {
+        let named = |folder: &str| {
+            let folder = folder.to_owned();
+            title(&group(MemoryPlace::Unfiled { folder }, Vec::new()))
+        };
+
+        assert_eq!(named("-Users-robin-code-old-shop"), "code-old-shop");
+        assert_eq!(named("-home-robin-shop"), "shop");
+        assert_eq!(named("-Users-robin"), "-Users-robin");
+        assert_eq!(named("-srv-shop"), "-srv-shop");
     }
 
     #[test]

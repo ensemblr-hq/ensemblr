@@ -1,7 +1,7 @@
 ## Settings, Memory: what agents remember (ADR 0318).
 
-# Over the list in Settings, Memory, while the Shared memory switch is off.
-memory-off = Shared memory is off. Agents keep their own memory and don’t read or change what is listed here.
+# Under the list’s title, or in place of an empty list, while the Shared memory switch is off.
+memory-off = Agents don’t read or save here while Shared memory is off.
 
 # Button that adds a memory.
 memory-add = Add
@@ -24,8 +24,14 @@ memory-type = Type
 # Label of the field with one line about the memory.
 memory-description = Description
 
+# What the empty Description field shows.
+memory-description-hint = One line that tells agents what this is about
+
 # Label of the field with the memory’s full text.
 memory-text = Text
+
+# What the empty Text field shows.
+memory-text-hint = The details agents read when they need them
 
 # Label of the picker of where a memory applies.
 memory-place = Applies to
@@ -69,7 +75,7 @@ memory-kind-project = Project
 # A type of memory: where to look something up.
 memory-kind-reference = Reference
 
-# A row’s second line: $kind is the type, $by who saved it.
+# The tooltip of a row’s date: $kind is the type, $by who saved it.
 memory-row-line = { $kind } · { $by }
 
 # What a screen reader calls a row’s menu button. $name is the memory’s name.
@@ -96,11 +102,8 @@ memory-failure-text = The text can’t be empty or larger than 16 KB.
 # Why a save failed.
 memory-failure-secret = This looks like it holds a secret or a token. Remove it, then save again.
 
-# Shown in place of the list when nothing is remembered for all repositories.
-memory-empty-all = Nothing is remembered for all repositories yet. Agents save here when you correct them or state a lasting rule.
-
-# Shown in place of the list when nothing is remembered about this repository.
-memory-empty-repository = Nothing is remembered about this repository yet.
+# Shown in place of the list when nothing is remembered there.
+memory-empty = Nothing yet. Agents save here when you correct them or state a lasting rule.
 
 # Title of one row and its dialog: memories that no repository’s page shows.
 memory-unsorted = Unsorted
@@ -113,9 +116,6 @@ memory-count = { $count ->
     [one] { $count } memory
    *[other] { $count } memories
 }
-
-# What follows deleting a memory.
-memory-delete-line = Agents stop reading it.
 
 # Who saved a row and when: $who is a product name such as Claude Code, or memory-you; $when such as "2 days ago".
 memory-by = { $who }, { $when }

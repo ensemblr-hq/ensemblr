@@ -8,15 +8,15 @@ use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
-use ensemblr_ui::settings_parts::note;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, Window, div,
+    AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _,
+    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, Window,
+    div,
 };
 use gpui_component::button::ButtonVariant;
 use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
-use gpui_component::{ActiveTheme as _, v_flex};
+use gpui_component::{h_flex, v_flex};
 
 use super::unsorted::Unsorted;
 use crate::model::memory::{Destination, destinations, place_of};
@@ -119,8 +119,13 @@ impl Editor {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let name = cx.new(|cx| InputState::new(window, cx));
-        let description = cx.new(|cx| InputState::new(window, cx));
-        let text = cx.new(|cx| TextareaState::new(window, cx).auto_grow(TEXT_ROWS.0, TEXT_ROWS.1));
+        let description =
+            cx.new(|cx| InputState::new(window, cx).placeholder(words::DESCRIPTION_HINT.get()));
+        let text = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(TEXT_ROWS.0, TEXT_ROWS.1)
+                .placeholder(words::TEXT_HINT.get())
+        });
         let typed = vec![
             cx.subscribe(&name, |_, _, event: &InputEvent, cx| redraw(event, cx)),
             cx.subscribe(&description, |_, _, event: &InputEvent, cx| {
@@ -296,12 +301,12 @@ fn place_picker(
 }
 
 /// `control` under its `label`.
-fn field(label: &'static str, control: impl IntoElement) -> AnyElement {
+fn field(label: &'static str, control: impl IntoElement) -> Div {
     v_flex()
+        .min_w_0()
         .gap_1()
         .child(div().text_body().child(label))
         .child(control)
-        .into_any_element()
 }
 
 impl Render for Editor {
@@ -311,13 +316,18 @@ impl Render for Editor {
         v_flex()
             .gap_4()
             .child(field(words::NAME.get(), Input::new(&self.name).dense()))
-            .child(field(words::TYPE.get(), self.kind_picker(cx)))
             .child(field(
                 words::DESCRIPTION.get(),
                 Input::new(&self.description).dense(),
             ))
             .child(field(words::TEXT.get(), Textarea::new(&self.text)))
-            .child(field(words::PLACE.get(), self.place_picker(cx)))
+            .child(
+                h_flex()
+                    .gap_4()
+                    .items_start()
+                    .child(field(words::PLACE.get(), self.place_picker(cx)).flex_1())
+                    .child(field(words::TYPE.get(), self.kind_picker(cx)).flex_1()),
+            )
             .children(
                 self.unread
                     .clone()
@@ -491,17 +501,12 @@ pub(super) fn delete(
 }
 
 impl Render for Deletion {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        v_flex()
+    /// Draws which memory goes.
+    fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+        div()
             .probe("memory-delete-body")
-            .gap_2()
-            .child(
-                div()
-                    .text_body()
-                    .text_color(cx.theme().foreground)
-                    .child(self.description.clone()),
-            )
-            .child(note(words::DELETE_LINE.get(), cx))
+            .text_body()
+            .child(self.description.clone())
     }
 }
 

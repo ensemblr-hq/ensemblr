@@ -1,7 +1,7 @@
 ## Settings, Memory: what agents remember (ADR 0318).
 
-# Over the list in Settings, Memory, while the Shared memory switch is off.
-memory-off = 共用記憶已關閉。代理程式使用自己的記憶，不會讀取或更改這裡列出的內容。
+# Under the list’s title, or in place of an empty list, while the Shared memory switch is off.
+memory-off = 共用記憶關閉時，代理程式不會讀取這裡的內容，也不會儲存到這裡。
 
 # Button that adds a memory.
 memory-add = 新增
@@ -24,8 +24,14 @@ memory-type = 類型
 # Label of the field with one line about the memory.
 memory-description = 說明
 
+# What the empty Description field shows.
+memory-description-hint = 用一行告訴代理程式這則記憶的內容
+
 # Label of the field with the memory’s full text.
 memory-text = 內文
+
+# What the empty Text field shows.
+memory-text-hint = 代理程式需要時會讀取的詳細內容
 
 # Label of the picker of where a memory applies.
 memory-place = 適用範圍
@@ -69,7 +75,7 @@ memory-kind-project = 專案
 # A type of memory: where to look something up.
 memory-kind-reference = 參考
 
-# A row’s second line: $kind is the type, $by who saved it.
+# The tooltip of a row’s date: $kind is the type, $by who saved it.
 memory-row-line = { $kind } · { $by }
 
 # What a screen reader calls a row’s menu button. $name is the memory’s name.
@@ -93,11 +99,8 @@ memory-failure-text = 內文不能是空的，也不能超過 16 KB。
 # Why a save failed.
 memory-failure-secret = 其中似乎包含密鑰或權杖。請移除後再儲存。
 
-# Shown in place of the list when nothing is remembered for all repositories.
-memory-empty-all = 目前還沒有適用於所有儲存庫的記憶。當你糾正代理程式或說明長期規則時，代理程式會儲存到這裡。
-
-# Shown in place of the list when nothing is remembered about this repository.
-memory-empty-repository = 目前還沒有關於此儲存庫的記憶。
+# Shown in place of the list when nothing is remembered there.
+memory-empty = 目前還沒有內容。當你糾正代理程式或說明長期規則時，代理程式會儲存到這裡。
 
 # Title of one row and its dialog: memories that no repository’s page shows.
 memory-unsorted = 未整理
@@ -107,9 +110,6 @@ memory-unsorted-line = 代理程式搜尋時找得到，因此是否整理皆可
 
 # Button on the Unsorted row. $count is how many memories it holds.
 memory-count = { $count } 則記憶
-
-# What follows deleting a memory.
-memory-delete-line = 代理程式將不再讀取。
 
 # Who saved a row and when: $who is a product name such as Claude Code, or memory-you; $when such as "2 days ago".
 memory-by = { $who }，{ $when }

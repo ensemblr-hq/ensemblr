@@ -57,6 +57,10 @@ pub(super) fn surfaces() -> Vec<Surface> {
         driver.click("memory-unsorted");
         driver.expect_dialog();
     };
+    let opened: Act = |driver| {
+        driver.click("memory-unsorted");
+        driver.click("memory-open-folder");
+    };
     let relocate: Act = |driver| {
         driver.click("memory-unsorted");
         driver.click("memory-move-folder");
@@ -74,12 +78,17 @@ pub(super) fn surfaces() -> Vec<Surface> {
         surface("settings-memory-unanswered", unanswered, None),
         surface("settings-memory-loading", loading, None),
         surface("settings-repo-memory", repo, None),
+        surface("settings-repo-memory-many", repo_many, None),
+        surface("settings-repo-memory-off", repo_off, None),
+        surface("settings-memory-empty-off", empty_off, None),
         surface("settings-memory-add", usual_list, Some(add)),
         surface("settings-memory-dialog", usual_list, Some(open)),
         surface("settings-memory-unsorted", usual_list, Some(unsorted)),
+        surface("settings-memory-unsorted-open", usual_list, Some(opened)),
+        surface("settings-memory-unsorted-long", long_unsorted, Some(opened)),
         surface(
-            "settings-memory-unsorted-long",
-            long_unsorted,
+            "settings-memory-unsorted-many",
+            many_unsorted,
             Some(unsorted),
         ),
         surface("settings-memory-move", usual_list, Some(relocate)),
@@ -89,18 +98,67 @@ pub(super) fn surfaces() -> Vec<Surface> {
 
 /// A repository's page, over the usual list.
 fn repo(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let groups = groups(ensemblr_ui::clock::now_ms(cx));
+    repo_page(true, groups, chrome, window, cx)
+}
+
+/// A repository's page with the switch off.
+fn repo_off(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let groups = groups(ensemblr_ui::clock::now_ms(cx));
+    repo_page(false, groups, chrome, window, cx)
+}
+
+/// A repository's page with 40 memories.
+fn repo_many(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let rows = many(0, 40, ensemblr_ui::clock::now_ms(cx));
+    let shop = repository("example.com/acme/shop");
+    let groups = vec![group(shop, vec![project_id(PROJECT)], rows)];
+    repo_page(true, groups, chrome, window, cx)
+}
+
+/// `count` memories of mixed length from the `first` id on, the newest first,
+/// seen at `now`.
+fn many(first: u8, count: u8, now: u64) -> Vec<MemoryInfo> {
+    const SAID: [&str; 5] = [
+        "Releases are cut from the main checkout",
+        "The staging dashboard lists every failed job",
+        LONG,
+        "Prices are stored in cents, never as decimals",
+        "Ask before touching the payment provider's sandbox, since two teams share it",
+    ];
+    (1..=count)
+        .map(|n| {
+            let by = if n % 4 == 0 {
+                SavedBy::Imported
+            } else {
+                agent(HarnessId::ClaudeCode, now, u64::from(n))
+            };
+            let said = SAID[usize::from(n) % SAID.len()];
+            row(first + n, said, MemoryKind::Project, by)
+        })
+        .collect()
+}
+
+/// A repository's page with the switch `on`, over `groups`.
+fn repo_page(
+    on: bool,
+    groups: Vec<MemoryGroup>,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
     cx.set_global(Fixture {
-        list: Some(MemoryList {
-            groups: groups(ensemblr_ui::clock::now_ms(cx)),
-        }),
+        list: Some(MemoryList { groups }),
         text: TEXT,
         failure: None,
     });
+    let mut set = usual();
+    set.push((S::SharedMemory, json!(on), Source::Config, false));
     let app = cx.new(|_| crowded());
     let view = on_settings_in(
         &app,
         Pane::RepoMemory,
-        snapshot(&usual()),
+        snapshot(&set),
         |_, _| {},
         chrome,
         window,
@@ -145,6 +203,15 @@ fn usual_list(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 /// Nothing remembered.
 fn empty(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     listed(Vec::new(), chrome, window, cx)
+}
+
+/// Nothing remembered, and the switch off.
+fn empty_off(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let fixture = Fixture {
+        list: Some(MemoryList { groups: Vec::new() }),
+        ..Fixture::default()
+    };
+    pane(false, fixture, chrome, window, cx)
 }
 
 /// The switch off, over the usual list.
@@ -217,6 +284,21 @@ fn long_unsorted(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     listed(vec![group(folder, Vec::new(), rows)], chrome, window, cx)
 }
 
+/// 101 memories in 26 Unsorted folders.
+fn many_unsorted(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let now = ensemblr_ui::clock::now_ms(cx);
+    let groups = (0..26_u8)
+        .map(|n| {
+            let count = if n == 0 { 1 } else { 4 };
+            let folder = MemoryPlace::Unfiled {
+                folder: format!("-Users-robin-code-old-shop-{}", n + 1),
+            };
+            group(folder, Vec::new(), many(n * 4, count, now))
+        })
+        .collect();
+    listed(groups, chrome, window, cx)
+}
+
 /// All repositories, a repository, a clone without `origin` and an Unfiled
 /// folder, saved before `now`.
 fn groups(now: u64) -> Vec<MemoryGroup> {
@@ -284,7 +366,7 @@ fn groups(now: u64) -> Vec<MemoryGroup> {
 
 /// The `n`th id.
 fn id<T: std::str::FromStr<Err: std::fmt::Debug>>(n: &str) -> T {
-    format!("0190a000-0000-7000-8000-00000000000{n}")
+    format!("0190a000-0000-7000-8000-{n:0>12}")
         .parse()
         .unwrap_or_else(|error| unreachable!("a fixed id parses: {error:?}"))
 }

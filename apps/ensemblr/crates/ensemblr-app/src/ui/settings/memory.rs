@@ -13,18 +13,18 @@ use ensemblr_core::memory::MemoryPlace;
 use ensemblr_ui::menu::{Menu, Row as MenuRow};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::settings_parts::{alert, group, note, row};
+use ensemblr_ui::settings_parts::{group, note, row, section};
 use ensemblr_ui::space;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    Anchor, AnyElement, AnyView, App, AppContext as _, Context, Div, ElementId, Entity, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    Anchor, AnyElement, AnyView, App, AppContext as _, Context, Div, ElementId, Entity,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::DropdownMenu as _;
-use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
+use gpui_component::{IconName, h_flex, v_flex};
 
 use super::pane::PaneContext;
 use super::repo::{empty, refused};
@@ -46,11 +46,16 @@ pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> 
     })
 }
 
-/// Repository → Memory of the Project `context` names, built in `cx`.
-pub(super) fn repo_pane(context: &PaneContext, cx: &mut App) -> AnyView {
+/// Repository → Memory of the Project `context` names, built in `window` and
+/// `cx`.
+pub(super) fn repo_pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
     let (app, project) = (context.app.clone(), context.project);
-    cx.new(|cx| MemoryPane::new(app, Scope::Project(project), None, cx))
-        .into()
+    let config = context.config.clone();
+    cx.new(|cx| {
+        let form = config.map(|config| Form::new(Pane::Memory, config, window, cx));
+        MemoryPane::new(app, Scope::Project(project), form, cx)
+    })
+    .into()
 }
 
 /// The Add button of the page's title, read through `cx`; `None` when `view`
@@ -75,7 +80,8 @@ pub(super) fn title_action(view: &AnyView, cx: &App) -> Option<AnyElement> {
 /// A Memory page, while it shows: You → Memory with the switch, or a
 /// repository's without it.
 struct MemoryPane {
-    /// The switch; `None` on a repository's page.
+    /// The switch, which You → Memory draws and a repository's page only reads;
+    /// `None` where nothing made a config.
     form: Option<Form>,
     memory: Entity<MemoryModel>,
     _memory_changed: Subscription,
@@ -88,24 +94,14 @@ impl std::fmt::Debug for MemoryPane {
 }
 
 impl Render for MemoryPane {
-    /// Draws the switch, what stands over the list, and the memories.
+    /// Draws the switch on You → Memory, why the list can't be read, and the
+    /// memories.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let mut sections = Vec::new();
-        if let Some(form) = &self.form {
-            sections.push(form.body(&[SettingId::SharedMemory], Vec::new(), window, cx));
-            let off = form
-                .row(SettingId::SharedMemory, cx)
-                .is_some_and(|row| !row.on());
-            if off {
-                sections.push(alert(
-                    IconName::Info,
-                    cx.theme().muted_foreground,
-                    words::OFF.get(),
-                    cx,
-                ));
-            }
-        }
         let memory = self.memory.read(cx);
+        if let (Scope::Environment(_), Some(form)) = (memory.scope(), &self.form) {
+            sections.push(form.body(&[SettingId::SharedMemory], Vec::new(), window, cx));
+        }
         let failure = memory.failure().cloned();
         let list = memory.list().cloned();
         sections.extend(failure.as_ref().map(|failure| refused(failure, cx)));
@@ -135,8 +131,17 @@ impl MemoryPane {
         }
     }
 
+    /// Whether the Shared memory switch is known to be off, read through `cx`.
+    fn off(&self, cx: &App) -> bool {
+        self.form
+            .as_ref()
+            .and_then(|form| form.row(SettingId::SharedMemory, cx))
+            .is_some_and(|row| !row.on())
+    }
+
     /// What the page lists of `list`: on You, the memories for all
-    /// repositories and the Unsorted row; on a repository's, its own.
+    /// repositories and the Unsorted row; on a repository's, its own. While
+    /// the switch is off, a line says that agents leave them alone.
     fn sections(&self, list: &MemoryList, cx: &mut Context<'_, Self>) -> Vec<AnyElement> {
         let scope = self.memory.read(cx).scope();
         let held = list.groups.iter().filter(|held| match scope {
@@ -149,25 +154,38 @@ impl MemoryPane {
             .flat_map(|held| held.rows.iter().map(|info| (info, &held.place)))
             .map(|(info, place)| self.row(info, place, now, &places, cx))
             .collect();
-        let has_rows = !rows.is_empty();
-        let body = has_rows.then(|| group(rows, cx).into_any_element());
+        let off = self.off(cx).then(|| words::OFF.get());
+        let (line, body) = if rows.is_empty() {
+            (None, empty(off.unwrap_or_else(|| words::EMPTY.get()), cx))
+        } else {
+            (off, group(rows, cx).into_any_element())
+        };
         match scope {
             Scope::Environment(_) => {
-                let body = body.unwrap_or_else(|| empty(words::EMPTY_ALL.get(), cx));
-                let all = section(words::ALL.get().to_owned(), None, body, cx);
+                let all = section(words::ALL.get(), line, body, cx).into_any_element();
                 std::iter::once(all)
-                    .chain(self.unsorted(list, cx))
+                    .chain(self.unsorted(list, off.is_none(), cx))
                     .collect()
             }
-            Scope::Project(_) => {
-                vec![body.unwrap_or_else(|| empty(words::EMPTY_REPOSITORY.get(), cx))]
-            }
+            Scope::Project(_) => vec![
+                v_flex()
+                    .gap_3()
+                    .children(line.map(|line| note(line, cx).px(px(space::CARD))))
+                    .child(body)
+                    .into_any_element(),
+            ],
         }
     }
 
-    /// The one row for what no repository page shows, with how many there
-    /// are; none when there is nothing.
-    fn unsorted(&self, list: &MemoryList, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
+    /// The one row for what no repository page of `list` shows, with how many
+    /// there are, and while the switch is `on` why sorting them is optional;
+    /// none when there is nothing.
+    fn unsorted(
+        &self,
+        list: &MemoryList,
+        on: bool,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<AnyElement> {
         let count: usize = shown::unsorted(list).iter().map(|g| g.rows.len()).sum();
         if count == 0 {
             return None;
@@ -182,7 +200,7 @@ impl MemoryPane {
             .on_click(move |_, window, cx| dialogs::unsorted(&memory, window, cx));
         let line = row(
             words::UNSORTED.get(),
-            Some(words::UNSORTED_LINE.get().into()),
+            on.then(|| words::UNSORTED_LINE.get().into()),
             open.into_any_element(),
             None,
             cx,
@@ -190,8 +208,9 @@ impl MemoryPane {
         Some(group(vec![line], cx).into_any_element())
     }
 
-    /// One memory of `place`: its description, then its type, who saved it and
-    /// when. A click opens it; the ⋯ menu edits or deletes it.
+    /// One memory of `place`: its description and when it was saved, at `now`.
+    /// A click opens it, with `destinations` to move it to; the ⋯ menu edits
+    /// or deletes it.
     fn row(
         &self,
         info: &MemoryInfo,
@@ -208,16 +227,14 @@ impl MemoryPane {
         });
         let open = edit.clone();
         let words = memory_words(info, now, cx)
-            .id(ElementId::Name(key.clone()))
-            .flex_1()
             .cursor_pointer()
             .on_click(move |_, window, cx| open(window, cx))
             .probe(format!("memory-row-{}", info.name));
         h_flex()
             .gap_4()
-            .items_start()
+            .items_center()
             .px(px(space::CARD))
-            .py_3()
+            .py_2()
             .child(words)
             .child(
                 div()
@@ -228,22 +245,31 @@ impl MemoryPane {
     }
 }
 
-/// `info`'s description, cut at two lines, over its type, who saved it and
-/// when at `now`.
-fn memory_words(info: &MemoryInfo, now: u64, cx: &App) -> Div {
+/// `info`'s description, cut at two lines, and at its right when it was saved,
+/// at `now`; the tooltip there also names its type and who saved it.
+fn memory_words(info: &MemoryInfo, now: u64, cx: &App) -> Stateful<Div> {
     let description = SharedString::from(info.description.clone());
-    v_flex()
+    h_flex()
+        .id(ElementId::Name(info.id.to_string().into()))
+        .flex_1()
         .min_w_0()
-        .gap_1()
+        .gap_4()
+        .items_center()
         .child(
             div()
+                .flex_1()
+                .min_w_0()
                 .text_body()
-                .font_weight(FontWeight::MEDIUM)
                 .line_clamp(2)
                 .text_ellipsis()
                 .child(description),
         )
-        .child(note(shown::line(info, now), cx))
+        .child(
+            note(shown::saved(info, now), cx)
+                .id("saved")
+                .flex_none()
+                .tip(shown::line(info, now)),
+        )
 }
 
 /// What opens a memory's dialog, from its row's menu.
@@ -284,21 +310,6 @@ fn menu(
                 .rows(edit.into_iter().chain([delete]))
                 .build(menu, window, cx)
         })
-        .into_any_element()
-}
-
-/// A group's heading, `title` with `line` under it, over `body`.
-fn section(title: String, line: Option<&'static str>, body: AnyElement, cx: &App) -> AnyElement {
-    v_flex()
-        .gap_3()
-        .child(
-            v_flex()
-                .gap_1()
-                .px(px(space::CARD))
-                .child(div().text_section().child(title))
-                .children(line.map(|line| note(line, cx))),
-        )
-        .child(body)
         .into_any_element()
 }
 

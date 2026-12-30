@@ -1,7 +1,7 @@
 ## Settings, Memory: what agents remember (ADR 0318).
 
-# Over the list in Settings, Memory, while the Shared memory switch is off.
-memory-off = La mémoire partagée est désactivée. Les agents gardent la leur et ne lisent ni ne modifient ce qui est listé ici.
+# Under the list’s title, or in place of an empty list, while the Shared memory switch is off.
+memory-off = Les agents ne lisent et n’enregistrent rien ici tant que la mémoire partagée est désactivée.
 
 # Button that adds a memory.
 memory-add = Ajouter
@@ -26,8 +26,14 @@ memory-type = Type
 # Same as English.
 memory-description = Description
 
+# What the empty Description field shows.
+memory-description-hint = Une ligne qui dit aux agents de quoi il s’agit
+
 # Label of the field with the memory’s full text.
 memory-text = Texte
+
+# What the empty Text field shows.
+memory-text-hint = Les détails que les agents lisent quand ils en ont besoin
 
 # Label of the picker of where a memory applies.
 memory-place = S’applique à
@@ -71,7 +77,7 @@ memory-kind-project = Projet
 # A type of memory: where to look something up.
 memory-kind-reference = Référence
 
-# A row’s second line: $kind is the type, $by who saved it.
+# The tooltip of a row’s date: $kind is the type, $by who saved it.
 memory-row-line = { $kind } · { $by }
 
 # What a screen reader calls a row’s menu button. $name is the memory’s name.
@@ -98,11 +104,8 @@ memory-failure-text = Le texte ne peut pas être vide ni dépasser 16 Ko.
 # Why a save failed.
 memory-failure-secret = Cela semble contenir un secret ou un jeton. Retirez-le, puis enregistrez à nouveau.
 
-# Shown in place of the list when nothing is remembered for all repositories.
-memory-empty-all = Rien n’est encore mémorisé pour tous les dépôts. Les agents enregistrent ici quand vous les corrigez ou énoncez une règle durable.
-
-# Shown in place of the list when nothing is remembered about this repository.
-memory-empty-repository = Rien n’est encore mémorisé sur ce dépôt.
+# Shown in place of the list when nothing is remembered there.
+memory-empty = Rien pour l’instant. Les agents enregistrent ici quand vous les corrigez ou énoncez une règle durable.
 
 # Title of one row and its dialog: memories that no repository’s page shows.
 memory-unsorted = Non triés
@@ -115,9 +118,6 @@ memory-count = { $count ->
     [one] { $count } souvenir
    *[other] { $count } souvenirs
 }
-
-# What follows deleting a memory.
-memory-delete-line = Les agents ne le liront plus.
 
 # Who saved a row and when: $who is a product name such as Claude Code, or memory-you; $when such as "2 days ago".
 memory-by = { $who }, { $when }

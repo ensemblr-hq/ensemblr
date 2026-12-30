@@ -45,7 +45,7 @@ pub(crate) fn build(
         Pane::General => general::pane(context, window, cx),
         Pane::Models => models::pane(context, window, cx),
         Pane::Memory => memory::pane(context, window, cx),
-        Pane::RepoMemory => memory::repo_pane(context, cx),
+        Pane::RepoMemory => memory::repo_pane(context, window, cx),
         Pane::Harnesses => harnesses::pane(context, window, cx),
         Pane::Environment => environment::pane(context, window, cx),
         Pane::Git => git::pane(context, window, cx),

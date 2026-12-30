@@ -1,7 +1,7 @@
 ## Settings, Memory: what agents remember (ADR 0318).
 
-# Over the list in Settings, Memory, while the Shared memory switch is off.
-memory-off = Общая память выключена. Агенты пользуются своей и не читают и не меняют записи из этого списка.
+# Under the list’s title, or in place of an empty list, while the Shared memory switch is off.
+memory-off = Пока общая память выключена, агенты ничего здесь не читают и не сохраняют.
 
 # Button that adds a memory.
 memory-add = Добавить
@@ -24,8 +24,14 @@ memory-type = Тип
 # Label of the field with one line about the memory.
 memory-description = Описание
 
+# What the empty Description field shows.
+memory-description-hint = Одна строка о том, что здесь записано
+
 # Label of the field with the memory’s full text.
 memory-text = Текст
+
+# What the empty Text field shows.
+memory-text-hint = Подробности, которые агенты читают при необходимости
 
 # Label of the picker of where a memory applies.
 memory-place = Где действует
@@ -69,7 +75,7 @@ memory-kind-project = Проект
 # A type of memory: where to look something up.
 memory-kind-reference = Справка
 
-# A row’s second line: $kind is the type, $by who saved it.
+# The tooltip of a row’s date: $kind is the type, $by who saved it.
 memory-row-line = { $kind } · { $by }
 
 # What a screen reader calls a row’s menu button. $name is the memory’s name.
@@ -98,11 +104,8 @@ memory-failure-text = Текст не может быть пустым или б
 # Why a save failed.
 memory-failure-secret = Похоже, здесь есть секрет или токен. Уберите его и сохраните снова.
 
-# Shown in place of the list when nothing is remembered for all repositories.
-memory-empty-all = Для всех репозиториев пока ничего не запомнено. Агенты сохраняют сюда ваши поправки и постоянные правила.
-
-# Shown in place of the list when nothing is remembered about this repository.
-memory-empty-repository = Об этом репозитории пока ничего не запомнено.
+# Shown in place of the list when nothing is remembered there.
+memory-empty = Пока ничего нет. Агенты сохраняют сюда ваши поправки и постоянные правила.
 
 # Title of one row and its dialog: memories that no repository’s page shows.
 memory-unsorted = Неразобранные
@@ -117,9 +120,6 @@ memory-count = { $count ->
     [many] { $count } записей
    *[other] { $count } записи
 }
-
-# What follows deleting a memory.
-memory-delete-line = Агенты перестанут её читать.
 
 # Who saved a row and when: $who is a product name such as Claude Code, or memory-you; $when such as "2 days ago".
 memory-by = { $who }, { $when }

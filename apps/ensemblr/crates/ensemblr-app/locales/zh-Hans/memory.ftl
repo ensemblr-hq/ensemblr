@@ -1,7 +1,7 @@
 ## Settings, Memory: what agents remember (ADR 0318).
 
-# Over the list in Settings, Memory, while the Shared memory switch is off.
-memory-off = 共享记忆已关闭。智能体使用自己的记忆，不会读取或更改此处列出的内容。
+# Under the list’s title, or in place of an empty list, while the Shared memory switch is off.
+memory-off = 共享记忆关闭时，智能体不会读取这里的内容，也不会保存到这里。
 
 # Button that adds a memory.
 memory-add = 添加
@@ -24,8 +24,14 @@ memory-type = 类型
 # Label of the field with one line about the memory.
 memory-description = 说明
 
+# What the empty Description field shows.
+memory-description-hint = 用一行告诉智能体这条记忆讲什么
+
 # Label of the field with the memory’s full text.
 memory-text = 正文
+
+# What the empty Text field shows.
+memory-text-hint = 智能体需要时会读取的详细内容
 
 # Label of the picker of where a memory applies.
 memory-place = 适用范围
@@ -69,7 +75,7 @@ memory-kind-project = 项目
 # A type of memory: where to look something up.
 memory-kind-reference = 参考
 
-# A row’s second line: $kind is the type, $by who saved it.
+# The tooltip of a row’s date: $kind is the type, $by who saved it.
 memory-row-line = { $kind } · { $by }
 
 # What a screen reader calls a row’s menu button. $name is the memory’s name.
@@ -93,11 +99,8 @@ memory-failure-text = 正文不能为空，也不能超过 16 KB。
 # Why a save failed.
 memory-failure-secret = 其中似乎包含密钥或令牌。请删除后再保存。
 
-# Shown in place of the list when nothing is remembered for all repositories.
-memory-empty-all = 还没有适用于所有仓库的记忆。当你纠正智能体或说明长期规则时，智能体会保存到这里。
-
-# Shown in place of the list when nothing is remembered about this repository.
-memory-empty-repository = 还没有关于此仓库的记忆。
+# Shown in place of the list when nothing is remembered there.
+memory-empty = 还没有内容。当你纠正智能体或说明长期规则时，智能体会保存到这里。
 
 # Title of one row and its dialog: memories that no repository’s page shows.
 memory-unsorted = 未整理
@@ -107,9 +110,6 @@ memory-unsorted-line = 智能体搜索时能找到它们，因此整理与否均
 
 # Button on the Unsorted row. $count is how many memories it holds.
 memory-count = { $count } 条记忆
-
-# What follows deleting a memory.
-memory-delete-line = 智能体将不再读取它。
 
 # Who saved a row and when: $who is a product name such as Claude Code, or memory-you; $when such as "2 days ago".
 memory-by = { $who }，{ $when }

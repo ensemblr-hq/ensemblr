@@ -1,7 +1,7 @@
 ## Settings, Memory: what agents remember (ADR 0318).
 
-# Over the list in Settings, Memory, while the Shared memory switch is off.
-memory-off = 共有メモリはオフです。エージェントは自分のメモリを使い、ここにある内容を読んだり変更したりしません。
+# Under the list’s title, or in place of an empty list, while the Shared memory switch is off.
+memory-off = 共有メモリがオフの間、エージェントはここを読み書きしません。
 
 # Button that adds a memory.
 memory-add = 追加
@@ -24,8 +24,14 @@ memory-type = 種類
 # Label of the field with one line about the memory.
 memory-description = 説明
 
+# What the empty Description field shows.
+memory-description-hint = 何についての記憶かをエージェントに伝える1行
+
 # Label of the field with the memory’s full text.
 memory-text = 本文
+
+# What the empty Text field shows.
+memory-text-hint = 必要なときにエージェントが読む詳しい内容
 
 # Label of the picker of where a memory applies.
 memory-place = 適用先
@@ -69,7 +75,7 @@ memory-kind-project = プロジェクト
 # A type of memory: where to look something up.
 memory-kind-reference = 参照先
 
-# A row’s second line: $kind is the type, $by who saved it.
+# The tooltip of a row’s date: $kind is the type, $by who saved it.
 memory-row-line = { $kind } · { $by }
 
 # What a screen reader calls a row’s menu button. $name is the memory’s name.
@@ -93,11 +99,8 @@ memory-failure-text = 本文は空にできず、16 KB までです。
 # Why a save failed.
 memory-failure-secret = シークレットやトークンが含まれているようです。削除してから保存し直してください。
 
-# Shown in place of the list when nothing is remembered for all repositories.
-memory-empty-all = すべてのリポジトリ向けの記憶はまだありません。訂正したり、今後も守るルールを伝えたりすると、エージェントがここに保存します。
-
-# Shown in place of the list when nothing is remembered about this repository.
-memory-empty-repository = このリポジトリについての記憶はまだありません。
+# Shown in place of the list when nothing is remembered there.
+memory-empty = まだ何もありません。訂正したり、今後も守るルールを伝えたりすると、エージェントがここに保存します。
 
 # Title of one row and its dialog: memories that no repository’s page shows.
 memory-unsorted = 未整理
@@ -107,9 +110,6 @@ memory-unsorted-line = エージェントは検索すれば見つけられるの
 
 # Button on the Unsorted row. $count is how many memories it holds.
 memory-count = { $count } 件のメモリ
-
-# What follows deleting a memory.
-memory-delete-line = エージェントは読まなくなります。
 
 # Who saved a row and when: $who is a product name such as Claude Code, or memory-you; $when such as "2 days ago".
 memory-by = { $who }、{ $when }

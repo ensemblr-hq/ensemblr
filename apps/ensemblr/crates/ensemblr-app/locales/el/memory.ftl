@@ -1,7 +1,7 @@
 ## Settings, Memory: what agents remember (ADR 0318).
 
-# Over the list in Settings, Memory, while the Shared memory switch is off.
-memory-off = Η κοινή μνήμη είναι ανενεργή. Οι πράκτορες κρατούν τη δική τους και δεν διαβάζουν ούτε αλλάζουν όσα εμφανίζονται εδώ.
+# Under the list’s title, or in place of an empty list, while the Shared memory switch is off.
+memory-off = Οι πράκτορες δεν διαβάζουν ούτε αποθηκεύουν εδώ όσο η κοινή μνήμη είναι ανενεργή.
 
 # Button that adds a memory.
 memory-add = Προσθήκη
@@ -24,8 +24,14 @@ memory-type = Τύπος
 # Label of the field with one line about the memory.
 memory-description = Περιγραφή
 
+# What the empty Description field shows.
+memory-description-hint = Μία γραμμή που λέει στους πράκτορες περί τίνος πρόκειται
+
 # Label of the field with the memory’s full text.
 memory-text = Κείμενο
+
+# What the empty Text field shows.
+memory-text-hint = Οι λεπτομέρειες που διαβάζουν οι πράκτορες όταν τις χρειάζονται
 
 # Label of the picker of where a memory applies.
 memory-place = Ισχύει για
@@ -69,7 +75,7 @@ memory-kind-project = Έργο
 # A type of memory: where to look something up.
 memory-kind-reference = Αναφορά
 
-# A row’s second line: $kind is the type, $by who saved it.
+# The tooltip of a row’s date: $kind is the type, $by who saved it.
 memory-row-line = { $kind } · { $by }
 
 # What a screen reader calls a row’s menu button. $name is the memory’s name.
@@ -96,11 +102,8 @@ memory-failure-text = Το κείμενο δεν μπορεί να είναι κ
 # Why a save failed.
 memory-failure-secret = Φαίνεται ότι περιέχει μυστικό ή διακριτικό. Αφαιρέστε το και αποθηκεύστε ξανά.
 
-# Shown in place of the list when nothing is remembered for all repositories.
-memory-empty-all = Δεν έχει αποθηκευτεί ακόμη τίποτα για όλα τα αποθετήρια. Οι πράκτορες αποθηκεύουν εδώ όταν τους διορθώνετε ή ορίζετε έναν μόνιμο κανόνα.
-
-# Shown in place of the list when nothing is remembered about this repository.
-memory-empty-repository = Δεν έχει αποθηκευτεί ακόμη τίποτα για αυτό το αποθετήριο.
+# Shown in place of the list when nothing is remembered there.
+memory-empty = Τίποτα ακόμη. Οι πράκτορες αποθηκεύουν εδώ όταν τους διορθώνετε ή ορίζετε έναν μόνιμο κανόνα.
 
 # Title of one row and its dialog: memories that no repository’s page shows.
 memory-unsorted = Αταξινόμητες
@@ -113,9 +116,6 @@ memory-count = { $count ->
     [one] { $count } μνήμη
    *[other] { $count } μνήμες
 }
-
-# What follows deleting a memory.
-memory-delete-line = Οι πράκτορες θα πάψουν να τη διαβάζουν.
 
 # Who saved a row and when: $who is a product name such as Claude Code, or memory-you; $when such as "2 days ago".
 memory-by = { $who }, { $when }

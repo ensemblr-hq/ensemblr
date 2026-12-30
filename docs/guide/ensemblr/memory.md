@@ -27,6 +27,8 @@ Saves and recalls show in the timeline like other tool calls. Open a save to see
 
 **Settings → You → Memory** has the switch and the memories for all repositories. Each repository has its own page, **Settings → Repository → Memory**, with the memories for that repository.
 
+Each row shows when the memory was saved. Point at the date to see its type and who saved it.
+
 Click a memory to open it. There you change its name, type, description or text, and **Applies to** moves it to all repositories or to one repository. **Add** writes a new one. The **⋯** menu on a memory has **Edit** and **Delete**.
 
 ![Settings, Memory, with the memories for all repositories and the Unsorted row](images/settings-memory.png)
@@ -35,7 +37,7 @@ Click a memory to open it. There you change its name, type, description or text,
 
 Ensemblr copies the memory Claude Code kept on your computer into the shared memory, and leaves Claude Code's files as they are. A folder it can match to one repository goes there.
 
-What has no repository page is counted in one row, **Unsorted**, under the memories for all repositories. Agents find these when they search, so sorting them is optional. The row opens a list by folder or repository, where **Move to…** gives a whole group a repository.
+What has no repository page is counted in one row, **Unsorted**, under the memories for all repositories. Agents find these when they search, so sorting them is optional. The row opens a list by folder or repository, where **Move to…** gives a whole group a repository. Click a group's count to see its memories.
 
 ## Across your Fleet
 

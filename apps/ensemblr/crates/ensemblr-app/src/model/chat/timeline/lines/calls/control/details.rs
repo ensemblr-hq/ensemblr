@@ -181,7 +181,10 @@ impl<'a> Facts<'a> {
             ),
             O::SaveMemory => field(self.input, "/description").map(excerpt),
             O::RecallMemory => join(
-                field(self.input, "/query"),
+                field(self.input, "/query")
+                    .map(str::to_owned)
+                    .or_else(|| self.recalled())
+                    .as_deref(),
                 count(self.result, "/memories", words::memories).as_deref(),
             ),
             O::GetAppSettings | O::UpdateAppSettings => self.settings(),
@@ -192,6 +195,13 @@ impl<'a> Facts<'a> {
             O::ExitPlanMode => field(self.result, "/planPath").map(str::to_owned),
             _ => self.list_count(),
         }
+    }
+
+    /// Returns the names a recall asked for, on one line.
+    fn recalled(self) -> Option<String> {
+        let names = self.input.pointer("/names")?.as_array()?;
+        let names: Vec<&str> = names.iter().filter_map(Value::as_str).collect();
+        (!names.is_empty()).then(|| names.join(", "))
     }
 
     /// Returns the total returned by a list operation, if the result contains it.

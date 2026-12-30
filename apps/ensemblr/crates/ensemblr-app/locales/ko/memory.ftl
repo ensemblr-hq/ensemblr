@@ -1,7 +1,7 @@
 ## Settings, Memory: what agents remember (ADR 0318).
 
-# Over the list in Settings, Memory, while the Shared memory switch is off.
-memory-off = 공유 메모리가 꺼져 있어요. 에이전트는 자체 메모리를 사용하고, 여기 있는 내용을 읽거나 바꾸지 않아요.
+# Under the list’s title, or in place of an empty list, while the Shared memory switch is off.
+memory-off = 공유 메모리가 꺼져 있는 동안 에이전트는 여기를 읽거나 여기에 저장하지 않아요.
 
 # Button that adds a memory.
 memory-add = 추가
@@ -24,8 +24,14 @@ memory-type = 유형
 # Label of the field with one line about the memory.
 memory-description = 설명
 
+# What the empty Description field shows.
+memory-description-hint = 무엇에 관한 메모리인지 에이전트에게 알려 주는 한 줄
+
 # Label of the field with the memory’s full text.
 memory-text = 내용
+
+# What the empty Text field shows.
+memory-text-hint = 에이전트가 필요할 때 읽는 자세한 내용
 
 # Label of the picker of where a memory applies.
 memory-place = 적용 범위
@@ -69,7 +75,7 @@ memory-kind-project = 프로젝트
 # A type of memory: where to look something up.
 memory-kind-reference = 참고 자료
 
-# A row’s second line: $kind is the type, $by who saved it.
+# The tooltip of a row’s date: $kind is the type, $by who saved it.
 memory-row-line = { $kind } · { $by }
 
 # What a screen reader calls a row’s menu button. $name is the memory’s name.
@@ -93,11 +99,8 @@ memory-failure-text = 내용은 비워 둘 수 없고 16KB를 넘을 수 없어�
 # Why a save failed.
 memory-failure-secret = 비밀 값이나 토큰이 들어 있는 것 같아요. 지운 뒤 다시 저장해 주세요.
 
-# Shown in place of the list when nothing is remembered for all repositories.
-memory-empty-all = 모든 저장소에 적용되는 메모리가 아직 없어요. 에이전트를 바로잡거나 계속 지킬 규칙을 알려 주면 여기에 저장돼요.
-
-# Shown in place of the list when nothing is remembered about this repository.
-memory-empty-repository = 이 저장소에 대한 메모리가 아직 없어요.
+# Shown in place of the list when nothing is remembered there.
+memory-empty = 아직 아무것도 없어요. 에이전트를 바로잡거나 계속 지킬 규칙을 알려 주면 여기에 저장돼요.
 
 # Title of one row and its dialog: memories that no repository’s page shows.
 memory-unsorted = 미정리
@@ -107,9 +110,6 @@ memory-unsorted-line = 에이전트가 검색하면 찾을 수 있으니 정리�
 
 # Button on the Unsorted row. $count is how many memories it holds.
 memory-count = 메모리 { $count }개
-
-# What follows deleting a memory.
-memory-delete-line = 에이전트가 더 이상 읽지 않아요.
 
 # Who saved a row and when: $who is a product name such as Claude Code, or memory-you; $when such as "2 days ago".
 memory-by = { $who }, { $when }
