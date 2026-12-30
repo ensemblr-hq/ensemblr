@@ -1,6 +1,6 @@
 # Claude Code submits Ensemblr plans through the control tool
 
-Amended by [ADR 0294](0294-plan-mode-requires-a-connected-ensemblr-plan-tool.md): planning requires a connected Ensemblr plan tool.
+Amended by [ADR 0294](0294-plan-mode-requires-a-connected-ensemblr-plan-tool.md): planning requires a connected Ensemblr plan tool. Amended by [ADR 0321](0321-the-daemon-takes-a-claude-code-plan-only-from-a-call-its-gate-passed.md): the daemon takes a plan only from a call its gate passed.
 
 ## Context
 

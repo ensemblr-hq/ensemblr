@@ -19,6 +19,16 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-12-30 · Plans from a Claude Code Session (PS-520)
+
+- **Decision:** chosen without the user:
+  - The check that matches a memory write to a call the gate passed now covers `exit_plan_mode` too, in one place.
+  - It covers Claude Code only. Codex and Pi don't tell the daemon which calls come from a native sub-agent.
+  - A script the root runs itself can't submit a plan by posting it, because the daemon can't tell that post from a sub-agent's.
+- **Why:** the issue asked for the same check as PS-519's and left its reach open.
+- **How to undo:** the `exit_plan_mode` arms in `ensemblr-daemon/src/control/dispatch.rs`; small.
+- **ADR:** 0321.
+
 ### 2026-12-30 · Shared memory: the daemon (PS-519)
 
 - **Phase:** 36, PS-519.
