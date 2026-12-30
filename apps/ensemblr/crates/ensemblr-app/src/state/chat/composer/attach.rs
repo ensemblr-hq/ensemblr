@@ -516,9 +516,17 @@ fn why_unsent(error: &Unsent) -> SharedString {
     }
 }
 
-/// Stores `source` through `client`. On an Environment on another Machine
-/// a file of this computer is read here and uploaded, and attached as
-/// `Uploaded`; on the own one `External` goes as it is.
+/// Stores `source` for `workspace`'s composer through `client`. On an
+/// Environment on another Machine a file of this computer is read here and
+/// uploaded, and attached as `Uploaded`; on the own one `External` goes as it
+/// is, and so does a file the Workspace's Machine holds on either. Returns the
+/// attachment.
+///
+/// # Errors
+///
+/// `Unreadable` for a file of this computer that can't be read, `Unkept` for a
+/// pasted picture that can't be written, `Client` when the daemon refuses it or
+/// can't be reached.
 async fn send(
     client: &Client,
     workspace: WorkspaceId,

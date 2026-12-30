@@ -22,7 +22,6 @@ use gpui::{
     SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use gpui_component::ActiveTheme as _;
-use gpui_component::menu::ContextMenuExt as _;
 
 use super::{TimelineView, chip_menu, file_menu, menu, open_tab, row, text};
 use crate::command::chat::Recover;
@@ -321,8 +320,6 @@ fn wrap_file(timeline: &WeakEntity<SessionTimeline>, view: &WeakEntity<TimelineV
                 crate::ui::chat::attachment::loading(app.read(cx), kind, &path)
             });
             let over = loading.then(|| loading_over(cx));
-            let menu = chip_menu::of(&timeline, &view, (&path, None), cx);
-            let timeline = timeline.downgrade();
             let chip = div()
                 .id(SharedString::from(format!(
                     "open-{}-{}",
@@ -334,16 +331,15 @@ fn wrap_file(timeline: &WeakEntity<SessionTimeline>, view: &WeakEntity<TimelineV
                 .relative()
                 .child(element)
                 .children(over)
-                .probe("prompt-file-chip")
-                .on_click(move |_, window, cx| {
-                    if let Some(timeline) = timeline.upgrade() {
-                        open_attachment(&timeline, &path, window, cx);
-                    }
-                });
-            match menu {
-                Some(menu) => chip.context_menu(menu).into_any_element(),
-                None => chip.into_any_element(),
-            }
+                .probe("prompt-file-chip");
+            let chip = chip_menu::on(chip, (&timeline, &view), (&path, None), cx);
+            let timeline = timeline.downgrade();
+            chip.on_click(move |_, window, cx| {
+                if let Some(timeline) = timeline.upgrade() {
+                    open_attachment(&timeline, &path, window, cx);
+                }
+            })
+            .into_any_element()
         },
     )
 }

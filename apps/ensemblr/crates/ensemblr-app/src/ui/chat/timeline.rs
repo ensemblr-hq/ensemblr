@@ -61,6 +61,7 @@ use crate::model::chat::timeline::prompts::rail_prompts;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::strings;
 use crate::ui::chat::view::ChatTabsView as ChatTabs;
+use crate::ui::sidebar::menu::OpenMenu;
 
 /// How far above the timeline's bottom Jump to latest sits.
 const JUMP_INSET: f32 = ensemblr_ui::space::STACK;
@@ -96,6 +97,8 @@ pub(crate) struct TimelineView {
     built_from: Option<BuildRevisions>,
     /// The issue page a clicked chip is reading, which that chip marks.
     loading_link: Option<String>,
+    /// The open menu of a file chip (`chip_menu`).
+    chip_menu: Option<OpenMenu>,
     /// The answer copied a moment ago, which shows its check.
     copied: Option<TimelineSeq>,
     uncopy: Option<Task<()>>,
@@ -149,6 +152,7 @@ impl TimelineView {
             built: Rc::default(),
             built_from: None,
             loading_link: None,
+            chip_menu: None,
             copied: None,
             uncopy: None,
             tick: None,
@@ -359,8 +363,8 @@ impl TimelineView {
 }
 
 impl Render for TimelineView {
-    /// The transcript in `cx`: its lines, the prompt rail, and Jump to latest
-    /// when the view has left the bottom. The probe's viewport comes before
+    /// The transcript in `cx`: its lines, the prompt rail, Jump to latest
+    /// when the view has left the bottom, and a file chip's open menu. The probe's viewport comes before
     /// the rows, so the rail measures it first.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.refresh(cx);
@@ -387,6 +391,7 @@ impl Render for TimelineView {
             .child(ensemblr_ui::timeline::rail::watch(&self.rail))
             .child(self.rail.clone())
             .when(!following, |this| this.child(jump(unseen, cx)))
+            .children(self.chip_menu.as_ref().map(OpenMenu::render))
     }
 }
 

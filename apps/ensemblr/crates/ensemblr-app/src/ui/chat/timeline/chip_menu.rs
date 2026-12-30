@@ -6,6 +6,7 @@
 //! an issue's or a Session's say, takes no menu here and keeps the one of the
 //! text around it.
 
+use std::cell::Cell;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -15,10 +16,11 @@ use ensemblr_core::{RepoPath, WorkspaceId, WorktreeId};
 use ensemblr_ui::timeline::actions::TabShown;
 use ensemblr_ui::timeline::chips::WrapChip;
 use gpui::{
-    AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, SharedString, WeakEntity, Window, div,
+    AnyElement, App, Bounds, Context, Div, Entity, InteractiveElement as _, IntoElement as _,
+    MouseButton, ParentElement as _, Pixels, Point, SharedString, Stateful, Styled as _,
+    WeakEntity, Window, canvas, div,
 };
-use gpui_component::menu::{ContextMenuExt as _, PopupMenu};
+use gpui_component::menu::PopupMenu;
 
 use super::{TimelineView, open_tab, row};
 use crate::command::Ctx;
@@ -29,7 +31,9 @@ use crate::state::chat::timeline::SessionTimeline;
 use crate::state::layout::SavedLayout;
 use crate::state::review::Preview;
 use crate::ui::chat::attachment::worktree_of;
+use crate::ui::chat::view::ChatTabsView;
 use crate::ui::review::menus::{self, Pick};
+use crate::ui::sidebar::menu::OpenMenu;
 
 /// What puts the menu on the chips drawn inside a text of `timeline`, shown in
 /// `view`.
@@ -40,57 +44,92 @@ pub(super) fn wrapper(
     let (timeline, view) = (timeline.downgrade(), view.clone());
     Arc::new(
         move |key: &str, path: &Path, line: Option<u32>, chip: AnyElement, cx: &mut App| {
-            let menu = timeline
-                .upgrade()
-                .and_then(|timeline| of(&timeline, &view, (path, line), cx));
-            match menu {
-                Some(menu) => div()
-                    .id(SharedString::from(format!("chip-menu-{key}")))
-                    .child(chip)
-                    .context_menu(menu)
-                    .into_any_element(),
-                None => chip,
-            }
+            let Some(timeline) = timeline.upgrade() else {
+                return chip;
+            };
+            let id = SharedString::from(format!("chip-menu-{key}"));
+            let holder = div().id(id).child(chip);
+            on(holder, (&timeline, &view), (path, line), cx).into_any_element()
         },
     )
 }
 
-/// What builds the menu of the chip for `path`, on `line` when it names one,
-/// each time it opens.
+/// `chip`, whose right click opens the menu of the file at `path`, on `line`
+/// when the chip names one. The menu hangs from the chip's bottom left corner,
+/// as a chat tab's does, so it never covers the chip it acts on.
 ///
 /// `timeline` is the Session's, shown in `view`, and `cx` reads it. Returns
-/// `None` for a chip that names no file.
-pub(super) fn of(
-    timeline: &Entity<SessionTimeline>,
-    view: &WeakEntity<TimelineView>,
+/// `chip` as it was when it names no file or its Workspace isn't known.
+pub(super) fn on(
+    chip: Stateful<Div>,
+    (timeline, view): (&Entity<SessionTimeline>, &WeakEntity<TimelineView>),
     (path, line): (&Path, Option<u32>),
     cx: &App,
-) -> Option<impl Fn(PopupMenu, &mut Window, &mut Context<'_, PopupMenu>) -> PopupMenu + use<>> {
-    let kind = timeline.read(cx).attachment_kind(path);
-    let kind = kind.unwrap_or(AttachmentKind::File);
-    if kind.is_reference() {
-        return None;
+) -> Stateful<Div> {
+    let read = timeline.read(cx);
+    let kind = read.attachment_kind(path).unwrap_or(AttachmentKind::File);
+    if kind.is_reference() || row::workspace(read, cx).is_none() {
+        return chip;
     }
     let folder = kind == AttachmentKind::Folder;
-    let (timeline, view, path) = (timeline.downgrade(), view.clone(), path.to_path_buf());
-    Some(
-        move |menu: PopupMenu, window: &mut Window, cx: &mut Context<'_, PopupMenu>| {
-            let Some(timeline) = timeline.upgrade() else {
-                return menu;
-            };
-            build(menu, (&timeline, &view), (&path, line, folder), window, cx)
-        },
-    )
+    let (view, path) = (view.clone(), path.to_path_buf());
+    let drawn: Rc<Cell<Option<Bounds<Pixels>>>> = Rc::default();
+    let place = Rc::clone(&drawn);
+    let measure = canvas(
+        move |bounds, _, _| place.set(Some(bounds)),
+        |_, (), _, _| {},
+    );
+    chip.relative()
+        .child(measure.absolute().inset_0().size_full())
+        .on_mouse_down(MouseButton::Right, move |event, window, cx| {
+            cx.stop_propagation();
+            let at = drawn
+                .get()
+                .map_or(event.position, |bounds| bounds.bottom_left());
+            // The view is gone only with its chips.
+            let _gone = view.update(cx, |view, cx| {
+                view.open_chip_menu((&path, line, folder), at, window, cx);
+            });
+        })
+}
+
+impl TimelineView {
+    /// Opens the menu of the chip for the file or `folder` at `path`, on
+    /// `line` when it names one, with its top left corner at `at` in `window`.
+    /// `cx` is the view's.
+    fn open_chip_menu(
+        &mut self,
+        (path, line, folder): (&Path, Option<u32>, bool),
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let (timeline, chat) = (self.timeline.clone(), self.chat.clone());
+        self.chip_menu = Some(OpenMenu::open(
+            at,
+            window,
+            cx,
+            |menu, window, cx| {
+                let shown = (&timeline, chat.as_ref());
+                build(menu, shown, (path, line, folder), window, cx)
+            },
+            |view, cx| {
+                view.chip_menu = None;
+                cx.notify();
+            },
+        ));
+        cx.notify();
+    }
 }
 
 /// `menu` with the rows of the file or `folder` at `path`, its first line
-/// named `line`, in a chat of `timeline`, shown in `view`.
+/// named `line`, in `chat`, which shows `timeline`.
 ///
 /// `window` and `cx` fit the menu. Returns the built menu, empty while the
 /// Session's Workspace isn't known.
 fn build(
     menu: PopupMenu,
-    (timeline, view): (&Entity<SessionTimeline>, &WeakEntity<TimelineView>),
+    (timeline, chat): (&Entity<SessionTimeline>, Option<&WeakEntity<ChatTabsView>>),
     (path, line, folder): (&Path, Option<u32>, bool),
     window: &mut Window,
     cx: &mut App,
@@ -104,7 +143,10 @@ fn build(
     let child = child.as_ref().map(|(id, folder)| (*id, folder.as_path()));
     let file = file_of(workspace, path, &root, child);
     let (attaches, open_in) = reach(&file);
-    let composer = composer_of(view, cx).filter(|_| attaches);
+    let composer = chat
+        .filter(|_| attaches)
+        .and_then(WeakEntity::upgrade)
+        .and_then(|chat| chat.read(cx).composer_state(cx));
     let ctx = Ctx::of(app.read(cx), &SavedLayout::default(), true, cx);
     let shows = (folder, composer.is_some());
     let pick = pick(file.clone(), line, composer);
@@ -119,13 +161,6 @@ fn build(
 fn reach(file: &Preview) -> (bool, Option<&RepoPath>) {
     let own = file.worktree().is_none();
     (own, file.path().filter(|_| own))
-}
-
-/// The composer of the chat `view` is in, read through `cx`; `None` for a
-/// sub-agent's chat, which has none.
-fn composer_of(view: &WeakEntity<TimelineView>, cx: &App) -> Option<Entity<ComposerState>> {
-    let chat = view.upgrade()?.read(cx).chat.clone()?.upgrade()?;
-    chat.read(cx).composer_state(cx)
 }
 
 /// The file a chip names as `path`, as its menu opens it.

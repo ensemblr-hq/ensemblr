@@ -118,7 +118,8 @@ impl TabsModel {
     /// Hands the open tab's timeline its prompts sent and not yet
     /// recorded; a draft tab with one gets a timeline of its own to show
     /// it, the moment Send is pressed. A draft whose prompt was taken back to
-    /// edit loses that timeline and shows its heading again.
+    /// edit loses that timeline and shows its heading again. `cx` makes the
+    /// timeline and reads the app.
     pub(super) fn show_echoes(&mut self, cx: &mut Context<'_, Self>) {
         let Some((key, shown)) = self
             .open

@@ -478,6 +478,38 @@ fn the_first_prompt_of_a_draft_has_the_files_menu_before_its_session_exists(
     assert_eq!(shown.copied(), Some(pinned));
 }
 
+#[gpui::test]
+fn a_chips_menu_opens_under_it_and_never_covers_it(cx: &mut TestAppContext) {
+    let pinned = ".context/attachments/ab/log.txt";
+    let tray = vec![file(AttachmentKind::Text, "log.txt", pinned)];
+    let asked = prompt(AttachmentKind::File, "docs/notes.md", tray);
+    let mut shown = Shown::open(asked, "It is in `src/a.rs:40` now.", cx);
+
+    for name in ["answer-path-chip", "prompt-word-chip", "prompt-file-chip"] {
+        let chip = ensemblr_ui::probe::bounds(name).expect(name);
+        shown.pick(chip.center(), "");
+        let menu = ensemblr_ui::probe::bounds("open-menu").expect("the menu");
+        let off = menu.origin - chip.bottom_left();
+        assert!(
+            off.x.abs() <= px(1.) && off.y.abs() <= px(1.),
+            "{name}: {off:?}"
+        );
+        shown.cx.simulate_keystrokes("escape");
+        shown.settle();
+    }
+}
+
+#[gpui::test]
+fn a_path_that_became_a_folder_has_a_folders_menu(cx: &mut TestAppContext) {
+    let was = prompt(AttachmentKind::File, "docs", Vec::new());
+    let is = prompt(AttachmentKind::Folder, "docs", Vec::new());
+    let mut shown = Shown::over(app(SessionState::Idle), vec![was, is], Vec::new(), cx);
+
+    shown.pick(chip("prompt-word-chip"), &row(1));
+    assert_eq!(*shown.attached.borrow(), ["docs"]);
+    assert_eq!(shown.previews(), []);
+}
+
 /// The answer that cites `src/a.rs:40`, alone in its chat.
 fn cited() -> Vec<Row> {
     vec![fixtures::text(2, 1, "It is in `src/a.rs:40` now.")]

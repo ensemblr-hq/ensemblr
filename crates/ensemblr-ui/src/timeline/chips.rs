@@ -218,7 +218,8 @@ pub struct Chips {
 }
 
 impl Chips {
-    /// The chips of the line keyed `key`, each token's file by index.
+    /// The chips of the line keyed `key`, each token's file by index in
+    /// `files`, which a click opens with `open`, when it is given.
     #[must_use]
     pub fn new(key: SharedString, files: Vec<Chip>, open: Option<OpenChip>) -> Self {
         Self {

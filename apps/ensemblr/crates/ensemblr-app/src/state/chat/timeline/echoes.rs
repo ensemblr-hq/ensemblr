@@ -30,12 +30,13 @@ impl SessionTimeline {
     }
 
     /// The kind of the file at `path` a prompt it shows carries, in its words
-    /// or under them, recorded or still on its way.
+    /// or under them, recorded or still on its way: the newest prompt's, as a
+    /// path that was a file may be a folder by now.
     pub(crate) fn attachment_kind(
         &self,
         path: &std::path::Path,
     ) -> Option<ensemblr_core::attachment::AttachmentKind> {
-        self.rows.iter().find_map(|row| {
+        self.rows.iter().rev().find_map(|row| {
             let (tokens, tray) = match row {
                 Row::Entry(entry) => match &entry.entry.kind {
                     EntryKind::UserPrompt { tokens, tray, .. } => (tokens, tray),
