@@ -45,7 +45,7 @@ pub(super) fn last_in_common(past: &[ProjectFileEntry], sent: BlobHash) -> Optio
 /// comes from are.
 ///
 /// It comes from the one it was made from, the last before it that held what
-/// its base says, and from the same Machine's version before it, which a
+/// its base says, or that removed the file when it has none, and from the same Machine's version before it, which a
 /// merge there took in. The second doesn't count once another Machine made a
 /// version from that one: that Machine carries it on, and this one may have
 /// gone over to a version without it since. Counting it then would make its
@@ -65,7 +65,9 @@ fn parents(past: &[ProjectFileEntry]) -> Vec<Vec<usize>> {
         let own = last_of
             .insert(version.machine, at)
             .filter(|own| !carried_on.contains(own));
-        last_that_held.insert(held(version), (at, version.machine));
+        if !matches!(version.content, FileContent::TooLarge { .. }) {
+            last_that_held.insert(held(version), (at, version.machine));
+        }
         parents.push(
             made_from
                 .map(|(from, _)| from)
@@ -108,79 +110,74 @@ mod tests {
         BlobHash::of(text.as_bytes())
     }
 
-    /// The text among `texts` that the last version `sent` and the newest of
-    /// `history` have in common held. `history` is each version's Machine,
-    /// its text, or `None` for a removal, and what it was made from, the
-    /// oldest first.
-    fn common<'a>(
-        history: &[(u128, Option<&'a str>, Option<&'a str>)],
-        sent: &str,
-    ) -> Option<&'a str> {
+    /// A file that holds `text`.
+    fn text(text: &str) -> FileContent {
+        FileContent::Stored(BlobRef {
+            hash: hash(text),
+            size: text.len() as u64,
+            seal: None,
+        })
+    }
+
+    /// What the last version that `sent` and the newest of `history` have in
+    /// common held. `history` is each version's Machine, content and what it
+    /// was made from, the oldest first.
+    fn common(history: &[(u128, FileContent, Option<&str>)], sent: &str) -> Option<BlobHash> {
         let past: Vec<ProjectFileEntry> = history
             .iter()
-            .map(|(machine, text, base)| ProjectFileEntry {
+            .map(|(machine, content, base)| ProjectFileEntry {
                 file: ProjectFile {
                     root: ProjectFileRoot::Memory,
                     path: "MEMORY.md".into(),
                 },
-                content: text.map_or(FileContent::Removed, |text| {
-                    FileContent::Stored(BlobRef {
-                        hash: hash(text),
-                        size: text.len() as u64,
-                        seal: None,
-                    })
-                }),
+                content: *content,
                 base: base.map(hash),
                 machine: MachineId::from_uuid(Uuid::from_u128(*machine)),
                 at: Hlc::new(1, 0),
             })
             .rev()
             .collect();
-        let found = last_in_common(&past, hash(sent))?;
-        history
-            .iter()
-            .filter_map(|(_, text, _)| *text)
-            .find(|text| hash(text) == found)
+        last_in_common(&past, hash(sent))
     }
 
     #[test]
     fn versions_sent_one_after_the_other_part_where_the_first_was_made() {
         let history = [
-            (LAPTOP, Some("X"), None),
-            (LAPTOP, Some("Y"), Some("X")),
-            (STUDIO, Some("Z1"), Some("X")),
-            (STUDIO, Some("Z2"), Some("Z1")),
+            (LAPTOP, text("X"), None),
+            (LAPTOP, text("Y"), Some("X")),
+            (STUDIO, text("Z1"), Some("X")),
+            (STUDIO, text("Z2"), Some("Z1")),
         ];
 
-        assert_eq!(common(&history, "Y"), Some("X"));
+        assert_eq!(common(&history, "Y"), Some(hash("X")));
     }
 
     #[test]
     fn a_version_the_log_went_on_from_is_the_one_in_common() {
         let history = [
-            (LAPTOP, Some("Y"), None),
-            (STUDIO, Some("Z1"), Some("Y")),
-            (STUDIO, Some("Z2"), Some("Z1")),
+            (LAPTOP, text("Y"), None),
+            (STUDIO, text("Z1"), Some("Y")),
+            (STUDIO, text("Z2"), Some("Z1")),
         ];
 
-        assert_eq!(common(&history, "Y"), Some("Y"));
+        assert_eq!(common(&history, "Y"), Some(hash("Y")));
     }
 
     #[test]
     fn a_text_that_came_back_isnt_the_earlier_version_that_held_it() {
         let history = [
-            (LAPTOP, Some("X"), None),
-            (LAPTOP, Some("Y"), Some("X")),
-            (STUDIO, Some("X"), Some("Y")),
-            (STUDIO, Some("Z"), Some("X")),
+            (LAPTOP, text("X"), None),
+            (LAPTOP, text("Y"), Some("X")),
+            (STUDIO, text("X"), Some("Y")),
+            (STUDIO, text("Z"), Some("X")),
         ];
 
-        assert_eq!(common(&history, "Y"), Some("Y"));
+        assert_eq!(common(&history, "Y"), Some(hash("Y")));
     }
 
     #[test]
     fn versions_made_from_nothing_have_none_in_common() {
-        let history = [(LAPTOP, Some("Y"), None), (STUDIO, Some("Z"), None)];
+        let history = [(LAPTOP, text("Y"), None), (STUDIO, text("Z"), None)];
 
         assert_eq!(common(&history, "Y"), None);
     }
@@ -188,25 +185,25 @@ mod tests {
     #[test]
     fn a_file_made_again_after_its_removal_comes_from_what_was_removed() {
         let history = [
-            (LAPTOP, Some("Y"), None),
-            (STUDIO, None, Some("Y")),
-            (STUDIO, Some("Z"), None),
+            (LAPTOP, text("Y"), None),
+            (STUDIO, FileContent::Removed, Some("Y")),
+            (STUDIO, text("Z"), None),
         ];
 
-        assert_eq!(common(&history, "Y"), Some("Y"));
+        assert_eq!(common(&history, "Y"), Some(hash("Y")));
     }
 
     #[test]
     fn a_merge_comes_from_the_version_its_machine_had_sent_too() {
         let history = [
-            (LAPTOP, Some("X"), None),
-            (LAPTOP, Some("Y"), Some("X")),
-            (STUDIO, Some("Z"), Some("X")),
-            (LAPTOP, Some("YZ"), Some("Z")),
-            (DESK, Some("W"), Some("Y")),
+            (LAPTOP, text("X"), None),
+            (LAPTOP, text("Y"), Some("X")),
+            (STUDIO, text("Z"), Some("X")),
+            (LAPTOP, text("YZ"), Some("Z")),
+            (DESK, text("W"), Some("Y")),
         ];
 
-        assert_eq!(common(&history, "YZ"), Some("Y"));
+        assert_eq!(common(&history, "YZ"), Some(hash("Y")));
     }
 
     /// The Studio carries the Laptop's Y on as YS. The Laptop takes that, then
@@ -214,25 +211,38 @@ mod tests {
     #[test]
     fn a_machine_that_went_over_to_a_version_without_its_own_doesnt_come_from_its_own() {
         let history = [
-            (LAPTOP, Some("X"), None),
-            (LAPTOP, Some("Y"), Some("X")),
-            (STUDIO, Some("YS"), Some("Y")),
-            (DESK, Some("Z"), Some("X")),
-            (LAPTOP, Some("LZ"), Some("Z")),
+            (LAPTOP, text("X"), None),
+            (LAPTOP, text("Y"), Some("X")),
+            (STUDIO, text("YS"), Some("Y")),
+            (DESK, text("Z"), Some("X")),
+            (LAPTOP, text("LZ"), Some("Z")),
         ];
 
-        assert_eq!(common(&history, "YS"), Some("X"));
+        assert_eq!(common(&history, "YS"), Some(hash("X")));
     }
 
     #[test]
     fn the_same_text_two_machines_sent_is_one_version() {
         let history = [
-            (LAPTOP, Some("Y"), None),
-            (STUDIO, Some("Y"), None),
-            (STUDIO, Some("Z1"), Some("Y")),
-            (STUDIO, Some("Z2"), Some("Z1")),
+            (LAPTOP, text("Y"), None),
+            (STUDIO, text("Y"), None),
+            (STUDIO, text("Z1"), Some("Y")),
+            (STUDIO, text("Z2"), Some("Z1")),
         ];
 
-        assert_eq!(common(&history, "Y"), Some("Y"));
+        assert_eq!(common(&history, "Y"), Some(hash("Y")));
+    }
+
+    /// The Desk never had the file and makes its own: that isn't a new start
+    /// of the one the Studio's grew too large to send.
+    #[test]
+    fn a_file_made_apart_from_one_too_large_to_send_doesnt_come_from_it() {
+        let history = [
+            (LAPTOP, text("Y"), None),
+            (STUDIO, FileContent::TooLarge { size: 1 }, Some("Y")),
+            (DESK, text("Z"), None),
+        ];
+
+        assert_eq!(common(&history, "Y"), None);
     }
 }

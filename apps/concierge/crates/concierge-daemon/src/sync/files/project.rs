@@ -145,14 +145,31 @@ async fn read_past(
         .store
         .read(move |reader| reader.project_file_versions(project))
         .await?;
+    Ok(up_to_newest(versions, log, apart))
+}
+
+/// The versions among `versions`, the newest first, of each file in `apart`,
+/// from the one `log` has as the newest. The log may have taken in a newer
+/// one since `log` was read, and the pass goes by the one it read.
+fn up_to_newest(
+    versions: Vec<ProjectFileEntry>,
+    log: &HashMap<Key, ProjectFileEntry>,
+    apart: Vec<Key>,
+) -> HashMap<Key, Vec<ProjectFileEntry>> {
     let mut past: HashMap<Key, Vec<ProjectFileEntry>> =
         apart.into_iter().map(|key| (key, Vec::new())).collect();
     for version in versions {
-        if let Some(versions) = past.get_mut(&Key::of(&version.file)) {
-            versions.push(version);
+        let key = Key::of(&version.file);
+        let is_newest = log
+            .get(&key)
+            .is_some_and(|newest| (newest.at, newest.machine) == (version.at, version.machine));
+        if let Some(found) = past.get_mut(&key)
+            && (is_newest || !found.is_empty())
+        {
+            found.push(version);
         }
     }
-    Ok(past)
+    past
 }
 
 /// The names put in each of a Project's two places so far in a pass.
@@ -453,7 +470,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::scan::{Found, Key, Scanned};
-    use super::{SENT_HERE, State, versions};
+    use super::{SENT_HERE, State, up_to_newest, versions};
     use crate::sync::files::disk::Stamp;
     use crate::sync::files::merge::Log;
 
@@ -539,6 +556,22 @@ mod tests {
             versions(&state, &Key::directory("CLAUDE.md"), THIS).log,
             Log::Stored { .. }
         ));
+    }
+
+    #[test]
+    fn a_version_that_arrived_since_the_newest_one_was_read_is_left_out() {
+        let key = Key::directory("CLAUDE.md");
+        let read = version(OTHER, 3, Some("Z"), Some("X"));
+        let older = version(THIS, 2, Some("Y"), Some("X"));
+        let arrived = version(OTHER, 4, Some("W"), Some("Y"));
+
+        let past = up_to_newest(
+            vec![arrived, read.clone(), older.clone()],
+            &HashMap::from([(key.clone(), read.clone())]),
+            vec![key.clone()],
+        );
+
+        assert_eq!(past, HashMap::from([(key, vec![read, older])]));
     }
 
     #[test]
