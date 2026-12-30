@@ -82,6 +82,14 @@ _Avoid_: Protected, Kept, Pinned
 As in the root glossary: the agent CLI the daemon drives. In Ensemblr that is Claude Code, Codex or Pi, all equals (ADR 0110).
 _Avoid_: Agent runtime, Runtime, Provider
 
+**Shared memory**:
+What agents have learned about the user and their work and keep for every later Session, whichever Harness or Machine: one memory per thing, each with a name, a type, a one-line description and a text, kept for all repositories or for one. The user turns it on and off. A Harness's own memory is off while it is on. A Concierge Task is told the ones kept for all repositories when it starts, and saves none. Concierge's Memory is a Project's and is something else.
+_Avoid_: Knowledge, Notes, History, Auto memory
+
+**Unfiled memory**:
+A memory brought in from a Harness's own files whose folder fits no one repository. No Session reads it until the user moves it to all repositories or to one.
+_Avoid_: Orphan, Lost memory
+
 **Session**:
 A saved conversation with one Harness in a Workspace, pinned to that Harness for its whole life.
 _Avoid_: Chat, Thread, Conversation

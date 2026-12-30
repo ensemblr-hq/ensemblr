@@ -423,3 +423,6 @@ chat-timeline-open-in-tab = Apri in una scheda
 chat-timeline-open-diff-in-tab = Apri il diff in una scheda
 chat-timeline-open-in-image-viewer = Apri nel visualizzatore di immagini
 chat-timeline-show-in-folder = Mostra nella cartella
+
+chat-timeline-refused-harness-memory = `{ $tool }` ha tentato di scrivere nella memoria nativa. Usa la memoria condivisa.
+chat-timeline-rule-harness-memory = Memoria condivisa

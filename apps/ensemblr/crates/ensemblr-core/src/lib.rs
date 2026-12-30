@@ -38,6 +38,8 @@
 //!   ADR 0190, 0192).
 //! - Phase 21: a Workspace's Child worktrees and how they merge back
 //!   ([`worktree`], ADR 0205, 0206).
+//! - The shared memory agents keep for every Harness and Machine
+//!   ([`memory`]).
 //!
 //! Pure: no I/O, no async runtime, no platform `cfg`. The types carry serde
 //! derives, because the log's events and the daemon's wire both hold them.
@@ -68,6 +70,7 @@ pub mod integrations;
 pub mod kaneo_links;
 pub mod layers;
 pub mod links;
+pub mod memory;
 pub mod message;
 pub mod modes;
 mod name;

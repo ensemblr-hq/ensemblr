@@ -117,6 +117,16 @@ fn info(shared: &Shared, entry: &ProjectEntry) -> ProjectInfo {
     }
 }
 
+/// Tells the hub `project` as it is now, for a change no request of its own
+/// announces, such as another `origin` in its clone. The hub drops what says
+/// nothing new.
+pub(crate) fn republish(shared: &Shared, project: ProjectId) {
+    let entry = shared.state.records().projects.get(&project).cloned();
+    if let Some(entry) = entry {
+        shared.live.hub.put_project(info(shared, &entry));
+    }
+}
+
 /// `ListProjects`: by name.
 pub(crate) fn list(shared: &Shared) -> Response {
     let entries = entries(shared);
@@ -854,10 +864,7 @@ pub(crate) fn set_personal(
         entry.personal = entry.personal.with(setting);
     }
     if forge {
-        let entry = shared.state.records().projects.get(&project).cloned();
-        if let Some(entry) = entry {
-            shared.live.hub.put_project(info(shared, &entry));
-        }
+        republish(shared, project);
         crate::setup::projects_changed(shared);
         crate::review::project_forge_changed(shared, project);
     }

@@ -6,7 +6,8 @@ use ensemblr_base::{SessionId, ThinkingLevel};
 use ensemblr_harness::{SessionError, StartError, default_model};
 
 use super::ending::exited_with;
-use super::{CodexBackend, Step, state_arguments, thread_not_found, thread_refused};
+use super::launch::state_arguments;
+use super::{CodexBackend, Step, thread_not_found, thread_refused};
 use crate::codex::Codex;
 
 fn id() -> SessionId {
@@ -159,4 +160,66 @@ done
     let stdin = fs::read_to_string(directory.path().join("stdin")).unwrap();
     assert!(!stdin.contains("thread/"), "{stdin}");
     assert!(!stdin.contains("threadId"), "{stdin}");
+}
+
+/// A wait's deadline, which only guards against a hang.
+const PATIENCE: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Pins process arguments with native memory on and off, and refuses unreadable features.
+#[tokio::test]
+async fn native_memory_launch_disables_only_supported_features() {
+    use ensemblr_harness::{Session, SpawnSettings};
+    let work = tempfile::tempdir().unwrap();
+    let program = work.path().join("codex");
+    fs::write(
+        &program,
+        r#"#!/bin/sh
+case "$1" in
+--version) echo 'codex-cli 0.180.0';;
+features) echo 'memories experimental true'; echo 'other stable true';;
+app-server) printf '%s\n' "$@" > arguments.part; mv arguments.part arguments; cat >/dev/null;;
+esac
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let codex = Codex::at(&program);
+    for native_memory in [true, false] {
+        let settings = SpawnSettings {
+            native_memory,
+            ..SpawnSettings::new(work.path())
+        };
+        let mut session = super::spawn(&codex, None, &settings, id()).await.unwrap();
+        tokio::time::timeout(PATIENCE, async {
+            while !work.path().join("arguments").exists() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let arguments = fs::read_to_string(work.path().join("arguments")).unwrap();
+        session.stop().await.unwrap();
+        assert_eq!(
+            arguments,
+            if native_memory {
+                "app-server\n"
+            } else {
+                "app-server\n--disable\nmemories\n-c\nmemories.generate_memories=false\n-c\nmemories.use_memories=false\n"
+            }
+        );
+        fs::remove_file(work.path().join("arguments")).unwrap();
+    }
+    fs::write(&program, "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'codex-cli 0.181.0'; else echo 'listing failed' >&2; exit 1; fi\n").unwrap();
+    let settings = SpawnSettings {
+        native_memory: false,
+        ..SpawnSettings::new(work.path())
+    };
+    let error = super::spawn(&codex, None, &settings, id())
+        .await
+        .err()
+        .unwrap();
+    assert!(
+        matches!(error, StartError::Handshake(SessionError::Refused(reason))
+        if reason.contains("Couldn't disable Codex native memory") && reason.contains("listing failed"))
+    );
 }

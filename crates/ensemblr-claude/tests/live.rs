@@ -21,6 +21,8 @@ use ensemblr_harness::{
 };
 use tokio::time::timeout;
 
+#[path = "live/memory.rs"]
+mod memory;
 #[path = "live/shell.rs"]
 mod shell;
 

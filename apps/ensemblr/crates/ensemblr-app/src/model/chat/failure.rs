@@ -185,8 +185,7 @@ pub(crate) const fn start_recoveries(kind: ProblemKind) -> &'static [Recovery] {
     }
 }
 
-/// What the row of a tool refused for `reason` offers: the action that
-/// undoes the refusal, when there is one.
+/// Returns the recovery actions offered for refusal `reason`.
 pub(crate) const fn refused_recoveries(reason: RefuseReason) -> &'static [Recovery] {
     match reason {
         RefuseReason::ReadOnly => &[Recovery::ChangePermissionMode],
@@ -195,6 +194,7 @@ pub(crate) const fn refused_recoveries(reason: RefuseReason) -> &'static [Recove
         RefuseReason::ConnectorOff => &[Recovery::OpenConnectors],
         RefuseReason::Unvouched
         | RefuseReason::ComputeQueue
+        | RefuseReason::HarnessMemory
         | RefuseReason::HarnessLaunch
         | RefuseReason::LinkedDirectory
         | RefuseReason::OtherWorktree

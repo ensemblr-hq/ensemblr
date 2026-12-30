@@ -430,3 +430,6 @@ chat-timeline-open-in-tab = Открыть во вкладке
 chat-timeline-open-diff-in-tab = Открыть diff во вкладке
 chat-timeline-open-in-image-viewer = Открыть в просмотрщике изображений
 chat-timeline-show-in-folder = Показать в папке
+
+chat-timeline-refused-harness-memory = `{ $tool }` попытался записать во встроенную память. Используйте общую память.
+chat-timeline-rule-harness-memory = Общая память

@@ -54,6 +54,7 @@ mod links;
 mod live_claude;
 mod live_codex;
 mod live_pi;
+mod memory;
 mod modes;
 mod modes_live;
 mod move_workspace;

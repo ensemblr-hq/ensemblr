@@ -203,7 +203,8 @@ pub(super) async fn pass_on(shared: &Arc<Shared>, exchange: bool) {
         let (secret, list, shared) = (Arc::clone(&secret), list.clone(), Arc::clone(shared));
         let known = known.clone();
         tellings.spawn(async move {
-            match tell(&shared, &known, &secret, &member, list, exchange).await {
+            let told = tell(&shared, &known, &secret, &member, list, exchange, exchange).await;
+            match told {
                 Ok(_) => runner::held_by(&shared, member.key).then_some(member),
                 Err(reason) => {
                     tracing::debug!(
@@ -314,10 +315,9 @@ pub(crate) async fn ask_members(shared: &Arc<Shared>) -> Heard {
         .map(|member| {
             let (secret, list, shared) = (Arc::clone(&secret), list.clone(), Arc::clone(shared));
             let known = known.clone();
-            shared
-                .tasks
-                .clone()
-                .spawn(async move { tell(&shared, &known, &secret, &member, list, true).await })
+            shared.tasks.clone().spawn(async move {
+                tell(&shared, &known, &secret, &member, list, true, false).await
+            })
         })
         .collect();
     let deadline = Instant::now() + EACH;
@@ -397,7 +397,7 @@ pub(super) async fn ask_lists(
 }
 
 /// Why a member brought nothing.
-enum Missed {
+pub(super) enum Missed {
     /// It couldn't be reached, or stopped answering.
     Silent(String),
     /// It was sent the request and the connection ended with no answer, as it
@@ -512,7 +512,7 @@ async fn greet(
 }
 
 /// A connection to a member that was sent this Machine's list, and its answer.
-type Met = (
+pub(super) type Met = (
     FleetReader<ReadHalf<TcpStream>>,
     FleetWriter<WriteHalf<TcpStream>>,
     FleetResponse,
@@ -529,7 +529,7 @@ type Met = (
 ///
 /// The second is why the member wasn't told, and whether it turned this
 /// Machine away.
-async fn meet(
+pub(super) async fn meet(
     shared: &Shared,
     secret: &Arc<MachineSecret>,
     member: &FleetMember,
@@ -570,7 +570,9 @@ async fn send(stream: FleetStream<TcpStream>, list: FleetList) -> Result<Met, Mi
 /// other, exchanges what is shared. A removed Machine gets the `Merge` that
 /// tells it so, and nothing else; it counts as told once it was sent that,
 /// though it hangs up to leave before it answers. Answers the items the member left out or this
-/// Machine couldn't take in, which hold up no other.
+/// Machine couldn't take in, which hold up no other. With `memories`, exchanges
+/// memories once the lists admit each other, even if the item exchange fails;
+/// a memory exchange that fails is an error too, so the member is tried again.
 ///
 /// # Errors
 ///
@@ -582,6 +584,7 @@ async fn tell(
     member: &FleetMember,
     list: FleetList,
     exchange: bool,
+    memories: bool,
 ) -> Result<BTreeSet<ItemKey>, String> {
     let removed = list.removed.contains_key(&member.key);
     let (admitted, met) = meet(shared, secret, member, list).await;
@@ -618,32 +621,39 @@ async fn tell(
     if !list.members.contains_key(&member.key) || !view.list.members.contains_key(&me) {
         return Ok(BTreeSet::new());
     }
-    if !shared.integrations.keyring.unlocked().await {
-        return Err("this Machine's keyring doesn't answer".to_owned());
+    let told = async {
+        if !shared.integrations.keyring.unlocked().await {
+            return Err("this Machine's keyring doesn't answer".to_owned());
+        }
+        let offer = items::offer(shared, me)
+            .await
+            .map_err(|error| error.to_string())?;
+        let exchange = FleetRequest::Exchange {
+            stamps: offer.stamps,
+            left_out: offer.left_out,
+        };
+        let FleetResponse::Exchanged {
+            items,
+            want,
+            left_out,
+        } = ask(&mut reader, &mut writer, 2, exchange).await?
+        else {
+            return Err("it answered the exchange with something else".to_owned());
+        };
+        let give = items::give(shared, me, Some(member.key), &want).await?;
+        #[cfg(test)]
+        shared.fleet.count_values(&give);
+        let give = FleetRequest::Give { items: give };
+        let given = ask(&mut reader, &mut writer, 3, give).await;
+        let taken = items::take_in(shared, me, Some(member.key), items).await?;
+        let left_out = left_out.into_iter().chain(taken.left_out).collect();
+        given?;
+        items::completed(shared);
+        Ok(left_out)
     }
-    let offer = items::offer(shared, me)
-        .await
-        .map_err(|error| error.to_string())?;
-    let exchange = FleetRequest::Exchange {
-        stamps: offer.stamps,
-        left_out: offer.left_out,
-    };
-    let FleetResponse::Exchanged {
-        items,
-        want,
-        left_out,
-    } = ask(&mut reader, &mut writer, 2, exchange).await?
-    else {
-        return Err("it answered the exchange with something else".to_owned());
-    };
-    let give = items::give(shared, me, Some(member.key), &want).await?;
-    #[cfg(test)]
-    shared.fleet.count_values(&give);
-    let give = FleetRequest::Give { items: give };
-    let given = ask(&mut reader, &mut writer, 3, give).await;
-    let taken = items::take_in(shared, me, Some(member.key), items).await?;
-    let left_out = left_out.into_iter().chain(taken.left_out).collect();
-    given?;
-    items::completed(shared);
-    Ok(left_out)
+    .await;
+    if memories && let Err(reason) = super::memory::exchange(shared, member).await {
+        return told.and(Err(format!("couldn't exchange memories with it: {reason}")));
+    }
+    told
 }

@@ -223,9 +223,10 @@ mod tests {
             FleetRequest::SetListen { .. } | FleetRequest::SetHostnames { .. } => {
                 Outcome::Ok(Response::Fleet(FleetResponse::View(view(fake))))
             }
-            FleetRequest::Exchange { .. } | FleetRequest::Give { .. } => {
-                Outcome::Err(Failure::Unsupported)
-            }
+            FleetRequest::Exchange { .. }
+            | FleetRequest::Give { .. }
+            | FleetRequest::MemoryMarks { .. }
+            | FleetRequest::MemoryRows { .. } => Outcome::Err(Failure::Unsupported),
         }
     }
 

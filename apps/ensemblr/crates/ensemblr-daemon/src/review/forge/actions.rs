@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 
+use ensemblr_core::control::{Lineage, SpawnKind};
 use ensemblr_core::followup::SendHow;
 use ensemblr_core::forge::{self, Forge, ForgeRepo};
 use ensemblr_core::message::Message;
@@ -126,7 +127,8 @@ async fn prompt(shared: &Shared, facts: &Facts, action: &PromptAction) -> Result
 
 /// A new Session for `action`, as `id` when the app named one: the Review
 /// action's on the review model and level (else the defaults), and named
-/// "Review".
+/// "Review". With Shared memory on it is marked a review, so it recalls and
+/// never saves.
 async fn open(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -146,7 +148,15 @@ async fn open(
         linked: Vec::new(),
         worktree: None,
     };
-    let started = sessions::handle(shared, Request::StartSession(new)).await?;
+    let lineage = if review && crate::memory::on(shared)? {
+        Lineage {
+            spawn: Some(SpawnKind::Review),
+            ..Lineage::ROOT
+        }
+    } else {
+        Lineage::ROOT
+    };
+    let started = sessions::start_on(shared, new, None, lineage).await?;
     let Response::SessionStarted { summary } = started else {
         tracing::error!(?started, "StartSession answered something else");
         return Err(Failure::Internal);

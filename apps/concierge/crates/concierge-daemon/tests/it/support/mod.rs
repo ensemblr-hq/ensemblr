@@ -262,6 +262,9 @@ pub(crate) struct Fake<'a> {
     /// How often a live Ensemblr Task token is renewed. Production uses 30
     /// seconds; Bridge tests use a shorter interval.
     pub(crate) ensemblr_renewal: Option<Duration>,
+    /// How long a Task waits for Ensemblr's memories, [`PATIENCE`] without
+    /// one.
+    pub(crate) ensemblr_memory_wait: Option<Duration>,
 }
 
 /// The stand-in for bubblewrap: writes its arguments to the file that
@@ -420,6 +423,7 @@ pub(crate) struct Harness {
     ensemblr_data_dir: Option<PathBuf>,
     ensemblr_root: Option<PathBuf>,
     ensemblr_renewal: Option<Duration>,
+    ensemblr_memory_wait: Duration,
     daemon: Option<Daemon>,
 }
 
@@ -579,6 +583,7 @@ impl Harness {
             ensemblr_data_dir: fake.ensemblr_data_dir.map(Path::to_owned),
             ensemblr_root: fake.ensemblr_root.map(Path::to_owned),
             ensemblr_renewal: fake.ensemblr_renewal,
+            ensemblr_memory_wait: fake.ensemblr_memory_wait.unwrap_or(PATIENCE),
             daemon: None,
         };
         harness.restart();
@@ -604,6 +609,7 @@ impl Harness {
         })
         .with_terminal_client(TERMINAL_CLIENT)
         .with_catalog_probe(self.probe)
+        .with_ensemblr_memory_wait(self.ensemblr_memory_wait)
         .with_model_probe(self.model_probe);
         if let Some(every) = self.turn_renewal {
             config = config.with_turn_renewal(every);

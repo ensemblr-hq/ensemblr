@@ -209,7 +209,9 @@ ops! {
     KaneoCreateComment: workspace => Workspace,
     KaneoCreateIssue: workspace => Workspace,
     KaneoUpdateIssue: workspace => Workspace,
+    SaveMemory: workspace => Workspace,
     RecallMemory: workspace => Workspace,
+    DeleteMemory: workspace => Workspace,
     GetAppSettings: workspace => Workspace,
     UpdateAppSettings: workspace => Workspace,
     AskUserQuestion: conversation => Conversation,
@@ -226,6 +228,7 @@ ops! {
     RenewConciergeToken: bridge => Bridge,
     ExchangeUpdates: bridge => Bridge,
     ListConciergeProjects: bridge => Bridge,
+    ListSharedMemories: bridge => Bridge,
 }
 
 impl OpArgs {

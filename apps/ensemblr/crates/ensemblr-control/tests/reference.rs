@@ -28,15 +28,16 @@ Each tool lists:
 
 - its gate. A read runs in every Permission mode and may look at any Workspace. A write follows
   the Workspace's Permission mode and acts only on the caller's own Workspace. A settings change
-  always asks the user, and a plan submission asks only under Read only. Spawn, terminal and
-  queue mean the call also spends that budget of the caller's tree.
+  always asks the user, and a plan submission asks only under Read only. A memory write asks
+  nothing, and Read only refuses it. Spawn, terminal and queue mean the call also spends that
+  budget of the caller's tree.
 - who it is withheld from. They don't see the tool, and a call to it is refused with
   `denied-scope`.
 - whether it blocks. A blocking tool has no dispatch deadline, and over MCP it streams
   heartbeats while it waits.
 ";
 
-const WITHHELD: [(Withheld, &str); 7] = [
+const WITHHELD: [(Withheld, &str); 8] = [
     (Withheld::SUB, "sub-agents"),
     (Withheld::LEAF, "Leaves"),
     (Withheld::NO_TAB, "callers without a chat tab"),
@@ -46,7 +47,8 @@ const WITHHELD: [(Withheld, &str); 7] = [
         Withheld::NATIVE,
         "roots that delegate through their Harness",
     ),
-    (Withheld::EVERYONE, "everyone (retired)"),
+    (Withheld::NO_MEMORY, "callers without the shared memory"),
+    (Withheld::NO_SAVE, "reviews and automation runs"),
 ];
 
 fn gate(def: &ToolDef) -> String {
@@ -55,6 +57,7 @@ fn gate(def: &ToolDef) -> String {
         Access::Write => "write",
         Access::Settings => "settings change",
         Access::Plan => "plan submission",
+        Access::Memory => "memory write",
     };
     let budgets = [
         (def.gate.spawn, "spawn"),

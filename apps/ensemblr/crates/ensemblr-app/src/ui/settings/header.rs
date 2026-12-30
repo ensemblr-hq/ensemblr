@@ -121,7 +121,8 @@ fn runs_as_one(machines: &[Machine]) -> bool {
 /// as a picker for the right of its title. Picking another computer opens
 /// the pane on that computer's clone.
 ///
-/// Returns `None` when fewer than two connected Environments of `app`, read
+/// Returns `None` on Repository → Memory, which reads one list whichever
+/// computer holds the clone (ADR 0318), and when fewer than two connected Environments of `app`, read
 /// through `cx`, hold a clone, unless another computer's copy of the repository
 /// `route` picked stands in as `project`: then the picker stays to name the
 /// computer edits go to. A pane that fell back to an unrelated repository has
@@ -132,6 +133,9 @@ pub(super) fn copies(
     project: ProjectId,
     cx: &App,
 ) -> Option<AnyElement> {
+    if route.pane == Pane::RepoMemory {
+        return None;
+    }
     let state = app.read(cx);
     let (held, choices) = state.holders(project)?;
     let stands_in = route

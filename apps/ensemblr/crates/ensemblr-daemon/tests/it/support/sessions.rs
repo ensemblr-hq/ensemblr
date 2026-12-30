@@ -197,6 +197,14 @@ impl World {
         }
     }
 
+    /// A new world with the shared memory off, for a test of what a Harness
+    /// gets without it.
+    pub(crate) async fn without_memory(fake: FakeConfig) -> Self {
+        let world = Self::new(fake, None).await;
+        world.client.set_shared_memory(false).await.unwrap();
+        world
+    }
+
     /// Stops the daemon and starts it again on the same places, with
     /// `fake`, or the same fake.
     pub(crate) async fn restart(&mut self, fake: Option<FakeConfig>) {

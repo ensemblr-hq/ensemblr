@@ -22,6 +22,7 @@ use crate::info::{
 };
 use crate::integrations::IntegrationsResponse;
 use crate::media::Media;
+use crate::memory::MemoryResponse;
 use crate::moves::MoveResponse;
 use crate::notice::Notice;
 use crate::review::ReviewResponse;
@@ -229,6 +230,8 @@ pub enum Response {
     Fleet(FleetResponse),
     /// An answer about a Project's automations (ADR 0250).
     Automation(AutomationResponse),
+    /// An answer to a [`crate::Request::Memory`].
+    Memory(MemoryResponse),
     /// A folder's contents (ADR 0193).
     Folder(FolderListing),
     /// The daemon's log, oldest line first.

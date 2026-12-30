@@ -91,6 +91,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("timeline-failed-call", failed_call),
         scene("timeline-chart", chart),
         scene("timeline-control-calls", control_calls::scene),
+        scene("timeline-memory", control_calls::memory),
         scene("timeline-tables", tables),
         scene("timeline-echo-sending", echo_sending),
         scene("timeline-echo-failed", echo_failed),

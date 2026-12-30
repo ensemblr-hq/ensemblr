@@ -99,6 +99,7 @@ mod leftovers;
 mod links;
 mod live;
 mod media;
+mod memory;
 mod metrics;
 #[expect(
     dead_code,

@@ -69,7 +69,7 @@ async fn afk_auto_approves_approval_required_and_refuses_outside_writes() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn afk_saves_claude_codes_memory_without_asking() {
-    let world = World::new(fake(50.0), None).await;
+    let world = World::without_memory(fake(50.0)).await;
 
     let session = open(&world, "ask-remember", "Remember it", AWAY).await.id;
     let (saved, asked) = waited(&world, session).await;

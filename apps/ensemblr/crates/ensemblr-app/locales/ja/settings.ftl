@@ -165,3 +165,6 @@ settings-quick-start-local-only = gh または glab でサインインすると�
 # A GitLab namespace the user owns, among the owners. $path is the namespace.
 settings-quick-start-gitlab-you = { $path }（自分）
 settings-command-open-repo-automations = リポジトリのオートメーション…
+
+# A Settings page: what agents remember.
+settings-pane-memory = メモリ

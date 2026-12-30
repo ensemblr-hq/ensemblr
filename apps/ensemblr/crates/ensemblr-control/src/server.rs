@@ -262,10 +262,11 @@ async fn read(body: Body, limit: usize) -> Result<Bytes, StatusCode> {
 }
 
 /// Runs a call: a non-blocking op under the deadline, a blocking one for
-/// as long as it takes.
-async fn run(app: &App, origin: Arc<Origin>, args: OpArgs) -> Reply {
+/// as long as it takes. `input` retains the JSON received for parsed `args`
+/// from `origin` on `app`.
+async fn run(app: &App, origin: Arc<Origin>, args: OpArgs, input: Value) -> Reply {
     let blocking = args.op().def().blocking;
-    let pending = app.dispatch.call(origin, args);
+    let pending = app.dispatch.call_with_input(origin, args, input);
     if blocking {
         return pending.await;
     }

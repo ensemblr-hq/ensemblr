@@ -20,7 +20,7 @@ use ensemblr_harness::{SpawnSettings, Wrapper};
 use ensemblr_sandbox::{
     ATTACHMENTS, Config, HostedPrograms, Places, Prepared, Reach, Sandbox, Unavailable,
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::fs::{self, DirBuilder, OpenOptions};
 use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
@@ -104,8 +104,7 @@ pub(crate) async fn enter(
         .socket_directory
         .join("sandbox")
         .join(Uuid::new_v4().simple().to_string());
-    let extra = super::launch::layered_settings(connectors, places.memory.as_deref())
-        .unwrap_or_else(|| json!({}));
+    let extra = super::launch::layered_settings(connectors, places.memory.as_deref());
     let prepared = sandbox
         .prepare_with(
             &reach,

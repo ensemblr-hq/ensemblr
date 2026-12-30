@@ -395,3 +395,6 @@ chat-timeline-open-in-tab = 탭에서 열기
 chat-timeline-open-diff-in-tab = 탭에서 변경 내용 열기
 chat-timeline-open-in-image-viewer = 이미지 뷰어에서 열기
 chat-timeline-show-in-folder = 폴더에서 보기
+
+chat-timeline-refused-harness-memory = `{ $tool }` 도구가 기본 메모리에 쓰려고 했습니다. 공유 메모리를 사용하세요.
+chat-timeline-rule-harness-memory = 공유 메모리

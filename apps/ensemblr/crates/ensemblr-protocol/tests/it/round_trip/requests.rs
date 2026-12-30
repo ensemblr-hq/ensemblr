@@ -82,6 +82,7 @@ tag_fn! {
         Request::Move(_) => "move",
         Request::Fleet(_) => "fleet",
         Request::Automation(_) => "automation",
+        Request::Memory(_) => "memory",
         Request::ListFolder { .. } => "list_folder",
         Request::LogTail { .. } => "log_tail",
     }

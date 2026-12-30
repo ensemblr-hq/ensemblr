@@ -49,6 +49,15 @@ impl Shared {
         Self { ensemblr, ..self }
     }
 
+    /// This waiting `wait` for Ensemblr's Shared memory, if that is given.
+    #[must_use]
+    pub(crate) fn with_ensemblr_memory_wait(self, wait: Option<Duration>) -> Self {
+        Self {
+            ensemblr: self.ensemblr.with_memory_wait(wait),
+            ..self
+        }
+    }
+
     /// This probing Claude Code's MCP servers for the catalog when
     /// `enabled` (ADR 0056).
     #[must_use]

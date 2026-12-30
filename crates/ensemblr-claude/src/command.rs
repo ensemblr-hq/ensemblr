@@ -297,6 +297,7 @@ mod tests {
             gate_tool_calls: true,
             gate_fails_closed: true,
             gate_shell: true,
+            native_memory: true,
             native_subagents: true,
             native_plan_mode: true,
             extensions: Vec::new(),

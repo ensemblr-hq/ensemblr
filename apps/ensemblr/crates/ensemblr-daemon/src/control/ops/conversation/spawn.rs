@@ -281,7 +281,9 @@ pub(super) async fn review(shared: &Arc<Shared>, origin: &Origin, args: StartRev
     let caller = Caller::of(shared, origin)?;
     let workspace = scope::home(origin, args.workspace_id.as_deref())?;
     let started_by = started_by(origin);
-    if let Some(existing) = open_review(shared, workspace, origin.session()) {
+    let shared_memory = crate::memory::on(shared).map_err(|failure| failed(origin, &failure))?;
+    let for_task = origin.session().is_none() && started_by.is_some() && shared_memory;
+    if let Some(existing) = open_review(shared, workspace, origin.session(), for_task) {
         if let Some(by) = &started_by
             && !shared.control.bridge.started.adopt(existing, by)
         {
@@ -418,20 +420,24 @@ fn review_lineage(caller: &Caller, workspace: WorkspaceId) -> Lineage {
 }
 
 /// The review `caller` opened that is still open, if any; for the
-/// Concierge (`None`), the one of `workspace` no Session opened.
+/// Concierge (`None`), the one of `workspace` no Session opened. `for_task`
+/// leaves out a review no Concierge Task started: with Shared memory on, the
+/// user's own from Review Changes is one, which a Task must not take over.
 fn open_review(
     shared: &Shared,
     workspace: WorkspaceId,
     caller: Option<SessionId>,
+    for_task: bool,
 ) -> Option<SessionId> {
     let records = shared.state.records();
     let sessions = &records.workspaces.get(&workspace)?.workspace.sessions;
     sessions
         .iter()
-        .find(|(_, record)| {
+        .find(|(id, record)| {
             !record.closed
                 && record.lineage.parent == caller
                 && record.lineage.spawn == Some(SpawnKind::Review)
+                && (!for_task || shared.control.bridge.started.of(**id).is_some())
         })
         .map(|(id, _)| *id)
 }

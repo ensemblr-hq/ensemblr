@@ -131,6 +131,9 @@ pub struct Config {
     /// How often an attached Harness renews its Ensemblr Task token.
     /// `None` is 30 seconds; tests use a shorter interval.
     pub ensemblr_renewal: Option<Duration>,
+    /// How long a starting Task waits for Ensemblr's Shared memory: a
+    /// second without one. Tests change it.
+    pub ensemblr_memory_wait: Option<Duration>,
 }
 
 /// How a daemon that started without `claude` looks for it again, each
@@ -367,6 +370,7 @@ impl Config {
             ensemblr_data_dir: None,
             ensemblr_root: None,
             ensemblr_renewal: None,
+            ensemblr_memory_wait: None,
         }
     }
 
@@ -433,6 +437,16 @@ impl Config {
             file: self.ensemblr.clone(),
             data_dir: self.ensemblr_data_dir.clone(),
             default_root: self.ensemblr_root.clone(),
+        }
+    }
+
+    /// Returns the config with `wait` as the longest a starting Task waits
+    /// for Ensemblr's Shared memory.
+    #[must_use]
+    pub fn with_ensemblr_memory_wait(self, wait: Duration) -> Self {
+        Self {
+            ensemblr_memory_wait: Some(wait),
+            ..self
         }
     }
 
@@ -631,6 +645,7 @@ impl fmt::Debug for Config {
             .field("chat_idle", &self.chat_idle)
             .field("tool_gate_hold", &self.tool_gate_hold)
             .field("ensemblr_renewal", &self.ensemblr_renewal)
+            .field("ensemblr_memory_wait", &self.ensemblr_memory_wait)
             .field("log", &self.log)
             .field("trash", &self.trash)
             .finish_non_exhaustive()

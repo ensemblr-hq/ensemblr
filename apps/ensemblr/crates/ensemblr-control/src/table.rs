@@ -18,6 +18,9 @@ pub enum Access {
     Settings,
     /// `P`: submits a plan; allowed, but confirms under Read only.
     Plan,
+    /// `M`: writes the shared memory: it asks nothing, and Read only
+    /// refuses it.
+    Memory,
 }
 
 /// An op's gate: its [`Access`] and the budgets it spends.
@@ -67,6 +70,8 @@ impl Gate {
     pub const C: Self = Self::of(Access::Settings);
     /// `P`.
     pub const P: Self = Self::of(Access::Plan);
+    /// `M`.
+    pub const M: Self = Self::of(Access::Memory);
 }
 
 /// Who an op is withheld from: left out of their tool list and refused at
@@ -90,8 +95,10 @@ impl Withheld {
     pub const CONCIERGE: Self = Self(1 << 5);
     /// `nat`: a root that delegates through its Harness's own sub-agents.
     pub const NATIVE: Self = Self(1 << 6);
-    /// Everyone: a retired op (`recallMemory`, ADR 0112).
-    pub const EVERYONE: Self = Self(1 << 7);
+    /// `noMemory`: a caller with no part in the shared memory.
+    pub const NO_MEMORY: Self = Self(1 << 7);
+    /// `noSave`: a caller who only recalls what is remembered.
+    pub const NO_SAVE: Self = Self(1 << 2);
     /// `bridge`: everyone but the Concierge Bridge's token, which holds
     /// these ops and nothing else (ADR 0124).
     pub const BRIDGE: Self = Self(1 << 8);
@@ -177,10 +184,12 @@ const NO_TAB: Withheld = Withheld::NO_TAB;
 const WS: Withheld = Withheld::WORKSPACE;
 const CONC: Withheld = Withheld::CONCIERGE;
 const NAT: Withheld = Withheld::NATIVE;
+const NO_MEMORY: Withheld = Withheld::NO_MEMORY;
+const NO_SAVE: Withheld = Withheld::NO_SAVE;
 const NONE: Withheld = Withheld::NONE;
 
 /// Every op's row, indexed by `Op as usize`.
-pub static TOOLS: [ToolDef; 72] = [
+pub static TOOLS: [ToolDef; 75] = [
     row(
         Op::SpawnChatTab,
         "spawnChatTab",
@@ -567,11 +576,25 @@ pub static TOOLS: [ToolDef; 72] = [
         SUB,
     ),
     row(
+        Op::SaveMemory,
+        "saveMemory",
+        "ensemblr_save_memory",
+        Gate::M,
+        NO_MEMORY.and(NO_SAVE),
+    ),
+    row(
         Op::RecallMemory,
         "recallMemory",
         "ensemblr_recall_memory",
         Gate::R,
-        Withheld::EVERYONE,
+        NO_MEMORY,
+    ),
+    row(
+        Op::DeleteMemory,
+        "deleteMemory",
+        "ensemblr_delete_memory",
+        Gate::M,
+        NO_MEMORY.and(NO_SAVE),
     ),
     row(
         Op::GetAppSettings,
@@ -625,6 +648,7 @@ pub static TOOLS: [ToolDef; 72] = [
         Op::ListConciergeProjects,
         ensemblr_bridge::ops::LIST_PROJECTS,
     ),
+    bridge(Op::ListSharedMemories, ensemblr_bridge::ops::LIST_MEMORIES),
 ];
 
 /// The ops a set's flag marks, in table order.
@@ -667,7 +691,7 @@ mod tests {
                 Some(serde_json::Value::from(def.name))
             );
         }
-        assert_eq!(TOOLS.iter().filter(|def| def.tool.is_some()).count(), 61);
+        assert_eq!(TOOLS.iter().filter(|def| def.tool.is_some()).count(), 63);
     }
 
     #[test]
@@ -719,7 +743,11 @@ mod tests {
                 "updateAppSettings"
             ]
         );
-        assert_eq!(names(Withheld::EVERYONE), ["recallMemory"]);
+        assert_eq!(
+            names(Withheld::NO_MEMORY),
+            ["saveMemory", "recallMemory", "deleteMemory"]
+        );
+        assert_eq!(names(Withheld::NO_SAVE), ["saveMemory", "deleteMemory"]);
         assert_eq!(
             names(Withheld::BRIDGE),
             [
@@ -729,7 +757,8 @@ mod tests {
                 "approveConciergeSettings",
                 "renewConciergeToken",
                 "exchangeUpdates",
-                "listConciergeProjects"
+                "listConciergeProjects",
+                "listSharedMemories"
             ]
         );
         let spawns: Vec<_> = TOOLS
@@ -809,6 +838,7 @@ mod tests {
                 Op::ListConciergeProjects,
                 ensemblr_bridge::ops::LIST_PROJECTS,
             ),
+            (Op::ListSharedMemories, ensemblr_bridge::ops::LIST_MEMORIES),
         ];
         for (op, name) in wire {
             let def = op.def();

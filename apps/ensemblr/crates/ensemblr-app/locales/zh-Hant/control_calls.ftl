@@ -583,3 +583,27 @@ control-calls-kaneo-create-issue-attempt = 建立 Kaneo 議題
 control-calls-kaneo-update-issue-pending = 正在更新 Kaneo 議題
 control-calls-kaneo-update-issue-done = 已更新 Kaneo 議題
 control-calls-kaneo-update-issue-attempt = 更新 Kaneo 議題
+
+# The timeline line while ensemblr_save_memory runs.
+control-calls-save-memory-pending = 正在儲存記憶
+
+# The line once ensemblr_save_memory is done.
+control-calls-save-memory-done = 已儲存記憶
+
+# ensemblr_save_memory as the end of "Couldn't …", "Didn't …" and "Stopped trying to …"; lowercase, no full stop.
+control-calls-save-memory-attempt = 儲存記憶
+
+# The timeline line while ensemblr_delete_memory runs.
+control-calls-delete-memory-pending = 正在刪除記憶
+
+# The line once ensemblr_delete_memory is done.
+control-calls-delete-memory-done = 已刪除記憶
+
+# ensemblr_delete_memory as the end of "Couldn't …", "Didn't …" and "Stopped trying to …"; lowercase, no full stop.
+control-calls-delete-memory-attempt = 刪除記憶
+
+# The line once a save replaced an older memory.
+control-calls-memory-updated = 已更新記憶
+
+# A count of memories in a call’s detail line. $count is the number.
+control-calls-count-memories = { $count } 則記憶

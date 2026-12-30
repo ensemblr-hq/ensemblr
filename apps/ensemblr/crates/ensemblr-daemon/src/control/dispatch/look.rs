@@ -114,7 +114,7 @@ fn seen_project(records: &Records, project: ProjectId) -> SeenProject {
 }
 
 /// The Sessions above `session` in `records`, its parent first.
-fn above(records: &Records, session: SessionId) -> Vec<SessionId> {
+pub(crate) fn above(records: &Records, session: SessionId) -> Vec<SessionId> {
     let parent_of = |id| {
         records
             .session(id)

@@ -58,12 +58,17 @@ pub(crate) fn sandbox_policy(settings: &SpawnSettings) -> Value {
 /// Disable both native subagent features when the caller delegates, and
 /// load hooks and use MCP approval elicitations when the caller gates tools.
 /// Projects without `AGENTS.md` can use Concierge's Instructions.
+/// `settings` supplies launch choices, `start` selects the new or resumed thread,
+/// and `mcp_servers` supplies its servers. `hooks` supplies an optional gate;
+/// `memory_features` lists supported native-memory features to disable when requested.
+/// Returns the thread-opening JSON parameters.
 pub(crate) fn thread_params(
     settings: &SpawnSettings,
     start: SessionStart,
     mcp_servers: Map<String, Value>,
     effective: &Value,
     hooks: Option<&Value>,
+    memory_features: &[String],
 ) -> Value {
     let plugins = ask_on_plugin_servers(effective);
     let mut params = Map::new();
@@ -92,6 +97,15 @@ pub(crate) fn thread_params(
         features.insert("tool_call_mcp_elicitation".to_owned(), true.into());
         config.insert("hooks".to_owned(), hooks.clone());
     }
+    if !settings.native_memory {
+        for name in memory_features {
+            features.insert(name.clone(), false.into());
+        }
+        config.insert(
+            "memories".to_owned(),
+            json!({"generate_memories": false, "use_memories": false}),
+        );
+    }
     config.insert("features".to_owned(), Value::Object(features));
     config.insert(
         "apps".to_owned(),
@@ -114,7 +128,10 @@ pub(crate) fn thread_params(
 
 /// The parameters of `thread/fork`: `from` through its turn `at`
 /// (`lastTurnId`, inclusive), with the same settings, servers, effective
-/// configuration and gate hook as a resume.
+/// configuration and gate hook as a resume. `settings` supplies launch choices,
+/// `mcp_servers` supplies servers, `effective` supplies user configuration,
+/// `hooks` supplies an optional gate and `memory_features` lists supported memory
+/// features to disable when requested. Returns the fork-opening JSON parameters.
 pub(crate) fn fork_params(
     settings: &SpawnSettings,
     from: SessionId,
@@ -122,6 +139,7 @@ pub(crate) fn fork_params(
     mcp_servers: Map<String, Value>,
     effective: &Value,
     hooks: Option<&Value>,
+    memory_features: &[String],
 ) -> Value {
     let mut params = thread_params(
         settings,
@@ -129,6 +147,7 @@ pub(crate) fn fork_params(
         mcp_servers,
         effective,
         hooks,
+        memory_features,
     );
     if let Some(params) = params.as_object_mut() {
         params.insert("lastTurnId".to_owned(), at.into());
@@ -299,6 +318,56 @@ mod tests {
         );
     }
 
+    /// Checks memory overrides for new, resumed and forked threads, without unknown features.
+    #[test]
+    fn native_memory_off_overrides_only_listed_features() {
+        let settings = SpawnSettings {
+            native_memory: false,
+            ..SpawnSettings::new("/home/user")
+        };
+        let id: SessionId = "01a15d9d-9385-7c73-9d4b-e17628db38e0".parse().unwrap();
+        let names = vec!["memories".to_owned(), "chronicle".to_owned()];
+        for params in [
+            thread_params(
+                &settings,
+                SessionStart::New(id),
+                Map::new(),
+                &Value::Null,
+                None,
+                &names,
+            ),
+            thread_params(
+                &settings,
+                SessionStart::Resume(id),
+                Map::new(),
+                &Value::Null,
+                None,
+                &names,
+            ),
+            fork_params(
+                &settings,
+                id,
+                "turn-1",
+                Map::new(),
+                &Value::Null,
+                None,
+                &names,
+            ),
+        ] {
+            assert_eq!(params["config"]["features"]["memories"], false);
+            assert_eq!(params["config"]["features"]["chronicle"], false);
+            assert!(
+                params["config"]["features"]
+                    .get("external_agent_memory_import")
+                    .is_none()
+            );
+            assert_eq!(
+                params["config"]["memories"],
+                json!({"generate_memories": false, "use_memories": false})
+            );
+        }
+    }
+
     /// Checks the requested model, reviewer, permissions, and thread ID for start and resume.
     #[test]
     fn a_thread_starts_untrusted_with_the_prompt_and_resumes_by_id() {
@@ -316,6 +385,7 @@ mod tests {
             Map::new(),
             &Value::Null,
             None,
+            &[],
         );
 
         assert_eq!(
@@ -345,7 +415,8 @@ mod tests {
                 SessionStart::New(id),
                 Map::new(),
                 &Value::Null,
-                None
+                None,
+                &[]
             )
             .get("threadId"),
             None
@@ -435,6 +506,7 @@ mod tests {
             Map::new(),
             &Value::Null,
             Some(&hooks),
+            &[],
         );
 
         assert_eq!(params["config"]["hooks"], hooks);
@@ -457,6 +529,7 @@ mod tests {
                 Map::new(),
                 &Value::Null,
                 None,
+                &[],
             ),
             thread_params(
                 &settings,
@@ -464,8 +537,9 @@ mod tests {
                 Map::new(),
                 &Value::Null,
                 None,
+                &[],
             ),
-            fork_params(&settings, id, "turn-1", Map::new(), &Value::Null, None),
+            fork_params(&settings, id, "turn-1", Map::new(), &Value::Null, None, &[]),
         ] {
             assert_eq!(
                 params["config"]["features"],

@@ -620,3 +620,27 @@ control-calls-kaneo-create-issue-attempt = Kaneo の課題を作成する
 control-calls-kaneo-update-issue-pending = Kaneo の課題を更新中
 control-calls-kaneo-update-issue-done = Kaneo の課題を更新しました
 control-calls-kaneo-update-issue-attempt = Kaneo の課題を更新する
+
+# The timeline line while ensemblr_save_memory runs.
+control-calls-save-memory-pending = メモリを保存中
+
+# The line once ensemblr_save_memory is done.
+control-calls-save-memory-done = メモリを保存しました
+
+# ensemblr_save_memory as the end of "Couldn't …", "Didn't …" and "Stopped trying to …"; lowercase, no full stop.
+control-calls-save-memory-attempt = メモリを保存する
+
+# The timeline line while ensemblr_delete_memory runs.
+control-calls-delete-memory-pending = メモリを削除中
+
+# The line once ensemblr_delete_memory is done.
+control-calls-delete-memory-done = メモリを削除しました
+
+# ensemblr_delete_memory as the end of "Couldn't …", "Didn't …" and "Stopped trying to …"; lowercase, no full stop.
+control-calls-delete-memory-attempt = メモリを削除する
+
+# The line once a save replaced an older memory.
+control-calls-memory-updated = メモリを更新しました
+
+# A count of memories in a call’s detail line. $count is the number.
+control-calls-count-memories = { $count } 件のメモリ

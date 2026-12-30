@@ -22,7 +22,7 @@ use ensemblr_protocol::handshake::{
 };
 use ensemblr_protocol::settings::{SettingsRequest, SettingsUpdate};
 use ensemblr_protocol::{
-    ClientFrame, DaemonStatus, Failure, FleetRequest, IntegrationsRequest, Outcome,
+    ClientFrame, DaemonStatus, Failure, FleetRequest, IntegrationsRequest, MemoryRequest, Outcome,
     PROTOCOL_VERSION, Request, RequestId, Response, TerminalRequest, Update,
 };
 use ensemblr_protocol::{MoveRequest, ReviewRequest};
@@ -397,6 +397,7 @@ const fn is_subscription(request: &Request) -> bool {
         || matches!(request, Request::Agent(agent) if agent.subscribes())
         || matches!(request, Request::Control(control) if control.subscribes())
         || matches!(request, Request::Integrations(request) if request.subscribes())
+        || matches!(request, Request::Memory(MemoryRequest::Subscribe))
         || matches!(request, Request::Settings(request) if settings_ops::subscribes(request))
 }
 
@@ -441,11 +442,12 @@ async fn answer(
 ) {
     let stops = matches!(request, Request::Stop);
     let answered = match request {
-        Request::Fleet(FleetRequest::Exchange { .. } | FleetRequest::Give { .. })
-            if peer == Peer::Local =>
-        {
-            Err(Failure::Unsupported)
-        }
+        Request::Fleet(
+            FleetRequest::Exchange { .. }
+            | FleetRequest::Give { .. }
+            | FleetRequest::MemoryMarks { .. }
+            | FleetRequest::MemoryRows { .. },
+        ) if peer == Peer::Local => Err(Failure::Unsupported),
         Request::Fleet(request) if let Peer::Fleet(sender) = peer => {
             crate::fleet::requests::from_member(&shared, sender, request).await
         }
@@ -568,6 +570,9 @@ async fn subscription(
         }
         Request::Integrations(request) => {
             crate::integrations::subscribe(shared, &request, subscriber)
+        }
+        Request::Memory(MemoryRequest::Subscribe) => {
+            crate::memory::feed::subscribe(shared, subscriber)
         }
         Request::Unsubscribe { subscription } => {
             if live::unsubscribe(shared, outbox.connection(), subscription) {

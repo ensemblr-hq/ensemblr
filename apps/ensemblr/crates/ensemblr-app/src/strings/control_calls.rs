@@ -530,6 +530,22 @@ presenters! {
         msg("control-calls-recall-memory-attempt"),
     ),
     (
+        SaveMemory,
+        "ensemblr_save_memory",
+        Icon::Memory,
+        msg("control-calls-save-memory-pending"),
+        msg("control-calls-save-memory-done"),
+        msg("control-calls-save-memory-attempt"),
+    ),
+    (
+        DeleteMemory,
+        "ensemblr_delete_memory",
+        Icon::Memory,
+        msg("control-calls-delete-memory-pending"),
+        msg("control-calls-delete-memory-done"),
+        msg("control-calls-delete-memory-attempt"),
+    ),
+    (
         GetAppSettings,
         "ensemblr_get_app_settings",
         Icon::Settings,
@@ -721,6 +737,14 @@ pub(crate) fn comments(count: usize) -> String {
 /// `count` and its noun: questions.
 pub(crate) fn questions(count: usize) -> String {
     tr_with("control-calls-count-questions", &[("count", count.into())])
+}
+
+/// A save that replaced an older memory.
+pub(crate) const MEMORY_UPDATED: Msg = msg("control-calls-memory-updated");
+
+/// `count` and its noun: memories.
+pub(crate) fn memories(count: usize) -> String {
+    tr_with("control-calls-count-memories", &[("count", count.into())])
 }
 
 /// `count` and its noun: issues.

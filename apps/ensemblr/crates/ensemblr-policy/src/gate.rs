@@ -147,6 +147,9 @@ pub struct Moment<'a> {
     /// sibling children, the other folders beside its own, are refused
     /// (ADR 0207).
     pub root: Option<&'a Path>,
+    /// The resolved Claude Code `projects` folders whose memory files may not
+    /// be written, none while the Harness keeps its own memory.
+    pub memory_folders: &'a [PathBuf],
     /// The Session's Connectors set to Ask first or Off (ADR 0145).
     pub connectors: &'a [ConnectorRule],
 }
@@ -231,6 +234,18 @@ impl Refusal {
                  change there.",
                 target.display(),
                 dir.display()
+            ),
+        )
+    }
+
+    /// Refuses a native memory write, naming the save tool in `spelling`.
+    #[must_use]
+    pub fn harness_memory(spelling: Spelling) -> Self {
+        Self::new(
+            RefuseReason::HarnessMemory,
+            format!(
+                "Ensemblr keeps one memory for every agent. Save this with `{}` instead of a file.",
+                spelling.tool("save_memory")
             ),
         )
     }
@@ -321,16 +336,19 @@ const NEVER_TRUSTED: &[&str] = &["bash", "edit", "write", "powershell", "mcp", "
 /// nothing.
 #[must_use]
 pub fn gate(moment: &Moment<'_>, call: &Call<'_>) -> Gate {
-    gate_with_display_name(moment, call, None)
+    gate_with_display_name(moment, call, None, &[])
 }
 
-/// Judges `call` in `moment`, using `display_name` only in Codex's refusal text.
-/// Ensemblr's control tools are judged by [`control_call`].
+/// Judges `call` in `moment`, using `display_name` only in Codex's refusal text
+/// and `resolved`, the paths the call writes as the disk has them, against the
+/// memory folders only. Ensemblr's control tools are judged by
+/// [`control_call`].
 #[must_use]
 pub fn gate_with_display_name(
     moment: &Moment<'_>,
     call: &Call<'_>,
     display_name: Option<&str>,
+    resolved: &[PathBuf],
 ) -> Gate {
     if moment.stopped && !call.sub_agent {
         return Gate::Stopped;
@@ -346,7 +364,7 @@ pub fn gate_with_display_name(
     if let Some(rule) = connector.filter(|rule| rule.setting == ConnectorSetting::Off) {
         return Gate::Refuse(crate::connector::off(rule));
     }
-    if let Some(refusal) = write_refusal(moment, call, kind) {
+    if let Some(refusal) = write_refusal(moment, call, kind, resolved) {
         return Gate::Refuse(refusal);
     }
     if let Some(gate) = plan_gate(moment, call, kind) {
@@ -361,14 +379,31 @@ pub fn gate_with_display_name(
     }
 }
 
-/// The refusal for a write to a linked directory or another worktree, if
-/// `kind` is one.
-fn write_refusal(moment: &Moment<'_>, call: &Call<'_>, kind: ToolKind<'_>) -> Option<Refusal> {
+/// Returns a refusal for write `kind` from `call` when `moment` protects
+/// its linked directories, other worktrees or native memory, the last also
+/// by the call's `resolved` paths.
+fn write_refusal(
+    moment: &Moment<'_>,
+    call: &Call<'_>,
+    kind: ToolKind<'_>,
+    resolved: &[PathBuf],
+) -> Option<Refusal> {
     let ToolKind::Write { path, from } = kind else {
         return None;
     };
     linked(moment, call.tool, [path, from])
         .or_else(|| other_worktree(moment, call.tool, [path, from]))
+        .or_else(|| {
+            let spelled = [path, from].into_iter().flatten().map(Path::new);
+            spelled
+                .chain(resolved.iter().map(PathBuf::as_path))
+                .any(|path| {
+                    moment.memory_folders.iter().any(|projects| {
+                        ensemblr_core::permission::in_claude_memory(path, moment.worktree, projects)
+                    })
+                })
+                .then(|| Refusal::harness_memory(moment.spelling))
+        })
 }
 
 /// The verdict on a plan tool: entering Plan Mode is refused, leaving it is
@@ -414,13 +449,23 @@ fn queue_refusal(moment: &Moment<'_>, call: &Call<'_>, kind: ToolKind<'_>) -> Op
 
 /// The verdict on `call`, one of Ensemblr's own control tools, in
 /// `moment`: it passes, the control layer judging it, except
-/// `exit_plan_mode` from a descendant. A native sub-agent calls under its
-/// root's Session, which the control layer can't tell apart, and would
-/// submit the root's plan; its native `ExitPlanMode` is refused the same
-/// way ([`plan_exit`]).
+/// `exit_plan_mode` from a descendant and a native sub-agent's save or
+/// deletion for all repositories. A native sub-agent calls under its root's
+/// Session, which the control layer can't tell apart: it would submit the
+/// root's plan, and write with the root's right to all repositories. Its
+/// native `ExitPlanMode` is refused the same way ([`plan_exit`]).
 fn control_call(moment: &Moment<'_>, call: &Call<'_>) -> Gate {
     if call.tool.ends_with("ensemblr_exit_plan_mode") && descends(moment, call) {
         return Gate::Refuse(Refusal::new(RefuseReason::Descendant, reason::DESCENDANT));
+    }
+    let writes = ["ensemblr_save_memory", "ensemblr_delete_memory"]
+        .iter()
+        .any(|tool| call.tool.ends_with(tool));
+    if writes && call.sub_agent && call.input["place"] == "all" {
+        return Gate::Refuse(Refusal::new(
+            RefuseReason::Descendant,
+            reason::MEMORY_DESCENDANT,
+        ));
     }
     Gate::Pass
 }

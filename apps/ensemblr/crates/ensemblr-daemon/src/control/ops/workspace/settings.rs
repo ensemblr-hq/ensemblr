@@ -1,6 +1,6 @@
 //! The Concierge's settings ops (rows 51–52, on phase 15's config
-//! service), the retired memory row (50) and `checkPlanModeTool` (56): the verdict
-//! phase 11's gate gives the same call on its permission path.
+//! service) and `checkPlanModeTool` (56): the verdict phase 11's gate gives
+//! the same call on its permission path.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -20,13 +20,12 @@ use serde_json::{Map, Value, json};
 
 use crate::shared::Shared;
 
-/// Routes the settings', the gate's and the retired ops: the
+/// Routes the settings' and the gate's ops: the
 /// last of the router's areas, so it answers any op left. `args` is the
 /// call `origin` made of the daemon in `shared`. The other areas route the
 /// rest first.
 pub(super) async fn route(shared: &Arc<Shared>, origin: &Origin, args: &Args) -> Reply {
     match args {
-        Args::RecallMemory(_) => Err(memory_retired()),
         Args::GetAppSettings(_) => Ok(sections(shared, &SECTIONS)),
         Args::UpdateAppSettings(args) => update_app_settings(shared, args).await,
         Args::CheckPlanModeTool(args) => Ok(check_plan_mode_tool(shared, origin, args)),
@@ -47,15 +46,6 @@ const SECTIONS: [&str; 6] = [
     "appearance",
     "experimental",
 ];
-
-/// Row 50, should a call get past the policy: retired for everyone.
-pub(super) fn memory_retired() -> Envelope {
-    Envelope::new(
-        Code::DeniedScope,
-        "Recalling memory is retired: what Ensemblr remembers about a Project is the \
-         Concierge's Project Memory now. Work from the workspace and its files instead.",
-    )
-}
 
 /// `sections` of `app` as resolved now, each key an agent may read.
 fn sections(shared: &Shared, sections: &[&str]) -> Value {
@@ -245,6 +235,7 @@ pub(super) fn check_plan_mode_tool(
                     linked: &facts.linked,
                     worktree: &worktree,
                     root: None,
+                    memory_folders: &[],
                     connectors: &facts.connectors,
                     annotated: &facts.annotated,
                 };
@@ -278,7 +269,8 @@ pub(super) fn check_plan_mode_tool(
 }
 
 /// The gate for a caller with no Session's modes: no Plan Mode, no AFK,
-/// its Workspace's Permission mode, no trust list.
+/// its Workspace's Permission mode, no trust list. Reads `shared` for
+/// `origin` and returns the verdict on `call` in `worktree`.
 fn unattended(shared: &Shared, origin: &Origin, call: &Call<'_>, worktree: &Path) -> Gate {
     let mode = origin.workspace.and_then(|workspace| {
         let records = shared.state.records();
@@ -307,6 +299,7 @@ fn unattended(shared: &Shared, origin: &Origin, call: &Call<'_>, worktree: &Path
         linked: &[],
         worktree,
         root: None,
+        memory_folders: &[],
         connectors: &[],
         annotated: &[],
     };

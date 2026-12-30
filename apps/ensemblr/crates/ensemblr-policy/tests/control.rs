@@ -9,9 +9,9 @@ use ensemblr_policy::control::{
 use ensemblr_policy::{Role, Spelling};
 
 /// Phase 12's 54 MCP ops less ADR 0141's three, its 5 served only over
-/// `/invoke`, the Ensemblr Bridge's 6 (phase 13) and phase 21's three
-/// Child worktree tools.
-const CATALOGUE: [&str; 72] = [
+/// `/invoke`, the Ensemblr Bridge's 6 (phase 13), phase 21's three Child
+/// worktree tools and phase 36's two memory writes.
+const CATALOGUE: [&str; 75] = [
     "spawnChatTab",
     "startConversation",
     "sendFollowUp",
@@ -22,6 +22,7 @@ const CATALOGUE: [&str; 72] = [
     "closeTab",
     "startTerminal",
     "listRunScripts",
+    "listSharedMemories",
     "stopTerminal",
     "writeTerminal",
     "readTerminalOutput",
@@ -67,7 +68,9 @@ const CATALOGUE: [&str; 72] = [
     "kaneoCreateIssue",
     "linearUpdateIssue",
     "kaneoUpdateIssue",
+    "saveMemory",
     "recallMemory",
+    "deleteMemory",
     "getAppSettings",
     "updateAppSettings",
     "askUserQuestion",
@@ -98,6 +101,8 @@ fn the_control_lists_are_the_plans() {
         sorted(PLAN_BLOCKED),
         sorted(&[
             "startTerminal",
+            "saveMemory",
+            "deleteMemory",
             "writeTerminal",
             "resolveDiffComments",
             "runQueued",

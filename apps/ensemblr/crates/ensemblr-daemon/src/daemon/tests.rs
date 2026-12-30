@@ -207,3 +207,36 @@ async fn assert_locks_held(top: &tempfile::TempDir) {
         Err(crate::shared::StartError::DataInUse { .. })
     ));
 }
+
+/// A weak store user racing shutdown cannot retain the instance lock after release returns.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_weak_owner_racing_store_release_finishes_before_restart() {
+    for _ in 0..200 {
+        let top = tempfile::tempdir().unwrap();
+        let config = config(&top);
+        let socket = config.places.socket.clone();
+        let lock = ensemblr_socket::local::SocketLock::take(&socket).unwrap();
+        std::fs::create_dir_all(&config.places.data_dir).unwrap();
+        let data = ensemblr_socket::local::DataLock::take(&config.places.data_dir).unwrap();
+        let (_, stopping) = tokio::sync::watch::channel(false);
+        let (shared, listener) = Shared::open_for_start(config, &stopping, (data, lock)).unwrap();
+        drop(listener);
+        shared.close();
+        shared.tasks.end();
+        let racing = Arc::downgrade(&shared);
+        let owner = thread::spawn(move || {
+            while let Some(shared) = racing.upgrade() {
+                thread::yield_now();
+                drop(shared);
+                thread::yield_now();
+            }
+        });
+        super::release_store(shared, tokio::time::Instant::now() + Duration::from_secs(2)).await;
+        let released = ensemblr_socket::local::SocketLock::take(&socket);
+        owner.join().unwrap();
+        assert!(
+            released.is_ok(),
+            "shutdown retained its socket lock: {released:?}"
+        );
+    }
+}

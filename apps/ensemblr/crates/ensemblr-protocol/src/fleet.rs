@@ -18,8 +18,11 @@ use std::net::SocketAddr;
 use ensemblr_core::fleet::sync::{ItemKey, Stamp};
 use ensemblr_core::fleet::{FleetList, FleetMember, HostnameProblem, ListenSetting, MachineKey};
 use ensemblr_core::integrations::IssueLink;
+use ensemblr_core::memory::{MemoryId, MemoryRow};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+
+use crate::memory::MemorySwitch;
 
 use crate::{KaneoAccountInfo, KaneoCredentialKind, SecretValue};
 
@@ -79,6 +82,24 @@ pub enum FleetRequest {
         /// The items.
         items: Vec<FleetItem>,
     },
+    /// The ids of the shared memories and tombstones the other side holds,
+    /// 5,000 a page in id order → `MemoryMarks`. Each side also says its
+    /// Shared memory switch and takes the other's when that one wins. Refused
+    /// as `Exchange` is on the daemon's own socket.
+    MemoryMarks {
+        /// The last id of the page before.
+        after: Option<MemoryId>,
+        /// The caller's switch.
+        switch: MemorySwitch,
+    },
+    /// Memories both ways, at most 1 MiB of text each → `MemoryRows`.
+    /// Refused as `MemoryMarks` is.
+    MemoryRows {
+        /// The ids the caller lacks, at most 500.
+        want: Vec<MemoryId>,
+        /// The rows the other side lacks.
+        give: Vec<MemoryRow>,
+    },
 }
 
 /// What a [`FleetRequest`] answers.
@@ -101,6 +122,20 @@ pub enum FleetResponse {
     },
     /// The items of a `Give` were taken in.
     Given,
+    /// A page of ids.
+    MemoryMarks {
+        /// Each id, and whether it lives.
+        marks: Vec<(MemoryId, bool)>,
+        /// Whether another page follows.
+        more: bool,
+        /// Its Shared memory switch.
+        switch: MemorySwitch,
+    },
+    /// The wanted rows.
+    MemoryRows {
+        /// Them.
+        rows: Vec<MemoryRow>,
+    },
 }
 
 /// One shared account, row or list of Issue links as it crosses between two members.

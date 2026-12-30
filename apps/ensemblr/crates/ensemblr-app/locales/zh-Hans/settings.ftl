@@ -154,3 +154,6 @@ settings-quick-start-local-only = 用 gh 或 glab 登录后，快速开始也能
 # A GitLab namespace the user owns, among the owners. $path is the namespace.
 settings-quick-start-gitlab-you = { $path }（你）
 settings-command-open-repo-automations = 仓库自动化…
+
+# A Settings page: what agents remember.
+settings-pane-memory = 记忆

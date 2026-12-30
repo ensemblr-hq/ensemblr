@@ -74,7 +74,7 @@ async fn permission_modes_decide_each_request() {
     use AskReason::{ApprovalRequired, OutsideWorkspace};
     use Outcome::{Allowed, Asked, Refused};
 
-    let world = World::new(fake(50.0), None).await;
+    let world = World::without_memory(fake(50.0)).await;
     let table = [
         ("ask-read", [Allowed, Allowed, Allowed]),
         (

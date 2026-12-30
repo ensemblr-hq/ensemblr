@@ -122,8 +122,12 @@ pub enum Op {
     KaneoCreateIssue,
     /// `ensemblr_kaneo_update_issue`.
     KaneoUpdateIssue,
-    /// `ensemblr_recall_memory`: retired (ADR 0112), refused for everyone.
+    /// `ensemblr_save_memory`.
+    SaveMemory,
+    /// `ensemblr_recall_memory`.
     RecallMemory,
+    /// `ensemblr_delete_memory`.
+    DeleteMemory,
     /// `ensemblr_get_app_settings`.
     GetAppSettings,
     /// `ensemblr_update_app_settings`.
@@ -158,11 +162,14 @@ pub enum Op {
     /// `/invoke` only, the Bridge token's: every Ensemblr Project, for
     /// Concierge's picker.
     ListConciergeProjects,
+    /// `/invoke` only, the Bridge token's: the all-repositories memories,
+    /// for a Concierge Task's prompt.
+    ListSharedMemories,
 }
 
 impl Op {
     /// Every op, in table order.
-    pub const ALL: [Self; 72] = [
+    pub const ALL: [Self; 75] = [
         Self::SpawnChatTab,
         Self::StartConversation,
         Self::SendFollowUp,
@@ -218,7 +225,9 @@ impl Op {
         Self::KaneoCreateComment,
         Self::KaneoCreateIssue,
         Self::KaneoUpdateIssue,
+        Self::SaveMemory,
         Self::RecallMemory,
+        Self::DeleteMemory,
         Self::GetAppSettings,
         Self::UpdateAppSettings,
         Self::AskUserQuestion,
@@ -235,6 +244,7 @@ impl Op {
         Self::RenewConciergeToken,
         Self::ExchangeUpdates,
         Self::ListConciergeProjects,
+        Self::ListSharedMemories,
     ];
 
     /// Its row of the table.

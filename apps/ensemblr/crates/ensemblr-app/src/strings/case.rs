@@ -352,8 +352,9 @@ fn every_string_keeps_the_glossarys_capitals() {
 
 /// The words that end in "…" but are neither a menu item nor progress: a
 /// field's placeholder, and the review panel's cut.
-const ELLIPSIS_PLACEHOLDERS: [&str; 5] = [
+const ELLIPSIS_PLACEHOLDERS: [&str; 6] = [
     "…",
+    "Choose…",
     "Something else…",
     "A note for {}…",
     "A note for the agent…",

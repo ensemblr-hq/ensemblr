@@ -28,6 +28,7 @@ use tokio::sync::Notify;
 use tokio::time::Instant;
 
 use crate::args::workspace::UpdateAppSettings;
+use crate::audience::MemoryUse;
 use crate::origin::{LeaseId, Origin, OriginKind, Token};
 
 /// Every live token and whom it stands for.
@@ -87,6 +88,18 @@ impl Registry {
         Some(token)
     }
 
+    /// What the Harness process of `session` may do with the shared memory:
+    /// [`MemoryUse::Off`] for one that holds no token.
+    #[must_use]
+    pub fn memory_use(&self, session: SessionId) -> MemoryUse {
+        let inner = self.inner.read().unwrap_or_else(PoisonError::into_inner);
+        inner
+            .live
+            .iter()
+            .find(|entry| entry.origin.session() == Some(session))
+            .map_or(MemoryUse::Off, |entry| entry.origin.memory)
+    }
+
     /// The token of `workspace`'s terminals in this daemon run, whose root
     /// tree is `tree` (`ws:<workspaceId>:<runId>`), minted the first time
     /// it is asked for.
@@ -116,6 +129,7 @@ impl Registry {
         }
         let token = fresh()?;
         let origin = Origin {
+            memory: MemoryUse::Off,
             kind,
             workspace,
             lineage: Lineage::ROOT,
@@ -172,6 +186,7 @@ impl Registry {
             return Err(Refused::Full);
         }
         let origin = Origin {
+            memory: MemoryUse::Off,
             kind: OriginKind::Concierge {
                 task: task.to_owned(),
                 title: title.to_owned(),
@@ -510,6 +525,7 @@ mod tests {
 
     fn origin(session: SessionId) -> Origin {
         Origin {
+            memory: crate::audience::MemoryUse::Off,
             kind: OriginKind::Session {
                 session,
                 harness: HarnessId::Fake,

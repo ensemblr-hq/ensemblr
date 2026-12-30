@@ -141,6 +141,8 @@ pub enum RefuseReason {
     HarnessLaunch,
     /// A write under a linked directory, which is read-only in every mode.
     LinkedDirectory,
+    /// A file write bypasses the shared memory.
+    HarnessMemory,
     /// A write from a Session in a Child worktree into the root worktree,
     /// outside its `.context/`, or into another child (ADR 0207).
     OtherWorktree,
@@ -363,18 +365,25 @@ impl Place<'_> {
         let Some(projects) = self.claude_projects else {
             return false;
         };
-        if path.starts_with("~") {
-            return false;
-        }
-        let path = lexical(&self.worktree.join(path));
-        let Ok(rest) = path.strip_prefix(projects) else {
-            return false;
-        };
-        let mut parts = rest.components();
-        parts.next().is_some()
-            && parts.next() == Some(Component::Normal("memory".as_ref()))
-            && parts.next().is_some()
+        in_claude_memory(path, self.worktree, projects)
     }
+}
+
+/// Whether `path`, relative to `worktree`, is a file under
+/// `projects/<project>/memory/`, compared lexically without filesystem access.
+#[must_use]
+pub fn in_claude_memory(path: &Path, worktree: &Path, projects: &Path) -> bool {
+    if path.starts_with("~") {
+        return false;
+    }
+    let path = lexical(&worktree.join(path));
+    let Ok(rest) = path.strip_prefix(projects) else {
+        return false;
+    };
+    let mut parts = rest.components();
+    parts.next().is_some()
+        && parts.next() == Some(Component::Normal("memory".as_ref()))
+        && parts.next().is_some()
 }
 
 /// What "Allow for this session" remembers for a call of `tool` with
@@ -422,3 +431,29 @@ pub fn effective_mode(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod native_memory_tests {
+    use super::*;
+
+    /// Checks memory files, traversal, relative paths and neighbouring folders.
+    #[test]
+    fn memory_folder_boundaries() {
+        let projects = Path::new("/home/test/.claude/projects");
+        let worktree = Path::new("/work");
+        for (path, expected) in [
+            ("/home/test/.claude/projects/repo/memory/note.md", true),
+            ("../home/test/.claude/projects/repo/memory/note.md", true),
+            ("/home/test/.claude/projects/repo/memory/../other.md", false),
+            ("/home/test/.claude/projects/repo/memory", false),
+            ("/home/test/.claude/projects/repo/memories/note.md", false),
+            ("~/.claude/projects/repo/memory/note.md", false),
+        ] {
+            assert_eq!(
+                in_claude_memory(Path::new(path), worktree, projects),
+                expected,
+                "{path}"
+            );
+        }
+    }
+}

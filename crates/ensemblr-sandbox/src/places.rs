@@ -245,13 +245,16 @@ pub fn claude_projects_entry(home: &Path, directory: &Path) -> PathBuf {
 /// [`claude_projects_entry`] names it.
 pub(crate) fn projects_entry_in(claude: &Path, directory: &Path) -> PathBuf {
     let directory = fs::canonicalize(directory).unwrap_or_else(|_| directory.to_owned());
-    claude.join("projects").join(encode(&directory))
+    claude
+        .join("projects")
+        .join(claude_projects_name(&directory))
 }
 
 /// `directory` as Claude Code names its entry. It replaces each UTF-16
 /// unit, so a character outside the Basic Multilingual Plane becomes two
 /// dashes.
-fn encode(directory: &Path) -> String {
+#[must_use]
+pub fn claude_projects_name(directory: &Path) -> String {
     directory
         .to_string_lossy()
         .chars()
@@ -279,19 +282,19 @@ pub(crate) fn is_session_id(id: &str) -> bool {
 mod tests {
     use std::path::Path;
 
-    use super::{claude_projects_entry, encode, is_session_id};
+    use super::{claude_projects_entry, claude_projects_name, is_session_id};
 
     #[test]
     fn everything_but_letters_and_digits_becomes_a_dash() {
         assert_eq!(
-            encode(Path::new("/tmp/cc-e2e/data/x")),
+            claude_projects_name(Path::new("/tmp/cc-e2e/data/x")),
             "-tmp-cc-e2e-data-x"
         );
         assert_eq!(
-            encode(Path::new("/home/ada/My Notes_2.d/é")),
+            claude_projects_name(Path::new("/home/ada/My Notes_2.d/é")),
             "-home-ada-My-Notes-2-d--"
         );
-        assert_eq!(encode(Path::new("/x/🦀")), "-x---");
+        assert_eq!(claude_projects_name(Path::new("/x/🦀")), "-x---");
     }
 
     #[test]
