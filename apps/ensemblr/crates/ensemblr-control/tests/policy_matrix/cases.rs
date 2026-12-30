@@ -50,8 +50,8 @@ fn the_sets_hold_their_counts() {
 }
 
 /// The Concierge's 38 tools (phase 13's §2.5): 54 (ADR 0141 took three of
-/// phase 12's 54, phase 21 added three), less the 15 withheld from it, `askUserQuestion` (no chat tab) and the retired
-/// `recallMemory`. The linked Projects opened six of phase 13's first 17: the run and setup
+/// phase 12's 54, phase 21 added three), less the 15 withheld from it, `askUserQuestion` (no chat tab) and the shared
+/// memory's, which it has no part in. The linked Projects opened six of phase 13's first 17: the run and setup
 /// scripts, stopping a terminal, a merge, a branch's name and a review.
 const CONCIERGE_TOOLS: [&str; 44] = [
     "ensemblr_start_conversation",
@@ -202,7 +202,7 @@ fn the_bridge_holds_only_its_own_operations() {
         }
         assert!(!listed(&audience(&bridge), op), "the Bridge lists no tools");
     }
-    assert_eq!(refused, 65);
+    assert_eq!(refused, 67);
     for (who, origin) in audiences().into_iter().filter(|(who, _)| *who != "bridge") {
         for op in bridge_ops {
             let code = if who == "automation" {

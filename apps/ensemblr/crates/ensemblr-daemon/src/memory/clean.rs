@@ -1,0 +1,207 @@
+//! What keeps secrets out of the shared memory, which every Session reads and
+//! every Machine gets: the values the daemon knows, and the shapes of common
+//! tokens.
+
+use ensemblr_core::memory::MemoryDraft;
+
+use crate::integrations::secrets::redact_text;
+use crate::shared::Shared;
+
+/// What stands where a token was.
+const REDACTED: &str = "[redacted]";
+
+/// The first line of a PEM private key ends so, and so does its last.
+const KEY_MARK: &str = "PRIVATE KEY-----";
+
+/// A token's shape.
+struct Shape {
+    /// What it starts with.
+    prefix: &'static str,
+    /// Whether a byte may follow the prefix.
+    follows: fn(u8) -> bool,
+    /// The fewest such bytes a token has.
+    least: usize,
+    /// Whether a token always has a digit, where a word could pass otherwise.
+    digit: bool,
+}
+
+/// Whether `byte` may be part of a token.
+fn word(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')
+}
+
+/// Whether `byte` may be part of an AWS access key id.
+fn upper(byte: u8) -> bool {
+    byte.is_ascii_uppercase() || byte.is_ascii_digit()
+}
+
+/// A shape of at least `least` word bytes after `prefix`.
+const fn shape(prefix: &'static str, least: usize) -> Shape {
+    Shape {
+        prefix,
+        follows: word,
+        least,
+        digit: false,
+    }
+}
+
+/// The shapes of the tokens of `GitHub`, `GitLab`, Anthropic, `OpenAI`, Linear,
+/// Slack and AWS.
+const SHAPES: &[Shape] = &[
+    shape("ghp_", 30),
+    shape("gho_", 30),
+    shape("ghu_", 30),
+    shape("ghs_", 30),
+    shape("ghr_", 30),
+    shape("github_pat_", 30),
+    shape("glpat-", 20),
+    shape("sk-ant-", 20),
+    shape("sk-proj-", 20),
+    Shape {
+        digit: true,
+        ..shape("sk-", 32)
+    },
+    shape("lin_api_", 30),
+    shape("lin_oauth_", 30),
+    shape("xoxa-", 10),
+    shape("xoxb-", 10),
+    shape("xoxp-", 10),
+    shape("xoxr-", 10),
+    shape("xoxs-", 10),
+    Shape {
+        follows: upper,
+        ..shape("AKIA", 16)
+    },
+    Shape {
+        follows: upper,
+        ..shape("ASIA", 16)
+    },
+];
+
+/// `draft` with every secret in its name, description and text replaced, and
+/// whether there was one.
+///
+/// Takes the daemon's `shared` state, whose known values are replaced by
+/// name.
+pub(super) fn redacted(shared: &Shared, draft: &MemoryDraft) -> (MemoryDraft, bool) {
+    let clean = |text: &str| without_tokens(&without_keys(&redact_text(shared, None, text).0));
+    let cleaned = MemoryDraft {
+        name: clean(&draft.name),
+        kind: draft.kind,
+        description: clean(&draft.description),
+        text: clean(&draft.text),
+    };
+    let found = cleaned != *draft;
+    (cleaned, found)
+}
+
+/// `text` with every PEM private key replaced, up to its end line or, for one
+/// cut short, the end.
+fn without_keys(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((start, _)) = rest.match_indices("-----BEGIN ").find(|(start, _)| {
+        rest[*start..]
+            .split('\n')
+            .next()
+            .is_some_and(|line| line.contains(KEY_MARK))
+    }) {
+        out.push_str(&rest[..start]);
+        out.push_str(REDACTED);
+        let key = &rest[start..];
+        let end = key
+            .find("-----END ")
+            .and_then(|end| Some(end + key[end..].find(KEY_MARK)? + KEY_MARK.len()));
+        rest = &key[end.unwrap_or(key.len())..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `text` with every token of a known shape replaced. A token starts a word,
+/// so `task-list` isn't one of `sk-`.
+fn without_tokens(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    let mut starts = true;
+    while let Some(next) = rest.chars().next() {
+        if let Some(length) = token(rest).filter(|_| starts) {
+            out.push_str(REDACTED);
+            rest = &rest[length..];
+            starts = false;
+            continue;
+        }
+        out.push(next);
+        starts = !next.is_ascii_alphanumeric();
+        rest = &rest[next.len_utf8()..];
+    }
+    out
+}
+
+/// How many bytes of a token `text` starts with.
+fn token(text: &str) -> Option<usize> {
+    SHAPES.iter().find_map(|shape| {
+        let tail = text.strip_prefix(shape.prefix)?.as_bytes();
+        let run = tail
+            .iter()
+            .position(|byte| !(shape.follows)(*byte))
+            .unwrap_or(tail.len());
+        let fits =
+            run >= shape.least && (!shape.digit || tail[..run].iter().any(u8::is_ascii_digit));
+        fits.then_some(shape.prefix.len() + run)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{without_keys, without_tokens};
+
+    #[test]
+    fn every_token_shape_is_replaced() {
+        let run = "Ab1".repeat(14);
+        for token in [
+            format!("ghp_{run}"),
+            format!("github_pat_{run}"),
+            format!("glpat-{run}"),
+            format!("sk-ant-api03-{run}"),
+            format!("sk-proj-{run}"),
+            format!("sk-{run}"),
+            format!("lin_api_{run}"),
+            "xoxb-1111111111-abcdef".to_owned(),
+            "AKIAABCDEFGH12345678".to_owned(),
+        ] {
+            assert_eq!(
+                without_tokens(&format!("key: {token}.")),
+                "key: [redacted].",
+                "{token}"
+            );
+        }
+    }
+
+    #[test]
+    fn words_that_only_look_like_a_prefix_stay() {
+        for text in [
+            "the task-list-of-every-open-question-in-the-project",
+            "sk-localisation-settings-for-every-new-window",
+            "ASIA_PACIFIC_ROLLOUT_STARTS_LATER",
+            "ghp_ is GitHub's prefix",
+        ] {
+            assert_eq!(without_tokens(text), text);
+        }
+    }
+
+    #[test]
+    fn a_private_key_is_replaced_whole_and_a_certificate_stays() {
+        let certificate = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----";
+        let key = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3Bl\n-----END OPENSSH PRIVATE KEY-----";
+
+        assert_eq!(
+            without_keys(&format!("{certificate}\n{key}\nafter")),
+            format!("{certificate}\n[redacted]\nafter")
+        );
+        assert_eq!(
+            without_keys("-----BEGIN PRIVATE KEY-----\ncut short"),
+            "[redacted]"
+        );
+    }
+}

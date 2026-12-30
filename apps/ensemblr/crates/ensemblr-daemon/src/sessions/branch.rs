@@ -226,6 +226,7 @@ pub(super) async fn branch(
         }),
         worktree: fork.parent.worktree,
     };
+    crate::memory::settled(shared).await;
     let settings = launch::settings(shared, fork.workspace, launch)?;
     let _one = shared.sessions.reopening(id).await;
     let origin = BranchOrigin { session, at };

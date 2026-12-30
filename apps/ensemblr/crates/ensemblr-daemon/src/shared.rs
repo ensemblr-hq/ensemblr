@@ -60,6 +60,8 @@ pub(crate) struct Shared {
     /// Phase 14's parts' state: the keyring, Linear, Infisical, the
     /// Secret rows and the Backlog.
     pub(crate) integrations: crate::integrations::Integrations,
+    /// The app's subscriptions to the shared memory's list.
+    pub(crate) memory: crate::memory::feed::Feed,
     /// The pictures being fetched for answers (ADR 0132).
     pub(crate) media: crate::media::Fetches,
     /// The speech model, its download and transcription (ADR 0142).
@@ -195,6 +197,7 @@ impl Shared {
             agent: crate::agent::Agent::default(),
             control: crate::control::Control::default(),
             integrations,
+            memory: crate::memory::feed::Feed::default(),
             media: crate::media::Fetches::default(),
             dictation,
             fleet,

@@ -35,7 +35,7 @@ Standing guidance every Task of a Project follows, whichever Harness it runs on:
 _Avoid_: System prompt, Rules, Context
 
 **Memory**:
-What the Tasks of a Project have learned and keep for the next ones, whichever Harness wrote it: one Markdown file per thing remembered, and an index. Each Project has one, which the daemon keeps and every Harness reads and adds to. A Task outside a Project has none.
+What the Tasks of a Project have learned and keep for the next ones, whichever Harness wrote it: one Markdown file per thing remembered, and an index. Each Project has one, which the daemon keeps and every Harness reads and adds to. A Task outside a Project has none. Ensemblr's own is its Shared memory, in `apps/ensemblr/GLOSSARY.md`, which a Task only reads, and only what is kept for all repositories.
 _Avoid_: Knowledge, Notes, History
 
 **Skill**:

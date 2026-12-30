@@ -672,7 +672,7 @@ pub(crate) async fn open(
     new: NewSession,
     harness: HarnessId,
 ) -> Result<Response, Failure> {
-    super::open::start_on(shared, new, Some(harness)).await
+    super::open::start_on(shared, new, Some(harness), Lineage::ROOT).await
 }
 
 #[cfg(test)]

@@ -439,13 +439,23 @@ fn queue_refusal(moment: &Moment<'_>, call: &Call<'_>, kind: ToolKind<'_>) -> Op
 
 /// The verdict on `call`, one of Ensemblr's own control tools, in
 /// `moment`: it passes, the control layer judging it, except
-/// `exit_plan_mode` from a descendant. A native sub-agent calls under its
-/// root's Session, which the control layer can't tell apart, and would
-/// submit the root's plan; its native `ExitPlanMode` is refused the same
-/// way ([`plan_exit`]).
+/// `exit_plan_mode` from a descendant and a native sub-agent's save or
+/// deletion for all repositories. A native sub-agent calls under its root's
+/// Session, which the control layer can't tell apart: it would submit the
+/// root's plan, and write with the root's right to all repositories. Its
+/// native `ExitPlanMode` is refused the same way ([`plan_exit`]).
 fn control_call(moment: &Moment<'_>, call: &Call<'_>) -> Gate {
     if call.tool.ends_with("ensemblr_exit_plan_mode") && descends(moment, call) {
         return Gate::Refuse(Refusal::new(RefuseReason::Descendant, reason::DESCENDANT));
+    }
+    let writes = ["ensemblr_save_memory", "ensemblr_delete_memory"]
+        .iter()
+        .any(|tool| call.tool.ends_with(tool));
+    if writes && call.sub_agent && call.input["place"] == "all" {
+        return Gate::Refuse(Refusal::new(
+            RefuseReason::Descendant,
+            reason::MEMORY_DESCENDANT,
+        ));
     }
     Gate::Pass
 }

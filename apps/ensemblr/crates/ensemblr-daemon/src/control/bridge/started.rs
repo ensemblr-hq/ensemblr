@@ -294,6 +294,7 @@ mod tests {
     /// A Session's origin.
     fn origin(session: ensemblr_core::SessionId, lineage: Lineage) -> Origin {
         Origin {
+            memory: ensemblr_control::audience::MemoryUse::Off,
             kind: OriginKind::Session {
                 session,
                 harness: HarnessId::Fake,
@@ -308,6 +309,7 @@ mod tests {
     /// A Concierge Task token's origin for `task`.
     fn concierge(task: &str) -> Origin {
         Origin {
+            memory: ensemblr_control::audience::MemoryUse::Off,
             kind: OriginKind::Concierge {
                 task: task.to_owned(),
                 title: format!("Title {task}"),

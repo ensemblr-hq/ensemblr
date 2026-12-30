@@ -18,6 +18,10 @@ pub const READ_ONLY: &str = "The workspace is Read only, so Ensemblr refuses any
 pub const DESCENDANT: &str = "You are a planning investigator. Report what you found to the \
      agent that started you; you don't submit plans or ask the user.";
 
+/// A native sub-agent's save or deletion for all repositories.
+pub const MEMORY_DESCENDANT: &str = "Only a conversation the user opened saves for all \
+     repositories, and you are its sub-agent. Save it for this repository, or report it.";
+
 /// The gate couldn't judge the call (the Session's record, the config or a
 /// lock wasn't there), so it was blocked.
 pub const UNREACHABLE: &str = "Ensemblr couldn't confirm whether this call is allowed, so it was \

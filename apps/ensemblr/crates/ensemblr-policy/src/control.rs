@@ -27,6 +27,8 @@ pub const PLAN_BLOCKED: &[&str] = &[
     "kaneoCreateIssue",
     "kaneoUpdateIssue",
     "startReview",
+    "saveMemory",
+    "deleteMemory",
 ];
 
 /// Refused for a planning descendant (a Manager or a Leaf). A depth-2

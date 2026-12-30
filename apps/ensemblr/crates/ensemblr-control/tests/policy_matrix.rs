@@ -51,6 +51,7 @@ const CALLER: u128 = 99;
 /// A Session origin of `lineage`, in `OWN`.
 fn session(lineage: Lineage) -> Origin {
     Origin {
+        memory: ensemblr_control::audience::MemoryUse::Off,
         kind: OriginKind::Session {
             session: id(CALLER),
             harness: HarnessId::ClaudeCode,
@@ -180,6 +181,10 @@ fn call_with(op: Op, named: u128, extra: Value) -> OpArgs {
         Op::KaneoCreateIssue => json!({"organization": "x", "teamId": "x", "title": "x"}),
         Op::KaneoUpdateIssue => json!({"organization": "x", "issueId": "x", "title": "x"}),
         Op::RecallMemory => json!({"query": "x"}),
+        Op::SaveMemory => json!({
+            "name": "x", "type": "user", "description": "x", "text": "x", "place": "repository",
+        }),
+        Op::DeleteMemory => json!({"id": "x", "place": "repository"}),
         Op::UpdateAppSettings => json!({"git": {}}),
         Op::CheckPlanModeTool => json!({"tool": "x"}),
         Op::WriteTerminal => json!({"terminalId": "x", "input": "x"}),

@@ -13,8 +13,9 @@ Each tool lists:
 
 - its gate. A read runs in every Permission mode and may look at any Workspace. A write follows
   the Workspace's Permission mode and acts only on the caller's own Workspace. A settings change
-  always asks the user, and a plan submission asks only under Read only. Spawn, terminal and
-  queue mean the call also spends that budget of the caller's tree.
+  always asks the user, and a plan submission asks only under Read only. A memory write asks
+  nothing, and Read only refuses it. Spawn, terminal and queue mean the call also spends that
+  budget of the caller's tree.
 - who it is withheld from. They don't see the tool, and a call to it is refused with
   `denied-scope`.
 - whether it blocks. A blocking tool has no dispatch deadline, and over MCP it streams
@@ -674,16 +675,43 @@ Requires the owning `organization`. Changes a Kaneo issue (`issueId`): its `stat
 | `stateId` | string | no | An open state, or canceled/duplicate in a factory explore run. |
 | `title` | string | no | The title, at most 255 characters. |
 
-### `ensemblr_recall_memory`
+### `ensemblr_save_memory`
 
-Op `recallMemory`. Gate: read. Withheld from everyone (retired).
+Op `saveMemory`. Gate: memory write. Withheld from callers without the shared memory; reviews and automation runs.
 
-Retired: Project Memory belongs to the Concierge app now, and Ensemblr refuses this for everyone with `denied-scope`.
+Saves a note to the memory every agent reads, on every Harness and Machine: a `name` (`a-z`, `0-9`, `-` and `_`, at most 64), its `type` (`user`, `feedback`, `project` or `reference`), a one-line `description` (at most 200 characters), its `text` (at most 8 KB) and its `place`: `repository` for everything said about one codebase, `all` for what is true of the user or in every repository. Only a conversation the user opened saves for `all`. A name in use answers `saved: false` with the stored memories: read them, then save again with `replaces` naming the ids your text covers. Never a secret. Refused while planning.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `limit` | number | no | How many memories. |
-| `query` | string | yes | What to recall. |
+| `description` | string | yes | One line, at most 200 characters. |
+| `name` | string | yes | `a-z`, `0-9`, `-` and `_`, at most 64. |
+| `place` | 'repository' \| 'all' | yes | `all` is for what is true of the user or in every repository; everything said about one codebase is `repository`. |
+| `replaces` | string[] | no | The ids this text covers, from `recall_memory` or a refused save. |
+| `text` | string | yes | The memory itself, at most 8 KB. |
+| `type` | 'user' \| 'feedback' \| 'project' \| 'reference' | yes | What it is about. |
+
+### `ensemblr_recall_memory`
+
+Op `recallMemory`. Gate: read. Withheld from callers without the shared memory.
+
+Reads remembered notes of this repository and of all repositories: those named in `names` (at most 10) or those holding every word of `query`, at most `limit` (1 to 20, 10 when left out), each with its text. With neither, the current index: at most 200 entries without texts. Answers `{memories, more, note}`.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `limit` | number | no | How many memories: 1 to 20, 10 when left out. |
+| `names` | string[] | no | The names to read, at most 10. |
+| `query` | string | no | Words every match has, in its name, description or text. |
+
+### `ensemblr_delete_memory`
+
+Op `deleteMemory`. Gate: memory write. Withheld from callers without the shared memory; reviews and automation runs.
+
+Deletes a memory that turned out wrong, by its `id` from `ensemblr_recall_memory` and its `place` (`repository` or `all`, the one it lives in). Refused while planning.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `id` | string | yes | The memory's id, from `recall_memory`. |
+| `place` | 'repository' \| 'all' | yes | Where it lives: `all` is for what is true of the user or in every repository; everything said about one codebase is `repository`. |
 
 ### `ensemblr_get_app_settings`
 
