@@ -194,6 +194,9 @@ settings-rows-labels-environment = 変数
 # The label of the permission mode setting, in the You panes.
 settings-rows-labels-permission-mode = 既定の権限モード
 
+# The label of the shared memory setting, in the You panes.
+settings-rows-labels-shared-memory = 共有メモリ
+
 # The label of the codex executable path setting, in the You panes.
 # Same as English.
 settings-rows-labels-codex-executable-path = Codex
@@ -209,6 +212,9 @@ settings-rows-labels-tool-call-collapse-description = 各ツール呼び出し�
 
 # The line under the permission mode setting's label.
 settings-rows-labels-permission-mode-description = プロジェクトに指定がない限り、エージェントが確認なしで行える操作です。
+
+# The line under the shared memory setting's label.
+settings-rows-labels-shared-memory-description = すべてのハーネスとマシンのエージェントが、ハーネスごとのメモリの代わりに1つのメモリを共有します。
 
 # The line under the hidden models setting's label.
 settings-rows-labels-hidden-models-description = 選ぶことのないモデルのチェックを外します。

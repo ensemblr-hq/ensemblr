@@ -120,6 +120,11 @@
 							"default": true,
 							"description": "Install updates automatically. Copies installed through Nix or Homebrew never update themselves."
 						},
+						"sharedMemory": {
+							"type": "boolean",
+							"default": false,
+							"description": "Agents on every Harness and Machine share one memory, in place of each Harness's own."
+						},
 						"toolCallCollapse": {
 							"type": "string",
 							"enum": ["collapsed", "expanded"],

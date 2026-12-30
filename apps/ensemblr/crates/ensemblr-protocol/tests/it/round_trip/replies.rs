@@ -52,6 +52,7 @@ tag_fn! {
         // Round-tripped in `tests/it/fleet.rs`.
         Response::Fleet(_) => "fleet",
         Response::Automation(_) => "automation",
+        Response::Memory(_) => "memory",
         Response::Folder(_) => "folder",
         Response::LogTail { .. } => "log_tail",
     }
@@ -297,6 +298,7 @@ const fn update_tag(update: &Update) -> &'static str {
         Update::Agent(_) => "agent",
         Update::Control(_) => "control",
         Update::Automation(_) => "automation",
+        Update::Memory(_) => "memory",
         Update::Integrations(_) => "integrations",
         Update::Settings(_) => "settings",
     }
@@ -425,6 +427,7 @@ tag_fn! {
         Failure::Move(_) => "move",
         Failure::Fleet(_) => "fleet",
         Failure::Automation(_) => "automation",
+        Failure::Memory(_) => "memory",
         Failure::Folder(_) => "folder",
         Failure::Settings(_) => "settings",
     }

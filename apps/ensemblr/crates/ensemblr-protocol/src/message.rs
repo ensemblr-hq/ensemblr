@@ -13,6 +13,7 @@ use crate::failure::Failure;
 use crate::harness::HarnessInfo;
 use crate::info::{ProjectInfo, WorkspaceDetail, WorkspaceSummary};
 use crate::integrations::IntegrationsUpdate;
+use crate::memory::MemoryUpdate;
 use crate::request::Request;
 use crate::response::Response;
 use crate::review::ReviewUpdate;
@@ -162,6 +163,8 @@ pub enum Update {
     /// A Project's automations changed (ADR 0250). Summaries subscriptions
     /// get it.
     Automation(AutomationUpdate),
+    /// The shared memory changed. Its own subscription gets it.
+    Memory(MemoryUpdate),
     /// Phase 15's: the config and the setup checks changed.
     #[serde(untagged)]
     Settings(SettingsUpdate),

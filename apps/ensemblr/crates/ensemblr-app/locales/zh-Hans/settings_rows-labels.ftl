@@ -194,6 +194,9 @@ settings-rows-labels-environment = 变量
 # The label of the permission mode setting, in the You panes.
 settings-rows-labels-permission-mode = 默认权限模式
 
+# The label of the shared memory setting, in the You panes.
+settings-rows-labels-shared-memory = 共享记忆
+
 # The label of the codex executable path setting, in the You panes.
 # Same as English.
 settings-rows-labels-codex-executable-path = Codex
@@ -209,6 +212,9 @@ settings-rows-labels-tool-call-collapse-description = 在时间线中显示每�
 
 # The line under the permission mode setting's label.
 settings-rows-labels-permission-mode-description = 控制智能体无需询问即可执行的操作，项目设置优先。
+
+# The line under the shared memory setting's label.
+settings-rows-labels-shared-memory-description = 所有计算机上各智能体程序的智能体共用一份记忆，取代每个程序自带的记忆。
 
 # The line under the hidden models setting's label.
 settings-rows-labels-hidden-models-description = 取消选中你从不使用的模型。

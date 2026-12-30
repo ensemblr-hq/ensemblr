@@ -208,6 +208,7 @@ const LABELS: &[(S, Msg)] = &[
         S::PermissionMode,
         msg("settings-rows-labels-permission-mode"),
     ),
+    (S::SharedMemory, msg("settings-rows-labels-shared-memory")),
     (
         S::CodexExecutablePath,
         msg("settings-rows-labels-codex-executable-path"),
@@ -239,6 +240,10 @@ const DESCRIPTIONS: &[(S, Msg)] = &[
     (
         S::PermissionMode,
         msg("settings-rows-labels-permission-mode-description"),
+    ),
+    (
+        S::SharedMemory,
+        msg("settings-rows-labels-shared-memory-description"),
     ),
     (
         S::HiddenModels,

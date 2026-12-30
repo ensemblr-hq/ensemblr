@@ -18,6 +18,7 @@ pub(super) fn with_app(config: UserConfig, resolved: &[Resolved]) -> UserConfig 
         git: git(&values),
         follow_up: FollowUp::from_word(values.text(SettingId::FollowUpBehavior))
             .unwrap_or_default(),
+        shared_memory: values.flag(SettingId::SharedMemory),
         default_model: values.named(SettingId::DefaultModel),
         default_thinking: values.thinking(SettingId::DefaultThinkingLevel),
         review_model: values.named(SettingId::ReviewModel),

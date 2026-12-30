@@ -23,6 +23,7 @@ use crate::dictation::DictationProblem;
 use crate::fleet::FleetFailure;
 use crate::folder::FolderFailure;
 use crate::integrations::IntegrationsFailure;
+use crate::memory::MemoryFailure;
 use crate::moves::MoveFailure;
 use crate::review::ReviewFailure;
 use crate::settings::SettingsFailure;
@@ -570,6 +571,9 @@ pub enum Failure {
     /// An automation request was refused (ADR 0250).
     #[error(transparent)]
     Automation(AutomationFailure),
+    /// A shared memory request was refused.
+    #[error(transparent)]
+    Memory(MemoryFailure),
     /// A folder couldn't be listed (ADR 0193).
     #[error(transparent)]
     Folder(FolderFailure),

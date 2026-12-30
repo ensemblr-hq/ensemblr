@@ -69,7 +69,7 @@ const GENERAL: &[Group] = &[
         ],
     ),
     group(GroupId::Timeline, &[S::ToolCallCollapse]),
-    group(GroupId::Agents, &[S::PermissionMode]),
+    group(GroupId::Agents, &[S::PermissionMode, S::SharedMemory]),
     group(GroupId::Language, &[S::Language]),
     group(
         GroupId::Notifications,

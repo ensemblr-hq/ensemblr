@@ -195,6 +195,9 @@ settings-rows-labels-environment = Variabili
 # The label of the permission mode setting, in the You panes.
 settings-rows-labels-permission-mode = Modalità di autorizzazione predefinita
 
+# The label of the shared memory setting, in the You panes.
+settings-rows-labels-shared-memory = Memoria condivisa
+
 # The label of the codex executable path setting, in the You panes.
 # Same as English.
 settings-rows-labels-codex-executable-path = Codex
@@ -210,6 +213,9 @@ settings-rows-labels-tool-call-collapse-description = Mostra input e output di o
 
 # The line under the permission mode setting's label.
 settings-rows-labels-permission-mode-description = Cosa possono fare gli agenti senza chiedere, salvo impostazioni specifiche del progetto.
+
+# The line under the shared memory setting's label.
+settings-rows-labels-shared-memory-description = Gli agenti di ogni harness e di ogni computer condividono un’unica memoria, al posto di quella di ciascun harness.
 
 # The line under the hidden models setting's label.
 settings-rows-labels-hidden-models-description = Deseleziona i modelli che non scegli mai.

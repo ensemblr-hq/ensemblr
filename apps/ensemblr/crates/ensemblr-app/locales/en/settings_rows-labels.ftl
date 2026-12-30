@@ -189,6 +189,9 @@ settings-rows-labels-environment = Variables
 # The label of the permission mode setting, in the You panes.
 settings-rows-labels-permission-mode = Default permission mode
 
+# The label of the shared memory setting, in the You panes.
+settings-rows-labels-shared-memory = Shared memory
+
 # The label of the codex executable path setting, in the You panes.
 settings-rows-labels-codex-executable-path = Codex
 
@@ -203,6 +206,9 @@ settings-rows-labels-tool-call-collapse-description = Show each tool call's inpu
 
 # The line under the permission mode setting's label.
 settings-rows-labels-permission-mode-description = What agents may do without asking, unless a Project says otherwise.
+
+# The line under the shared memory setting's label.
+settings-rows-labels-shared-memory-description = Agents on every Harness and Machine share one memory, in place of each Harness's own.
 
 # The line under the hidden models setting's label.
 settings-rows-labels-hidden-models-description = Uncheck the models you never pick.

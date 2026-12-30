@@ -160,7 +160,8 @@ pub(crate) fn refused(failure: &Failure) -> String {
         | Failure::Agent(_)
         | Failure::Control(_)
         | Failure::Integrations(_)
-        | Failure::Automation(_) => feature(failure),
+        | Failure::Automation(_)
+        | Failure::Memory(_) => feature(failure),
         Failure::Blob(_)
         | Failure::Upload(_)
         | Failure::Folder(_)

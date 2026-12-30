@@ -67,6 +67,7 @@ async fn route(shared: &Arc<Shared>, request: Request) -> Result<Response, Failu
         | Request::Move(_)
         | Request::Fleet(_)
         | Request::Automation(_)
+        | Request::Memory(_)
         | Request::ListFolder { .. }
         | Request::LogTail { .. }
         | Request::Dictation(_)

@@ -20,6 +20,7 @@ mod host;
 mod id;
 mod install;
 mod link;
+pub mod memory;
 mod model;
 mod path;
 mod question;

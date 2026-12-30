@@ -441,11 +441,12 @@ async fn answer(
 ) {
     let stops = matches!(request, Request::Stop);
     let answered = match request {
-        Request::Fleet(FleetRequest::Exchange { .. } | FleetRequest::Give { .. })
-            if peer == Peer::Local =>
-        {
-            Err(Failure::Unsupported)
-        }
+        Request::Fleet(
+            FleetRequest::Exchange { .. }
+            | FleetRequest::Give { .. }
+            | FleetRequest::MemoryMarks { .. }
+            | FleetRequest::MemoryRows { .. },
+        ) if peer == Peer::Local => Err(Failure::Unsupported),
         Request::Fleet(request) if let Peer::Fleet(sender) = peer => {
             crate::fleet::requests::from_member(&shared, sender, request).await
         }

@@ -67,7 +67,10 @@ async fn answer(shared: &Arc<Shared>, request: FleetRequest) -> Result<Response,
         FleetRequest::SetHostnames { hostnames } => {
             FleetResponse::View(set_hostnames(shared, hostnames).await?)
         }
-        FleetRequest::Exchange { .. } | FleetRequest::Give { .. } => {
+        FleetRequest::Exchange { .. }
+        | FleetRequest::Give { .. }
+        | FleetRequest::MemoryMarks { .. }
+        | FleetRequest::MemoryRows { .. } => {
             return Err(Failure::Unsupported);
         }
     };
@@ -585,6 +588,9 @@ pub(crate) async fn from_member(
                 want: answer.want,
                 left_out: answer.left_out,
             }
+        }
+        FleetRequest::MemoryMarks { .. } | FleetRequest::MemoryRows { .. } => {
+            return Err(Failure::Unsupported);
         }
         _ => return handle(shared, request).await,
     };

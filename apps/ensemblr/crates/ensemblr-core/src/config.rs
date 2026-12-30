@@ -50,6 +50,8 @@ pub struct UserConfig {
     pub repository_rules: Vec<RepoRule>,
     /// `app.general.followUpBehavior`.
     pub follow_up: FollowUp,
+    /// `app.general.sharedMemory`.
+    pub shared_memory: bool,
     /// `app.models.defaultModel`: the model id new Sessions open on.
     pub default_model: Option<String>,
     /// `app.models.defaultThinkingLevel`.

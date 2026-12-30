@@ -64,6 +64,9 @@ settings! {
     AutomaticUpdates = "app.general.automaticUpdates",
     /// Tool calls start collapsed or expanded.
     ToolCallCollapse = "app.general.toolCallCollapse",
+    /// Agents on every Harness and Machine share one memory, in place of
+    /// each Harness's own.
+    SharedMemory = "app.general.sharedMemory",
     /// The model new Sessions open on; `null` for the Harness's default.
     DefaultModel = "app.models.defaultModel",
     /// Their thinking level; `null` for the model's.
@@ -336,6 +339,7 @@ pub const SPECS: &[Spec] = &[
         || json!("collapsed"),
         ReadWrite,
     ),
+    spec(S::SharedMemory, Bool, OFF, Read),
     spec(S::DefaultModel, Kind::ModelId, NULL, ReadWrite),
     spec(S::DefaultThinkingLevel, Kind::ThinkingId, NULL, ReadWrite),
     spec(S::ReviewModel, Kind::ModelId, NULL, ReadWrite),

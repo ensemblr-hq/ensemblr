@@ -194,6 +194,9 @@ settings-rows-labels-environment = 變數
 # The label of the permission mode setting, in the You panes.
 settings-rows-labels-permission-mode = 預設權限模式
 
+# The label of the shared memory setting, in the You panes.
+settings-rows-labels-shared-memory = 共用記憶
+
 # The label of the codex executable path setting, in the You panes.
 # Same as English.
 settings-rows-labels-codex-executable-path = Codex
@@ -209,6 +212,9 @@ settings-rows-labels-tool-call-collapse-description = 在時間軸顯示各工�
 
 # The line under the permission mode setting's label.
 settings-rows-labels-permission-mode-description = 代理程式可以自行執行的動作。個別專案的設定優先。
+
+# The line under the shared memory setting's label.
+settings-rows-labels-shared-memory-description = 所有裝置上各代理程式執行工具的代理程式共用一份記憶，取代每個執行工具自帶的記憶。
 
 # The line under the hidden models setting's label.
 settings-rows-labels-hidden-models-description = 取消勾選你用不到的模型。
