@@ -403,10 +403,13 @@ impl Actor {
         } else {
             modes::preamble(&shared, id, prompt_id).await
         };
-        let text = if slash.is_some() {
-            prompt
+        let (text, indexed) = if slash.is_some() {
+            (prompt, false)
         } else {
-            opening::turn_text(opening.as_ref(), preamble.text.as_deref(), &message)
+            let base = preamble.text.clone();
+            let (context, indexed) = self.memory.added(&shared, id, workspace, base);
+            let text = opening::turn_text(opening.as_ref(), context.as_deref(), &message);
+            (text, indexed)
         };
         let sent = self.session.send_user_message(&text).await;
         if sent.is_ok() {
@@ -420,6 +423,9 @@ impl Actor {
             }
             if !opening::is_command(&message) {
                 preamble.told(&shared, id);
+                if indexed {
+                    self.memory = crate::memory::prompt::Index::Told;
+                }
             }
         }
         let settled = self.out.settle_prompt(pending, sent.as_ref().err()).await;

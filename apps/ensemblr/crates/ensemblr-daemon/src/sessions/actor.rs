@@ -37,6 +37,8 @@ pub(super) mod activity;
 pub(crate) mod continue_at;
 pub(super) mod ending;
 pub(super) mod errors;
+#[cfg(test)]
+mod memory_tests;
 mod planning;
 mod points;
 mod prompts;
@@ -168,6 +170,8 @@ pub(crate) struct Spawn {
     /// This launch gave Pi Ensemblr's extension and tools file
     /// ([`crate::control::launch::pi_wired`]).
     pub(crate) pi_wired: bool,
+    /// The Harness was launched with its own memory on.
+    pub(crate) native_memory: bool,
 }
 
 /// Starts the actor of a Session on `session`, registered as running.
@@ -212,6 +216,7 @@ pub(crate) fn spawn(
         after_stop: VecDeque::new(),
         drain_on_update: false,
         delivering: None,
+        memory: crate::memory::prompt::Index::new(spawn.native_memory),
     };
     actor.detail(spawn.can_branch);
     crate::connectors::starting(shared, spawn.id, spawn.harness, &spawn.worktree);
@@ -248,6 +253,8 @@ pub(super) struct Actor {
     /// The prompt id of the claimed message or queued row being delivered;
     /// only it may brief and commit its Concierge claim.
     delivering: Option<PromptId>,
+    /// Whether this process still has to be told the shared memory's index.
+    pub(super) memory: crate::memory::prompt::Index,
 }
 
 /// Everything the actor keeps but its Harness session and its gate.

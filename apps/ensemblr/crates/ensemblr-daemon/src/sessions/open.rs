@@ -403,6 +403,7 @@ async fn begin(
         resumable: false,
         can_branch: backend.can_branch(),
         pi_wired: crate::control::launch::pi_wired(&settings),
+        native_memory: settings.native_memory,
     };
     let commands = actor::spawn(shared, &spawn, session, Arc::clone(feed));
     if let Some(message) = prompt {
@@ -806,6 +807,7 @@ async fn reopen(
         resumable: record.resumable,
         can_branch: backend.can_branch(),
         pi_wired: crate::control::launch::pi_wired(&settings),
+        native_memory: settings.native_memory,
     };
     Ok(actor::spawn(shared, &spawn, started, feed))
 }

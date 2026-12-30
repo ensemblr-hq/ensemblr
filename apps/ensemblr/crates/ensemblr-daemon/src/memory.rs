@@ -6,6 +6,7 @@
 //! Fleet's exchange is a union in which a tombstone always wins.
 
 mod clean;
+pub(crate) mod prompt;
 #[cfg(test)]
 mod tests;
 
