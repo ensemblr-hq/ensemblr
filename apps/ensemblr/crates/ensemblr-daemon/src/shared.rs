@@ -21,6 +21,7 @@ use crate::state::State;
 use crate::terminals::Terminals;
 use ensemblr_socket::local::{DataLock, Listening, SocketError, SocketLock};
 use ensemblr_socket::tasks::Tasks;
+use tokio::sync::watch;
 
 /// The daemon's state, shared by every connection and task.
 #[derive(Debug)]
@@ -28,6 +29,8 @@ pub(crate) struct Shared {
     /// The tasks no handle is kept of, dropped if one outlasts the others at
     /// shutdown.
     pub(crate) tasks: Tasks,
+    /// Whether an import of Claude Code's memories has ended in this process.
+    pub(crate) memory_imported: watch::Sender<bool>,
     pub(crate) updates: Arc<Updates>,
     pub(crate) update_hints: tokio::sync::Mutex<crate::updates::Hints>,
     /// What it runs with.
@@ -101,7 +104,7 @@ impl Shared {
     /// Returns a relaunch request or a startup error from recovery or open.
     pub(crate) fn open_for_start(
         config: Config,
-        stopping: &tokio::sync::watch::Receiver<bool>,
+        stopping: &watch::Receiver<bool>,
         locks: (DataLock, SocketLock),
     ) -> Result<(Arc<Self>, Listening), StartError> {
         let updates = Updates::new_for_instance(
@@ -183,6 +186,7 @@ impl Shared {
         let dictation = Arc::new(crate::dictation::Dictations::new(&config.places.data_dir));
         Arc::new(Self {
             tasks: Tasks::default(),
+            memory_imported: watch::Sender::new(false),
             update_hints: tokio::sync::Mutex::default(),
             updates,
             config,

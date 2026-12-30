@@ -44,7 +44,6 @@ mod automation;
 mod connector;
 mod ensemblr;
 mod folder;
-mod front_matter;
 mod id;
 mod memory;
 mod name;
@@ -74,6 +73,7 @@ pub use ensemblr::{
     EnsemblrProject, InvalidEnsemblrProject, MAX_ENSEMBLR_PROJECT_ID, MAX_ENSEMBLR_PROJECT_NAME,
     MAX_LINKED_ENSEMBLR_PROJECTS,
 };
+pub use ensemblr_base::front_matter_value;
 pub use ensemblr_base::{
     Access, AccessLevel, AccountId, CODEX_APP_PREFIX, ConnectorSetting, EmailAddress, Grant,
     GrantNeedsHigherAccess, Grants, Harness, HostAdvice, HostPattern, Install, InvalidEmailAddress,
@@ -81,7 +81,6 @@ pub use ensemblr_base::{
     ParseIdError, SHARED_SERVICES, SessionId, SignInCode, ThinkingLevel, capitalised, lexical,
 };
 pub use folder::{Folder, FolderMode, RelativePath, detach_takes_away, marked_paths};
-pub use front_matter::front_matter_value;
 pub use id::{AutomationId, ProjectId, RunId, TaskId};
 pub use memory::{
     InvalidMemoryFileName, MAX_MEMORY_FILE_NAME, MEMORY_INDEX, MemoryFileName, index_without,

@@ -248,6 +248,7 @@ async fn serve(base: Config, detached: bool) -> Result<(), MainError> {
     }
     let refusal_file = base.places.refusal_file();
     let config = Config {
+        import_memories: harnesses && fake.is_none(),
         fake,
         harnesses,
         integrations,
