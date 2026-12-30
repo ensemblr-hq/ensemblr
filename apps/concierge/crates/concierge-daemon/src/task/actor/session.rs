@@ -52,6 +52,7 @@ impl Actor {
             let started = match launch {
                 Ok(Launch {
                     settings,
+                    shared_memory,
                     sandbox,
                     computer_use,
                     notices,
@@ -63,6 +64,7 @@ impl Actor {
                     .await
                     .map(|session| Started {
                         session,
+                        shared_memory,
                         working_directory: settings.working_directory,
                         sandbox,
                         computer_use,
@@ -121,6 +123,7 @@ impl Actor {
     pub(super) async fn started(&mut self, started: Result<Started, String>) {
         match started {
             Ok(Started {
+                shared_memory,
                 session,
                 working_directory,
                 sandbox,
@@ -150,6 +153,7 @@ impl Actor {
                 }
                 tracing::info!(task = %self.task.id(), level = %self.task.access().level(), harness = %self.task.harness(), "claude started");
                 self.note_session(session.session_id()).await;
+                self.shared_memory = Some(ensemblr_base::memory::current(shared_memory.as_deref()));
                 self.session = Slot::Running(session);
                 self.launched_model.clone_from(&model);
                 self.effort = effort;
@@ -266,8 +270,20 @@ impl Actor {
             tracing::info!(task = %self.task.id(), "claude exited before a message reached it");
             return;
         }
-        match session.send_user_message(text).await {
+        let memory_prefix = self
+            .shared_memory
+            .as_ref()
+            .filter(|_| !text.trim_start().starts_with('/'))
+            .map(|memory| format!("{memory}\n\n"));
+        match send_with_memory(&mut self.shared_memory, text, |outbound| async move {
+            session.send_user_message(&outbound).await
+        })
+        .await
+        {
             Ok(()) => {
+                if memory_prefix.is_some() {
+                    self.turn.memory_prefix = memory_prefix;
+                }
                 self.stop_hold.release();
                 if self.task.harness() == Harness::ClaudeCode {
                     self.conversation_reached(Conversation::Resumable);
@@ -394,4 +410,53 @@ impl Actor {
 fn describe_exit(exit: &Exit, agent: &str) -> String {
     let detail = plain_text(&exit_summary(exit.code, &exit.stderr));
     format!("{agent} stopped. Send a message to start it again. ({detail})")
+}
+
+/// Sends `text` through `send`, adding the pending snapshot to ordinary text;
+/// returns the send result and consumes `pending` only after successful delivery.
+async fn send_with_memory<E, F: Future<Output = Result<(), E>>>(
+    pending: &mut Option<String>,
+    text: &str,
+    send: impl FnOnce(String) -> F,
+) -> Result<(), E> {
+    let memory = pending
+        .as_ref()
+        .filter(|_| !text.trim_start().starts_with('/'));
+    let indexed = memory.is_some();
+    let outbound = memory.map_or_else(|| text.to_owned(), |memory| format!("{memory}\n\n{text}"));
+    send(outbound).await?;
+    if indexed {
+        *pending = None;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod memory_delivery_tests {
+    use super::send_with_memory;
+
+    #[tokio::test]
+    async fn a_failed_send_and_a_slash_command_leave_the_snapshot_owed() {
+        let mut pending = Some("current snapshot".to_owned());
+        let failed = send_with_memory(&mut pending, "hello", |text| async move {
+            assert_eq!(text, "current snapshot\n\nhello");
+            Err::<(), _>("broken pipe")
+        })
+        .await;
+        assert_eq!(failed, Err("broken pipe"));
+        send_with_memory(&mut pending, "/help", |text| async move {
+            assert_eq!(text, "/help");
+            Ok::<(), ()>(())
+        })
+        .await
+        .unwrap();
+        assert!(pending.is_some());
+        send_with_memory(&mut pending, "retry", |text| async move {
+            assert_eq!(text, "current snapshot\n\nretry");
+            Ok::<(), ()>(())
+        })
+        .await
+        .unwrap();
+        assert!(pending.is_none());
+    }
 }

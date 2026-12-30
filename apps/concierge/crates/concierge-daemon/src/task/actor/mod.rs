@@ -252,6 +252,7 @@ fn prepare_actor(
         unused_until,
         idle_stop,
         launched_level,
+        shared_memory: None,
         sandbox: None,
         computer_use: None,
         failed_servers: Vec::new(),
@@ -326,6 +327,7 @@ enum Signal {
 /// below Full access.
 #[derive(Debug)]
 struct Started {
+    shared_memory: Option<String>,
     /// Boxed, as [`Slot::Running`] keeps it.
     session: Box<dyn Session>,
     working_directory: PathBuf,
@@ -356,6 +358,8 @@ struct Started {
 /// replay, and its result, which names the command, acknowledges it.
 #[derive(Debug, Default)]
 struct Turn {
+    /// The snapshot prefix to remove from a replay before matching user text.
+    memory_prefix: Option<String>,
     /// Messages written to `claude` that no replay has acknowledged yet,
     /// oldest first, as `claude` was given them. A `claude` that exits
     /// before it takes any of them hands them to the next one.
@@ -396,6 +400,11 @@ impl Turn {
     /// every one written before them. A replay that matches none of them
     /// takes them all, as a replay did before the daemon kept their text.
     fn replayed(&mut self, replayed: &str) {
+        let replayed = self
+            .memory_prefix
+            .as_deref()
+            .and_then(|prefix| replayed.strip_prefix(prefix))
+            .unwrap_or(replayed);
         let taken = taken_by(&self.unread, replayed).unwrap_or(self.unread.len());
         self.unread.drain(..taken);
         if self.unread.is_empty() {
@@ -512,6 +521,7 @@ struct Asking {
 
 #[derive(Debug)]
 struct Actor {
+    shared_memory: Option<String>,
     /// How the actor sends itself a command, from a task of its own. Weak,
     /// so an actor nothing else talks to still ends.
     me: mpsc::WeakUnboundedSender<Command>,

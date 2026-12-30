@@ -36,9 +36,6 @@ pub(crate) struct Surroundings<'a> {
     pub(crate) ensemblr_reached: &'a [String],
     /// The names of the linked Ensemblr Projects no token reaches now.
     pub(crate) ensemblr_unreached: &'a [String],
-    /// What Ensemblr remembers for all repositories, as [`shared_block`]
-    /// wrote it (ADR 0318).
-    pub(crate) shared: Option<&'a str>,
 }
 
 /// Ensemblr's root, as a Task is told of it.
@@ -88,7 +85,6 @@ pub(crate) fn system_prompt(
     // How an answer draws a chart (ADR 0132), the same line Ensemblr gives.
     paragraphs.push(ensemblr_chart::INSTRUCTIONS.to_owned());
     paragraphs.push(values(task, project, scratch, surroundings));
-    paragraphs.extend(surroundings.shared.map(str::to_owned));
     // Claude Code loads the Memory itself, through `autoMemoryDirectory`.
     if task.harness() != Harness::ClaudeCode
         && let Some(memory) = surroundings.memory

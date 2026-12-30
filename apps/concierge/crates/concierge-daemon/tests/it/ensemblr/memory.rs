@@ -43,7 +43,13 @@ async fn prompt_beside(ensemblr: &FakeEnsemblr, wait: Option<Duration>) -> Strin
     bridge_state(&client, EnsemblrState::Running).await;
     let task = sandboxed_task(&client).await;
     say(&client, task, "hello").await;
-    harness.system_prompt()
+    assert!(!harness.system_prompt().contains(HEADING));
+    harness
+        .stdin()
+        .into_iter()
+        .find(|value| value["type"] == "user")
+        .unwrap()["message"]["content"]
+        .to_string()
 }
 
 /// A made-up memory.
@@ -101,4 +107,56 @@ async fn a_stopped_ensemblr_starts_the_task_without_memories() {
 
     let prompt = harness.system_prompt();
     assert!(!prompt.contains(HEADING), "{prompt}");
+}
+
+/// A resumed process receives the current snapshot after a change or removal.
+#[tokio::test(flavor = "multi_thread")]
+async fn resumed_tasks_replace_changed_and_removed_memories() {
+    let ensemblr = FakeEnsemblr::start().await;
+    ensemblr.remember(vec![memory()]);
+    let mut harness = harness(&ensemblr, None);
+    let client = harness.client().await;
+    bridge_state(&client, EnsemblrState::Running).await;
+    let task = sandboxed_task(&client).await;
+    say(&client, task, "first").await;
+    drop(client);
+    let mut changed = memory();
+    changed.text = Some("Use three lines.".to_owned());
+    ensemblr.remember(vec![changed]);
+    harness.stop().await;
+    harness.restart();
+    let client = harness.client().await;
+    bridge_state(&client, EnsemblrState::Running).await;
+    say(&client, task, "second").await;
+    let sent = harness
+        .stdin()
+        .into_iter()
+        .rfind(|v| v["type"] == "user")
+        .unwrap();
+    let text = sent["message"]["content"].to_string();
+    assert!(text.contains("Use three lines."), "{text}");
+    assert!(!text.contains("Two lines at most."), "{text}");
+    assert!(text.contains("replaces any earlier"), "{text}");
+    drop(client);
+    ensemblr.remember(Vec::new());
+    harness.stop().await;
+    harness.restart();
+    let client = harness.client().await;
+    bridge_state(&client, EnsemblrState::Running).await;
+    say(&client, task, "third").await;
+    let sent = harness
+        .stdin()
+        .into_iter()
+        .rfind(|v| v["type"] == "user")
+        .unwrap();
+    let text = sent["message"]["content"].to_string();
+    assert!(
+        text.contains("No current Ensemblr memories are available."),
+        "{text}"
+    );
+    assert!(!text.contains("deleted"), "{text}");
+    assert_eq!(
+        crate::support::users_messages(&client, task).await,
+        ["first", "second", "third"]
+    );
 }
