@@ -14,7 +14,9 @@ Every Task that saves a memory adds a line to the end of its Project's `MEMORY.m
 - When one of the two versions has more than one line that links to a file, those lines are matched by their text too, so that none is dropped for another.
 - The older version's additions come before the newer one's. When the newer version moved lines, for example under headings, its order is kept.
 
-**Two versions merge from the last one both come from, for every file of ADR 0075.** When the log's newest version wasn't made from the one this Machine sent, the daemon used to take the version the newest was made from as the base. A Machine that saved twice made its second version from its first, which the other never had, so what the first added looked removed there and was dropped. The daemon now follows the versions in the log back to the last one in common. When there is none, the merge has no base.
+**A version this Machine sent merges with one made apart from it from the last version both come from.** This is for every file of ADR 0075. The daemon used to take the version the log's newest one was made from as the base. A Machine that saved twice made its second version from its first, which the other never had, so what the first added looked removed there and was dropped. The daemon now follows the versions in the log back to the last one in common. When there is none, the merge has no base.
+
+A version comes from the one its event names, and from the same Machine's version before it, because a merge names only the log's version and not the one it took in here. That second step isn't taken once another Machine has made a version from that one: the Machine may have gone over to a version without its own by then, and its lines would look removed. The version that was sent is found by its content, so the same text sent by two Machines is one version, and a Machine that signed in again still finds its own.
 
 **The rest of ADR 0075 stands.** The index still syncs as a file, and no event or field changes. The Instructions and every other Memory file still get a Conflict copy when the same lines differ. So does an index that isn't text or is over 4 MiB.
 
@@ -27,5 +29,6 @@ Every Task that saves a memory adds a line to the end of its Project's `MEMORY.m
 
 - When both sides reworded one memory's line, the older wording is lost without a copy. The memory's own file still gets a Conflict copy if it conflicts.
 - A line only one side added can end up under a heading only the other side added. No line is lost.
+- With three or more Machines, a line one of them removed can come back when the log doesn't show that a merge took the removal in. A line nobody removed isn't dropped.
 - When the server doesn't hold the base, the merge has none, as in ADR 0075. A line that one side removed since then comes back.
 - A Machine on an older version of Concierge still makes a Conflict copy when it is the one that merges. Copies made before this change stay until the user deletes them.

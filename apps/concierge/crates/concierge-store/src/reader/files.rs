@@ -2,7 +2,7 @@
 //! (ADR 0074, 0075, 0098).
 
 use concierge_core::{ProjectId, TaskId};
-use concierge_event::{BlobHash, BlobRef, ProjectFile};
+use concierge_event::{BlobHash, BlobRef};
 
 use super::Reader;
 use crate::error::StoreError;
@@ -39,7 +39,7 @@ impl Reader {
         files::project_files(&self.connection, project)
     }
 
-    /// Every version of `file`, one of `project`'s Instructions or Memory,
+    /// Every version of every file of `project`'s Instructions and Memory
     /// that the log has, the newest first, removals included: which version
     /// each was made from says where two of them parted (ADR 0320).
     ///
@@ -49,9 +49,8 @@ impl Reader {
     pub fn project_file_versions(
         &self,
         project: ProjectId,
-        file: &ProjectFile,
     ) -> Result<Vec<ProjectFileEntry>, StoreError> {
-        files::project_file_versions(&self.connection, project, file)
+        files::project_file_versions(&self.connection, project)
     }
 
     /// The encrypted blob of a version of `project`'s files that held

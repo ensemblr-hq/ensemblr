@@ -67,10 +67,12 @@ fn memory_lines(index: &str) -> Vec<&str> {
     lines
 }
 
-/// The Memory file `line` links to first, as `[Title](file.md)` or
-/// `[Title](./file.md)`, or `None` when it links to none.
+/// The Memory file `line` links to first, as `[Title](file.md)`,
+/// `[Title](./file.md)` or `[Title](<file.md>)`, or `None` when it links to
+/// none.
 fn linked_file(line: &str) -> Option<&str> {
-    line.split("](")
+    line.get(line.find('[')?..)?
+        .split("](")
         .skip(1)
         .filter_map(destination)
         .map(|target| target.trim_start_matches("./"))
@@ -79,8 +81,12 @@ fn linked_file(line: &str) -> Option<&str> {
 
 /// What a link points to, where `rest` is what follows its opening bracket:
 /// everything up to the bracket that closes it, or `None` when none does. A
-/// file's name may hold brackets of its own, in pairs.
+/// file's name may hold brackets of its own, in pairs, and may be put between
+/// `<` and `>`.
 fn destination(rest: &str) -> Option<&str> {
+    if let Some(inner) = rest.strip_prefix('<') {
+        return inner.split_once('>').map(|(target, _)| target);
+    }
     let mut open = 0_usize;
     let end = rest.find(|character| match character {
         '(' => {
@@ -383,23 +389,22 @@ mod tests {
     }
 
     #[test]
-    fn a_file_name_with_brackets_is_read_whole() {
-        assert_eq!(
-            merge(
-                "",
-                "- [Tone](tone(v2).md) — older\n",
-                "- [Tone](tone(v2).md) — newer\n"
-            ),
-            "- [Tone](tone(v2).md) — newer\n"
-        );
+    fn a_file_name_with_brackets_or_spaces_is_read_whole() {
+        for target in ["tone(v2).md", "<my tone.md>"] {
+            let line = |hook: &str| format!("- [Tone]({target}) — {hook}\n");
+
+            assert_eq!(merge("", &line("older"), &line("newer")), line("newer"));
+        }
     }
 
     #[test]
-    fn a_link_that_leaves_the_memory_isnt_a_memorys() {
-        assert_eq!(
-            merge("", "Read [A](../guide.md).\n", "Ask [B](../guide.md).\n"),
-            "Read [A](../guide.md).\nAsk [B](../guide.md).\n"
-        );
+    fn a_link_that_leaves_the_memory_and_text_that_is_no_link_arent_a_memorys() {
+        for (older, newer) in [
+            ("Read [A](../guide.md).\n", "Ask [B](../guide.md).\n"),
+            ("Read ](tone.md) twice.\n", "Ask ](tone.md) first.\n"),
+        ] {
+            assert_eq!(merge("", older, newer), format!("{older}{newer}"));
+        }
     }
 
     #[test]

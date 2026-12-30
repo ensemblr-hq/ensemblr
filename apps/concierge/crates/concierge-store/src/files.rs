@@ -394,8 +394,8 @@ pub(crate) fn project_files(
     )
 }
 
-/// Every version of `file`, one of `project`'s, that the log has, the newest
-/// first. An event this version can't read is left out.
+/// Every version of every one of `project`'s files that the log has, the
+/// newest first. An event this version can't read is left out.
 ///
 /// # Errors
 ///
@@ -403,7 +403,6 @@ pub(crate) fn project_files(
 pub(crate) fn project_file_versions(
     connection: &Connection,
     project: ProjectId,
-    file: &ProjectFile,
 ) -> Result<Vec<ProjectFileEntry>, StoreError> {
     let (kind, scope) = Scope::Project(project.uuid()).indexed();
     let versions = collect(
@@ -417,7 +416,7 @@ pub(crate) fn project_file_versions(
             let Some((
                 _,
                 Event::Files(FilesEvent::ProjectFileStored {
-                    file: stored,
+                    file,
                     content,
                     base,
                     ..
@@ -427,7 +426,7 @@ pub(crate) fn project_file_versions(
                 return Ok(None);
             };
             Ok(Some(ProjectFileEntry {
-                file: stored,
+                file,
                 content,
                 base,
                 machine: MachineId::from_uuid(Uuid::from_bytes(row.get(1)?)),
@@ -435,11 +434,7 @@ pub(crate) fn project_file_versions(
             }))
         },
     )?;
-    Ok(versions
-        .into_iter()
-        .flatten()
-        .filter(|version| version.file == *file)
-        .collect())
+    Ok(versions.into_iter().flatten().collect())
 }
 
 /// The encrypted blob of a version of `project`'s files that held `hash`,

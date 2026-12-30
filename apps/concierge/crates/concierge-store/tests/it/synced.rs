@@ -561,7 +561,7 @@ fn a_project_file_is_what_the_latest_event_says_and_keeps_its_base() {
 }
 
 #[test]
-fn every_version_of_a_project_file_is_read_back_newest_first_whichever_machine_made_it() {
+fn every_version_of_a_projects_files_is_read_back_newest_first_whichever_machine_made_it() {
     let (_a, mut a, _) = store_at(1_000);
     let (_b, mut b, _) = store_at(5_000);
     let index = |content, base: Option<&str>| {
@@ -580,7 +580,7 @@ fn every_version_of_a_project_file_is_read_back_newest_first_whichever_machine_m
         project_file(
             ProjectFileRoot::Memory,
             "tone.md",
-            FileContent::Stored(blob("another file")),
+            FileContent::Stored(blob("tone")),
         ),
     ])
     .unwrap();
@@ -590,34 +590,50 @@ fn every_version_of_a_project_file_is_read_back_newest_first_whichever_machine_m
     b.append(index(FileContent::Removed, Some("two"))).unwrap();
     deliver(&b, &mut a);
 
-    let versions = a
-        .reader()
-        .unwrap()
-        .project_file_versions(
-            project_id(1),
-            &ProjectFile {
-                root: ProjectFileRoot::Memory,
-                path: PathBuf::from("MEMORY.md"),
-            },
-        )
-        .unwrap();
+    let reader = a.reader().unwrap();
+    let versions = reader.project_file_versions(project_id(1)).unwrap();
 
     let summary: Vec<_> = versions
         .iter()
-        .map(|version| (version.content, version.base, version.machine))
+        .map(|version| {
+            (
+                version.file.path.to_str().unwrap(),
+                version.content,
+                version.base,
+                version.machine,
+            )
+        })
         .collect();
     assert_eq!(
         summary,
         [
-            (FileContent::Removed, Some(blob("two").hash), b.machine()),
             (
+                "MEMORY.md",
+                FileContent::Removed,
+                Some(blob("two").hash),
+                b.machine()
+            ),
+            (
+                "MEMORY.md",
                 FileContent::Stored(blob("two")),
                 Some(blob("one").hash),
                 b.machine()
             ),
-            (FileContent::Stored(blob("one")), None, a.machine()),
+            (
+                "tone.md",
+                FileContent::Stored(blob("tone")),
+                None,
+                a.machine()
+            ),
+            (
+                "MEMORY.md",
+                FileContent::Stored(blob("one")),
+                None,
+                a.machine()
+            ),
         ]
     );
+    assert_eq!(reader.project_file_versions(project_id(2)).unwrap(), []);
 }
 
 #[test]

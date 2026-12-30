@@ -833,6 +833,34 @@ async fn memories_saved_one_after_the_other_while_apart_all_stay_in_the_index() 
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_line_removed_from_an_index_both_machines_sent_alike_stays_removed() {
+    let (_server, laptop, studio, project) = two_machines(46).await;
+    for machine in [&laptop, &studio] {
+        write(
+            &index(machine, &project),
+            "- [Tone](tone.md)\n- [Units](units.md)\n",
+        );
+        pass(machine, &project).await;
+    }
+    write(&index(&studio, &project), "- [Tone](tone.md)\n");
+    pass(&studio, &project).await;
+    write(
+        &index(&studio, &project),
+        "- [Tone](tone.md)\n- [Dates](dates.md)\n",
+    );
+    pass(&studio, &project).await;
+
+    settle_both(&laptop, &studio, &project).await;
+
+    assert_index_settled(
+        &[&laptop, &studio],
+        &project,
+        &["- [Tone](tone.md)", "- [Dates](dates.md)"],
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn two_edits_sent_one_after_the_other_both_stay_beside_one_made_here() {
     let (_server, laptop, studio, project) = two_machines(45).await;
     let file = |machine: &Machine| directory(machine, &project).join("CLAUDE.md");

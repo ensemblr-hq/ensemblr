@@ -13,7 +13,6 @@
 //! sending one would delete the file on every Machine.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::iter;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -28,9 +27,11 @@ use crate::registry::Shared;
 use crate::sync::ServerSession;
 use ensemblr_sync::files::case::Placed;
 
+mod ancestry;
 mod scan;
 mod settle;
 
+use self::ancestry::{held, last_in_common};
 use self::scan::{Key, Listing, Places, Scanned, list, list_conflicts};
 use self::settle::Pass;
 
@@ -140,18 +141,17 @@ async fn read_past(
     if apart.is_empty() {
         return Ok(HashMap::new());
     }
-    let past = shared
+    let versions = shared
         .store
-        .read(move |reader| {
-            apart
-                .into_iter()
-                .map(|key| {
-                    let versions = reader.project_file_versions(project, &key.file())?;
-                    Ok((key, versions))
-                })
-                .collect()
-        })
+        .read(move |reader| reader.project_file_versions(project))
         .await?;
+    let mut past: HashMap<Key, Vec<ProjectFileEntry>> =
+        apart.into_iter().map(|key| (key, Vec::new())).collect();
+    for version in versions {
+        if let Some(versions) = past.get_mut(&Key::of(&version.file)) {
+            versions.push(version);
+        }
+    }
     Ok(past)
 }
 
@@ -409,7 +409,7 @@ fn versions(state: &State, key: &Key, this: MachineId) -> Versions {
         Some(sent) => state
             .past
             .get(key)
-            .and_then(|past| last_in_common(past, sent, this)),
+            .and_then(|past| last_in_common(past, sent)),
         None => agreed,
     };
     Versions { here, log, base }
@@ -441,45 +441,6 @@ fn passed_over(
         && held(entry) != sent
         && !matches!(entry.content, FileContent::TooLarge { .. });
     sent.filter(|_| apart)
-}
-
-/// What the file held in `version`, or `None` when it wasn't there or was
-/// too large to send.
-fn held(version: &ProjectFileEntry) -> Option<BlobHash> {
-    match version.content {
-        FileContent::Stored(blob) => Some(blob.hash),
-        FileContent::TooLarge { .. } | FileContent::Removed => None,
-    }
-}
-
-/// What the file held in the last version that both `sent`, which `this`
-/// Machine made, and the log's newest one come from. `past` is every version
-/// the log has, the newest first. `None` when they have none in common or it
-/// held nothing.
-///
-/// Going by the version the newest one was made from isn't enough. A Machine
-/// that saved twice made its second version from its first, which this one
-/// never had, and what the first added would read as removed here.
-fn last_in_common(past: &[ProjectFileEntry], sent: BlobHash, this: MachineId) -> Option<BlobHash> {
-    let sent = past
-        .iter()
-        .position(|version| version.machine == this && held(version) == Some(sent))?;
-    let behind_sent: BTreeSet<usize> = line_of(past, sent).collect();
-    line_of(past, 0)
-        .find(|version| behind_sent.contains(version))
-        .and_then(|version| held(&past[version]))
-}
-
-/// Where in `past`, which has the newest version first, the version at
-/// `from` is, then the one it was made from, and so on to the first.
-fn line_of(past: &[ProjectFileEntry], from: usize) -> impl Iterator<Item = usize> {
-    iter::successors((from < past.len()).then_some(from), |&version| {
-        let older = version + 1;
-        past[older..]
-            .iter()
-            .position(|candidate| held(candidate) == past[version].base)
-            .map(|steps| older + steps)
-    })
 }
 
 #[cfg(test)]
@@ -578,62 +539,6 @@ mod tests {
             versions(&state, &Key::directory("CLAUDE.md"), THIS).log,
             Log::Stored { .. }
         ));
-    }
-
-    #[test]
-    fn versions_sent_one_after_the_other_are_merged_from_the_last_one_both_machines_had() {
-        let apart = state(
-            "Y",
-            Some("Y"),
-            vec![
-                version(OTHER, 4, Some("Z2"), Some("Z1")),
-                version(OTHER, 3, Some("Z1"), Some("X")),
-                version(THIS, 2, Some("Y"), Some("X")),
-                version(THIS, 1, Some("X"), None),
-            ],
-        );
-        let built_on = state(
-            "Y",
-            Some("Y, and a line"),
-            vec![
-                version(OTHER, 4, Some("Z2"), Some("Z1")),
-                version(OTHER, 3, Some("Z1"), Some("Y")),
-                version(THIS, 2, Some("Y"), Some("X")),
-            ],
-        );
-
-        assert_eq!(base(&apart), Some(hash("X")));
-        assert_eq!(base(&built_on), Some(hash("Y")));
-    }
-
-    #[test]
-    fn a_version_whose_text_came_back_later_isnt_taken_for_the_one_in_common() {
-        let state = state(
-            "Y",
-            Some("Y"),
-            vec![
-                version(OTHER, 5, Some("Z"), Some("X")),
-                version(OTHER, 4, Some("X"), Some("Y")),
-                version(THIS, 3, Some("Y"), Some("X")),
-                version(THIS, 1, Some("X"), None),
-            ],
-        );
-
-        assert_eq!(base(&state), Some(hash("Y")));
-    }
-
-    #[test]
-    fn versions_that_come_from_none_in_common_have_no_base() {
-        let state = state(
-            "Y",
-            Some("Y"),
-            vec![
-                version(OTHER, 2, Some("Z"), None),
-                version(THIS, 1, Some("Y"), None),
-            ],
-        );
-
-        assert_eq!(base(&state), None);
     }
 
     #[test]
