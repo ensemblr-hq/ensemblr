@@ -146,7 +146,7 @@ pub(crate) fn save(
     shared: &Arc<Shared>,
     place: MemoryPlace,
     draft: MemoryDraft,
-    replaces: Replaces,
+    replaces: &Replaces,
     by: SavedBy,
 ) -> Result<Memory, Refused> {
     draft.check(&by).map_err(Refused::Invalid)?;
@@ -160,7 +160,7 @@ pub(crate) fn save(
         by,
     };
     shared.state.store().local(|sql| {
-        if let Some(refused) = refusal(sql, &memory, &replaces)? {
+        if let Some(refused) = refusal(sql, &memory, replaces)? {
             return Ok(Err(refused));
         }
         insert(sql, &memory)?;

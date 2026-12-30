@@ -63,14 +63,14 @@ fn save(shared: &Arc<Shared>, origin: &Origin, args: &SaveMemory) -> Reply {
         description: args.description.clone(),
         text: args.text.clone(),
     };
-    let replaced: Vec<String> = replaces.iter().map(ToString::to_string).collect();
-    match memory::save(shared, place, draft, Replaces::Agent(replaces), by) {
+    let ids: Vec<String> = replaces.iter().map(ToString::to_string).collect();
+    match memory::save(shared, place, draft, &Replaces::Agent(replaces), by) {
         Ok(saved) => Ok(json!({
             "saved": true,
             "id": saved.id.to_string(),
             "name": saved.draft.name,
             "place": scope_word(&saved.place),
-            "replaced": replaced,
+            "replaced": ids,
         })),
         Err(Refused::InUse(stored)) => Ok(json!({
             "saved": false,

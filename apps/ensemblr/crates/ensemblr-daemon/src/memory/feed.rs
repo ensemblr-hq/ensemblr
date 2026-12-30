@@ -64,8 +64,8 @@ pub(crate) fn answer(shared: &Arc<Shared>, request: MemoryRequest) -> Result<Res
                 machine: crate::environment::facts(shared).machine,
                 at: chrono::Utc::now().timestamp_millis(),
             };
-            let saved =
-                super::save(shared, place, draft, Replaces::User(replaces), by).map_err(failure)?;
+            let saved = super::save(shared, place, draft, &Replaces::User(replaces), by)
+                .map_err(failure)?;
             MemoryResponse::Saved { id: saved.id }
         }
         MemoryRequest::Move { ids, to } => done(super::relocate(shared, &ids, &to))?,

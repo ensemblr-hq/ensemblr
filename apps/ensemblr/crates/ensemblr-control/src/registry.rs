@@ -129,7 +129,7 @@ impl Registry {
         }
         let token = fresh()?;
         let origin = Origin {
-            memory: Default::default(),
+            memory: MemoryUse::Off,
             kind,
             workspace,
             lineage: Lineage::ROOT,
@@ -186,7 +186,7 @@ impl Registry {
             return Err(Refused::Full);
         }
         let origin = Origin {
-            memory: Default::default(),
+            memory: MemoryUse::Off,
             kind: OriginKind::Concierge {
                 task: task.to_owned(),
                 title: title.to_owned(),
@@ -525,7 +525,7 @@ mod tests {
 
     fn origin(session: SessionId) -> Origin {
         Origin {
-            memory: Default::default(),
+            memory: crate::audience::MemoryUse::Off,
             kind: OriginKind::Session {
                 session,
                 harness: HarnessId::Fake,

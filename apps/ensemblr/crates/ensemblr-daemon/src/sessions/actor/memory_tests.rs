@@ -57,7 +57,7 @@ async fn daemon() -> (Fixture, FakeJournal) {
         &fixture.shared,
         MemoryPlace::All,
         note,
-        Replaces::User(None),
+        &Replaces::User(None),
         by,
     )
     .unwrap();

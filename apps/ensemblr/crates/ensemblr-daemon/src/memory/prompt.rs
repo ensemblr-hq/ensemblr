@@ -44,6 +44,12 @@ impl Index {
         }
     }
 
+    /// Where it stands once a turn reached the Harness, with the index in it
+    /// when `indexed`.
+    pub(crate) const fn told(self, indexed: bool) -> Self {
+        if indexed { Self::Told } else { self }
+    }
+
     /// `preamble` with the memory's part of `session`'s turn in `workspace`
     /// after it: the index where it is owed, then the reminder where the
     /// caller may save now. Returns the text, and whether the index is in it,

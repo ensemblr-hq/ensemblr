@@ -49,7 +49,7 @@ fn agent(at: i64) -> SavedBy {
 /// the name.
 fn add(shared: &Arc<Shared>, place: MemoryPlace, name: &str, at: i64) -> Memory {
     let note = draft(name, &format!("Note {at}."));
-    save(shared, place, note, Replaces::User(None), agent(at)).unwrap()
+    save(shared, place, note, &Replaces::User(None), agent(at)).unwrap()
 }
 
 /// The ids of every live memory, newest first.
@@ -71,7 +71,7 @@ async fn a_used_name_is_refused_with_every_stored_text_until_the_ids_are_named()
             &shared,
             repository(),
             draft("style", "Both."),
-            Replaces::Agent(replaces),
+            &Replaces::Agent(replaces),
             agent(3),
         )
     };
@@ -95,7 +95,7 @@ async fn an_id_from_another_place_is_refused_and_nothing_is_written() {
         &shared,
         repository(),
         draft("style", "Here."),
-        Replaces::Agent(vec![everywhere.id]),
+        &Replaces::Agent(vec![everywhere.id]),
         agent(2),
     );
 
@@ -114,7 +114,7 @@ async fn an_edit_buries_what_it_replaces_and_a_tombstone_holds_nothing() {
         &shared,
         MemoryPlace::All,
         draft("style", "Shorter."),
-        Replaces::User(Some(old.id)),
+        &Replaces::User(Some(old.id)),
         agent(2),
     )
     .unwrap();
@@ -154,7 +154,7 @@ async fn a_known_secret_and_a_token_are_refused_and_nothing_is_stored() {
             &shared,
             MemoryPlace::All,
             draft("token", &text),
-            Replaces::Agent(Vec::new()),
+            &Replaces::Agent(Vec::new()),
             agent(1),
         );
         assert!(matches!(refused, Err(Refused::Secret)), "{text}");
@@ -240,8 +240,8 @@ async fn another_machines_rows_come_out_the_same_in_any_order_and_twice() {
     assert!(!take_in(&third, live).unwrap());
 
     assert!(!take_in(&second, after).unwrap());
-    assert_eq!(read(&second, None).unwrap(), [kept.clone()]);
-    assert_eq!(read(&third, None).unwrap(), [kept.clone()]);
+    assert_eq!(read(&second, None).unwrap(), std::slice::from_ref(&kept));
+    assert_eq!(read(&third, None).unwrap(), std::slice::from_ref(&kept));
     assert_eq!(sent(&second), sent(&third));
     assert_eq!(marks(&third, Some(gone.id)).unwrap().0, [(kept.id, true)]);
 }

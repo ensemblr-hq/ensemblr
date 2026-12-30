@@ -137,7 +137,7 @@ async fn the_callers_worktree_is_its_sessions_record() {
 /// Returns that envelope.
 fn refusal(refusal: MergeRefusal) -> Envelope {
     let origin = Origin {
-        memory: Default::default(),
+        memory: ensemblr_control::audience::MemoryUse::Off,
         kind: ensemblr_control::OriginKind::Bridge,
         workspace: None,
         lineage: Lineage::ROOT,
@@ -233,7 +233,7 @@ fn every_other_refusal_says_what_to_do_next() {
 #[test]
 fn a_cut_that_fails_or_a_gone_worktree_has_its_own_words() {
     let origin = Origin {
-        memory: Default::default(),
+        memory: ensemblr_control::audience::MemoryUse::Off,
         kind: ensemblr_control::OriginKind::Bridge,
         workspace: None,
         lineage: Lineage::ROOT,

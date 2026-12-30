@@ -35,7 +35,7 @@ use crate::{ops, sessions};
 /// The origin of a Concierge Task token for `task`.
 pub(super) fn concierge(task: &str) -> Origin {
     Origin {
-        memory: Default::default(),
+        memory: ensemblr_control::audience::MemoryUse::Off,
         kind: OriginKind::Concierge {
             task: task.to_owned(),
             title: format!("Title {task}"),
@@ -52,7 +52,7 @@ pub(super) fn concierge(task: &str) -> Origin {
 /// The Bridge token's origin, which starts no Task's review.
 fn bridge() -> Origin {
     Origin {
-        memory: Default::default(),
+        memory: ensemblr_control::audience::MemoryUse::Off,
         kind: OriginKind::Bridge,
         workspace: None,
         lineage: Lineage::ROOT,

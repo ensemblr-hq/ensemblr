@@ -56,7 +56,7 @@ pub fn decide(
     };
     let op = args.op();
     withheld(&audience, op, origin.spelling)?;
-    everywhere(&audience, args)?;
+    everywhere(audience, args)?;
     reach(origin, args, seen)?;
     now(
         role(audience.kind),
@@ -73,7 +73,7 @@ pub fn decide(
 /// # Errors
 ///
 /// `denied-scope` saying what to do instead.
-fn everywhere(audience: &Audience, args: &OpArgs) -> Result<(), Envelope> {
+fn everywhere(audience: Audience, args: &OpArgs) -> Result<(), Envelope> {
     let place = match args {
         OpArgs::Workspace(Workspace::SaveMemory(save)) => Some(save.place),
         OpArgs::Workspace(Workspace::DeleteMemory(delete)) => Some(delete.place),
@@ -489,7 +489,7 @@ mod tests {
         let writes = |memory, place| {
             let args = crate::args::parse(Op::DeleteMemory, json!({"id": "a", "place": place}));
             let audience = Audience { memory, ..ROOT };
-            args.and_then(|args| everywhere(&audience, &args))
+            args.and_then(|args| everywhere(audience, &args))
                 .map_err(|no| no.code)
         };
         assert_eq!(writes(MemoryUse::Everywhere, "all"), Ok(()));

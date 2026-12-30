@@ -313,7 +313,7 @@ async fn merge_tool_world(carried: bool, squash_only: bool) -> (World, ensemblr_
         );
     }
     let origin = Origin {
-        memory: Default::default(),
+        memory: ensemblr_control::audience::MemoryUse::Off,
         kind: if squash_only {
             let project = world
                 .shared

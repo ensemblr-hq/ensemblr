@@ -152,6 +152,10 @@ pub(crate) enum Command {
 
 /// What an actor starts from.
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is one independent fact of the launch"
+)]
 pub(crate) struct Spawn {
     /// The Session.
     pub(crate) id: SessionId,

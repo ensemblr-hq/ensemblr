@@ -71,7 +71,7 @@ pub(crate) struct Shared(pub(crate) Arc<Stub>);
 impl Dispatch for Shared {
     fn audience(&self, origin: &Origin) -> Audience {
         Audience {
-            memory: Default::default(),
+            memory: ensemblr_control::audience::MemoryUse::Off,
             kind: match (&origin.kind, origin.lineage.depth) {
                 (OriginKind::Terminal { .. }, _) => AudienceKind::Terminal,
                 (OriginKind::Automation { .. }, _) => AudienceKind::Automation,
@@ -184,7 +184,7 @@ pub(crate) fn serve(config: Config) -> Served {
     let workspace: WorkspaceId = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d00".parse().unwrap();
     let token = registry
         .mint(Origin {
-            memory: Default::default(),
+            memory: ensemblr_control::audience::MemoryUse::Off,
             kind: OriginKind::Session {
                 session,
                 harness: HarnessId::ClaudeCode,

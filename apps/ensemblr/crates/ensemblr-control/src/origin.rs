@@ -301,7 +301,7 @@ mod tests {
         };
         let child = Lineage::spawned(root, Some(&Lineage::ROOT), true, SpawnKind::Child);
         let origin = |lineage| Origin {
-            memory: Default::default(),
+            memory: crate::audience::MemoryUse::Off,
             kind: OriginKind::Session {
                 session: own,
                 harness: HarnessId::Fake,
@@ -326,7 +326,7 @@ mod tests {
             format!("0192f2a0-7c1e-7d3a-9b4e-{n:012x}").parse().unwrap()
         };
         let origin = |n| Origin {
-            memory: Default::default(),
+            memory: crate::audience::MemoryUse::Off,
             kind: OriginKind::Automation {
                 project,
                 automation: ensemblr_core::AutomationName::new("factory-dispatch").unwrap(),

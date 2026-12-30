@@ -51,7 +51,7 @@ const CALLER: u128 = 99;
 /// A Session origin of `lineage`, in `OWN`.
 fn session(lineage: Lineage) -> Origin {
     Origin {
-        memory: Default::default(),
+        memory: ensemblr_control::audience::MemoryUse::Off,
         kind: OriginKind::Session {
             session: id(CALLER),
             harness: HarnessId::ClaudeCode,
