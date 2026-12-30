@@ -6,15 +6,16 @@ use ensemblr_client::{ChangesProblem, FileRef};
 use ensemblr_core::review::{ChangedFile, DiffSource};
 use ensemblr_core::{RepoPath, WorkspaceId, WorktreeId};
 use ensemblr_ui::timeline::actions::TabShown;
-use gpui::{App, Entity, Window};
+use gpui::{AnyWindowHandle, App, Context, Entity, Window};
 
 use super::{ignored::repo_path, row};
 use crate::state::chat::timeline::SessionTimeline;
-use crate::state::review::{Preview, ReviewState};
+use crate::state::review::{KeepPreview, Preview, ReviewState};
 use crate::ui::chat::attachment::{review_of, worktree_of};
 
 /// Opens `path` from `timeline` in the clicked `window` as requested by
-/// `shown`. A file preview reveals the requested line, when present.
+/// `shown`. A file preview reveals the requested line, when present. `cx`
+/// reads the timeline and updates the review it opens in.
 pub(super) fn open_tool_file(
     timeline: &Entity<SessionTimeline>,
     path: &Path,
@@ -43,11 +44,45 @@ pub(super) fn open_tool_file(
         };
         let child = own.zip(child.as_deref());
         let (preview, line) = tool_tab_preview(workspace, &path, shown, &root, child, changed);
-        review.update(cx, |review, cx| match line {
-            Some(line) => review.open_at(preview, line, cx),
-            None => review.open(preview, cx),
+        review.update(cx, |review, cx| reveal(review, preview, line, cx));
+    });
+}
+
+/// Opens `preview` in a tab of `window`'s Main window, showing `line` when
+/// there is one: the preview tab, or with `keep` a tab that stays. Deferred
+/// past `cx`'s current update, which holds the window.
+pub(super) fn show(
+    preview: Preview,
+    line: Option<u32>,
+    keep: bool,
+    window: AnyWindowHandle,
+    cx: &mut App,
+) {
+    cx.defer(move |cx| {
+        let Some(review) = review_of(window, cx) else {
+            return;
+        };
+        review.update(cx, |review, cx| {
+            reveal(review, preview, line, cx);
+            if keep {
+                cx.emit(KeepPreview);
+            }
         });
     });
+}
+
+/// Opens `preview` through `review`, showing `line` when there is one. `cx`
+/// is the review state's.
+fn reveal(
+    review: &mut ReviewState,
+    preview: Preview,
+    line: Option<u32>,
+    cx: &mut Context<'_, ReviewState>,
+) {
+    match line {
+        Some(line) => review.open_at(preview, line, cx),
+        None => review.open(preview, cx),
+    }
 }
 
 /// Returns the root diff source for `path` under `root` in `workspace` if the
@@ -107,7 +142,7 @@ pub(super) fn tool_path(path: &Path, worktree: &Path) -> PathBuf {
 /// root, a home path as the Session reads it, and any other outside both as
 /// the root's chats open it. Returns the preview and the line to reveal when
 /// it opens as a file.
-fn tool_tab_preview(
+pub(super) fn tool_tab_preview(
     workspace: WorkspaceId,
     path: &Path,
     shown: TabShown,

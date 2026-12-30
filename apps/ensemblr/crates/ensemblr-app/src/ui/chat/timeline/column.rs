@@ -23,7 +23,7 @@ use gpui::{
 };
 use gpui_component::ActiveTheme as _;
 
-use super::{TimelineView, file_menu, menu, open_tab, row, text};
+use super::{TimelineView, chip_menu, file_menu, menu, open_tab, row, text};
 use crate::command::chat::Recover;
 use crate::model::chat::failure::{Recovery, mode_of_id};
 use crate::model::chat::timeline::lines::Source;
@@ -72,7 +72,7 @@ pub(super) fn column(
             }
         })),
         files: Some(toggle_changes(timeline, view)),
-        text: Some(text::drawing(timeline.clone())),
+        text: Some(text::drawing(timeline.clone(), view.clone())),
         slot: Some(text::slot(timeline.clone())),
         wrap_file: Some(wrap_file(timeline, view)),
         ..Actions::default()
@@ -296,9 +296,10 @@ fn continue_press(choice: &SharedString) -> Option<bool> {
 
 /// A prompt's file chip or stored text's card, sent or on its way, with a
 /// click that opens its file in a preview tab, or shows its folder
-/// (`ui::chat::attachment`); and a tool line's or an opened picture's file,
-/// with a right click menu (`file_menu`). The shared chip and card draw the
-/// pointer, the hover and its path's tooltip.
+/// (`ui::chat::attachment`) and its file's right click menu (`chip_menu`);
+/// and a tool line's or an opened picture's file, with a menu of its own
+/// (`file_menu`). The shared chip and card draw the pointer, the hover and its
+/// path's tooltip. `timeline` is the Session's and `view` shows it.
 fn wrap_file(timeline: &WeakEntity<SessionTimeline>, view: &WeakEntity<TimelineView>) -> WrapFile {
     let (timeline, view) = (timeline.clone(), view.clone());
     Rc::new(
@@ -319,8 +320,7 @@ fn wrap_file(timeline: &WeakEntity<SessionTimeline>, view: &WeakEntity<TimelineV
                 crate::ui::chat::attachment::loading(app.read(cx), kind, &path)
             });
             let over = loading.then(|| loading_over(cx));
-            let timeline = timeline.downgrade();
-            div()
+            let chip = div()
                 .id(SharedString::from(format!(
                     "open-{}-{}",
                     id.key,
@@ -331,13 +331,15 @@ fn wrap_file(timeline: &WeakEntity<SessionTimeline>, view: &WeakEntity<TimelineV
                 .relative()
                 .child(element)
                 .children(over)
-                .probe("prompt-file-chip")
-                .on_click(move |_, window, cx| {
-                    if let Some(timeline) = timeline.upgrade() {
-                        open_attachment(&timeline, &path, window, cx);
-                    }
-                })
-                .into_any_element()
+                .probe("prompt-file-chip");
+            let chip = chip_menu::on(chip, (&timeline, &view), (&path, None), cx);
+            let timeline = timeline.downgrade();
+            chip.on_click(move |_, window, cx| {
+                if let Some(timeline) = timeline.upgrade() {
+                    open_attachment(&timeline, &path, window, cx);
+                }
+            })
+            .into_any_element()
         },
     )
 }

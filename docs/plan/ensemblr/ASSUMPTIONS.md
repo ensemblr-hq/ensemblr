@@ -5197,3 +5197,16 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** x86-64 and glibc 2.39 or later only, as the AppImages. The script checks `SHA256SUMS`, not the minisign signature, which the updater checks from the first update on.
 - **How to undo:** revert the change; `install.sh --uninstall` removes an installation.
 - **ADR:** 0318.
+
+### 2026-12-30 · A file chip's menu in the chat (PS-523)
+
+- **Decision:** chosen without the user:
+  - A right click on a file's chip, in an answer or a prompt, opens All files' menu, from the same builder. It has no Open Diff: a left click on an answer's chip already opens the diff of a changed file.
+  - A sub-agent's chat has no composer, so its chips have no Attach to Chat.
+  - The menu opens under its chip, left-aligned with it, as a chat tab's does, and not at the pointer. The user asked for it to be clear which chip a menu belongs to, and at the pointer it covered half of the chip. With no room below, near the bottom of a sub-agent's chat say, it opens above the chip. The wheel doesn't scroll the transcript under it, as it doesn't under the text's own menu, and a key or a command that moves the transcript closes it. An answer still being written can carry the chip up while the menu stays where it opened, as the text's menu does: a menu that moved with the lines would put another row under the pointer. A menu that opened above its chip covers it for a few lines then.
+  - Attach to Chat takes a file outside the worktree by its path on the Machine that holds the Workspace. The app never reads or uploads it from its own disk, where another file may have the same path.
+  - The first prompt of a new chat shows before its Session exists. Its timeline now knows the draft tab's Workspace, so its chips have the menu, and a left click on them, which did nothing until then, opens the file too.
+  - A stored issue document (`AttachmentKind::Issue`) is a file and gets the menu. An issue's link, a pull or merge request, a Session and a terminal keep the text's menu.
+- **Why:** the user asked for All files' menu on the chips.
+- **How to undo:** revert the change; nothing is stored.
+- **ADR:** none.

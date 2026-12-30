@@ -118,7 +118,8 @@ impl TabsModel {
     /// Hands the open tab's timeline its prompts sent and not yet
     /// recorded; a draft tab with one gets a timeline of its own to show
     /// it, the moment Send is pressed. A draft whose prompt was taken back to
-    /// edit loses that timeline and shows its heading again.
+    /// edit loses that timeline and shows its heading again. `cx` makes the
+    /// timeline and reads the app.
     pub(super) fn show_echoes(&mut self, cx: &mut Context<'_, Self>) {
         let Some((key, shown)) = self
             .open
@@ -137,7 +138,8 @@ impl TabsModel {
             (Some(timeline), _) => timeline,
             (None, TabKey::Draft(draft)) if !echoes.is_empty() => {
                 let session = self.opening_of(draft, cx);
-                let timeline = cx.new(|cx| SessionTimeline::echoes_only(session, cx));
+                let workspace = self.workspace;
+                let timeline = cx.new(|cx| SessionTimeline::echoes_only(session, workspace, cx));
                 let recorded = self.follow_echoes(&timeline, cx);
                 self.swap_timeline(Some((timeline.clone(), recorded)), cx);
                 timeline

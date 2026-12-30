@@ -21,7 +21,7 @@ use gpui_component::text::{
 
 use super::paths::candidate;
 use crate::file_icon::file_at;
-use crate::timeline::chips::{ChipLook, Press, chip_element};
+use crate::timeline::chips::{ChipDoes, ChipLook, Press, WrapChip, chip_element};
 use crate::timeline::words;
 
 /// The plugin's node name.
@@ -51,6 +51,7 @@ pub struct PathChips {
     confirmed: Confirmed,
     generation: u64,
     open: OpenPath,
+    wrap: Option<WrapChip>,
 }
 
 impl PathChips {
@@ -64,6 +65,16 @@ impl PathChips {
             confirmed,
             generation,
             open,
+            wrap: None,
+        }
+    }
+
+    /// The chips, each wrapped by `wrap` as it is drawn.
+    #[must_use]
+    pub fn wrapped(self, wrap: WrapChip) -> Self {
+        Self {
+            wrap: Some(wrap),
+            ..self
         }
     }
 
@@ -151,6 +162,7 @@ impl MarkdownPlugin for PathChips {
             id: "path-chip",
             key: &key,
             path: &cited.path,
+            line: cited.line,
             icon: file_at(&cited.path).into(),
             busy: false,
             text: &text,
@@ -161,7 +173,11 @@ impl MarkdownPlugin for PathChips {
         let open = self.open.clone();
         let (path, line) = (cited.path.clone(), cited.line);
         let press: Press = Arc::new(move |window, cx| open(&path, line, window, cx));
-        Some(chip_element(&look, Some(press), context, window, cx))
+        let does = ChipDoes {
+            press: Some(press),
+            wrap: self.wrap.as_ref(),
+        };
+        Some(chip_element(&look, does, context, window, cx))
     }
 }
 

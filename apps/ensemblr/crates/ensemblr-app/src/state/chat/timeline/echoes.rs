@@ -2,9 +2,9 @@
 //! draft tab's timeline that shows only them, handing them in from
 //! `AppState`, the ones its rows show, and the files they carry.
 
-use ensemblr_core::SessionId;
 use ensemblr_core::message::PromptId;
 use ensemblr_core::timeline::EntryKind;
+use ensemblr_core::{SessionId, WorkspaceId};
 use gpui::Context;
 
 use super::{SessionTimeline, Settled};
@@ -13,35 +13,44 @@ use crate::model::chat::echo::{Echo, EchoState};
 use crate::model::chat::timeline::Row;
 
 impl SessionTimeline {
-    /// A draft tab's timeline, following nothing: it shows the tab's
-    /// first prompt on its way to `session`, which doesn't exist yet,
-    /// until the tab becomes its Session's.
-    pub(crate) fn echoes_only(session: SessionId, cx: &mut Context<'_, Self>) -> Self {
+    /// The timeline of a draft tab of `workspace`, following nothing: it
+    /// shows the tab's first prompt on its way to `session`, which doesn't
+    /// exist yet, until the tab becomes its Session's. `cx` watches its
+    /// scrolling.
+    pub(crate) fn echoes_only(
+        session: SessionId,
+        workspace: WorkspaceId,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
         let mut timeline = Self::empty(session, Vec::new(), Vec::new(), None, ToolCalls::default());
+        timeline.draft_in = Some(workspace);
         timeline.settle();
         timeline.watch_scrolling(cx);
         timeline
     }
 
-    /// The kind of the file at `path` a prompt it shows carries, recorded
-    /// or still on its way.
+    /// The kind of the file at `path` a prompt it shows carries, in its words
+    /// or under them, recorded or still on its way: the newest prompt's, as a
+    /// path that was a file may be a folder by now.
     pub(crate) fn attachment_kind(
         &self,
         path: &std::path::Path,
     ) -> Option<ensemblr_core::attachment::AttachmentKind> {
-        self.rows.iter().find_map(|row| {
-            let tokens = match row {
+        self.rows.iter().rev().find_map(|row| {
+            let (tokens, tray) = match row {
                 Row::Entry(entry) => match &entry.entry.kind {
-                    EntryKind::UserPrompt { tokens, .. } => tokens,
+                    EntryKind::UserPrompt { tokens, tray, .. } => (tokens, tray),
                     _ => return None,
                 },
-                Row::Pending { message, .. } => &message.tokens,
+                Row::Pending { message, .. } => (&message.tokens, &message.tray),
                 Row::LoadingOlder | Row::Live => return None,
             };
             tokens
                 .iter()
-                .find(|token| token.attachment.path == path)
-                .map(|token| token.attachment.kind)
+                .map(|token| &token.attachment)
+                .chain(tray)
+                .find(|attachment| attachment.path == path)
+                .map(|attachment| attachment.kind)
         })
     }
 

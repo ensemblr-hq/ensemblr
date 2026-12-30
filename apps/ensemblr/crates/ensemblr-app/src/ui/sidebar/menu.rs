@@ -5,7 +5,7 @@
 use ensemblr_core::WorkspaceId;
 use ensemblr_ui::probe::Probe as _;
 use gpui::{
-    AnyElement, App, Context, DismissEvent, Entity, Focusable as _, IntoElement,
+    Anchor, AnyElement, App, Bounds, Context, DismissEvent, Entity, Focusable as _, IntoElement,
     ParentElement as _, Pixels, Point, Subscription, Window, anchored, deferred, div, px,
 };
 use gpui_component::menu::PopupMenu;
@@ -41,12 +41,21 @@ pub(crate) fn workspace_menu(
 pub(crate) struct OpenMenu {
     menu: Entity<PopupMenu>,
     at: Point<Pixels>,
+    /// What the menu hangs from rather than opening at `at`.
+    target: Option<Bounds<Pixels>>,
     _dismissed: Subscription,
 }
 
 impl OpenMenu {
-    /// Builds a menu with `build`, opens it at `at` with the keyboard in
-    /// it, and calls `closed` on the view when it is dismissed.
+    /// Builds a menu with `build`, opens it at `at` in `window` with the
+    /// keyboard in it, and calls `closed` on the view of `cx` when it is
+    /// dismissed. Returns the open menu.
+    ///
+    /// A dismissed menu gives the keyboard back, unless an item gave it to
+    /// something else, a dialog's field say, which keeps it. The press that
+    /// opened the menu is done with: a row or region behind it that takes the
+    /// keyboard on a press would take it back from the menu, and ↑ and ↓ would
+    /// move there instead.
     pub(crate) fn open<V: 'static>(
         at: Point<Pixels>,
         window: &mut Window,
@@ -60,8 +69,6 @@ impl OpenMenu {
             &menu,
             window,
             move |view, menu, _: &DismissEvent, window, cx| {
-                // An item that gave the keyboard to something else, a
-                // dialog's field say, keeps it there.
                 let kept = window.focused(cx).is_none()
                     || menu.focus_handle(cx).contains_focused(window, cx);
                 if let Some(back) = back.as_ref().filter(|_| kept) {
@@ -71,22 +78,39 @@ impl OpenMenu {
             },
         );
         menu.focus_handle(cx).focus(window, cx);
-        // The press that opened it is done: a row or region behind it that
-        // takes the keyboard on a press would take it back from the menu,
-        // and ↑ and ↓ would move there instead.
         window.prevent_default();
         Self {
             menu,
             at,
+            target: None,
             _dismissed: dismissed,
         }
     }
 
+    /// Returns this menu hung from `target`: under it and left-aligned with
+    /// it, or over it where the window has no room below, so it never covers
+    /// `target`.
+    pub(crate) fn hung_from(self, target: Bounds<Pixels>) -> Self {
+        Self {
+            target: Some(target),
+            ..self
+        }
+    }
+
+    /// Closes the menu from outside it, in `cx`, as a press beside it does:
+    /// it gives the keyboard back, and its view hears of it.
+    pub(crate) fn dismiss(&self, cx: &mut App) {
+        self.menu.update(cx, |_, cx| cx.emit(DismissEvent));
+    }
+
     /// The menu, drawn over everything at its place.
     pub(crate) fn render(&self) -> AnyElement {
+        let place = match self.target {
+            Some(target) => anchored().attach(target, Anchor::BottomLeft),
+            None => anchored().position(self.at),
+        };
         deferred(
-            anchored()
-                .position(self.at)
+            place
                 .snap_to_window_with_margin(px(ensemblr_ui::menu::EDGE))
                 .child(div().probe("open-menu").child(self.menu.clone())),
         )

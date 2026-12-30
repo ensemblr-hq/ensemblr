@@ -153,8 +153,9 @@ fn setup_of(chrome: Chrome) -> SetupReport {
     SetupReport { checks, ..report }
 }
 
-/// The crowded window with phase 15's state, its Open in targets found: those
-/// of the platform `chrome` draws.
+/// The crowded Main window with phase 15's state, made in `window` by `cx`, its
+/// Open in targets found: those of the platform `chrome` draws. Returns the
+/// state and the window's view.
 fn window_with_targets(
     chrome: Chrome,
     window: &mut Window,
@@ -162,7 +163,15 @@ fn window_with_targets(
 ) -> (Entity<AppState>, Entity<MainWindow>) {
     let app = cx.new(|_| crowded());
     let layout = cx.new(|_| Layout::in_memory());
-    Prefs::offline(&app, cx);
+    offer_targets(&app, chrome, cx);
+    let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
+    (app, main)
+}
+
+/// Gives `app` phase 15's state with its Open in targets found: those of the
+/// platform `chrome` draws. `cx` holds it.
+pub(super) fn offer_targets(app: &Entity<AppState>, chrome: Chrome, cx: &mut App) {
+    Prefs::offline(app, cx);
     let shown = Prefs::get(cx).map(|prefs| (prefs.open_in.clone(), prefs.setup.clone()));
     if let Some((open_in, setup)) = shown {
         let (found, primary) = if matches!(chrome, Chrome::Mac { .. }) {
@@ -188,8 +197,6 @@ fn window_with_targets(
         });
         setup.update(cx, |setup, cx| setup.receive(setup_of(chrome), cx));
     }
-    let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
-    (app, main)
 }
 
 /// The crowded window with phase 15's state and no app found to open a
