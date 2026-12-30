@@ -203,7 +203,11 @@ pub(super) async fn pass_on(shared: &Arc<Shared>, exchange: bool) {
         let (secret, list, shared) = (Arc::clone(&secret), list.clone(), Arc::clone(shared));
         let known = known.clone();
         tellings.spawn(async move {
-            match tell(&shared, &known, &secret, &member, list, exchange).await {
+            let told = tell(&shared, &known, &secret, &member, list, exchange).await;
+            if exchange && let Err(reason) = super::memory::exchange(&shared, &member).await {
+                tracing::debug!(%reason, "couldn't exchange memories with a member");
+            }
+            match told {
                 Ok(_) => runner::held_by(&shared, member.key).then_some(member),
                 Err(reason) => {
                     tracing::debug!(
@@ -397,7 +401,7 @@ pub(super) async fn ask_lists(
 }
 
 /// Why a member brought nothing.
-enum Missed {
+pub(super) enum Missed {
     /// It couldn't be reached, or stopped answering.
     Silent(String),
     /// It was sent the request and the connection ended with no answer, as it
@@ -512,7 +516,7 @@ async fn greet(
 }
 
 /// A connection to a member that was sent this Machine's list, and its answer.
-type Met = (
+pub(super) type Met = (
     FleetReader<ReadHalf<TcpStream>>,
     FleetWriter<WriteHalf<TcpStream>>,
     FleetResponse,
@@ -529,7 +533,7 @@ type Met = (
 ///
 /// The second is why the member wasn't told, and whether it turned this
 /// Machine away.
-async fn meet(
+pub(super) async fn meet(
     shared: &Shared,
     secret: &Arc<MachineSecret>,
     member: &FleetMember,
