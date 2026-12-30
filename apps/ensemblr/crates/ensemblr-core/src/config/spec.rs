@@ -339,7 +339,7 @@ pub const SPECS: &[Spec] = &[
         || json!("collapsed"),
         ReadWrite,
     ),
-    spec(S::SharedMemory, Bool, OFF, Read),
+    spec(S::SharedMemory, Bool, ON, Read),
     spec(S::DefaultModel, Kind::ModelId, NULL, ReadWrite),
     spec(S::DefaultThinkingLevel, Kind::ThinkingId, NULL, ReadWrite),
     spec(S::ReviewModel, Kind::ModelId, NULL, ReadWrite),

@@ -7,7 +7,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
-use crate::support::sessions::{World, fake, follow_up, long_paste};
+use crate::support::sessions::{MEMORY_OFF, World, fake, follow_up, long_paste};
 use ensemblr_client::{ClientError, Failure, NewSession, QueuedMessage, SessionState};
 use ensemblr_core::attachment::{Attachment, AttachmentKind};
 use ensemblr_core::followup::{Disposition, SendHow};
@@ -53,7 +53,7 @@ async fn the_harness_gets_the_composed_prompt() {
         journal: Some(journal.clone()),
         ..fake(50.0)
     };
-    let world = World::new(config, None).await;
+    let world = World::new(config, Some(MEMORY_OFF)).await;
     let message = message(&world).await;
 
     let session = world

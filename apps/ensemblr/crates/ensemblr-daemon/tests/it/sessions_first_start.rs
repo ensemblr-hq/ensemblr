@@ -5,7 +5,7 @@
 use crate::support::PATIENCE;
 use std::time::Duration;
 
-use crate::support::sessions::{World, fake};
+use crate::support::sessions::{MEMORY_OFF, World, fake};
 use ensemblr_client::{Client, ClientError, Failure, NewSession};
 use ensemblr_core::SessionId;
 use ensemblr_core::message::Message;
@@ -31,7 +31,7 @@ async fn a_message_sent_while_a_new_session_starts_waits_for_that_start() {
         start_delay: Some(Duration::from_millis(800)),
         ..fake(50.0)
     };
-    let world = World::new(config, None).await;
+    let world = World::new(config, Some(MEMORY_OFF)).await;
     let id: SessionId = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d99".parse().unwrap();
     let opening = {
         let client = world.client.clone();

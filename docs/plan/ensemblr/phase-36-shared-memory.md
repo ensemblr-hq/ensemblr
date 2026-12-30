@@ -23,7 +23,7 @@ What one agent learns, every agent knows: Claude Code, Codex and Pi, on every Ma
 
 ## Where it stands
 
-Built: the shared types and wire messages, the store, the three tools, who may save, the preamble, the app's requests and `ensemblr-client`'s side. The setting `Shared memory` exists and is off by default.
+Built: the shared types and wire messages, the store, the three tools, who may save, the preamble, the app's requests and `ensemblr-client`'s side. The setting `Shared memory` is on by default.
 
 Open: native memory off, the import, the Fleet's exchange, the pane and the guide, the Bridge operation and Concierge's prompt. The default turns on with the pane.
 

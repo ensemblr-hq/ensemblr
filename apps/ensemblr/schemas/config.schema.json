@@ -122,8 +122,8 @@
 						},
 						"sharedMemory": {
 							"type": "boolean",
-							"default": false,
-							"description": "Agents on every Harness and Machine share one memory, in place of each Harness's own."
+							"default": true,
+							"description": "Agents on every Harness share one memory, in place of each Harness's own."
 						},
 						"toolCallCollapse": {
 							"type": "string",

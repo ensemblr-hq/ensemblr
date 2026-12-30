@@ -105,6 +105,11 @@ async fn a_task_reopens_a_closed_root() {
 #[tokio::test]
 async fn a_review_with_no_recorded_starter_is_adopted_and_another_tasks_is_refused() {
     let world = world().await;
+    let config = world.shared.state.user_config();
+    world.shared.state.set_user_config(UserConfig {
+        shared_memory: false,
+        ..config
+    });
     let workspace = json!({"workspaceId": world.workspace.to_string()});
     let opened = world
         .call(&bridge(), Op::StartReview, workspace.clone())

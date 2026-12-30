@@ -240,6 +240,11 @@ mod tests {
         let answered =
             || serde_json::from_value::<SharedMemories>(shared_memories(&shared).unwrap()).unwrap();
 
+        let config = shared.state.user_config();
+        shared.state.set_user_config(UserConfig {
+            shared_memory: false,
+            ..config
+        });
         assert_eq!(answered().memories, []);
         let config = shared.state.user_config();
         shared.state.set_user_config(UserConfig {
