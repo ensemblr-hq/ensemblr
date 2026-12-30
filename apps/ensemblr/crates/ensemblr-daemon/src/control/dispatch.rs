@@ -47,12 +47,13 @@ pub(crate) struct Policy {
     pub(crate) workspace: super::ops::workspace::State,
 }
 
-/// Maximum root calls waiting for dispatch in one Session.
+/// Maximum root calls of one tool waiting for dispatch in one Session.
 const ROOT_CALLS_MAX: usize = 8;
 
 impl Policy {
     /// Records a passed root hook's `input` for `tool` in `session`; other
-    /// tools, sub-agents and invalid inputs leave no authorization.
+    /// tools, sub-agents and invalid inputs leave no authorization. Past
+    /// [`ROOT_CALLS_MAX`], the oldest call of the same tool goes.
     pub(crate) fn note_root_call(
         &self,
         session: SessionId,
@@ -77,8 +78,11 @@ impl Policy {
         }
         let mut calls = crate::state::lock(&self.root_calls);
         let pending = calls.entry(session).or_default();
-        if pending.len() == ROOT_CALLS_MAX {
-            pending.pop_front();
+        let same_tool = |(noted, _): &(ensemblr_control::Op, serde_json::Value)| *noted == op;
+        if pending.iter().filter(|call| same_tool(call)).count() == ROOT_CALLS_MAX
+            && let Some(oldest) = pending.iter().position(same_tool)
+        {
+            pending.remove(oldest);
         }
         pending.push_back((op, input));
     }

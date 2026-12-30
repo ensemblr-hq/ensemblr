@@ -8,7 +8,9 @@ It was hard to reach. In Plan Mode the gate refuses `curl` and every interpreter
 
 ## Decision
 
-**On a Claude Code Session, `exit_plan_mode` runs only when the gate has just passed that call from the root.** The gate notes the root's call with its input. The daemon looks for a note with the same Session, tool and input, and uses it up. Without one it answers `denied-scope`, writes no plan file, and leaves a plan that waits for review as it was. Unused notes go when the turn ends. A native sub-agent's call leaves no note.
+**On a Claude Code Session, `exit_plan_mode` runs only when the gate has just passed that call from the root.** The gate notes the root's call with its input. The daemon looks for a note with the same Session, tool and input, and uses it up. Without one it answers `denied-scope`, writes no plan file, and leaves a plan that waits for review as it was. A native sub-agent's call leaves no note.
+
+**An unused note goes when the turn ends or when the hook's answer can't be delivered.** The daemon keeps eight notes per tool and Session, and a ninth drops the oldest of that tool. The limit of eight used to cover both memory tools together. With one limit per tool, a plan and a memory can't push each other out.
 
 **Plans and memories for all repositories share this check.** It is the one ADR 0318 brought in for saving and deleting those memories. Each has its own refusal text.
 

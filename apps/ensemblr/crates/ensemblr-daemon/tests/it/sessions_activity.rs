@@ -9,6 +9,7 @@ mod codex_mcp;
 mod stop_holds;
 
 mod clear;
+mod plan_calls;
 
 use crate::support::PATIENCE;
 use std::fs;
@@ -83,6 +84,10 @@ here=$(dirname "$0")
 initialized=0
 result='{"type":"result","subtype":"success","is_error":false,"local_command":"goal","result":"","duration_ms":1,"num_turns":1,"usage":{}}'
 failed='{"type":"result","subtype":"error_during_execution","is_error":true,"result":"","duration_ms":1,"num_turns":1,"usage":{}}'
+if [ -n "$ENSEMBLR_CONTROL_TOKEN" ]; then
+    printf '%s\n%s\n' "$ENSEMBLR_CONTROL_URL" "$ENSEMBLR_CONTROL_TOKEN" >"$here/control-writing"
+    mv "$here/control-writing" "$here/control"
+fi
 # Ends the Clear turn: prints its result, a failed one when $here/fail-clear is
 # there, then the output of the Clear.
 # Arguments: none. Reads $here, $result and $failed.
