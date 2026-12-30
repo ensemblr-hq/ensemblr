@@ -391,10 +391,6 @@ fn import_id(place: &MemoryPlace, draft: &MemoryDraft) -> MemoryId {
 /// # Errors
 ///
 /// The store's.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the Fleet's exchange comes with its own package")
-)]
 pub(crate) fn marks(
     shared: &Shared,
     after: Option<MemoryId>,
@@ -427,10 +423,6 @@ pub(crate) fn marks(
 /// # Errors
 ///
 /// The store's.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the Fleet's exchange comes with its own package")
-)]
 pub(crate) fn rows(shared: &Shared, ids: &[MemoryId]) -> Result<Vec<MemoryRow>, StoreError> {
     shared.state.store().read(|sql| {
         let mut found = Vec::new();
@@ -462,10 +454,6 @@ pub(crate) fn rows(shared: &Shared, ids: &[MemoryId]) -> Result<Vec<MemoryRow>, 
 /// # Errors
 ///
 /// The store's.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the Fleet's exchange comes with its own package")
-)]
 pub(crate) fn take_in(shared: &Arc<Shared>, rows: Vec<MemoryRow>) -> Result<bool, StoreError> {
     let taken = shared.state.store().local(|sql| {
         let mut taken = 0_usize;

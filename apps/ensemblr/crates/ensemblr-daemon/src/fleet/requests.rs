@@ -589,8 +589,8 @@ pub(crate) async fn from_member(
                 left_out: answer.left_out,
             }
         }
-        FleetRequest::MemoryMarks { .. } | FleetRequest::MemoryRows { .. } => {
-            return Err(Failure::Unsupported);
+        request @ (FleetRequest::MemoryMarks { .. } | FleetRequest::MemoryRows { .. }) => {
+            super::memory::answer(shared, sender, request).await?
         }
         _ => return handle(shared, request).await,
     };
