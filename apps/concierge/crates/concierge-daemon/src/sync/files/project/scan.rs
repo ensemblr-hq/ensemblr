@@ -11,7 +11,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use concierge_core::{Instructions, Project};
+use concierge_core::{Instructions, MEMORY_INDEX, Project};
 use concierge_event::{BlobHash, ProjectFile, ProjectFileRoot};
 use concierge_store::KnownHash;
 
@@ -58,6 +58,11 @@ impl Key {
             memory: file.root == ProjectFileRoot::Memory,
             path: file.path.clone(),
         }
+    }
+
+    /// Whether this is the index of the Memory.
+    pub(super) fn is_memory_index(&self) -> bool {
+        self.memory && self.path == Path::new(MEMORY_INDEX)
     }
 
     /// The key as the bases are keyed.

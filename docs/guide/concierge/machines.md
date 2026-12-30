@@ -156,6 +156,8 @@ A deleted Task can be removed from the Sync server for good: in **Settings** und
 
 When two Machines change the same lines of a Project's Instructions or Memory file, Concierge keeps one version in place and saves the other as a **Conflict copy** beside it. Changes to different lines merge without a copy. A file larger than 4 MiB isn't merged, so it also makes a copy.
 
+The index of a Project's Memory, `MEMORY.md`, is different. Concierge combines the lines of both versions, so memories saved on two Machines are all listed and there is no copy to clean up. If both Machines changed the line of the same memory, the newer line stays. The index gets a Conflict copy only when it is larger than 4 MiB or isn't text, or when a Machine with an older version of Concierge merged it.
+
 The copy's name carries the Machine whose version lost: the Instructions file `CLAUDE.md` gives `CLAUDE.conflict-<machine>.md`, and a Memory file `notes/a.md` gives `notes/a.conflict-<machine>.md`. A second copy of the same file from the same Machine gets a number. Concierge stops making more after 20 copies of one file.
 
 A Project with Conflict copies shows a warning badge in the sidebar. Select it for the list. Each entry opens in your default app.

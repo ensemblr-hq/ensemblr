@@ -120,7 +120,7 @@ Renaming a Project keeps its Memory.
 
 ![The question before deleting a Memory file](images/projects-memory-delete.png)
 
-When Instructions or Memory changed on two Machines, Concierge keeps the other version beside the file. A warning mark on the Project's row in the sidebar lists those copies, and so does one on the **Instructions** or **Memory** tab.
+When the same lines of the Instructions or a Memory file changed on two Machines, Concierge keeps the other version beside the file. The index takes the lines of both instead. A warning mark on the Project's row in the sidebar lists those copies, and so does one on the **Instructions** or **Memory** tab.
 
 ![The copies listed from the warning mark on a Project's row](images/projects-conflicts.png)
 

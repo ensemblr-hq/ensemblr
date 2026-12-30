@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 
 use concierge_event::{BlobHash, ProjectFileRoot};
 
+use super::memory_index;
+
 /// The longest a Machine's name is in the name of a Conflict copy.
 const MAX_MACHINE_PART: usize = 40;
 
@@ -112,17 +114,30 @@ pub(super) enum Merged {
 
 /// Merges `here` and `log`, which were both made from `base` (empty when
 /// they weren't), line by line.
-pub(super) fn merge(base: Option<&[u8]>, here: &[u8], log: &[u8]) -> Merged {
+///
+/// `newer_index` is `None` for any file but the index of a Memory. For that
+/// one it says which of the two is newer, and lines that differ are no
+/// conflict: [`memory_index::merge`] settles them (ADR 0320).
+///
+/// Returns the merged text, or a conflict.
+pub(super) fn merge(
+    base: Option<&[u8]>,
+    here: &[u8],
+    log: &[u8],
+    newer_index: Option<Winner>,
+) -> Merged {
     let (Ok(here), Ok(log)) = (std::str::from_utf8(here), std::str::from_utf8(log)) else {
         return Merged::Conflict;
     };
     let Ok(base) = std::str::from_utf8(base.unwrap_or_default()) else {
         return Merged::Conflict;
     };
-    match diffy::merge(base, here, log) {
-        Ok(merged) => Merged::Clean(merged.into_bytes()),
-        Err(_) => Merged::Conflict,
-    }
+    let merged = match newer_index {
+        Some(Winner::Here) => Ok(memory_index::merge(base, log, here)),
+        Some(Winner::Log) => Ok(memory_index::merge(base, here, log)),
+        None => diffy::merge(base, here, log),
+    };
+    merged.map_or(Merged::Conflict, |text| Merged::Clean(text.into_bytes()))
 }
 
 /// Whose version of a conflicting file becomes the file.
@@ -306,7 +321,7 @@ mod tests {
         let log = "one\ntwo\nthree\nFOUR\n";
 
         assert_eq!(
-            merge(Some(base.as_bytes()), here.as_bytes(), log.as_bytes()),
+            merge(Some(base.as_bytes()), here.as_bytes(), log.as_bytes(), None),
             Merged::Clean(b"ONE\ntwo\nthree\nFOUR\n".to_vec())
         );
     }
@@ -318,19 +333,33 @@ mod tests {
         let log = "one\nLOG\nthree\n";
 
         assert_eq!(
-            merge(Some(base.as_bytes()), here.as_bytes(), log.as_bytes()),
+            merge(Some(base.as_bytes()), here.as_bytes(), log.as_bytes(), None),
             Merged::Conflict
         );
     }
 
     #[test]
     fn two_files_with_no_base_in_common_are_a_conflict() {
-        assert_eq!(merge(None, b"mine\n", b"theirs\n"), Merged::Conflict);
+        assert_eq!(merge(None, b"mine\n", b"theirs\n", None), Merged::Conflict);
     }
 
     #[test]
     fn a_version_that_isnt_text_is_a_conflict() {
-        assert_eq!(merge(Some(b"a\n"), &[0xff, 0xfe], b"b\n"), Merged::Conflict);
+        for newer_index in [None, Some(Winner::Here), Some(Winner::Log)] {
+            assert_eq!(
+                merge(Some(b"a\n"), &[0xff, 0xfe], b"b\n", newer_index),
+                Merged::Conflict
+            );
+        }
+    }
+
+    #[test]
+    fn an_index_merges_to_the_same_text_on_both_machines() {
+        let (older, newer) = (b"- [a](a.md)\n", b"- [b](b.md)\n");
+        let merged = Merged::Clean(b"- [a](a.md)\n- [b](b.md)\n".to_vec());
+
+        assert_eq!(merge(None, older, newer, Some(Winner::Log)), merged);
+        assert_eq!(merge(None, newer, older, Some(Winner::Here)), merged);
     }
 
     #[test]

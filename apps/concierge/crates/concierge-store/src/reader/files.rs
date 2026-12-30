@@ -39,6 +39,20 @@ impl Reader {
         files::project_files(&self.connection, project)
     }
 
+    /// Every version of every file of `project`'s Instructions and Memory
+    /// that the log has, the newest first, removals included: which version
+    /// each was made from says where two of them parted (ADR 0320).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
+    pub fn project_file_versions(
+        &self,
+        project: ProjectId,
+    ) -> Result<Vec<ProjectFileEntry>, StoreError> {
+        files::project_file_versions(&self.connection, project)
+    }
+
     /// The encrypted blob of a version of `project`'s files that held
     /// `hash`, such as the version a merge starts from (ADR 0075, 0098), or
     /// `None` when no event of the Project stored one.
