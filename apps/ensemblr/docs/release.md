@@ -4,7 +4,8 @@ The Nix package includes the daemon, CLI and app. Nix manages its updates.
 Use the flake's `release` branch to follow the latest published release.
 Releases also include an x86_64 AppImage for each app, and DMGs of each app
 for Apple silicon and Intel Macs. The `ensemblr-hq/homebrew-tap` casks install
-those DMGs. The flake's packages are Linux only.
+those DMGs, and `install.sh` installs the AppImages, or Ensemblr's daemon and CLI
+alone (ADR 0318). The flake's packages are Linux only.
 
 Local developer builds use checkout-specific scratch directories and the
 `ensemblr-local` keyring service. Run `just ensemblr-app` to try one.

@@ -1,10 +1,34 @@
 # Installing on Linux
 
-This page covers Concierge first, then [Ensemblr's AppImage](#ensemblrs-appimage) and [Ensemblr on a server](#ensemblr-on-a-server-with-no-display). For Ensemblr's Nix package on a desktop, see the [Ensemblr guide](guide/ensemblr/README.md#linux).
+This page starts with the [install script](#install-script) for both apps. It then covers Concierge, [Ensemblr's AppImage](#ensemblrs-appimage) and [Ensemblr on a server](#ensemblr-on-a-server-with-no-display). For Ensemblr's Nix package on a desktop, see the [Ensemblr guide](guide/ensemblr/README.md#linux).
+
+## Install script
+
+The script installs either app for your user on an x86_64 distribution with glibc 2.39 or later. It needs `curl` and no root:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ensemblr-hq/ensemblr/master/install.sh | sh
+```
+
+Arguments go after `sh -s --`, as in `curl … | sh -s -- --headless`:
+
+| Arguments | What they do |
+| --- | --- |
+| none | Install Ensemblr: the app, its menu entry and the `ensemblr` command. |
+| `--headless` | Install Ensemblr's daemon and the `ensemblr` command, without the app, for [a server](#ensemblr-on-a-server-with-no-display). |
+| `concierge` | Install Concierge: the app, its daemon and the `concierge` command. |
+| `--uninstall` | Remove Ensemblr, or Concierge with `concierge --uninstall`. This stops the daemon and its agents. Your data and settings stay. |
+
+It takes the last release, checks the download against the release's `SHA256SUMS` and puts it in `~/.local/lib/ensemblr` or `~/.local/lib/concierge`, with the command in `~/.local/bin`. It never replaces a command, menu entry or service that Nix or you put there.
+
+- **The apps** are the AppImages, so they need [what the distribution has to provide](#what-the-distribution-has-to-provide), FUSE included. They update themselves.
+- **`--headless`** needs no FUSE and no graphics libraries. It doesn't update itself, so run the script again for a new version. A daemon that is running keeps its version until you run `ensemblr daemon stop && ensemblr daemon start`, which stops its agents.
+
+## Concierge
 
 Concierge on Linux is a daemon that runs in the background as a systemd user unit, the app `concierge-app` that owns the tray icon, the Main window and the Quick panel, and the terminal client `concierge`. The daemon starts the Task's Harness, Claude Code, Codex or Pi, so at least one of them has to be installed and signed in, on your login shell's `PATH`.
 
-There are two ways to install it: the Nix flake, with or without home-manager, and the AppImage for everyone else.
+There are two ways to install it: the Nix flake, with or without home-manager, and the AppImage for everyone else, which the script above sets up.
 
 However it is installed, the app starts the daemon with `systemctl --user start concierge-daemon` when it finds it isn't running, and tries again every 15 seconds until the daemon answers. A daemon you stop while the app runs comes back within seconds, so quit the app first if you want it to stay stopped.
 
@@ -133,7 +157,7 @@ The AppImage updates itself. When a version is ready, choose **Restart to update
 
 To keep the app from opening at login, turn off Open at login in Settings › General. That removes the autostart entry, and later starts don't put it back until you turn the switch on again. Removing the entry in your desktop's autostart settings works the same way, and so does an entry your desktop turned off with `Hidden=true` or `X-GNOME-Autostart-enabled=false`. The daemon still starts at login either way, so Automations keep running.
 
-To install from a terminal, or to replace an installation made another way, run `./EnsemblrConcierge-<version>-x86_64.AppImage --install`. It keeps the app's autostart entry off if you turned it off. To undo the installation, run the AppImage with `--uninstall`. That stops and disables the daemon and removes only the files the AppImage wrote. Your Tasks and settings stay in `~/.local/share/concierge` and `~/.config/concierge`.
+To install from a terminal without the script, or to replace an installation made another way, run `./EnsemblrConcierge-<version>-x86_64.AppImage --install`. It keeps the app's autostart entry off if you turned it off. To undo the installation, run the AppImage with `--uninstall`. That stops and disables the daemon and removes only the files the AppImage wrote. Your Tasks and settings stay in `~/.local/share/concierge` and `~/.config/concierge`.
 
 The AppImage also runs the daemon and the terminal client: `EnsemblrConcierge-<version>-x86_64.AppImage daemon` is what the unit starts, and `EnsemblrConcierge-<version>-x86_64.AppImage cli chat "hello"` is `concierge chat "hello"`.
 
@@ -150,7 +174,7 @@ Follow the daemon with `journalctl --user -u concierge-daemon -f`.
 
 ## Ensemblr's AppImage
 
-Download `Ensemblr-<version>-x86_64.AppImage` from GitHub Releases. It holds the app, the daemon and the `ensemblr` client, and needs an x86_64 distribution with glibc 2.39 or later. If your system uses an older glibc, upgrade your distribution.
+The [install script](#install-script) sets this up for you. To do it by hand, download `Ensemblr-<version>-x86_64.AppImage` from GitHub Releases. It holds the app, the daemon and the `ensemblr` client, and needs an x86_64 distribution with glibc 2.39 or later. If your system uses an older glibc, upgrade your distribution.
 
 Check the download against `SHA256SUMS`, make it executable and start it. There is no install step, and nothing is written to `~/.config/systemd`. The app starts the daemon when none answers, through the AppImage file itself (`Ensemblr-<version>-x86_64.AppImage daemon`), so the daemon has a mount of its own and keeps running after the app quits. The Open at login switch in Settings writes an autostart entry that starts the AppImage file with `--hidden`, not a path inside its mount. `Ensemblr-<version>-x86_64.AppImage cli --version` is `ensemblr --version`.
 
@@ -164,11 +188,19 @@ The release AppImage updates itself where supported. To build it from source on 
 
 ## Ensemblr on a server with no display
 
-Ensemblr's app can use an Environment on another Machine over SSH. That Machine needs only the daemon and the CLI, so the flake has a package without the app and its graphics libraries: `ensemblr-headless`.
+Ensemblr's app can use an Environment on another Machine over SSH. That Machine needs only the daemon and the CLI.
 
-### With home-manager
+### With the install script
 
-Set the module's `headless` option:
+```sh
+curl -fsSL https://raw.githubusercontent.com/ensemblr-hq/ensemblr/master/install.sh | sh -s -- --headless
+```
+
+This installs a systemd user service for the daemon, starts it and turns on lingering, so it keeps running after you log out. If the script can't turn lingering on without a password, it prints the command. Without systemd, the daemon starts when the app or the CLI first needs it.
+
+### With Nix
+
+The flake has a package without the app and its graphics libraries, `ensemblr-headless`. With home-manager, set the module's `headless` option:
 
 ```nix
 programs.ensemblr = {
@@ -188,7 +220,7 @@ systemctl --user enable --now ~/.nix-profile/lib/systemd/user/ensemblr-daemon.se
 
 ### Keep the daemon running after you log out
 
-The daemon runs as a systemd user service, which stops when your last login ends. Turn on lingering once:
+The daemon runs as a systemd user service, which stops when your last login ends. Unless the install script did it for you, turn on lingering once:
 
 ```sh
 loginctl enable-linger "$USER"
