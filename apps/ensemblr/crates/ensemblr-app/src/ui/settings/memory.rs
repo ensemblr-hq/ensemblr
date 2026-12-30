@@ -15,6 +15,7 @@ use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::{alert, group, note, row};
 use ensemblr_ui::space;
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     Anchor, AnyElement, AnyView, App, AppContext as _, Context, Div, ElementId, Entity, FontWeight,
@@ -262,6 +263,7 @@ fn menu(
         .ghost()
         .icon(IconName::Ellipsis)
         .accessibility_label(words::actions_for(&info.name))
+        .tip(words::actions_for(&info.name))
         .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
             let edit = edit.clone().map(|edit| {
                 MenuRow::new(words::EDIT).on_click(move |_, window, cx| {
