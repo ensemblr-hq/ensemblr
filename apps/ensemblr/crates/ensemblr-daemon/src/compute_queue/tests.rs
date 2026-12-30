@@ -21,13 +21,12 @@ use super::{
     runner, session_ended, start_now, stopping, subscribe, unfinished, unfinished_of, wait,
     workspace_closed,
 };
+use crate::PATIENCE;
 use crate::control::ops::workspace::tests::fixture::Fixture;
 use crate::control::ops::workspace::tests::open_harnessless as open;
 use crate::outbox::{ConnectionId, Outbox, Subscriber};
 use crate::shared::Shared;
 use crate::state::lock;
-
-const PATIENCE: Duration = Duration::from_secs(20);
 
 /// Waits until a job run in `worktree` writes `ready`, which it does once its
 /// `TERM` trap is set. A fixed wait isn't enough on a busy machine, where a

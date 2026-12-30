@@ -359,6 +359,8 @@ async fn a_connector_that_is_off_is_left_out_with_claude_codes_denied_servers() 
         serde_json::json!({
             "deniedMcpServers": [{"serverName": "plugin:hm:rea"}],
             "permissions": {"ask": ["mcp__linear"]},
+            "autoMemoryEnabled": false,
+            "env": {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"},
         })
     );
 }

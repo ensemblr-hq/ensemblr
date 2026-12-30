@@ -287,7 +287,7 @@ async fn a_spare_started_with_other_connectors_than_new_chats_get_is_replaced() 
     eventually(|| harness.started().len() == 2 && !alive(pid)).await;
     let replacement = harness.invocations().pop().unwrap();
     assert!(
-        replacement.contains(r#"{"deniedMcpServers":[{"serverName":"linear"}]}"#),
+        replacement.contains(r#""deniedMcpServers":[{"serverName":"linear"}]"#),
         "{replacement}"
     );
 }
