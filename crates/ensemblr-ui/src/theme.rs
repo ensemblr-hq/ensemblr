@@ -437,7 +437,7 @@ pub fn set_code_font(family: Option<SharedString>, ligatures: bool, cx: &mut App
 /// system's already (macOS) and when the bundled fonts didn't load.
 ///
 /// The text system's fonts are listed only once the desktop names one: on a
-/// Mac, where none does, the list alone takes a quarter of a cold start.
+/// Mac, where none does, the list alone takes a sixth of a cold start.
 ///
 /// # Returns
 ///
