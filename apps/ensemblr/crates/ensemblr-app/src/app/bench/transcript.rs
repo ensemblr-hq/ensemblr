@@ -15,12 +15,13 @@
 
 use std::time::{Duration, Instant};
 
+use ensemblr_client::SessionState;
 use ensemblr_core::SessionId;
 use gpui::base::Root;
 use gpui::{AsyncApp, Entity, WindowHandle};
 
 use super::report::{Phase, Stats, Step};
-use super::{Frames, count, main_window, monotonic_ns, ms_of, painted, wheel};
+use super::{Frames, count, main_window, monotonic_ns, ms_of, painted, until, wheel};
 use crate::model::chat::TabKey;
 use crate::state::app::AppState;
 use crate::state::chat::tabs::TabsModel;
@@ -77,6 +78,36 @@ fn other(long: SessionId, app: &Entity<AppState>, cx: &mut AsyncApp) -> Result<S
             .find(|id| *id != long)
     })
     .ok_or_else(|| "the visible Workspace has no other Session".to_owned())
+}
+
+/// Opens the tab of a Session of the visible Workspace whose turn runs, for
+/// the steps that measure streaming.
+///
+/// The Workspace opens on its first tab, and that is the long transcript's:
+/// setup made it before the load started its Sessions, and it is idle.
+///
+/// The tabs are in `main`, of `app`, reached through `cx`.
+///
+/// # Errors
+///
+/// When no turn runs there within [`PATIENCE`].
+pub(super) async fn show_streaming(
+    app: &Entity<AppState>,
+    main: WindowHandle<Root>,
+    cx: &mut AsyncApp,
+) -> Result<(), String> {
+    let streaming = until(main, PATIENCE, cx, |_, cx| {
+        let app = app.read(cx);
+        app.store()
+            .sessions_of(app.selected()?)
+            .find(|session| session.state == SessionState::Running)
+            .map(|session| session.id)
+    })
+    .await?
+    .ok_or("no Session of the visible Workspace streams")?;
+    let tabs = tabs(main, cx)?;
+    activate(&tabs, TabKey::Session(streaming), cx);
+    Ok(())
 }
 
 /// Opens `key`'s tab.

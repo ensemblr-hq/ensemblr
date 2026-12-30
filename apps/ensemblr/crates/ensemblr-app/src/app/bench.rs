@@ -193,6 +193,9 @@ async fn play(
         .map_err(|error| error.to_string())?;
     let visible = scenario.visible_workspace;
     cx.update(|cx| app.update(cx, |app, cx| app.select(visible, cx)));
+    if !scenario.steps.is_empty() {
+        transcript::show_streaming(app, main, cx).await?;
+    }
     wait(Duration::from_millis(scenario.warmup_ms), &mut frames, cx).await;
     frames.take();
     let mut phases = Vec::new();
