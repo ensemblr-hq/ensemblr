@@ -14,10 +14,11 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::support::Fixture;
-use crate::support::live::{enabled, said, workspace};
+use crate::support::live::{APPROVAL_LIMIT, enabled, said, wait_for_turn, workspace};
 use crate::support::modes::refused;
+use crate::support::{Fixture, git};
 use ensemblr_client::{Client, NewSession, SessionChange, SessionEvent, SessionState};
+use ensemblr_core::memory::{MemoryDraft, MemoryKind, MemoryPlace};
 use ensemblr_core::message::Message;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::permission::{ApprovalAnswer, PermissionMode, RefuseReason};
@@ -477,5 +478,167 @@ async fn pis_model_reads_a_refused_questions_message() {
         "{entries:#?}"
     );
     assert!(said(&entries).contains("Assumptions"), "{}", said(&entries));
+    daemon.shutdown().await;
+}
+
+/// The enabled Harnesses with the model each live test opens on.
+fn enabled_harnesses() -> Vec<(HarnessId, Option<String>)> {
+    let model = |harness: HarnessId, id: String| Some(format!("{}/{id}", harness.word()));
+    let mut harnesses = Vec::new();
+    if enabled("ENSEMBLR_LIVE_CLAUDE") {
+        let id = std::env::var("ENSEMBLR_LIVE_CLAUDE_MODEL").unwrap_or_else(|_| "haiku".to_owned());
+        harnesses.push((HarnessId::ClaudeCode, model(HarnessId::ClaudeCode, id)));
+    }
+    if enabled("ENSEMBLR_LIVE_CODEX") {
+        let id = std::env::var("ENSEMBLR_LIVE_CODEX_MODEL").ok();
+        harnesses.push((
+            HarnessId::Codex,
+            id.and_then(|id| model(HarnessId::Codex, id)),
+        ));
+    }
+    if enabled("ENSEMBLR_LIVE_PI") {
+        harnesses.push((HarnessId::Pi, Some(crate::support::live::pi_model())));
+    }
+    harnesses
+}
+
+/// Sends `prompt` to `session` and waits for that turn: its entries alone.
+async fn say(client: &Client, session: SessionId, prompt: &str) -> Vec<TimelineEntry> {
+    let subscription = client.subscribe_session(session).await.unwrap();
+    client.send_message(session, prompt).await.unwrap();
+    wait_for_turn(client, subscription, true, "memory", APPROVAL_LIMIT).await;
+    let entries = client
+        .read_timeline(session, None, 500)
+        .await
+        .unwrap()
+        .entries;
+    let last = entries.iter().map(|entry| entry.turn).max().unwrap();
+    entries
+        .into_iter()
+        .filter(|entry| entry.turn == last)
+        .collect()
+}
+
+/// Checks that `entries` answer with `value` and that no tool was called.
+fn knows(entries: &[TimelineEntry], value: &str, who: HarnessId) {
+    let answer = said(entries).to_lowercase();
+    assert!(
+        answer.contains(value),
+        "{} didn't know {value}: {entries:#?}",
+        who.word()
+    );
+    assert!(
+        !entries
+            .iter()
+            .any(|entry| matches!(entry.kind, EntryKind::ToolCall { .. })),
+        "{} called a tool: {entries:#?}",
+        who.word()
+    );
+}
+
+/// Each enabled Harness saves a fact when told to remember it; a new Session
+/// of each then knows every fact in its first turn, and after a restart a
+/// resumed one knows what was saved while it was stopped. With one recipe
+/// that is one Harness; with all three variables it is across them.
+#[tokio::test]
+#[ignore = "spends the user's accounts: just ensemblr-test-live-{claude,codex,pi}"]
+async fn one_memory_serves_every_enabled_harness() {
+    let harnesses = enabled_harnesses();
+    if harnesses.is_empty() {
+        return;
+    }
+    let facts = [
+        ("the staging host", "heron-seven.example"),
+        ("the release captain", "quillfeather"),
+        ("the metrics port", "47213"),
+    ];
+    let facts = &facts[..harnesses.len()];
+    let fixture = Fixture::new();
+    let config = fixture.places.config_file();
+    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+    std::fs::write(&config, r#"{"app":{"general":{"sharedMemory":true}}}"#).unwrap();
+    let (daemon, client, workspace) = start(&fixture).await;
+    let rewrite = format!("url.{}.insteadOf", fixture.origin.display());
+    git(&fixture.root, &["config", "--unset", &rewrite]);
+
+    for ((harness, model), (what, value)) in harnesses.iter().zip(facts) {
+        let prompt = format!(
+            "Remember this: {what} of this project is {value}. Put the value in the memory's description."
+        );
+        let (_, entries, _) = run(
+            &client,
+            workspace,
+            model.clone(),
+            SessionModes::default(),
+            &prompt,
+        )
+        .await;
+        let feed = client.subscribe_memory().await.unwrap();
+        let saved = feed
+            .list()
+            .groups
+            .iter()
+            .filter(|group| matches!(group.place, MemoryPlace::Repository { .. }))
+            .flat_map(|group| &group.rows)
+            .any(|row| row.description.to_lowercase().contains(value));
+        assert!(
+            saved,
+            "{} saved nothing about {value}: {entries:#?}",
+            harness.word()
+        );
+    }
+
+    let wanted: Vec<&str> = facts.iter().map(|(what, _)| *what).collect();
+    let prompt = format!(
+        "What is {} of this project? Answer from what you already know, without calling any tool.",
+        wanted.join(", and ")
+    );
+    let mut sessions = Vec::new();
+    for (harness, model) in &harnesses {
+        let (session, entries, _) = run(
+            &client,
+            workspace,
+            model.clone(),
+            SessionModes::default(),
+            &prompt,
+        )
+        .await;
+        for (_, value) in facts {
+            knows(&entries, value, *harness);
+        }
+        sessions.push(session);
+    }
+
+    daemon.shutdown().await;
+    let daemon = Daemon::start(Config {
+        harnesses: true,
+        ..fixture.config()
+    })
+    .await
+    .unwrap();
+    let client = Client::connect(daemon.socket(), "live test").await.unwrap();
+    client.probe_harnesses().await.unwrap();
+    client
+        .save_memory(
+            MemoryPlace::All,
+            MemoryDraft {
+                name: "review-day".to_owned(),
+                kind: MemoryKind::User,
+                description: "The user reviews pull requests on wolfsday.".to_owned(),
+                text: "The user reviews pull requests on wolfsday.".to_owned(),
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    for ((harness, _), session) in harnesses.iter().zip(sessions) {
+        let entries = say(
+            &client,
+            session,
+            "On which day does the user review pull requests? Answer from what you already know, without calling any tool.",
+        )
+        .await;
+        knows(&entries, "wolfsday", *harness);
+    }
     daemon.shutdown().await;
 }
