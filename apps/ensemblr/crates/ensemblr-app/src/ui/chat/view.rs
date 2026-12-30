@@ -487,7 +487,7 @@ impl ChatTabsView {
             return;
         }
         if let Some(open) = shown.timeline.as_ref().filter(|_| wanted.is_some()) {
-            open.view.update(cx, TimelineView::close_chip_menu);
+            open.view.update(cx, |view, cx| view.close_chip_menu(cx));
         }
         shown.surface = wanted.zip(review).map(|(preview, review)| {
             let surface = cx.new(|cx| CodeSurface::new(review, preview.clone(), cx));

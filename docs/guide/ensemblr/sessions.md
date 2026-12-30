@@ -206,6 +206,8 @@ Click an attachment's chip to open it: a file opens in a tab, a folder shows in 
 
 In the conversation, right-click a file's chip, in your message or in an answer, for the same menu the file has in All files: **Open File**, **Keep Open**, **Attach to Chat**, **Open in** and **Copy Path**. A folder has no **Open File** or **Keep Open**. A file outside the Workspace has no **Open in**, and a file in a Child worktree has neither **Open in** nor **Attach to Chat**. A sub-agent's chat takes no messages, so its chips have no **Attach to Chat** either.
 
+![A file chip’s right-click menu in an answer: Open File, Keep Open, Attach to Chat, Open in and Copy Path](images/sessions-chip-menu.png)
+
 ### Mentions, commands and shell lines
 
 Typing a trigger character opens a popup. Use the arrow keys and Enter or Tab to pick, and Escape to close it.

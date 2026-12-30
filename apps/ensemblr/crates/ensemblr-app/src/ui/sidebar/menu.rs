@@ -97,6 +97,12 @@ impl OpenMenu {
         }
     }
 
+    /// Closes the menu from outside it, in `cx`, as a press beside it does:
+    /// it gives the keyboard back, and its view hears of it.
+    pub(crate) fn dismiss(&self, cx: &mut App) {
+        self.menu.update(cx, |_, cx| cx.emit(DismissEvent));
+    }
+
     /// The menu, drawn over everything at its place.
     pub(crate) fn render(&self) -> AnyElement {
         let place = match self.target {

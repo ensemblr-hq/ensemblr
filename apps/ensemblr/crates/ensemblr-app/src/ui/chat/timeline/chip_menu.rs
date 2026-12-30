@@ -112,21 +112,26 @@ impl TimelineView {
                 let shown = (&timeline, chat.as_ref());
                 build(menu, shown, (path, line, folder), window, cx)
             },
-            Self::close_chip_menu,
+            |view, cx| {
+                view.chip_menu = None;
+                cx.notify();
+            },
         );
         self.chip_menu = Some(menu.hung_from(target));
         cx.notify();
     }
 
-    /// Closes the open chip menu, if any. `cx` is the view's.
-    pub(crate) fn close_chip_menu(&mut self, cx: &mut Context<'_, Self>) {
-        if self.chip_menu.take().is_some() {
-            cx.notify();
+    /// Closes the open chip menu, if any, before something in `cx` takes its
+    /// chip away.
+    pub(crate) fn close_chip_menu(&self, cx: &mut App) {
+        if let Some(menu) = &self.chip_menu {
+            menu.dismiss(cx);
         }
     }
 
-    /// The open chip menu over the transcript, which doesn't scroll away under
-    /// it, as it doesn't under the text's own menu. `None` with no menu open.
+    /// The open chip menu over the transcript, which the wheel doesn't scroll
+    /// away under it, as it doesn't under the text's own menu. `None` with no
+    /// menu open.
     pub(super) fn chip_menu_layer(&self) -> Option<Div> {
         let menu = self.chip_menu.as_ref()?.render();
         let layer = div().absolute().inset_0();

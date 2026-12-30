@@ -69,6 +69,13 @@ pub(super) fn scenes() -> Vec<Surface> {
             d.right_click("prompt-file-chip");
         }),
         surface(
+            "surface-chat-sub-agent-chip-menu",
+            chips::asked_of_a_sub_agent,
+            |d| {
+                d.right_click("prompt-word-chip");
+            },
+        ),
+        surface(
             "surface-chat-permission-mode",
             super::on("timeline-failures"),
             |d| {

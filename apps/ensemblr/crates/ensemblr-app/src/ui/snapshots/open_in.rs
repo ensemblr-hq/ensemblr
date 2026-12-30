@@ -153,8 +153,9 @@ fn setup_of(chrome: Chrome) -> SetupReport {
     SetupReport { checks, ..report }
 }
 
-/// The crowded window with phase 15's state, its Open in targets found: those
-/// of the platform `chrome` draws.
+/// The crowded Main window with phase 15's state, made in `window` by `cx`, its
+/// Open in targets found: those of the platform `chrome` draws. Returns the
+/// state and the window's view.
 fn window_with_targets(
     chrome: Chrome,
     window: &mut Window,

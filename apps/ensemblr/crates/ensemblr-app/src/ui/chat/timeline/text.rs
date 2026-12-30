@@ -55,9 +55,9 @@ pub(super) fn drawing(
 /// One text of the timeline as an element.
 ///
 /// `timeline` is the Session's and `view` shows it, `id` is the row, `part`
-/// which text of it and `text` its source. Returns the text's view. A prompt with a link is a
-/// paragraph, not a code block, so it takes the bubble's ink
-/// (`ensemblr_ui::markdown::verbatim`).
+/// which text of it and `text` its source; `cx` reads them. Returns the text's
+/// view. A prompt with a link is a paragraph, not a code block, so it takes
+/// the bubble's ink (`ensemblr_ui::markdown::verbatim`).
 fn draw(
     (timeline, view): (&Entity<SessionTimeline>, &WeakEntity<TimelineView>),
     id: &Id,

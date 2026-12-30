@@ -6,7 +6,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use ensemblr_client::settings::{OpenTarget, OpenTargets};
-use ensemblr_client::{FileRef, SessionState, SessionSummary, WorkspacesEvent};
+use ensemblr_client::{FileRef, SessionState, SessionSummary};
 use ensemblr_core::attachment::{Attachment, AttachmentKind};
 use ensemblr_core::message::Token;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
@@ -27,7 +27,7 @@ use crate::model::chat::previews::{PreviewTab, label};
 use crate::model::chat::timeline::Row;
 use crate::model::workspaces::Everything;
 use crate::model::workspaces::testing::{project, workspace, workspace_id};
-use crate::state::app::{AppState, Feed};
+use crate::state::app::AppState;
 use crate::state::chat::composer::ComposerEvent;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::state::layout::Layout;
@@ -36,6 +36,7 @@ use crate::state::prefs::Prefs;
 use crate::state::review::Preview;
 use crate::ui::main_window::MainWindow;
 use crate::ui::review::menus::{file_commands, item_label};
+use crate::ui::snapshots::chat::chips::sub_agents;
 use crate::ui::snapshots::chat::fixtures;
 use crate::ui::snapshots::chat::timeline::app;
 use crate::ui::snapshots::fixtures::SELECTED;
@@ -207,21 +208,6 @@ fn remote() -> AppState {
 /// The Workspace of [`remote`].
 const REMOTE: u128 = 101;
 
-/// The state of [`app`] with its open Session a sub-agent's, whose chat has no
-/// composer under it.
-fn sub_agent() -> AppState {
-    let mut app = app(SessionState::Idle);
-    let session = app.store().sessions[&fixtures::session()].clone();
-    let sub_agent = SessionSummary {
-        depth: 1,
-        ..session
-    };
-    app.fold(Feed::Event(WorkspacesEvent::SessionsChanged(vec![
-        sub_agent,
-    ])));
-    app
-}
-
 impl<'a> Shown<'a> {
     /// Opens a Main window in `cx` whose chat shows `asked` and `answer`,
     /// where `src/a.rs:40` is a file, its Workspace's worktree at `/work`.
@@ -230,8 +216,8 @@ impl<'a> Shown<'a> {
         Self::over(app(SessionState::Idle), rows, Vec::new(), cx)
     }
 
-    /// Opens the window of [`Self::open`] over `app`, its chat showing `rows`
-    /// and Open in offering `targets`, when there are any.
+    /// Opens the window of [`Self::open`] in `cx` over `app`, its chat showing
+    /// `rows` and Open in offering `targets`, when there are any.
     fn over(
         app: AppState,
         rows: Vec<Row>,
@@ -356,6 +342,14 @@ impl<'a> Shown<'a> {
         self.pick(chip(name), "");
         let drew = |name| ensemblr_ui::probe::bounds(name).unwrap_or_else(|| panic!("no {name}"));
         (drew(name), drew("open-menu"))
+    }
+
+    /// Whether a chip's menu is open in the chat.
+    fn hanging(&mut self) -> bool {
+        self.main.read_with(self.cx, |main, cx| {
+            let view = main.chat().read(cx).timeline_view().expect("the timeline");
+            view.read(cx).chip_menu.is_some()
+        })
     }
 
     /// Presses `keys`.
@@ -553,7 +547,7 @@ fn long() -> Vec<Row> {
 #[gpui::test]
 fn a_menu_with_no_room_under_its_chip_opens_over_it(cx: &mut TestAppContext) {
     let targets = vec![target("kate.desktop", false)];
-    let mut shown = Shown::over(sub_agent(), long(), targets, cx);
+    let mut shown = Shown::over(sub_agents(), long(), targets, cx);
     shown.shrink();
 
     let mut over = 0;
@@ -570,17 +564,40 @@ fn a_menu_with_no_room_under_its_chip_opens_over_it(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_transcript_stays_put_under_an_open_menu(cx: &mut TestAppContext) {
+fn the_wheel_leaves_the_transcript_put_under_an_open_menu(cx: &mut TestAppContext) {
     let mut shown = Shown::over(app(SessionState::Idle), long(), Vec::new(), cx);
     shown.shrink();
 
     let (at, _) = shown.hang("answer-path-chip");
     shown.wheel(20.);
-    shown.press("pageup");
+    assert!(shown.hanging());
     assert_eq!(chip("answer-path-chip"), at.center());
     shown.press("escape");
     shown.wheel(20.);
     assert_ne!(chip("answer-path-chip"), at.center());
+}
+
+#[gpui::test]
+fn a_key_that_moves_the_transcript_closes_the_menu(cx: &mut TestAppContext) {
+    let mut shown = Shown::over(app(SessionState::Idle), long(), Vec::new(), cx);
+    shown.shrink();
+    shown.cx.update(|window, cx| {
+        window.activate_window();
+        crate::command::keys::bind(cx);
+    });
+    shown.hang("answer-path-chip");
+    shown.press("escape");
+    let back = shown.cx.update(|window, cx| window.focused(cx));
+
+    for key in ["pageup", "home", "end"] {
+        shown.run(ChatTabCommand::JumpToLatest);
+        shown.hang("answer-path-chip");
+        assert!(shown.hanging());
+        shown.press(key);
+        assert!(!shown.hanging(), "{key}");
+        let focused = shown.cx.update(|window, cx| window.focused(cx));
+        assert_eq!(focused, back, "{key} lost the keyboard");
+    }
 }
 
 #[gpui::test]
@@ -673,7 +690,7 @@ fn a_folders_chip_attaches_and_never_opens(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_sub_agents_chat_has_no_attach_as_it_has_no_composer(cx: &mut TestAppContext) {
-    let mut shown = Shown::over(sub_agent(), cited(), Vec::new(), cx);
+    let mut shown = Shown::over(sub_agents(), cited(), Vec::new(), cx);
 
     shown.pick(chip("answer-path-chip"), &row(3));
     assert_eq!(shown.copied().as_deref(), Some("src/a.rs"));

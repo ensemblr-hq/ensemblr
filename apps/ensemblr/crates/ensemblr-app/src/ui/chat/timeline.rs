@@ -110,7 +110,8 @@ pub(crate) struct TimelineView {
 }
 
 impl TimelineView {
-    /// The view of `timeline`.
+    /// The view of `timeline`, which `cx` makes. The timeline outlives the
+    /// view's prompt rail, so a jump on the rail always finds it.
     pub(crate) fn new(timeline: Entity<SessionTimeline>, cx: &mut Context<'_, Self>) -> Self {
         let changed = cx.observe(&timeline, |_, _, cx| cx.notify());
         let summaries = row::app(cx).map(|app| {
@@ -131,7 +132,6 @@ impl TimelineView {
             let timeline = timeline.downgrade();
             cx.new(|_| {
                 Rail::new(move |place, _, cx| {
-                    // The timeline is gone only with its view.
                     let _gone = timeline.update(cx, |timeline, cx| match place {
                         Place::Row(row) => timeline.scroll_to_row(row, cx),
                         Place::Above(seq) | Place::Below(seq) => {
@@ -306,10 +306,10 @@ impl TimelineView {
     }
 
     /// Scrolls the transcript on Page Up, Page Down and Home, the unmodified
-    /// keys of `event`, in `cx`, unless a chip's menu is open over it.
+    /// keys of `event`, in `cx`, and closes a chip's menu open over it.
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<'_, Self>) {
         let keystroke = &event.keystroke;
-        if keystroke.modifiers.modified() || self.chip_menu.is_some() {
+        if keystroke.modifiers.modified() {
             return;
         }
         let timeline = &self.timeline;
@@ -319,6 +319,7 @@ impl TimelineView {
             "home" => timeline.update(cx, SessionTimeline::scroll_to_top),
             _ => return,
         }
+        self.close_chip_menu(cx);
         cx.stop_propagation();
     }
 

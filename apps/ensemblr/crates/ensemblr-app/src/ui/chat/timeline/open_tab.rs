@@ -14,7 +14,8 @@ use crate::state::review::{KeepPreview, Preview, ReviewState};
 use crate::ui::chat::attachment::{review_of, worktree_of};
 
 /// Opens `path` from `timeline` in the clicked `window` as requested by
-/// `shown`. A file preview reveals the requested line, when present.
+/// `shown`. A file preview reveals the requested line, when present. `cx`
+/// reads the timeline and updates the review it opens in.
 pub(super) fn open_tool_file(
     timeline: &Entity<SessionTimeline>,
     path: &Path,

@@ -262,8 +262,9 @@ pub(crate) fn file_items(
     )
 }
 
-/// An All files row's menu, for `path`, a `folder` or a file, in the worktree
-/// `review` shows. `window` and `cx` fit the menu. Returns the built menu.
+/// `menu` with an All files row's rows, for `path`, a `folder` or a file, in
+/// the worktree `review` shows. `window` and `cx` fit the menu. Returns the
+/// built menu.
 pub(crate) fn file_row(
     menu: PopupMenu,
     review: &Entity<ReviewState>,
