@@ -270,6 +270,15 @@ ui-snapshots-fast app="all":
     done
     exit "$status"
 
+# The README's picture of Ensemblr's Main window: rendered again and
+# compressed, losing no pixel, into the guide. Linux only: the picture is set
+# in Inter, and a Mac draws the scene in SF Pro. Needs a GPU.
+[linux]
+readme-image:
+    ENSEMBLR_SCENES=guide-readme-main-window ENSEMBLR_PACK=core just ui-snapshots-fast ensemblr
+    oxipng -o max --strip safe --out docs/guide/ensemblr/images/readme-main-window.png \
+        target/ui-snapshots/ensemblr/guide-readme-main-window-1440x900-dark-mac.png
+
 # --- Rust -------------------------------------------------------------------
 
 # Rust formatting, lints, rust-doctor, cargo-deny and tests.

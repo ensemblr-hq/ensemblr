@@ -34,7 +34,7 @@ Version 0.3.6:
 
 The Mac apps need macOS 14 or later and are signed and notarized. The AppImages need glibc 2.39 or later, as on Ubuntu 24.04, Debian 13 or Fedora 40. They also need FUSE; [Installing on Linux](docs/linux-install.md#what-the-distribution-has-to-provide) says what to do without it. Check a download against [`SHA256SUMS`](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.6/SHA256SUMS). For Homebrew and Nix, see [Install](#install).
 
-![Ensemblr's Main window: the sidebar with Projects and Workspaces, a Session in a chat tab, the composer and the Dock](docs/guide/ensemblr/images/readme-main-window.png)
+![Ensemblr's Main window: the sidebar with Projects and Workspaces, a Session in a chat tab, the composer, the Dock and the right panel listing the agents at work](docs/guide/ensemblr/images/readme-main-window.png)
 
 ## Ensemblr
 

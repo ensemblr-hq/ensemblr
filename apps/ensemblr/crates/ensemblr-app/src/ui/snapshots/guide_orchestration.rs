@@ -1,9 +1,11 @@
 //! Scenes the guides picture for the orchestration list: the Agents tab and
 //! its menus, the Child worktree dialogs, the delegation and compute queue
-//! settings, and the menus of Where automations run and Issue pickup.
+//! settings, the menus of Where automations run and Issue pickup, and the
+//! README's Main window.
 
 mod agents;
 mod dialogs;
+mod readme;
 mod settings;
 
 use ensemblr_ui::snapshots::SIZES;
@@ -61,6 +63,7 @@ pub(super) fn surfaces() -> Vec<Surface> {
         agents::surfaces(),
         dialogs::surfaces(),
         settings::surfaces(),
+        readme::surfaces(),
     ]
     .into_iter()
     .flatten()
