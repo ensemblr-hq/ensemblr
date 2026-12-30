@@ -100,8 +100,8 @@ pub(in crate::ui::snapshots) fn surfaces() -> Vec<Surface> {
     floating().into_iter().chain(in_bar()).collect()
 }
 
-/// The scenes with the tools floating in the narrowest panel, over rows
-/// scrolled under them but for the keyboard's and the menu's.
+/// The scenes with the tools floating in the narrowest panel, over a list at
+/// its top and over rows scrolled under them.
 fn floating() -> Vec<Surface> {
     vec![
         Surface::both("panel-320-scrolled", long_list, Some(scroll)),
