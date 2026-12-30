@@ -196,7 +196,45 @@ for file in .local/bin/ensemblr .config/systemd/user/ensemblr-daemon.service; do
     echo theirs >"$HOME/$file"
     refuses 'was installed another way' --headless
     check "$file is untouched" [ "$(cat "$HOME/$file")" = theirs ]
+    check 'a refused installation makes no folder' [ ! -e "$lib" ]
 done
+
+# A command of somebody else's is never run, not even to stop the daemon.
+fresh
+mkdir -p "${command%/*}"
+printf '#!/bin/sh\necho "theirs $*" >>"$LOG"\n' >"$scratch/theirs"
+chmod +x "$scratch/theirs"
+cp "$scratch/theirs" "$command"
+refuses 'was installed another way' --headless
+refuses "hasn't installed Ensemblr" --uninstall
+rm "$command"
+runs --headless
+cp "$scratch/theirs" "$command"
+runs --uninstall
+check 'their command was not run' [ -z "$(grep theirs "$LOG")" ]
+check 'their command stays' cmp -s "$scratch/theirs" "$command"
+
+# --- Uninstall keeps the files a daemon runs from when it can't stop it.
+if [ -e /proc/self/exe ]; then
+    fresh
+    runs --headless
+    rm "$command"
+    daemon=$lib/1.2.3/usr/bin/ensemblr-daemon
+    cp "$(readlink -f "$(command -v sleep)")" "$daemon"
+    (exec -a sleep "$daemon" 60) &
+    sleeper=$!
+    until [ "$(readlink "/proc/$sleeper/exe")" = "$daemon" ]; do :; done
+    refuses "the daemon didn't stop" --uninstall
+    kill "$sleeper"
+    check 'its files stay' [ -e "$daemon" ]
+fi
+fresh
+runs concierge
+rm "$HOME/.local/lib/concierge/EnsemblrConcierge.AppImage"
+mkdir -p "${unit%/*}"
+echo '# Installed by the Concierge AppImage 1.2.3.' >"${unit%/*}/concierge-daemon.service"
+refuses "couldn't remove Concierge's service" concierge --uninstall
+check 'its command stays' [ -e "$HOME/.local/bin/concierge" ]
 for file in .config/systemd/user/concierge-daemon.service .config/autostart/dev.ensemblr.concierge.desktop \
     .local/share/applications/dev.ensemblr.concierge.share.desktop; do
     fresh

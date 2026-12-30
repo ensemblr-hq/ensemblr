@@ -17,7 +17,7 @@
 # Every file written outside ~/.local/lib carries `marker`, or Concierge's own
 # `concierge_marker`. A file without one is never replaced or removed: Nix or
 # the user put it there. ~/.local/lib/<app> is this script's to empty only when
-# it holds `owned`, which an installation that starts from nothing writes first.
+# it holds `owned`, which `download` writes once every check has passed.
 #
 # The last line calls `main`, so a download cut short runs nothing.
 set -eu
@@ -105,6 +105,8 @@ read_release() {
 # download: fetches `file` into `work`, on the installation's own file system
 # so that it can be moved into place, and checks it.
 download() {
+    mkdir -p "$lib"
+    : >"$lib/$owned"
     work=$(mktemp -d "$lib/.install.XXXXXX")
     trap 'rm -rf "$work"' EXIT
     trap 'exit 1' HUP INT PIPE TERM
@@ -265,10 +267,13 @@ say_path() {
 
 # uninstall: stops the daemon and removes what this script installed.
 uninstall() {
+    [ -e "$lib/$owned" ] || fail "this script hasn't installed $title here"
     if [ "$app" = concierge ]; then
-        [ ! -e "$image" ] || "$image" --uninstall || [ ! -e "$concierge_unit" ] || fail "Concierge couldn't remove its own files, so nothing else was removed"
+        { [ -e "$image" ] && "$image" --uninstall; } || [ ! -e "$concierge_unit" ] ||
+            fail "couldn't remove Concierge's service and menu entries, so nothing was removed. Install it again first"
     else
-        [ ! -e "$command" ] || "$command" daemon stop || ! in_use '*/usr/bin/ensemblr-daemon' || fail "the daemon didn't stop, so nothing was removed"
+        { grep -qxF "$marker" "$command" 2>/dev/null && "$command" daemon stop; } ||
+            ! in_use '*/usr/bin/ensemblr-daemon' || fail "the daemon didn't stop, so nothing was removed"
         if grep -qxF "$marker" "$unit_file" 2>/dev/null; then
             systemctl --user disable --now "$unit" 2>/dev/null || :
             rm -f "$unit_file"
@@ -323,15 +328,15 @@ main() {
     unit_file=$config/systemd/user/$unit
     concierge_unit=$config/systemd/user/concierge-daemon.service
     lib=$HOME/.local/lib/$app
-    if [ "$do" != uninstall ]; then
-        check_host
-        mkdir -p "$lib"
-        [ -n "$(ls -A "$lib")" ] || : >"$lib/$owned"
+    [ "$do" = uninstall ] || check_host
+    if [ -d "$lib" ]; then
+        # The kernel names a running program by its real path, which `in_use` reads.
+        lib=$(cd "$lib" && pwd -P)
+        # An empty folder is nobody's, and rmdir removes no other.
+        [ -e "$lib/$owned" ] || rmdir "$lib" 2>/dev/null ||
+            fail "$lib was there before this script, so it stays as it is. Move it first to install with this script"
     fi
-    # The kernel names a running program by its real path, which `in_use` reads.
-    lib=$(cd "$lib" 2>/dev/null && pwd -P) || fail "this script hasn't installed $title here"
     image=$lib/$asset.AppImage
-    [ -e "$lib/$owned" ] || fail "$lib was there before this script, so it stays as it is. Move it first to install with this script"
 
     "$do"
     [ "$do" = uninstall ] || say_path
