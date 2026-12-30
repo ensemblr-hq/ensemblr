@@ -38,7 +38,9 @@ mod states;
 mod ui_font;
 
 use std::borrow::Cow;
+use std::cell::LazyCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::{App, FontFallbacks, Global, Hsla, SharedString, hsla};
 use gpui_component::highlighter::HighlightThemeStyle;
@@ -434,6 +436,9 @@ pub fn set_code_font(family: Option<SharedString>, ligatures: bool, cx: &mut App
 /// tests, which stay on the bundled Inter. A no-op where the UI font is the
 /// system's already (macOS) and when the bundled fonts didn't load.
 ///
+/// The text system's fonts are listed only once the desktop names one: on a
+/// Mac, where none does, the list alone takes a quarter of a cold start.
+///
 /// # Returns
 ///
 /// The family now in use, or `None` when the UI stays in Inter.
@@ -444,7 +449,8 @@ pub fn use_desktop_ui_font(cx: &mut App) -> Option<SharedString> {
     {
         return None;
     }
-    let names = cx.text_system().all_font_names();
+    let text_system = Arc::clone(cx.text_system());
+    let names = LazyCell::new(|| text_system.all_font_names());
     let Some(family) =
         ui_font::desktop_family(|family| family == SANS || names.iter().any(|name| name == family))
             .filter(|family| family != SANS)
