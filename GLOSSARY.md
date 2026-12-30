@@ -249,7 +249,7 @@ The key, shown once when an Account is made, that a new Machine needs besides th
 _Avoid_: Password, Passphrase, Backup code, Seed
 
 **Conflict copy**:
-The version of a Project's Instructions or Memory that lost when two Machines changed the same lines. It is kept beside the file, as `CLAUDE.conflict-<machine>.md` for the Instructions, until the user deletes it, and the Project shows a badge while one exists.
+The version of a Project's Instructions or Memory that lost when two Machines changed the same lines. It is kept beside the file, as `CLAUDE.conflict-<machine>.md` for the Instructions, until the user deletes it, and the Project shows a badge while one exists. The index of a Memory, `MEMORY.md`, takes the lines of both versions instead.
 _Avoid_: Backup, Merge file, Duplicate
 
 **Subject**:

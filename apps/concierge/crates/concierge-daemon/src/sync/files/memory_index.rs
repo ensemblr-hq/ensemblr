@@ -9,7 +9,7 @@
 use std::collections::{HashMap, HashSet};
 use std::iter::repeat_n;
 use std::mem;
-use std::path::Path;
+use std::path::{Component, Path};
 
 /// What tells a line of an index from the others of its version, and finds
 /// it in another version.
@@ -42,21 +42,29 @@ struct Line<'a> {
 /// Merges two versions of an index.
 ///
 /// Edits to different places merge as they do in any other file. When they
-/// don't, or when that would list a Memory file twice, the lines are matched
-/// by the file they link to: each side's additions and removals are kept,
-/// and of two changes to one file's line, the newer version's.
+/// don't, or when that would say something else of a memory than matching
+/// the lines by the file they link to does, the matched lines are the merge:
+/// each side's additions and removals are kept, and of two changes to one
+/// file's line, the newer version's.
 ///
 /// `base` is the version both were made from, empty when there is none,
 /// `older` and `newer` the two. Returns the merged index.
 pub(super) fn merge(base: &str, older: &str, newer: &str) -> String {
-    let repeated = [base, older, newer]
-        .into_iter()
-        .flat_map(listed_twice)
-        .collect();
+    let by_memory = merge_by_memory(base, older, newer);
     diffy::merge(base, older, newer)
         .ok()
-        .filter(|merged| listed_twice(merged).is_subset(&repeated))
-        .unwrap_or_else(|| merge_by_memory(base, older, newer, &repeated))
+        .filter(|by_place| memory_lines(by_place) == memory_lines(&by_memory))
+        .unwrap_or(by_memory)
+}
+
+/// The lines of `index` that link to a Memory file, sorted.
+fn memory_lines(index: &str) -> Vec<&str> {
+    let mut lines: Vec<&str> = index
+        .lines()
+        .filter(|line| linked_file(line).is_some())
+        .collect();
+    lines.sort_unstable();
+    lines
 }
 
 /// The Memory file `line` links to first, as `[Title](file.md)` or
@@ -64,14 +72,41 @@ pub(super) fn merge(base: &str, older: &str, newer: &str) -> String {
 fn linked_file(line: &str) -> Option<&str> {
     line.split("](")
         .skip(1)
-        .filter_map(|rest| rest.split_once(')'))
-        .map(|(target, _)| target.trim_start_matches("./"))
-        .find(|target| {
-            !target.contains("://")
-                && Path::new(target)
-                    .extension()
-                    .is_some_and(|ending| ending.eq_ignore_ascii_case("md"))
-        })
+        .filter_map(destination)
+        .map(|target| target.trim_start_matches("./"))
+        .find(|target| is_memory_file(target))
+}
+
+/// What a link points to, where `rest` is what follows its opening bracket:
+/// everything up to the bracket that closes it, or `None` when none does. A
+/// file's name may hold brackets of its own, in pairs.
+fn destination(rest: &str) -> Option<&str> {
+    let mut open = 0_usize;
+    let end = rest.find(|character| match character {
+        '(' => {
+            open += 1;
+            false
+        }
+        ')' if open > 0 => {
+            open -= 1;
+            false
+        }
+        other => other == ')',
+    })?;
+    rest.get(..end)
+}
+
+/// Whether `target`, where a link points, is a Markdown file in the Memory:
+/// not a page on the web, and not a path that leaves the Memory.
+fn is_memory_file(target: &str) -> bool {
+    let path = Path::new(target);
+    !target.contains("://")
+        && path
+            .extension()
+            .is_some_and(|ending| ending.eq_ignore_ascii_case("md"))
+        && path
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)))
 }
 
 /// The Memory files that more than one line of `index` links to.
@@ -85,15 +120,16 @@ fn listed_twice(index: &str) -> HashSet<&str> {
 }
 
 /// Merges `older` and `newer`, made from `base`, line by line, each line
-/// matched by its [`Key`]. `repeated` are the files a version lists more than
-/// once, whose lines are matched by their text, so that none is taken for
+/// matched by its [`Key`]. The lines of a file that `older` or `newer` lists
+/// more than once are matched by their text, so that none is taken for
 /// another. Returns the merged index.
 ///
 /// The lines come in the older version's order, with the newer one's own
 /// lines where it has them. When the newer version moved lines, as a user
 /// does who groups them under headings, its order is the one kept.
-fn merge_by_memory(base: &str, older: &str, newer: &str, repeated: &HashSet<&str>) -> String {
-    let [base, older, newer] = [base, older, newer].map(|index| lines(index, repeated));
+fn merge_by_memory(base: &str, older: &str, newer: &str) -> String {
+    let repeated: HashSet<&str> = [older, newer].into_iter().flat_map(listed_twice).collect();
+    let [base, older, newer] = [base, older, newer].map(|index| lines(index, &repeated));
     let arranged = if moved_lines(&base, &newer) {
         interleave(&newer, &older)
     } else {
@@ -114,8 +150,8 @@ fn merge_by_memory(base: &str, older: &str, newer: &str, repeated: &HashSet<&str
     }))
 }
 
-/// The lines of `index` that aren't blank, in order. `repeated` is as
-/// [`merge_by_memory`] has it.
+/// The lines of `index` that aren't blank, in order. The lines of the files
+/// in `repeated` are told apart by their text.
 fn lines<'a>(index: &'a str, repeated: &HashSet<&str>) -> Vec<Line<'a>> {
     let mut found = Vec::new();
     let mut counts: HashMap<&str, usize> = HashMap::new();
@@ -316,6 +352,53 @@ mod tests {
         assert_eq!(
             merge(TONE, &format!("{note}{TONE}"), changed),
             format!("{note}{changed}")
+        );
+    }
+
+    #[test]
+    fn a_memory_both_sides_listed_twice_before_is_listed_once_when_each_cleaned_it_up() {
+        let (first, second) = ("- [Tone](tone.md) — a\n", "- [Tone](tone.md) — b\n");
+        let base = format!("{first}{second}");
+
+        assert_eq!(merge(&base, first, second), first);
+        assert_eq!(
+            merge(
+                &base,
+                "- [Tone](tone.md) — older\n",
+                "- [Tone](tone.md) — newer\n"
+            ),
+            "- [Tone](tone.md) — newer\n"
+        );
+    }
+
+    #[test]
+    fn a_line_moved_on_one_side_and_removed_on_the_other_stays_removed() {
+        let names = "- [Names](names.md)\n";
+        let base = format!("{TONE}{UNITS}{DATES}{names}");
+        let moved = format!("{UNITS}{DATES}{names}{TONE}");
+        let removed = format!("{UNITS}{DATES}{names}");
+
+        assert_eq!(merge(&base, &moved, &removed), removed);
+        assert_eq!(merge(&base, &removed, &moved), removed);
+    }
+
+    #[test]
+    fn a_file_name_with_brackets_is_read_whole() {
+        assert_eq!(
+            merge(
+                "",
+                "- [Tone](tone(v2).md) — older\n",
+                "- [Tone](tone(v2).md) — newer\n"
+            ),
+            "- [Tone](tone(v2).md) — newer\n"
+        );
+    }
+
+    #[test]
+    fn a_link_that_leaves_the_memory_isnt_a_memorys() {
+        assert_eq!(
+            merge("", "Read [A](../guide.md).\n", "Ask [B](../guide.md).\n"),
+            "Read [A](../guide.md).\nAsk [B](../guide.md).\n"
         );
     }
 

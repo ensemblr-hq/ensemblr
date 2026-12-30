@@ -561,6 +561,66 @@ fn a_project_file_is_what_the_latest_event_says_and_keeps_its_base() {
 }
 
 #[test]
+fn every_version_of_a_project_file_is_read_back_newest_first_whichever_machine_made_it() {
+    let (_a, mut a, _) = store_at(1_000);
+    let (_b, mut b, _) = store_at(5_000);
+    let index = |content, base: Option<&str>| {
+        Event::Files(FilesEvent::ProjectFileStored {
+            project: project_id(1),
+            file: ProjectFile {
+                root: ProjectFileRoot::Memory,
+                path: PathBuf::from("MEMORY.md"),
+            },
+            content,
+            base: base.map(|base| blob(base).hash),
+        })
+    };
+    a.append_all([
+        index(FileContent::Stored(blob("one")), None),
+        project_file(
+            ProjectFileRoot::Memory,
+            "tone.md",
+            FileContent::Stored(blob("another file")),
+        ),
+    ])
+    .unwrap();
+    deliver(&a, &mut b);
+    b.append(index(FileContent::Stored(blob("two")), Some("one")))
+        .unwrap();
+    b.append(index(FileContent::Removed, Some("two"))).unwrap();
+    deliver(&b, &mut a);
+
+    let versions = a
+        .reader()
+        .unwrap()
+        .project_file_versions(
+            project_id(1),
+            &ProjectFile {
+                root: ProjectFileRoot::Memory,
+                path: PathBuf::from("MEMORY.md"),
+            },
+        )
+        .unwrap();
+
+    let summary: Vec<_> = versions
+        .iter()
+        .map(|version| (version.content, version.base, version.machine))
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            (FileContent::Removed, Some(blob("two").hash), b.machine()),
+            (
+                FileContent::Stored(blob("two")),
+                Some(blob("one").hash),
+                b.machine()
+            ),
+            (FileContent::Stored(blob("one")), None, a.machine()),
+        ]
+    );
+}
+
+#[test]
 fn a_files_event_with_a_path_that_leaves_its_directory_changes_nothing() {
     let (_a, mut a, _) = store_at(1_000);
     let task = task_id(1).uuid();

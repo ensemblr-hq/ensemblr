@@ -712,12 +712,21 @@ fn index(machine: &Machine, project: &Project) -> PathBuf {
     memory(machine, project).join("MEMORY.md")
 }
 
-/// Checks that the index of `project`'s Memory holds `content` on each of
-/// `machines`, that no Project there shows a Conflict copy, and that another
-/// pass records nothing.
-async fn assert_index_settled(machines: &[&Machine], project: &Project, content: &str) {
+/// Checks that the index of `project`'s Memory is the same on each of
+/// `machines` and holds `lines`, in any order, that the Project shows no
+/// Conflict copy there, and that another pass records nothing.
+async fn assert_index_settled(machines: &[&Machine], project: &Project, lines: &[&str]) {
+    let settled = text(&index(machines[0], project)).unwrap();
+    let mut held: Vec<&str> = settled.lines().collect();
+    let mut wanted = lines.to_vec();
+    held.sort_unstable();
+    wanted.sort_unstable();
+    assert_eq!(held, wanted);
     for machine in machines {
-        assert_eq!(text(&index(machine, project)).as_deref(), Some(content));
+        assert_eq!(
+            text(&index(machine, project)).as_deref(),
+            Some(settled.as_str())
+        );
         assert_eq!(
             conflicts(&machine.shared, project).await,
             Vec::<PathBuf>::new()
@@ -728,23 +737,29 @@ async fn assert_index_settled(machines: &[&Machine], project: &Project, content:
     }
 }
 
+/// Lets `laptop` and `studio` hear each other and settle `project`'s files,
+/// twice: the second time takes what the first one's merge sent.
+async fn settle_both(laptop: &Machine, studio: &Machine, project: &Project) {
+    for _ in 0..2 {
+        laptop.exchange(studio).await;
+        pass(laptop, project).await;
+        pass(studio, project).await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn memories_two_machines_saved_while_apart_are_both_in_the_index() {
     let (_server, laptop, studio, project) = two_machines(40).await;
-    agreed_index(&laptop, &studio, &project, "- [Tone](tone.md) — brief\n").await;
+    agreed_index(&laptop, &studio, &project, "- [Tone](tone.md)\n").await;
 
     write(
         &index(&laptop, &project),
-        "- [Tone](tone.md) — brief\n- [Units](units.md) — metric\n",
+        "- [Tone](tone.md)\n- [Units](units.md)\n",
     );
     pass(&laptop, &project).await;
     write(
         &index(&studio, &project),
-        "- [Tone](tone.md) — brief\n- [Dates](dates.md) — ISO\n",
-    );
-    set_modified(
-        &index(&studio, &project),
-        SystemTime::now() + Duration::from_secs(3600),
+        "- [Tone](tone.md)\n- [Dates](dates.md)\n",
     );
     studio.take_from(&laptop).await;
     pass(&studio, &project).await;
@@ -754,7 +769,11 @@ async fn memories_two_machines_saved_while_apart_are_both_in_the_index() {
     assert_index_settled(
         &[&laptop, &studio],
         &project,
-        "- [Tone](tone.md) — brief\n- [Units](units.md) — metric\n- [Dates](dates.md) — ISO\n",
+        &[
+            "- [Tone](tone.md)",
+            "- [Units](units.md)",
+            "- [Dates](dates.md)",
+        ],
     )
     .await;
 }
@@ -762,23 +781,80 @@ async fn memories_two_machines_saved_while_apart_are_both_in_the_index() {
 #[tokio::test(flavor = "multi_thread")]
 async fn two_first_indexes_become_one_with_the_lines_of_both() {
     let (_server, laptop, studio, project) = two_machines(41).await;
-    write(&index(&laptop, &project), "- [Units](units.md) — metric\n");
+    write(&index(&laptop, &project), "- [Units](units.md)\n");
+    write(&index(&studio, &project), "- [Dates](dates.md)\n");
     pass(&laptop, &project).await;
-    tokio::time::sleep(Duration::from_millis(30)).await;
-    write(&index(&studio, &project), "- [Dates](dates.md) — ISO\n");
     pass(&studio, &project).await;
-    laptop.exchange(&studio).await;
 
-    pass(&laptop, &project).await;
-    studio.take_from(&laptop).await;
-    pass(&studio, &project).await;
+    settle_both(&laptop, &studio, &project).await;
 
     assert_index_settled(
         &[&laptop, &studio],
         &project,
-        "- [Units](units.md) — metric\n- [Dates](dates.md) — ISO\n",
+        &["- [Units](units.md)", "- [Dates](dates.md)"],
     )
     .await;
+}
+
+/// The Studio sends two versions before it hears of the Laptop's edit, so
+/// the log's newest one was made from a version the Laptop never had.
+#[tokio::test(flavor = "multi_thread")]
+async fn memories_saved_one_after_the_other_while_apart_all_stay_in_the_index() {
+    let (_server, laptop, studio, project) = two_machines(44).await;
+    agreed_index(&laptop, &studio, &project, "- [Tone](tone.md)\n").await;
+    write(
+        &index(&studio, &project),
+        "- [Tone](tone.md)\n- [Dates](dates.md)\n",
+    );
+    pass(&studio, &project).await;
+    write(
+        &index(&studio, &project),
+        "- [Tone](tone.md)\n- [Dates](dates.md)\n- [Names](names.md)\n",
+    );
+    pass(&studio, &project).await;
+    write(
+        &index(&laptop, &project),
+        "- [Tone](tone.md)\n- [Units](units.md)\n",
+    );
+
+    settle_both(&laptop, &studio, &project).await;
+
+    assert_index_settled(
+        &[&laptop, &studio],
+        &project,
+        &[
+            "- [Tone](tone.md)",
+            "- [Dates](dates.md)",
+            "- [Names](names.md)",
+            "- [Units](units.md)",
+        ],
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_edits_sent_one_after_the_other_both_stay_beside_one_made_here() {
+    let (_server, laptop, studio, project) = two_machines(45).await;
+    let file = |machine: &Machine| directory(machine, &project).join("CLAUDE.md");
+    agreed(&laptop, &studio, &project, "1\n2\n3\n4\n5\n").await;
+    write(&file(&studio), "ONE\n2\n3\n4\n5\n");
+    pass(&studio, &project).await;
+    write(&file(&studio), "ONE\n2\nTHREE\n4\n5\n");
+    pass(&studio, &project).await;
+    write(&file(&laptop), "1\n2\n3\n4\nFIVE\n");
+
+    settle_both(&laptop, &studio, &project).await;
+
+    for machine in [&laptop, &studio] {
+        assert_eq!(
+            text(&file(machine)).as_deref(),
+            Some("ONE\n2\nTHREE\n4\nFIVE\n")
+        );
+        assert_eq!(
+            conflicts(&machine.shared, &project).await,
+            Vec::<PathBuf>::new()
+        );
+    }
 }
 
 /// The Desk's version reaches the two others before either sent its own, so
@@ -799,29 +875,24 @@ async fn an_index_both_machines_merged_at_once_ends_up_the_same_on_both() {
             &index(machine, &project),
             &format!("- [Tone](tone.md)\n{line}\n"),
         );
-        set_modified(
-            &index(machine, &project),
-            UNIX_EPOCH + Duration::from_secs(1000),
-        );
     }
     pass(&desk, &project).await;
     laptop.take_from(&desk).await;
     studio.take_from(&desk).await;
+    pass(&laptop, &project).await;
+    pass(&studio, &project).await;
 
-    pass(&laptop, &project).await;
-    tokio::time::sleep(Duration::from_millis(30)).await;
-    pass(&studio, &project).await;
-    laptop.exchange(&studio).await;
-    pass(&laptop, &project).await;
-    pass(&studio, &project).await;
-    laptop.exchange(&studio).await;
-    pass(&laptop, &project).await;
-    pass(&studio, &project).await;
+    settle_both(&laptop, &studio, &project).await;
 
     assert_index_settled(
         &[&laptop, &studio],
         &project,
-        "- [Tone](tone.md)\n- [Laptop](laptop.md)\n- [Studio](studio.md)\n- [Desk](desk.md)\n",
+        &[
+            "- [Tone](tone.md)",
+            "- [Desk](desk.md)",
+            "- [Laptop](laptop.md)",
+            "- [Studio](studio.md)",
+        ],
     )
     .await;
 }

@@ -18,8 +18,9 @@ use rusqlite::{Connection, OptionalExtension as _, Row, Transaction, params};
 use uuid::Uuid;
 
 use crate::error::StoreError;
-use crate::projection::{hlc, key};
+use crate::projection::{hlc, key, readable};
 use crate::query::collect;
+use crate::scope::Scope;
 
 /// A file of a Task's Scratch as the log last described it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -391,6 +392,54 @@ pub(crate) fn project_files(
             })
         },
     )
+}
+
+/// Every version of `file`, one of `project`'s, that the log has, the newest
+/// first. An event this version can't read is left out.
+///
+/// # Errors
+///
+/// [`StoreError::Database`] or [`StoreError::Corrupt`].
+pub(crate) fn project_file_versions(
+    connection: &Connection,
+    project: ProjectId,
+    file: &ProjectFile,
+) -> Result<Vec<ProjectFileEntry>, StoreError> {
+    let (kind, scope) = Scope::Project(project.uuid()).indexed();
+    let versions = collect(
+        connection,
+        "SELECT events.payload, events.machine, events.hlc
+         FROM event_scopes JOIN events USING (position)
+         WHERE event_scopes.kind = ?1 AND event_scopes.scope = ?2
+         ORDER BY event_scopes.hlc DESC, event_scopes.machine DESC, event_scopes.sequence DESC",
+        params![kind, key(scope)],
+        |row| {
+            let Some((
+                _,
+                Event::Files(FilesEvent::ProjectFileStored {
+                    file: stored,
+                    content,
+                    base,
+                    ..
+                }),
+            )) = readable(&row.get::<_, String>(0)?)
+            else {
+                return Ok(None);
+            };
+            Ok(Some(ProjectFileEntry {
+                file: stored,
+                content,
+                base,
+                machine: MachineId::from_uuid(Uuid::from_bytes(row.get(1)?)),
+                at: hlc(row.get(2)?)?,
+            }))
+        },
+    )?;
+    Ok(versions
+        .into_iter()
+        .flatten()
+        .filter(|version| version.file == *file)
+        .collect())
 }
 
 /// The encrypted blob of a version of `project`'s files that held `hash`,

@@ -2,7 +2,7 @@
 
 Amended by ADR 0090: a Project's Memory is the directory the daemon keeps for it, no longer the `memory` folder under `~/.claude/projects`; the merge is unchanged. The text below is kept as the record of the earlier decision.
 
-Amended by ADR 0320: the index of a Memory, `MEMORY.md`, takes the lines of both versions instead of keeping one as a conflict copy.
+Amended by ADR 0320: the index of a Memory, `MEMORY.md`, takes the lines of both versions instead of keeping one as a conflict copy, and every file merges from the last version both sides come from.
 
 A Project's Instructions are the `CLAUDE.md` in its directory, and its Memory is what Claude Code's auto-memory keeps for that directory (ADR 0006). Both are plain files that the user, Claude, or both change on any of the Account's Machines, often between syncs. ADR 0065 kept ADR 0009's rule for them. Try a 3-way merge first. When the same lines changed on both sides, the newer version wins, the other is kept as `CLAUDE.conflict-<machine>.md`, and the Project shows a badge. This records how the daemon carries that out.
 

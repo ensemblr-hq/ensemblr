@@ -13,6 +13,7 @@
 //! sending one would delete the file on every Machine.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::iter;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -67,10 +68,13 @@ struct State {
     log: HashMap<Key, ProjectFileEntry>,
     bases: BTreeMap<String, String>,
     scanned: Scanned,
+    /// Every version the log has, the newest first, of each file whose
+    /// newest one may have been made apart from the one this Machine sent.
+    past: HashMap<Key, Vec<ProjectFileEntry>>,
 }
 
-/// What the store says of `project`'s files, and what `listing` found at
-/// `places`, hashed. Returns both.
+/// What the store says of `project`'s files on `this` Machine, and what
+/// `listing` found at `places`, hashed. Returns both.
 ///
 /// # Errors
 ///
@@ -80,6 +84,7 @@ async fn read_state(
     project: ProjectId,
     places: &Places,
     listing: Listing,
+    this: MachineId,
 ) -> Result<State, FilesError> {
     let (directory, memory) = (places.directory.clone(), places.memory.clone());
     let (entries, cache) = shared
@@ -100,15 +105,54 @@ async fn read_state(
             }
         })
         .unwrap_or_default();
+    let log: HashMap<Key, ProjectFileEntry> = entries
+        .into_iter()
+        .map(|entry| (Key::of(&entry.file), entry))
+        .collect();
+    let past = read_past(shared, project, &log, &bases, this).await?;
     let scanned = disk::blocking(move || listing.hashed(cache)).await?;
     Ok(State {
-        log: entries
-            .into_iter()
-            .map(|entry| (Key::of(&entry.file), entry))
-            .collect(),
+        log,
         bases,
         scanned,
+        past,
     })
+}
+
+/// Every version of each of `project`'s files in `log` whose newest one may
+/// have been made apart from the one `this` Machine sent, by `bases`.
+///
+/// # Errors
+///
+/// A [`FilesError`] when the store can't be read.
+async fn read_past(
+    shared: &Shared,
+    project: ProjectId,
+    log: &HashMap<Key, ProjectFileEntry>,
+    bases: &BTreeMap<String, String>,
+    this: MachineId,
+) -> Result<HashMap<Key, Vec<ProjectFileEntry>>, FilesError> {
+    let apart: Vec<Key> = log
+        .iter()
+        .filter(|(key, entry)| passed_over(bases, key, entry, this).is_some())
+        .map(|(key, _)| key.clone())
+        .collect();
+    if apart.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let past = shared
+        .store
+        .read(move |reader| {
+            apart
+                .into_iter()
+                .map(|key| {
+                    let versions = reader.project_file_versions(project, &key.file())?;
+                    Ok((key, versions))
+                })
+                .collect()
+        })
+        .await?;
+    Ok(past)
 }
 
 /// The names put in each of a Project's two places so far in a pass.
@@ -231,7 +275,7 @@ async fn pass_once(
     if !dirty && stamps.is_some() && memo.0 == stamps {
         return Ok(Outcome::Skipped);
     }
-    let state = read_state(shared, project.id(), &places, listing).await?;
+    let state = read_state(shared, project.id(), &places, listing, server.stream).await?;
     let mut pass = Pass::new(shared, server, project.id(), places);
     let outcome = settle_all(&mut pass, &state, server.stream).await;
     let copies = pass.copies_changed();
@@ -330,25 +374,28 @@ fn key_of(text: &str) -> Option<Key> {
     })
 }
 
-/// The three versions of the file at `key`.
+/// The three versions of the file at `key`, which `this` Machine settles
+/// with what `state` says.
 ///
 /// A version this Machine sent is what it agreed on with the log, but
 /// another Machine that hadn't seen it may have sent its own made from an
 /// older one. The log then holds a version this Machine's isn't an ancestor
 /// of, and whatever the file here is now, the log's newest version and the
-/// file here were made apart: the version the log's was made from is the
-/// base (ADR 0075).
+/// file here were made apart: the last version both come from is the base
+/// (ADR 0075, 0320). A file made empty that never was agreed on is no change:
+/// Claude Code and this daemon make an empty `CLAUDE.md` before anyone wrote
+/// in it.
 fn versions(state: &State, key: &Key, this: MachineId) -> Versions {
-    let raw = state.bases.get(&key.text());
-    let sent_here = raw.is_some_and(|raw| raw.ends_with(SENT_HERE));
-    let base: Option<BlobHash> = raw.and_then(|raw| raw.trim_end_matches(SENT_HERE).parse().ok());
-    let here = state.scanned.found.get(key).map(|found| Here {
-        hash: found.hash,
-        modified_millis: found.stamp.millis(),
-    });
-    // A file made empty that never was agreed on is no change: Claude Code
-    // and this daemon make an empty `CLAUDE.md` before anyone wrote in it.
-    let here = here.filter(|here| base.is_some() || here.hash != BlobHash::of(b""));
+    let (agreed, _) = agreed(&state.bases, key);
+    let here = state
+        .scanned
+        .found
+        .get(key)
+        .map(|found| Here {
+            hash: found.hash,
+            modified_millis: found.stamp.millis(),
+        })
+        .filter(|here| agreed.is_some() || here.hash != BlobHash::of(b""));
     let entry = state.log.get(key);
     let log = match entry.map(|entry| entry.content) {
         Some(FileContent::Stored(blob)) => Log::Stored {
@@ -358,21 +405,81 @@ fn versions(state: &State, key: &Key, this: MachineId) -> Versions {
         Some(FileContent::TooLarge { .. }) => Log::TooLarge,
         Some(FileContent::Removed) | None => Log::Absent,
     };
-    let logged = match log {
-        Log::Stored { hash, .. } => Some(hash),
-        Log::Absent | Log::TooLarge => None,
-    };
-    let concurrent = sent_here
-        && base.is_some()
-        && log != Log::TooLarge
-        && logged != base
-        && entry.is_some_and(|entry| entry.machine != this && entry.base != base);
-    let base = if concurrent {
-        entry.and_then(|entry| entry.base)
-    } else {
-        base
+    let base = match entry.and_then(|entry| passed_over(&state.bases, key, entry, this)) {
+        Some(sent) => state
+            .past
+            .get(key)
+            .and_then(|past| last_in_common(past, sent, this)),
+        None => agreed,
     };
     Versions { here, log, base }
+}
+
+/// The version of the file at `key` this Machine last agreed on with the
+/// log, as `bases` keeps it, and whether this Machine made and sent it.
+fn agreed(bases: &BTreeMap<String, String>, key: &Key) -> (Option<BlobHash>, bool) {
+    let saved = bases.get(&key.text());
+    (
+        saved.and_then(|saved| saved.trim_end_matches(SENT_HERE).parse().ok()),
+        saved.is_some_and(|saved| saved.ends_with(SENT_HERE)),
+    )
+}
+
+/// The version `this` Machine sent of the file at `key`, by `bases`, when
+/// `entry`, the log's newest one, is another Machine's and wasn't made from
+/// it directly, so that the two may have been made apart. `None` otherwise.
+fn passed_over(
+    bases: &BTreeMap<String, String>,
+    key: &Key,
+    entry: &ProjectFileEntry,
+    this: MachineId,
+) -> Option<BlobHash> {
+    let (agreed, sent_here) = agreed(bases, key);
+    let sent = agreed.filter(|_| sent_here);
+    let apart = entry.machine != this
+        && entry.base != sent
+        && held(entry) != sent
+        && !matches!(entry.content, FileContent::TooLarge { .. });
+    sent.filter(|_| apart)
+}
+
+/// What the file held in `version`, or `None` when it wasn't there or was
+/// too large to send.
+fn held(version: &ProjectFileEntry) -> Option<BlobHash> {
+    match version.content {
+        FileContent::Stored(blob) => Some(blob.hash),
+        FileContent::TooLarge { .. } | FileContent::Removed => None,
+    }
+}
+
+/// What the file held in the last version that both `sent`, which `this`
+/// Machine made, and the log's newest one come from. `past` is every version
+/// the log has, the newest first. `None` when they have none in common or it
+/// held nothing.
+///
+/// Going by the version the newest one was made from isn't enough. A Machine
+/// that saved twice made its second version from its first, which this one
+/// never had, and what the first added would read as removed here.
+fn last_in_common(past: &[ProjectFileEntry], sent: BlobHash, this: MachineId) -> Option<BlobHash> {
+    let sent = past
+        .iter()
+        .position(|version| version.machine == this && held(version) == Some(sent))?;
+    let behind_sent: BTreeSet<usize> = line_of(past, sent).collect();
+    line_of(past, 0)
+        .find(|version| behind_sent.contains(version))
+        .and_then(|version| held(&past[version]))
+}
+
+/// Where in `past`, which has the newest version first, the version at
+/// `from` is, then the one it was made from, and so on to the first.
+fn line_of(past: &[ProjectFileEntry], from: usize) -> impl Iterator<Item = usize> {
+    iter::successors((from < past.len()).then_some(from), |&version| {
+        let older = version + 1;
+        past[older..]
+            .iter()
+            .position(|candidate| held(candidate) == past[version].base)
+            .map(|steps| older + steps)
+    })
 }
 
 #[cfg(test)]
@@ -407,67 +514,143 @@ mod tests {
         }
     }
 
+    /// A version of `CLAUDE.md` that `machine` sent at `at`, holding `text`,
+    /// or nothing for a removal, made from `base`.
+    fn version(
+        machine: MachineId,
+        at: u64,
+        text: Option<&str>,
+        base: Option<&str>,
+    ) -> ProjectFileEntry {
+        ProjectFileEntry {
+            file: ProjectFile {
+                root: ProjectFileRoot::Directory,
+                path: "CLAUDE.md".into(),
+            },
+            content: text.map_or(FileContent::Removed, |text| {
+                FileContent::Stored(BlobRef {
+                    hash: hash(text),
+                    size: text.len() as u64,
+                    seal: None,
+                })
+            }),
+            base: base.map(hash),
+            machine,
+            at: Hlc::new(at, 0),
+        }
+    }
+
     /// `CLAUDE.md` as this Machine sent `sent`, has `here` now, and the log
-    /// has `log`, written by another Machine from `made_from`.
-    fn state(sent: &str, here: Option<&str>, log: &str, made_from: Option<&str>) -> State {
+    /// has `past`, the newest first.
+    fn state(sent: &str, here: Option<&str>, past: Vec<ProjectFileEntry>) -> State {
         let key = Key::directory("CLAUDE.md");
         let mut scanned = Scanned::default();
         if let Some(here) = here {
             scanned.found.insert(key.clone(), found(here));
         }
         State {
-            log: HashMap::from([(
-                key.clone(),
-                ProjectFileEntry {
-                    file: ProjectFile {
-                        root: ProjectFileRoot::Directory,
-                        path: "CLAUDE.md".into(),
-                    },
-                    content: FileContent::Stored(BlobRef {
-                        hash: hash(log),
-                        size: log.len() as u64,
-                        seal: None,
-                    }),
-                    base: made_from.map(hash),
-                    machine: OTHER,
-                    at: Hlc::new(1, 0),
-                },
-            )]),
+            log: HashMap::from([(key.clone(), past[0].clone())]),
             bases: BTreeMap::from([(key.text(), format!("{}{SENT_HERE}", hash(sent)))]),
             scanned,
+            past: HashMap::from([(key, past)]),
         }
+    }
+
+    /// The base of `CLAUDE.md` in `state`, on this Machine.
+    fn base(state: &State) -> Option<BlobHash> {
+        versions(state, &Key::directory("CLAUDE.md"), THIS).base
     }
 
     #[test]
     fn a_version_sent_here_that_the_log_didnt_build_on_is_merged_from_what_the_log_did_build_on() {
-        // This Machine sent Y, the other made Z from X without Y, and a line
-        // was added here since.
-        let state = state("Y", Some("Y, and a line"), "Z", Some("X"));
+        let state = state(
+            "Y",
+            Some("Y, and a line"),
+            vec![
+                version(OTHER, 3, Some("Z"), Some("X")),
+                version(THIS, 2, Some("Y"), Some("X")),
+                version(THIS, 1, Some("X"), None),
+            ],
+        );
 
-        let versions = versions(&state, &Key::directory("CLAUDE.md"), THIS);
+        assert_eq!(base(&state), Some(hash("X")));
+        assert!(matches!(
+            versions(&state, &Key::directory("CLAUDE.md"), THIS).log,
+            Log::Stored { .. }
+        ));
+    }
 
-        assert_eq!(versions.base, Some(hash("X")));
-        assert!(matches!(versions.log, Log::Stored { .. }));
+    #[test]
+    fn versions_sent_one_after_the_other_are_merged_from_the_last_one_both_machines_had() {
+        let apart = state(
+            "Y",
+            Some("Y"),
+            vec![
+                version(OTHER, 4, Some("Z2"), Some("Z1")),
+                version(OTHER, 3, Some("Z1"), Some("X")),
+                version(THIS, 2, Some("Y"), Some("X")),
+                version(THIS, 1, Some("X"), None),
+            ],
+        );
+        let built_on = state(
+            "Y",
+            Some("Y, and a line"),
+            vec![
+                version(OTHER, 4, Some("Z2"), Some("Z1")),
+                version(OTHER, 3, Some("Z1"), Some("Y")),
+                version(THIS, 2, Some("Y"), Some("X")),
+            ],
+        );
+
+        assert_eq!(base(&apart), Some(hash("X")));
+        assert_eq!(base(&built_on), Some(hash("Y")));
+    }
+
+    #[test]
+    fn a_version_whose_text_came_back_later_isnt_taken_for_the_one_in_common() {
+        let state = state(
+            "Y",
+            Some("Y"),
+            vec![
+                version(OTHER, 5, Some("Z"), Some("X")),
+                version(OTHER, 4, Some("X"), Some("Y")),
+                version(THIS, 3, Some("Y"), Some("X")),
+                version(THIS, 1, Some("X"), None),
+            ],
+        );
+
+        assert_eq!(base(&state), Some(hash("Y")));
+    }
+
+    #[test]
+    fn versions_that_come_from_none_in_common_have_no_base() {
+        let state = state(
+            "Y",
+            Some("Y"),
+            vec![
+                version(OTHER, 2, Some("Z"), None),
+                version(THIS, 1, Some("Y"), None),
+            ],
+        );
+
+        assert_eq!(base(&state), None);
     }
 
     #[test]
     fn a_version_the_log_built_on_stays_the_base() {
-        let state = state("Y", Some("Y, and a line"), "Z", Some("Y"));
+        let state = state(
+            "Y",
+            Some("Y, and a line"),
+            vec![version(OTHER, 2, Some("Z"), Some("Y"))],
+        );
 
-        let versions = versions(&state, &Key::directory("CLAUDE.md"), THIS);
-
-        assert_eq!(versions.base, Some(hash("Y")));
+        assert_eq!(base(&state), Some(hash("Y")));
     }
 
     #[test]
     fn a_version_this_machine_wrote_itself_is_never_a_late_one() {
-        let mut state = state("Y", Some("Y"), "Z", Some("X"));
-        for entry in state.log.values_mut() {
-            entry.machine = THIS;
-        }
+        let state = state("Y", Some("Y"), vec![version(THIS, 2, Some("Z"), Some("X"))]);
 
-        let versions = versions(&state, &Key::directory("CLAUDE.md"), THIS);
-
-        assert_eq!(versions.base, Some(hash("Y")));
+        assert_eq!(base(&state), Some(hash("Y")));
     }
 }
