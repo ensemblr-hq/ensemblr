@@ -45,11 +45,11 @@ pub(super) fn last_in_common(past: &[ProjectFileEntry], sent: BlobHash) -> Optio
 /// comes from are.
 ///
 /// It comes from the one it was made from, the last before it that held what
-/// its base says, or that removed the file when it has none, and from the same Machine's version before it, which a
-/// merge there took in. The second doesn't count once another Machine made a
-/// version from that one: that Machine carries it on, and this one may have
-/// gone over to a version without it since. Counting it then would make its
-/// lines read as removed.
+/// its base says, or that removed the file when it has none, and from the
+/// same Machine's version before it, which a merge there took in. The second
+/// doesn't count once another Machine made a version from that one: that
+/// Machine carries it on, and this one may have gone over to a version
+/// without it since. Counting it then would make its lines read as removed.
 fn parents(past: &[ProjectFileEntry]) -> Vec<Vec<usize>> {
     let mut last_that_held = HashMap::new();
     let mut last_of = HashMap::new();
