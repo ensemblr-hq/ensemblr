@@ -11,7 +11,7 @@ use ensemblr_policy::{Role, Spelling};
 /// Phase 12's 54 MCP ops less ADR 0141's three, its 5 served only over
 /// `/invoke`, the Ensemblr Bridge's 6 (phase 13), phase 21's three Child
 /// worktree tools and phase 36's two memory writes.
-const CATALOGUE: [&str; 74] = [
+const CATALOGUE: [&str; 75] = [
     "spawnChatTab",
     "startConversation",
     "sendFollowUp",
@@ -22,6 +22,7 @@ const CATALOGUE: [&str; 74] = [
     "closeTab",
     "startTerminal",
     "listRunScripts",
+    "listSharedMemories",
     "stopTerminal",
     "writeTerminal",
     "readTerminalOutput",

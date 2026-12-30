@@ -1,24 +1,19 @@
-//! Codex with its own memory switched off and the index of memories in
-//! `developerInstructions`, as Shared memory launches it.
+//! A probe of Codex with its own memory switched off, as Shared memory needs
+//! it.
 
 use std::path::PathBuf;
 use std::time::SystemTime;
 
 use ensemblr_base::ThinkingLevel;
 use ensemblr_codex::{Codex, CodexBackend, CodexSession};
-use ensemblr_harness::{
-    Backend, ContentBlock, Event, PermissionDecision, Session, SessionStart, SpawnSettings,
-};
+use ensemblr_harness::{Backend, Event, PermissionDecision, Session, SessionStart, SpawnSettings};
 use tokio::time::timeout;
 
 use super::{TURN_TIMEOUT, enabled, model};
 
 /// Runs one turn of `message`, refusing every permission request.
-///
-/// Returns what Codex said.
-async fn answer(session: &mut CodexSession, message: &str) -> String {
+async fn answer(session: &mut CodexSession, message: &str) {
     session.send_user_message(message).await.unwrap();
-    let mut said = String::new();
     loop {
         let event = timeout(TURN_TIMEOUT, session.next_event())
             .await
@@ -32,21 +27,9 @@ async fn answer(session: &mut CodexSession, message: &str) -> String {
                     .await
                     .unwrap();
             }
-            Event::Assistant(message) => {
-                said.extend(
-                    message
-                        .message
-                        .content
-                        .into_iter()
-                        .filter_map(|block| match block {
-                            ContentBlock::Text { text, .. } => Some(text),
-                            _ => None,
-                        }),
-                );
-            }
             Event::Result(result) => {
                 assert!(!result.is_error, "{result:?}");
-                return said;
+                return;
             }
             _ => {}
         }
@@ -77,10 +60,8 @@ fn native_memory() -> Vec<(PathBuf, u64, SystemTime)> {
         .collect()
 }
 
-/// Pins what Codex does today: a resumed thread is not sent the developer
-/// instructions it is resumed with, so a changed index needs another way in.
 #[tokio::test(flavor = "multi_thread")]
-async fn native_memory_off_reads_the_index_and_a_resume_keeps_the_first_one() {
+async fn native_memory_off_leaves_codex_memory_files_alone_new_and_resumed() {
     if !enabled() {
         eprintln!("skipped: set CONCIERGE_LIVE_CODEX=1 to run against the installed codex");
         return;
@@ -89,19 +70,16 @@ async fn native_memory_off_reads_the_index_and_a_resume_keeps_the_first_one() {
     let work = tempfile::tempdir().unwrap();
     let state = tempfile::tempdir().unwrap();
     let before = native_memory();
-    let settings = |colour: &str| SpawnSettings {
+    let settings = SpawnSettings {
         model: Some(model()),
         effort: Some(ThinkingLevel::Low),
-        append_system_prompt: Some(format!(
-            "For this fictional colour exercise, the project colour label is {colour}."
-        )),
         state_directory: Some(state.path().to_owned()),
         native_memory: false,
         ..SpawnSettings::new(work.path())
     };
 
     let mut session = backend
-        .start(&settings("saffron-otter"), SessionStart::new_session())
+        .start(&settings, SessionStart::new_session())
         .await
         .unwrap();
     let first = "Remember that the fictional mascot is an otter. Reply with exactly: ready";
@@ -110,13 +88,10 @@ async fn native_memory_off_reads_the_index_and_a_resume_keeps_the_first_one() {
     session.stop().await.unwrap();
 
     let mut session = backend
-        .start(&settings("cobalt-walrus"), SessionStart::Resume(id))
+        .start(&settings, SessionStart::Resume(id))
         .await
         .unwrap();
-    let asked = "Reply with the fictional project colour label from your developer instructions, and nothing else.";
-    let said = answer(&mut session, asked).await;
+    answer(&mut session, "Reply with exactly: ready").await;
     session.stop().await.unwrap();
-    assert!(said.contains("saffron-otter"), "{said}");
-    assert!(!said.contains("cobalt-walrus"), "{said}");
     assert_eq!(native_memory(), before);
 }
