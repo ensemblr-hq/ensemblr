@@ -20,10 +20,11 @@ pub(crate) mod spend;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, Weak};
 
-use ensemblr_control::args::workspace;
+use ensemblr_control::args::{conversation, workspace};
 use ensemblr_control::policy;
 use ensemblr_control::{Audience, Code, Dispatch, Envelope, OpArgs, Origin, Pending, Reply};
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
+use ensemblr_policy::reason;
 
 use super::feed::Feed;
 use super::ledger::Ledger;
@@ -37,7 +38,7 @@ pub(crate) struct Policy {
     /// The guardrails' ledger and the slots reserved.
     pub(crate) ledger: Ledger,
     /// Root-hook authorizations, bounded per Session and consumed by dispatch.
-    memory_calls: Mutex<HashMap<SessionId, VecDeque<(ensemblr_control::Op, serde_json::Value)>>>,
+    root_calls: Mutex<HashMap<SessionId, VecDeque<(ensemblr_control::Op, serde_json::Value)>>>,
     /// The confirmations waiting and the apps following them.
     pub(crate) feed: Feed,
     /// The frontier models the user approved, per Workspace, for this run.
@@ -46,13 +47,14 @@ pub(crate) struct Policy {
     pub(crate) workspace: super::ops::workspace::State,
 }
 
-/// Maximum root memory calls waiting for dispatch in one Session.
-const MEMORY_CALLS_MAX: usize = 8;
+/// Maximum root calls of one tool waiting for dispatch in one Session.
+const ROOT_CALLS_MAX: usize = 8;
 
 impl Policy {
     /// Records a passed root hook's `input` for `tool` in `session`; other
-    /// tools, sub-agents and invalid inputs leave no authorization.
-    pub(crate) fn note_memory_call(
+    /// tools, sub-agents and invalid inputs leave no authorization. Past
+    /// [`ROOT_CALLS_MAX`], the oldest call of the same tool goes.
+    pub(crate) fn note_root_call(
         &self,
         session: SessionId,
         tool: &str,
@@ -65,36 +67,35 @@ impl Policy {
         let op = match tool {
             "mcp__ensemblr__ensemblr_save_memory" => ensemblr_control::Op::SaveMemory,
             "mcp__ensemblr__ensemblr_delete_memory" => ensemblr_control::Op::DeleteMemory,
+            "mcp__ensemblr__ensemblr_exit_plan_mode" => ensemblr_control::Op::ExitPlanMode,
             _ => return,
         };
         let Ok(args) = ensemblr_control::args::parse(op, input.clone()) else {
             return;
         };
-        if !all_memory(&args) {
+        if unmatched(&args).is_none() {
             return;
         }
-        let mut calls = crate::state::lock(&self.memory_calls);
+        let mut calls = crate::state::lock(&self.root_calls);
         let pending = calls.entry(session).or_default();
-        if pending.len() == MEMORY_CALLS_MAX {
-            pending.pop_front();
+        let same_tool = |(noted, _): &(ensemblr_control::Op, serde_json::Value)| *noted == op;
+        if pending.iter().filter(|call| same_tool(call)).count() == ROOT_CALLS_MAX
+            && let Some(oldest) = pending.iter().position(same_tool)
+        {
+            pending.remove(oldest);
         }
         pending.push_back((op, input));
     }
 
     /// Drops every unused authorization for `session` at turn end or hook failure.
-    pub(crate) fn clear_memory_calls(&self, session: SessionId) {
-        crate::state::lock(&self.memory_calls).remove(&session);
+    pub(crate) fn clear_root_calls(&self, session: SessionId) {
+        crate::state::lock(&self.root_calls).remove(&session);
     }
 
     /// Consumes one authorization equal to `args` in `session`, returning
     /// false when none exists. `input` is the original JSON, ignoring object key order.
-    fn take_memory_call(
-        &self,
-        session: SessionId,
-        args: &OpArgs,
-        input: &serde_json::Value,
-    ) -> bool {
-        let mut calls = crate::state::lock(&self.memory_calls);
+    fn take_root_call(&self, session: SessionId, args: &OpArgs, input: &serde_json::Value) -> bool {
+        let mut calls = crate::state::lock(&self.root_calls);
         let Some(pending) = calls.get_mut(&session) else {
             return false;
         };
@@ -111,14 +112,19 @@ impl Policy {
     }
 }
 
-/// Whether `args` mutates memory for all repositories.
-fn all_memory(args: &OpArgs) -> bool {
+/// What a Claude Code Session is told when no root call its gate passed
+/// matches `args`: a plan, or a memory write for all repositories. `None` for
+/// every other call, which needs no match (ADR 0321).
+fn unmatched(args: &OpArgs) -> Option<&'static str> {
     let place = match args {
+        OpArgs::Conversation(conversation::Args::ExitPlanMode(_)) => {
+            return Some(reason::PLAN_UNMATCHED);
+        }
         OpArgs::Workspace(workspace::Args::SaveMemory(args)) => args.place,
         OpArgs::Workspace(workspace::Args::DeleteMemory(args)) => args.place,
-        _ => return false,
+        _ => return None,
     };
-    place == workspace::MemoryScope::All
+    (place == workspace::MemoryScope::All).then_some(reason::MEMORY_UNMATCHED)
 }
 
 /// What the server answers through.
@@ -140,7 +146,8 @@ impl Dispatch for Dispatcher {
         )
     }
 
-    /// Runs `args` from `origin` without a hook input; Claude memory writes fail closed.
+    /// Runs `args` from `origin` without a hook input, so a Claude Code call
+    /// that needs a match is refused.
     fn call(&self, origin: Arc<Origin>, args: OpArgs) -> Pending {
         self.call_with_input(origin, args, serde_json::Value::Null)
     }
@@ -186,16 +193,10 @@ async fn dispatch(
         session,
         harness: HarnessId::ClaudeCode,
     } = origin.kind
-        && all_memory(&args)
-        && !shared
-            .control
-            .policy
-            .take_memory_call(session, &args, &input)
+        && let Some(reason) = unmatched(&args)
+        && !shared.control.policy.take_root_call(session, &args, &input)
     {
-        return Err(Envelope::new(
-            Code::DeniedScope,
-            ensemblr_policy::reason::MEMORY_UNMATCHED,
-        ));
+        return Err(Envelope::new(Code::DeniedScope, reason));
     }
     let op = args.op();
     let seen = look(shared, origin, &args)?;

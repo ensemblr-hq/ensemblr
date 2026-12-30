@@ -14,6 +14,7 @@ use ensemblr_control::{Code, ConfirmKind, Op, OpArgs, Origin, Reply};
 use ensemblr_core::control::{ConfirmationId, Lineage, SpawnKind};
 use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::modes::SessionModes;
+use ensemblr_core::plan::{PlanRecord, PlanState};
 use ensemblr_core::{BoardColumn, PermissionMode, SessionId};
 use ensemblr_protocol::{
     ConfirmationKind, ControlUpdate, PendingConfirmation, ServerFrame, Update,
@@ -597,7 +598,7 @@ async fn claude_memory_authorizations_are_scoped_and_single_use() {
     let input = json!({"name":"style", "type":"feedback", "description":"Answer style", "text":"Be brief.", "place":"all"});
     let policy = &fixture.shared.control.policy;
     let note = |input: Value, child: bool| {
-        policy.note_memory_call(session, "mcp__ensemblr__ensemblr_save_memory", input, child);
+        policy.note_root_call(session, "mcp__ensemblr__ensemblr_save_memory", input, child);
     };
     note(input.clone(), true);
     let refused = dispatch(
@@ -610,7 +611,7 @@ async fn claude_memory_authorizations_are_scoped_and_single_use() {
     assert_eq!(code(&refused), Some(Code::DeniedScope));
     note(input.clone(), false);
     let other = SessionId::from_uuid(uuid::Uuid::now_v7());
-    assert!(!policy.take_memory_call(other, &parsed(Op::SaveMemory, input.clone()), &input));
+    assert!(!policy.take_root_call(other, &parsed(Op::SaveMemory, input.clone()), &input));
     let mut different = input.clone();
     different["text"] = json!("Be verbose.");
     let refused = dispatch(
@@ -639,7 +640,7 @@ async fn claude_memory_authorizations_are_scoped_and_single_use() {
     .await;
     assert_eq!(code(&refused), Some(Code::DeniedScope));
     note(input.clone(), false);
-    policy.clear_memory_calls(session);
+    policy.clear_root_calls(session);
     let refused = dispatch(
         &fixture.shared,
         &origin,
@@ -649,7 +650,7 @@ async fn claude_memory_authorizations_are_scoped_and_single_use() {
     .await;
     assert_eq!(code(&refused), Some(Code::DeniedScope));
     let deletion = json!({"id":saved["id"], "place":"all"});
-    policy.note_memory_call(
+    policy.note_root_call(
         session,
         "mcp__ensemblr__ensemblr_delete_memory",
         deletion.clone(),
@@ -675,7 +676,7 @@ async fn claude_memory_authorizations_are_scoped_and_single_use() {
 }
 
 /// Posts `input` as `op` to `path` on `url` with `token`, returning the wire answer.
-async fn memory_http(url: &str, token: &str, path: &str, op: Op, input: Value) -> String {
+async fn control_http(url: &str, token: &str, path: &str, op: Op, input: Value) -> String {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let address = url.strip_prefix("http://").unwrap();
     let body = if path == "/invoke" {
@@ -737,7 +738,7 @@ async fn claude_memory_endpoints_require_the_exact_root_input() {
             (Op::SaveMemory, save.clone()),
             (Op::DeleteMemory, delete.clone()),
         ] {
-            let answer = memory_http(&server.url(), &token, path, op, input).await;
+            let answer = control_http(&server.url(), &token, path, op, input).await;
             assert!(answer.contains("denied-scope"), "{answer}");
             assert!(
                 answer.contains("Don't save it for this repository instead."),
@@ -748,13 +749,13 @@ async fn claude_memory_endpoints_require_the_exact_root_input() {
                 vec![stored.clone()]
             );
         }
-        fixture.shared.control.policy.note_memory_call(
+        fixture.shared.control.policy.note_root_call(
             session,
             "mcp__ensemblr__ensemblr_save_memory",
             save.clone(),
             true,
         );
-        let answer = memory_http(&server.url(), &token, path, Op::SaveMemory, save.clone()).await;
+        let answer = control_http(&server.url(), &token, path, Op::SaveMemory, save.clone()).await;
         assert!(answer.contains("denied-scope"), "{answer}");
     }
     let with_null = {
@@ -762,31 +763,180 @@ async fn claude_memory_endpoints_require_the_exact_root_input() {
         input["replaces"] = Value::Null;
         input
     };
-    fixture.shared.control.policy.note_memory_call(
+    fixture.shared.control.policy.note_root_call(
         session,
         "mcp__ensemblr__ensemblr_save_memory",
         save.clone(),
         false,
     );
-    let changed = memory_http(&server.url(), &token, "/mcp", Op::SaveMemory, with_null).await;
+    let changed = control_http(&server.url(), &token, "/mcp", Op::SaveMemory, with_null).await;
     assert!(changed.contains("denied-scope"), "{changed}");
-    let saved = memory_http(&server.url(), &token, "/mcp", Op::SaveMemory, save.clone()).await;
+    let saved = control_http(&server.url(), &token, "/mcp", Op::SaveMemory, save.clone()).await;
     assert!(
         saved.contains("saved") && !saved.contains("denied-scope"),
         "{saved}"
     );
-    let repeated = memory_http(&server.url(), &token, "/invoke", Op::SaveMemory, save).await;
+    let repeated = control_http(&server.url(), &token, "/invoke", Op::SaveMemory, save).await;
     assert!(repeated.contains("denied-scope"), "{repeated}");
     let repository = json!({"name":"local-style", "type":"feedback", "description":"Local answer style", "text":"Be brief here.", "place":"repository"});
-    fixture.shared.control.policy.note_memory_call(
+    fixture.shared.control.policy.note_root_call(
         session,
         "mcp__ensemblr__ensemblr_save_memory",
         repository.clone(),
         true,
     );
-    let local = memory_http(&server.url(), &token, "/invoke", Op::SaveMemory, repository).await;
+    let local = control_http(&server.url(), &token, "/invoke", Op::SaveMemory, repository).await;
     assert!(
         local.contains("saved") && !local.contains("denied-scope"),
         "{local}"
     );
+}
+
+/// Plan Mode on, AFK off.
+const PLANNING: SessionModes = SessionModes {
+    plan: true,
+    afk: false,
+};
+
+/// Turns `origin` of a test Session into one of Claude Code's and returns the Session.
+fn on_claude(origin: &mut Origin) -> SessionId {
+    let session = origin.session().unwrap();
+    origin.kind = ensemblr_control::OriginKind::Session {
+        session,
+        harness: ensemblr_core::HarnessId::ClaudeCode,
+    };
+    session
+}
+
+/// Records in `fixture` that the gate passed `session`'s call submitting
+/// `input` as a plan, made by a native sub-agent when `sub_agent`.
+fn note_plan(fixture: &Fixture, session: SessionId, input: &Value, sub_agent: bool) {
+    fixture.shared.control.policy.note_root_call(
+        session,
+        "mcp__ensemblr__ensemblr_exit_plan_mode",
+        input.clone(),
+        sub_agent,
+    );
+}
+
+/// The plan `session` has in `fixture`, with the text of its file.
+fn plan_of(fixture: &Fixture, session: SessionId) -> Option<(PlanRecord, String)> {
+    let records = fixture.shared.state.records();
+    let plan = records.session(session)?.1.plan.clone()?;
+    let text = std::fs::read_to_string(fixture.worktree.join(&plan.path)).unwrap();
+    Some((plan, text))
+}
+
+/// Both control transports take a plan from Claude Code only after the root's
+/// own hook, once per call, and a refused post leaves a waiting plan alone.
+#[tokio::test]
+async fn claude_plan_endpoints_require_the_exact_root_input() {
+    let fixture = Fixture::new().await;
+    let mut origin = fixture.root(PLANNING);
+    let session = on_claude(&mut origin);
+    let registry = Arc::new(ensemblr_control::registry::Registry::default());
+    let token = registry.mint(origin).unwrap().hex();
+    let server = ensemblr_control::server::start(
+        ensemblr_control::server::Config::default(),
+        registry,
+        super::dispatcher(&fixture.shared),
+    )
+    .unwrap();
+    let url = server.url();
+    let submit =
+        |path, input: &Value| control_http(&url, &token, path, Op::ExitPlanMode, input.clone());
+    let plan = json!({"title":"Parser", "plan":"# Parser\n\n1. Read it."});
+    let changed = json!({"title":"Parser", "plan":"# Parser\n\n1. Delete it."});
+    let long = json!({"title":"Parser", "plan":"x".repeat(60_001)});
+
+    let unmatched = submit("/invoke", &plan).await;
+    assert!(unmatched.contains("denied-scope"), "{unmatched}");
+    assert!(!fixture.worktree.join(".context/plans").exists());
+
+    for (path, revision) in [("/invoke", 1), ("/mcp", 3)] {
+        let before = plan_of(&fixture, session);
+        let unmatched = submit(path, &plan).await;
+        assert!(unmatched.contains("denied-scope"), "{unmatched}");
+        assert!(
+            unmatched.contains(ensemblr_policy::reason::PLAN_UNMATCHED),
+            "{unmatched}"
+        );
+        note_plan(&fixture, session, &plan, true);
+        let sub_agent = submit(path, &plan).await;
+        assert!(sub_agent.contains("denied-scope"), "{sub_agent}");
+        note_plan(&fixture, session, &plan, false);
+        let other_input = submit(path, &changed).await;
+        assert!(other_input.contains("denied-scope"), "{other_input}");
+        assert_eq!(plan_of(&fixture, session), before);
+
+        let submitted = submit(path, &plan).await;
+        assert!(submitted.contains("planPath"), "{submitted}");
+        let waiting = plan_of(&fixture, session);
+        let (record, text) = waiting.as_ref().unwrap();
+        assert_eq!(
+            (record.revision, record.state),
+            (revision, PlanState::Pending)
+        );
+        assert!(text.contains("1. Read it."), "{text}");
+
+        let repeated = submit(path, &plan).await;
+        assert!(repeated.contains("denied-scope"), "{repeated}");
+        note_plan(&fixture, session, &plan, false);
+        fixture.shared.control.policy.clear_root_calls(session);
+        let next_turn = submit(path, &plan).await;
+        assert!(next_turn.contains("denied-scope"), "{next_turn}");
+        note_plan(&fixture, session, &long, false);
+        let too_long = submit(path, &long).await;
+        assert!(too_long.contains("Shorten it"), "{too_long}");
+        assert_eq!(plan_of(&fixture, session), waiting);
+
+        note_plan(&fixture, session, &changed, false);
+        let shorter = submit(path, &changed).await;
+        assert!(shorter.contains("planPath"), "{shorter}");
+        let (revised, text) = plan_of(&fixture, session).unwrap();
+        assert_eq!(revised.revision, revision + 1);
+        assert!(text.contains("1. Delete it."), "{text}");
+    }
+}
+
+/// The root's own call still learns that Plan Mode is off.
+#[tokio::test]
+async fn a_claude_root_still_hears_that_plan_mode_is_off() {
+    let fixture = Fixture::new().await;
+    let mut origin = fixture.root(SessionModes::OFF);
+    let session = on_claude(&mut origin);
+    let input = json!({"title":"Parser", "plan":"1. Read it."});
+    note_plan(&fixture, session, &input, false);
+
+    let args = parsed(Op::ExitPlanMode, input.clone());
+    let refused = dispatch(&fixture.shared, &origin, args, input).await;
+
+    assert_eq!(
+        refused.unwrap_err().error,
+        ensemblr_policy::reason::NOT_PLANNING
+    );
+}
+
+/// Newer calls of one tool push out that tool's oldest note and no other tool's.
+#[test]
+fn a_root_call_is_pushed_out_only_by_its_own_tool() {
+    let policy = super::Policy::default();
+    let session = SessionId::from_uuid(uuid::Uuid::now_v7());
+    let plan = json!({"title":"Parser", "plan":"1. Read it."});
+    let saves: Vec<Value> = (0..=super::ROOT_CALLS_MAX)
+        .map(|n| json!({"name":format!("note-{n}"), "type":"feedback", "description":"A rule", "text":"Be brief.", "place":"all"}))
+        .collect();
+    let take =
+        |op, input: &Value| policy.take_root_call(session, &parsed(op, input.clone()), input);
+
+    let tool = "mcp__ensemblr__ensemblr_exit_plan_mode";
+    policy.note_root_call(session, tool, plan.clone(), false);
+    for save in &saves {
+        let tool = "mcp__ensemblr__ensemblr_save_memory";
+        policy.note_root_call(session, tool, save.clone(), false);
+    }
+
+    assert!(take(Op::ExitPlanMode, &plan));
+    assert!(!take(Op::SaveMemory, &saves[0]));
+    assert!(take(Op::SaveMemory, &saves[1]));
 }

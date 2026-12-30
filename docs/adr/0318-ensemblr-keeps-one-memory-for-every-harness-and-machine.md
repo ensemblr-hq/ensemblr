@@ -1,6 +1,6 @@
 # Ensemblr keeps one memory for every Harness and Machine
 
-Applies to Ensemblr, and to Concierge where it reads Ensemblr's memories. Amends ADR 0112, ADR 0121 and ADR 0124. ADR 0198 now holds only while Shared memory is off.
+Applies to Ensemblr, and to Concierge where it reads Ensemblr's memories. Amends ADR 0112, ADR 0121 and ADR 0124. ADR 0198 now holds only while Shared memory is off. Amended by [ADR 0321](0321-the-daemon-takes-a-claude-code-plan-only-from-a-call-its-gate-passed.md): eight calls may wait per tool, not eight per Session.
 
 Claude Code, Codex and Pi each kept what they learned to themselves, on the Machine they ran on. Counted on two Machines, 182 and 201 memories made 379 distinct ones, so each Machine knew about half of what the user had taught its agents.
 

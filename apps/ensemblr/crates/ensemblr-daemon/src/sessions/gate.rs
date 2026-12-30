@@ -64,7 +64,7 @@ impl Actor {
             }
             Gate::Pass => {
                 if self.out.harness == HarnessId::ClaudeCode {
-                    self.out.shared.control.policy.note_memory_call(
+                    self.out.shared.control.policy.note_root_call(
                         self.out.id,
                         &request.tool_name,
                         request.input.clone(),
@@ -228,11 +228,7 @@ impl Actor {
         decision: PermissionDecision,
     ) {
         if let Err(error) = self.session.answer_permission(id, decision).await {
-            self.out
-                .shared
-                .control
-                .policy
-                .clear_memory_calls(self.out.id);
+            self.out.shared.control.policy.clear_root_calls(self.out.id);
             tracing::warn!(session = %self.out.id, %error, "couldn't answer a tool call's gate");
         }
     }
