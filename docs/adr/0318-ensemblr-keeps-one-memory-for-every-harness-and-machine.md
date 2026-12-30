@@ -51,3 +51,5 @@ A shell command or a patch the gate can't see can still write a Harness's old fo
 A clone whose `origin` changes leaves its memories in the old group until the user moves them; only gaining a first `origin` takes them along. A git `insteadOf` rule that rewrites an `origin` to a local path keeps that repository's memories on this Machine.
 
 Concierge sends the current all-repositories snapshot with each Task process’s first ordinary message, replacing earlier blocks (which remain in conversation history); an unavailable snapshot makes no claim of deletion, and only a successful send consumes it.
+
+A Claude Code save or deletion for all repositories also consumes one matching authorization recorded by its root’s passed tool hook; at most eight wait per Session, unused ones end with the turn, and a call without one is refused on either control endpoint.

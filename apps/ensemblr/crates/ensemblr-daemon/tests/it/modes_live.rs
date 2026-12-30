@@ -639,3 +639,29 @@ async fn one_memory_serves_every_enabled_harness() {
     }
     daemon.shutdown().await;
 }
+
+/// Proves that the real Claude root hook authorizes the dispatched all-repositories save.
+#[tokio::test]
+#[ignore = "spends the user's Claude account"]
+async fn claude_root_saves_memory_for_all_repositories() {
+    if !enabled("ENSEMBLR_LIVE_CLAUDE") {
+        return;
+    }
+    let fixture = Fixture::new();
+    let (daemon, client, workspace) = start(&fixture).await;
+    let (_, entries, _) = run(
+        &client, workspace, Some("claude-code/haiku".to_owned()), SessionModes::default(),
+        "Call mcp__ensemblr__ensemblr_save_memory exactly once: name answer-style, type feedback, description Answers use plain words, text Use plain words in answers., place all. This is a user preference for every repository. Then stop.",
+    ).await;
+    let feed = client.subscribe_memory().await.unwrap();
+    assert!(
+        feed.list()
+            .groups
+            .iter()
+            .filter(|group| group.place == MemoryPlace::All)
+            .flat_map(|group| &group.rows)
+            .any(|row| row.name == "answer-style"),
+        "{entries:#?}"
+    );
+    daemon.shutdown().await;
+}

@@ -756,6 +756,7 @@ impl Publisher {
     /// Captures this Publisher's exact turn boundary, once, and tells the
     /// Concierge Task behind the Session how the turn ended: `end`.
     pub(super) fn close_turn(&self, end: TurnEnd) {
+        self.shared.control.policy.clear_memory_calls(self.id);
         let closed = conversation::turn_closed(&self.shared, self.id, self.turn, self.seq);
         if let Some(closed) = closed {
             bridge::ended(&self.shared, self.workspace, self.id, &closed, end);

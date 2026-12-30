@@ -59,7 +59,7 @@ async fn in_repo(fixture: &Fixture, script: &str) {
 
 /// Dispatches `op` with `arguments` for `origin`.
 async fn ask(shared: &Arc<Shared>, origin: &Origin, op: Op, arguments: Value) -> Reply {
-    dispatch(shared, origin, parsed(op, arguments)).await
+    dispatch(shared, origin, parsed(op, arguments.clone()), arguments).await
 }
 
 #[tokio::test]

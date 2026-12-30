@@ -17,7 +17,8 @@ use crate::op::Op;
 use crate::origin::Origin;
 use crate::policy;
 
-/// Answers one `/invoke` call from `origin`.
+/// Answers one `/invoke` call from `origin` on `app`, reading JSON `body`.
+/// Returns the HTTP response, including argument or dispatch refusals.
 pub(super) async fn answer(app: &App, origin: Arc<Origin>, body: &[u8]) -> Response {
     let read = Instant::now();
     let Ok(Value::Object(mut call)) = serde_json::from_slice::<Value>(body) else {
@@ -32,9 +33,9 @@ pub(super) async fn answer(app: &App, origin: Arc<Origin>, body: &[u8]) -> Respo
     };
     let arguments = call.remove("args").unwrap_or(Value::Null);
     let parsed = policy::withheld(&app.dispatch.audience(&origin), op, origin.spelling)
-        .and_then(|()| args::parse(op, arguments));
+        .and_then(|()| args::parse(op, arguments.clone()));
     let reply = match parsed {
-        Ok(parsed) => run(app, origin, parsed).await,
+        Ok(parsed) => run(app, origin, parsed, arguments).await,
         Err(refused) => Err(refused),
     };
     let response = json(StatusCode::OK, &wire(&reply));
