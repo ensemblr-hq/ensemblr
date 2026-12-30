@@ -16,7 +16,8 @@
 #
 # Every file written outside ~/.local/lib carries `marker`, or Concierge's own
 # `concierge_marker`. A file without one is never replaced or removed: Nix or
-# the user put it there.
+# the user put it there. ~/.local/lib/<app> is this script's to empty only when
+# it holds `owned`, which an installation that starts from nothing writes first.
 #
 # The last line calls `main`, so a download cut short runs nothing.
 set -eu
@@ -26,6 +27,7 @@ guide=https://github.com/ensemblr-hq/ensemblr/blob/master/docs/linux-install.md
 minimum_glibc=2.39
 marker="# Installed by Ensemblr's install.sh"
 concierge_marker='Installed by the Concierge AppImage'
+owned=.installed-by-install.sh
 unit=ensemblr-daemon.service
 
 # say TEXT: prints TEXT.
@@ -105,7 +107,7 @@ read_release() {
 download() {
     work=$(mktemp -d "$lib/.install.XXXXXX")
     trap 'rm -rf "$work"' EXIT
-    trap 'exit 1' HUP INT TERM
+    trap 'exit 1' HUP INT PIPE TERM
     say "Downloading $title $version"
     curl -fL --progress-bar -o "$work/$file" "$releases/download/v$version/$file" || fail "the download failed"
     (cd "$work" && printf '%s\n' "$checksum" | sha256sum -c >/dev/null 2>&1) ||
@@ -263,11 +265,10 @@ say_path() {
 
 # uninstall: stops the daemon and removes what this script installed.
 uninstall() {
-    [ -e "$image" ] || [ -e "$lib/current" ] || fail "this script hasn't installed $title here"
     if [ "$app" = concierge ]; then
-        "$image" --uninstall || [ ! -e "$concierge_unit" ] || fail "Concierge couldn't remove its own files, so nothing else was removed"
+        [ ! -e "$image" ] || "$image" --uninstall || [ ! -e "$concierge_unit" ] || fail "Concierge couldn't remove its own files, so nothing else was removed"
     else
-        "$command" daemon stop || ! in_use '*/usr/bin/ensemblr-daemon' || fail "the daemon didn't stop, so nothing was removed"
+        [ ! -e "$command" ] || "$command" daemon stop || ! in_use '*/usr/bin/ensemblr-daemon' || fail "the daemon didn't stop, so nothing was removed"
         if grep -qxF "$marker" "$unit_file" 2>/dev/null; then
             systemctl --user disable --now "$unit" 2>/dev/null || :
             rm -f "$unit_file"
@@ -325,12 +326,12 @@ main() {
     if [ "$do" != uninstall ]; then
         check_host
         mkdir -p "$lib"
+        [ -n "$(ls -A "$lib")" ] || : >"$lib/$owned"
     fi
     # The kernel names a running program by its real path, which `in_use` reads.
     lib=$(cd "$lib" 2>/dev/null && pwd -P) || fail "this script hasn't installed $title here"
     image=$lib/$asset.AppImage
-    [ -e "$image" ] || [ -e "$lib/current" ] || [ -z "$(ls "$lib")" ] ||
-        fail "$lib isn't empty and this script didn't fill it. Move what is there first"
+    [ -e "$lib/$owned" ] || fail "$lib was there before this script, so it stays as it is. Move it first to install with this script"
 
     "$do"
     [ "$do" = uninstall ] || say_path

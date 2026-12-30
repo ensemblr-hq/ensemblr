@@ -118,6 +118,7 @@ runs --headless
 check 'current names the version' [ "$(readlink "$lib/current")" = 1.2.3 ]
 diff <(keys "$root/apps/ensemblr/crates/ensemblr-daemon/systemd/ensemblr-daemon.service" |
     sed 's|@daemon@|%h/.local/lib/ensemblr/current/usr/bin/ensemblr-daemon|') <(keys "$unit")
+check 'the download is gone' [ -z "$(find "$lib" -name '.install.*')" ]
 check 'the unit starts' grep -qx 'systemctl --user enable --now ensemblr-daemon.service' "$LOG"
 check 'lingering is on' grep -q 'loginctl .*enable-linger' "$LOG"
 "$command" project 'with space'
@@ -205,20 +206,37 @@ for file in .config/systemd/user/concierge-daemon.service .config/autostart/dev.
     echo '# Installed by the Concierge AppImage 1.2.2.' >"$HOME/$file"
     runs concierge
 done
-fresh
-mkdir -p "$lib/2026-backup"
-refuses "isn't empty" --headless
-refuses "isn't empty" --uninstall
-check 'a folder of the same name is untouched' [ -d "$lib/2026-backup" ]
+for folder in 2026-backup .backup current/2026-backup; do
+    fresh
+    mkdir -p "$lib/$folder"
+    refuses 'was there before this script' --headless
+    refuses 'was there before this script' --uninstall
+    check "$folder is untouched" [ -d "$lib/$folder" ]
+done
+
+# failed TEXT: checks that a failed install put no program in place, and that
+# uninstalling clears what is left of it.
+failed() {
+    check "$1" [ ! -e "$lib/Ensemblr.AppImage" ]
+    check "$1" [ ! -e "$lib/current" ]
+    runs --uninstall
+    check "$1" [ -z "$(find "$HOME" -type f)" ]
+}
 
 # --- A failed install leaves no program behind.
 fresh
 echo tampered >>"$RELEASE/Ensemblr-1.2.3-x86_64.AppImage"
 refuses "doesn't match the release's checksum" --headless
-check 'a bad download is gone' [ -z "$(find "$HOME" -type f)" ]
+failed 'a bad download is gone'
 fresh
 NO_FUSE=1 refuses 'needs FUSE'
-check 'an app that cannot start is gone' [ -z "$(find "$HOME" -type f)" ]
+failed 'an app that cannot start is gone'
+fresh
+mkdir -p "$HOME/.local/share"
+echo 'not a folder' >"$HOME/.local/share/applications"
+refuses ''
+rm "$HOME/.local/share/applications"
+runs
 fresh
 sed '$d' "$root/install.sh" | /bin/sh
 check 'a script cut short does nothing' [ -z "$(find "$HOME" -mindepth 1)" ]
