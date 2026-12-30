@@ -299,18 +299,30 @@ fn open_and_confirm(
 /// whichever is later, and an owner still there keeps the locks.
 ///
 /// The close is waited for that long because only the disk holds it up: one
-/// left running would still hold the locks after the shutdown returned.
+/// left running would still hold the locks after the shutdown returned. Taking
+/// the last owner is atomic: a weak upgrade cannot race a separate count check.
 async fn release_store(shared: Arc<Shared>, close_by: Instant) {
     let owners_by = Instant::now() + STORE_RELEASE_GRACE;
     let until = close_by.max(owners_by);
     let closed = tokio::task::spawn_blocking(move || {
         wait_for_owners(&shared, owners_by);
         shared.tasks.end();
-        wait_for_owners(&shared, until);
-        Arc::into_inner(shared).is_some_and(|shared| {
-            drop(shared);
-            true
-        })
+        let mut remaining = shared;
+        loop {
+            match Arc::try_unwrap(remaining) {
+                Ok(shared) => {
+                    drop(shared);
+                    return true;
+                }
+                Err(shared) => {
+                    if Instant::now() >= until {
+                        return false;
+                    }
+                    remaining = shared;
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+        }
     });
     if !matches!(timeout_at(until, closed).await, Ok(Ok(true))) {
         tracing::warn!("the store did not close within its shutdown grace");
