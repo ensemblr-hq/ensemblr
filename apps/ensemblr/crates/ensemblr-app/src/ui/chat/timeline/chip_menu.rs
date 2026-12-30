@@ -17,8 +17,8 @@ use ensemblr_ui::timeline::actions::TabShown;
 use ensemblr_ui::timeline::chips::WrapChip;
 use gpui::{
     AnyElement, App, Bounds, Context, Div, Entity, InteractiveElement as _, IntoElement as _,
-    MouseButton, ParentElement as _, Pixels, Point, SharedString, Stateful, Styled as _,
-    WeakEntity, Window, canvas, div,
+    MouseButton, ParentElement as _, Pixels, SharedString, Size, Stateful, Styled as _, WeakEntity,
+    Window, canvas, div,
 };
 use gpui_component::menu::PopupMenu;
 
@@ -55,11 +55,12 @@ pub(super) fn wrapper(
 }
 
 /// `chip`, whose right click opens the menu of the file at `path`, on `line`
-/// when the chip names one. The menu hangs from the chip's bottom left corner,
-/// as a chat tab's does, so it never covers the chip it acts on.
+/// when the chip names one. The menu hangs from the chip, so it never covers
+/// the one it acts on.
 ///
 /// `timeline` is the Session's, shown in `view`, and `cx` reads it. Returns
-/// `chip` as it was when it names no file or its Workspace isn't known.
+/// `chip` as it was when it names no file or its Workspace isn't known. A
+/// press opens nothing once `view` is gone, as its chips are too.
 pub(super) fn on(
     chip: Stateful<Div>,
     (timeline, view): (&Entity<SessionTimeline>, &WeakEntity<TimelineView>),
@@ -83,42 +84,57 @@ pub(super) fn on(
         .child(measure.absolute().inset_0().size_full())
         .on_mouse_down(MouseButton::Right, move |event, window, cx| {
             cx.stop_propagation();
-            let at = drawn
-                .get()
-                .map_or(event.position, |bounds| bounds.bottom_left());
-            // The view is gone only with its chips.
+            let pressed = Bounds::new(event.position, Size::default());
+            let target = drawn.get().unwrap_or(pressed);
             let _gone = view.update(cx, |view, cx| {
-                view.open_chip_menu((&path, line, folder), at, window, cx);
+                view.open_chip_menu((&path, line, folder), target, window, cx);
             });
         })
 }
 
 impl TimelineView {
     /// Opens the menu of the chip for the file or `folder` at `path`, on
-    /// `line` when it names one, with its top left corner at `at` in `window`.
-    /// `cx` is the view's.
+    /// `line` when it names one, hung from `target`, the chip's bounds in
+    /// `window`. `cx` is the view's.
     fn open_chip_menu(
         &mut self,
         (path, line, folder): (&Path, Option<u32>, bool),
-        at: Point<Pixels>,
+        target: Bounds<Pixels>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
         let (timeline, chat) = (self.timeline.clone(), self.chat.clone());
-        self.chip_menu = Some(OpenMenu::open(
-            at,
+        let menu = OpenMenu::open(
+            target.bottom_left(),
             window,
             cx,
             |menu, window, cx| {
                 let shown = (&timeline, chat.as_ref());
                 build(menu, shown, (path, line, folder), window, cx)
             },
-            |view, cx| {
-                view.chip_menu = None;
-                cx.notify();
-            },
-        ));
+            Self::close_chip_menu,
+        );
+        self.chip_menu = Some(menu.hung_from(target));
         cx.notify();
+    }
+
+    /// Closes the open chip menu, if any. `cx` is the view's.
+    pub(crate) fn close_chip_menu(&mut self, cx: &mut Context<'_, Self>) {
+        if self.chip_menu.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// The open chip menu over the transcript, which doesn't scroll away under
+    /// it, as it doesn't under the text's own menu. `None` with no menu open.
+    pub(super) fn chip_menu_layer(&self) -> Option<Div> {
+        let menu = self.chip_menu.as_ref()?.render();
+        let layer = div().absolute().inset_0();
+        Some(
+            layer
+                .on_scroll(|_, _, cx| cx.stop_propagation())
+                .child(menu),
+        )
     }
 }
 

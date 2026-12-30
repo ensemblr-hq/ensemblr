@@ -305,9 +305,11 @@ impl TimelineView {
         clock::every_second(self, |view| &mut view.tick, timed, cx);
     }
 
+    /// Scrolls the transcript on Page Up, Page Down and Home, the unmodified
+    /// keys of `event`, in `cx`, unless a chip's menu is open over it.
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<'_, Self>) {
         let keystroke = &event.keystroke;
-        if keystroke.modifiers.modified() {
+        if keystroke.modifiers.modified() || self.chip_menu.is_some() {
             return;
         }
         let timeline = &self.timeline;
@@ -364,8 +366,8 @@ impl TimelineView {
 
 impl Render for TimelineView {
     /// The transcript in `cx`: its lines, the prompt rail, Jump to latest
-    /// when the view has left the bottom, and a file chip's open menu. The probe's viewport comes before
-    /// the rows, so the rail measures it first.
+    /// when the view has left the bottom, and a file chip's open menu. The
+    /// probe's viewport comes before the rows, so the rail measures it first.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.refresh(cx);
         self.keep_time(cx);
@@ -391,7 +393,7 @@ impl Render for TimelineView {
             .child(ensemblr_ui::timeline::rail::watch(&self.rail))
             .child(self.rail.clone())
             .when(!following, |this| this.child(jump(unseen, cx)))
-            .children(self.chip_menu.as_ref().map(OpenMenu::render))
+            .children(self.chip_menu_layer())
     }
 }
 

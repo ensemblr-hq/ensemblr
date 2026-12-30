@@ -14,8 +14,8 @@ use ensemblr_core::{EnvironmentId, HarnessId, RepoPath, WorktreeId};
 use ensemblr_ui::title_bar::Chrome;
 use gpui::base::{Root, TextSelection};
 use gpui::{
-    AppContext as _, Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext,
-    VisualTestContext, point, px,
+    AppContext as _, Bounds, Entity, Modifiers, MouseButton, Pixels, Point, ScrollDelta,
+    ScrollEvent, TestAppContext, VisualTestContext, point, px, size,
 };
 
 use super::{file_of, reach};
@@ -207,6 +207,21 @@ fn remote() -> AppState {
 /// The Workspace of [`remote`].
 const REMOTE: u128 = 101;
 
+/// The state of [`app`] with its open Session a sub-agent's, whose chat has no
+/// composer under it.
+fn sub_agent() -> AppState {
+    let mut app = app(SessionState::Idle);
+    let session = app.store().sessions[&fixtures::session()].clone();
+    let sub_agent = SessionSummary {
+        depth: 1,
+        ..session
+    };
+    app.fold(Feed::Event(WorkspacesEvent::SessionsChanged(vec![
+        sub_agent,
+    ])));
+    app
+}
+
 impl<'a> Shown<'a> {
     /// Opens a Main window in `cx` whose chat shows `asked` and `answer`,
     /// where `src/a.rs:40` is a file, its Workspace's worktree at `/work`.
@@ -330,6 +345,38 @@ impl<'a> Shown<'a> {
         self.cx.simulate_mouse_up(at, MouseButton::Right, none);
         self.settle();
         self.cx.simulate_keystrokes(keys);
+        self.settle();
+    }
+
+    /// Right-clicks the chip probed as `name` and leaves its menu open. Returns
+    /// where the chip and the menu drew.
+    fn hang(&mut self, name: &str) -> (Bounds<Pixels>, Bounds<Pixels>) {
+        ensemblr_ui::probe::clear();
+        self.settle();
+        self.pick(chip(name), "");
+        let drew = |name| ensemblr_ui::probe::bounds(name).unwrap_or_else(|| panic!("no {name}"));
+        (drew(name), drew("open-menu"))
+    }
+
+    /// Presses `keys`.
+    fn press(&mut self, keys: &str) {
+        self.cx.simulate_keystrokes(keys);
+        self.settle();
+    }
+
+    /// Turns the wheel by `up` over the transcript of a small window.
+    fn wheel(&mut self, up: f32) {
+        self.cx.simulate_event(ScrollEvent {
+            position: point(px(600.), px(250.)),
+            delta: ScrollDelta::Pixels(point(px(0.), px(up))),
+            ..ScrollEvent::default()
+        });
+        self.settle();
+    }
+
+    /// Makes the window as small as it gets.
+    fn shrink(&mut self) {
+        self.cx.simulate_resize(size(px(960.), px(600.)));
         self.settle();
     }
 
@@ -486,17 +533,93 @@ fn a_chips_menu_opens_under_it_and_never_covers_it(cx: &mut TestAppContext) {
     let mut shown = Shown::open(asked, "It is in `src/a.rs:40` now.", cx);
 
     for name in ["answer-path-chip", "prompt-word-chip", "prompt-file-chip"] {
-        let chip = ensemblr_ui::probe::bounds(name).expect(name);
-        shown.pick(chip.center(), "");
-        let menu = ensemblr_ui::probe::bounds("open-menu").expect("the menu");
+        let (chip, menu) = shown.hang(name);
         let off = menu.origin - chip.bottom_left();
         assert!(
             off.x.abs() <= px(1.) && off.y.abs() <= px(1.),
             "{name}: {off:?}"
         );
-        shown.cx.simulate_keystrokes("escape");
-        shown.settle();
+        shown.press("escape");
     }
+}
+
+/// An answer long enough to scroll, which cites `src/a.rs:40` in its last
+/// line.
+fn long() -> Vec<Row> {
+    let answer = "Some words.\n\n".repeat(40) + "It is in `src/a.rs:40` now.";
+    vec![fixtures::text(2, 1, &answer)]
+}
+
+#[gpui::test]
+fn a_menu_with_no_room_under_its_chip_opens_over_it(cx: &mut TestAppContext) {
+    let targets = vec![target("kate.desktop", false)];
+    let mut shown = Shown::over(sub_agent(), long(), targets, cx);
+    shown.shrink();
+
+    let mut over = 0;
+    for _ in 0..8 {
+        let (chip, menu) = shown.hang("answer-path-chip");
+        let above = menu.bottom() <= chip.top() + px(1.);
+        let below = menu.top() >= chip.bottom() - px(1.);
+        assert!(above || below, "{menu:?} covers {chip:?}");
+        over += usize::from(above);
+        shown.press("escape");
+        shown.wheel(6.);
+    }
+    assert!(over > 0, "no chip was near the bottom");
+}
+
+#[gpui::test]
+fn the_transcript_stays_put_under_an_open_menu(cx: &mut TestAppContext) {
+    let mut shown = Shown::over(app(SessionState::Idle), long(), Vec::new(), cx);
+    shown.shrink();
+
+    let (at, _) = shown.hang("answer-path-chip");
+    shown.wheel(20.);
+    shown.press("pageup");
+    assert_eq!(chip("answer-path-chip"), at.center());
+    shown.press("escape");
+    shown.wheel(20.);
+    assert_ne!(chip("answer-path-chip"), at.center());
+}
+
+#[gpui::test]
+fn a_second_right_click_gives_the_keyboard_back_as_the_first_does(cx: &mut TestAppContext) {
+    let tray = vec![file(AttachmentKind::Text, "log.txt", "docs/log.txt")];
+    let asked = prompt(AttachmentKind::File, "docs/notes.md", tray);
+    let mut shown = Shown::open(asked, "Done.", cx);
+    let mut after = |clicks: usize| {
+        for _ in 0..clicks {
+            shown.hang("prompt-file-chip");
+        }
+        shown.press("escape");
+        shown.cx.update(|window, cx| window.focused(cx))
+    };
+
+    let once = after(1);
+    assert!(once.is_some());
+    assert_eq!(after(2), once);
+}
+
+#[gpui::test]
+fn a_preview_in_front_closes_the_menu_for_good(cx: &mut TestAppContext) {
+    let mut shown = Shown::over(app(SessionState::Idle), cited(), Vec::new(), cx);
+    shown.click(chip("answer-path-chip"));
+    shown.run(ChatTabCommand::GoToTab(1));
+
+    shown.hang("answer-path-chip");
+    let main = shown.main.clone();
+    shown.cx.update(|_, cx| {
+        let tabs = main.read(cx).chat().read(cx).current().cloned();
+        tabs.expect("the tabs")
+            .update(cx, |tabs, cx| tabs.show_preview(0, cx));
+    });
+    shown.settle();
+    shown.run(ChatTabCommand::GoToTab(1));
+    ensemblr_ui::probe::clear();
+    shown.settle();
+    assert!(ensemblr_ui::probe::bounds("answer-path-chip").is_some());
+    assert_eq!(ensemblr_ui::probe::bounds("open-menu"), None);
 }
 
 #[gpui::test]
@@ -550,17 +673,7 @@ fn a_folders_chip_attaches_and_never_opens(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_sub_agents_chat_has_no_attach_as_it_has_no_composer(cx: &mut TestAppContext) {
-    let mut app = app(SessionState::Idle);
-    let session = app.store().sessions[&fixtures::session()].clone();
-    let sub_agent = SessionSummary {
-        depth: 1,
-        ..session
-    };
-    app.fold(Feed::Event(WorkspacesEvent::SessionsChanged(vec![
-        sub_agent,
-    ])));
-    let answer = fixtures::text(2, 1, "It is in `src/a.rs:40` now.");
-    let mut shown = Shown::over(app, vec![answer], Vec::new(), cx);
+    let mut shown = Shown::over(sub_agent(), cited(), Vec::new(), cx);
 
     shown.pick(chip("answer-path-chip"), &row(3));
     assert_eq!(shown.copied().as_deref(), Some("src/a.rs"));
