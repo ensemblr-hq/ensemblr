@@ -20,6 +20,7 @@
 //! per prompt of the Session, the window's or not; Previous and Next
 //! Prompt jump between them, opening the window at one it doesn't hold.
 
+mod chip_menu;
 mod column;
 pub(crate) mod empty;
 mod file_menu;

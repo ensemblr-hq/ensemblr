@@ -80,7 +80,7 @@ fn seconds(seq: u64) -> i64 {
 }
 
 /// Returns `entry` as a row standing on its own.
-pub(in crate::ui::snapshots) fn alone(entry: TimelineEntry) -> Row {
+pub(crate) fn alone(entry: TimelineEntry) -> Row {
     Row::Entry(Arc::new(EntryRow {
         entry,
         followers: Vec::new(),

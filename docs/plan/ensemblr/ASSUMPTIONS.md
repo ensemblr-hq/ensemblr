@@ -5197,3 +5197,14 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** x86-64 and glibc 2.39 or later only, as the AppImages. The script checks `SHA256SUMS`, not the minisign signature, which the updater checks from the first update on.
 - **How to undo:** revert the change; `install.sh --uninstall` removes an installation.
 - **ADR:** 0318.
+
+### 2026-12-30 · A file chip's menu in the chat (PS-523)
+
+- **Decision:** chosen without the user:
+  - A right click on a file's chip, in an answer or a prompt, opens All files' menu, from the same builder. It has no Open Diff: a left click on an answer's chip already opens the diff of a changed file.
+  - A sub-agent's chat has no composer, so its chips have no Attach to Chat.
+  - Attach to Chat takes a file outside the worktree by its path on the Machine that holds the Workspace. The app never reads or uploads it from its own disk, where another file may have the same path.
+  - A stored issue document (`AttachmentKind::Issue`) is a file and gets the menu. An issue's link, a pull or merge request, a Session and a terminal keep the text's menu.
+- **Why:** the user asked for All files' menu on the chips.
+- **How to undo:** revert the change; nothing is stored.
+- **ADR:** none.

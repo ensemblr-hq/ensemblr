@@ -61,6 +61,20 @@ impl ComposerState {
         }
     }
 
+    /// Attaches the file or folder at `path` as a token at the caret, as the
+    /// chats of this composer's Workspace name it: relative to its worktree,
+    /// or absolute for one outside it on the Machine that holds the
+    /// Workspace, which its daemon reads itself. `cx` stores it.
+    pub(crate) fn attach_held(&mut self, path: PathBuf, cx: &mut Context<'_, Self>) {
+        let id = self.token(None, &file_name(&path), cx);
+        let source = if path.is_absolute() {
+            Sourced::Held(path)
+        } else {
+            Sourced::Source(AttachmentSource::Workspace { path })
+        };
+        self.store_sourced(id, Goes::Field, source, cx);
+    }
+
     /// Attaches `found`, picked in the `@` popup, in place of `range`, the
     /// query.
     pub(super) fn attach_found(
@@ -439,6 +453,9 @@ fn hand_over(app: &Entity<AppState>, tab: TabKey, attachment: Attachment, cx: &m
 /// app holds that an Environment on another Machine gets by upload.
 enum Sourced {
     Source(AttachmentSource),
+    /// A file outside the worktree on the Machine that holds the Workspace,
+    /// absolute: never read here, even when that is another Machine.
+    Held(PathBuf),
     Bytes {
         name: String,
         bytes: Vec<u8>,
@@ -511,6 +528,10 @@ async fn send(
             AttachmentSource::Uploaded { upload, name }
         }
         Sourced::Source(source) => source,
+        Sourced::Held(path) => AttachmentSource::External {
+            path,
+            remove_after: false,
+        },
         Sourced::Bytes { name, bytes } => {
             let upload = client.upload(workspace, &name, &bytes).await?;
             AttachmentSource::Uploaded { upload, name }
@@ -761,6 +782,18 @@ mod tests {
         assert_eq!(stored[0]["source"]["from"], "uploaded");
         assert_eq!(stored[0]["source"]["name"], "spec.pdf");
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn on_another_machine_a_file_it_holds_is_named_and_never_uploaded() {
+        use crate::state::fake_daemon::FakeDaemon;
+        let fake = FakeDaemon::start(answer);
+        let _stored = run(fake.socket(), Sourced::Held("/data/trace.bin".into()));
+        assert_eq!(fake.requests("upload"), [] as [serde_json::Value; 0]);
+        let stored = fake.requests("chat_tab");
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0]["source"]["from"], "external");
+        assert_eq!(stored[0]["source"]["path"], "/data/trace.bin");
     }
 
     #[test]

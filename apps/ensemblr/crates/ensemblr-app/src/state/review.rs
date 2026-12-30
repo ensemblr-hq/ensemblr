@@ -508,7 +508,7 @@ impl ReviewState {
     }
 
     /// Takes the pending line if it belongs to `preview`.
-    pub(super) fn take_reveal(&mut self, preview: &Preview) -> Option<u32> {
+    pub(crate) fn take_reveal(&mut self, preview: &Preview) -> Option<u32> {
         if self.has_reveal(preview) {
             self.reveal.take().map(|(_, line)| line)
         } else {

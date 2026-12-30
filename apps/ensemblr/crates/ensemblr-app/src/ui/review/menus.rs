@@ -27,7 +27,7 @@ use crate::strings::commands::label;
 use crate::ui::sidebar::menu::OpenMenu;
 
 /// What an item does when picked.
-type Pick = Rc<dyn Fn(ReviewCommand, &mut Window, &mut App)>;
+pub(crate) type Pick = Rc<dyn Fn(ReviewCommand, &mut Window, &mut App)>;
 
 /// A toggle's item reads what picking it does next: Mark Viewed or Mark
 /// Not Viewed, Resolve or Reopen. Keep Preview Tab Open, in a row's menu,
@@ -208,8 +208,62 @@ pub(crate) fn change_row(
     )
 }
 
-/// An All files row's menu, for `path`; a folder has no Open and no Keep
-/// Open.
+/// Whether a file's menu leaves `command` out: a `folder` has no Open and no
+/// Keep Open, and a file no chat can take (`attaches` is off) no Attach to
+/// Chat.
+const fn leaves_out(command: ReviewCommand, folder: bool, attaches: bool) -> bool {
+    match command {
+        ReviewCommand::OpenFile | ReviewCommand::KeepPreviewTabOpen => folder,
+        command => is_attach(command) && !attaches,
+    }
+}
+
+/// The commands [`file_items`] lays out, in order, for the tests of what
+/// shows it: a `folder` or a file, which a chat can take when it `attaches`.
+#[cfg(test)]
+pub(crate) fn file_commands(folder: bool, attaches: bool) -> Vec<ReviewCommand> {
+    shown(ReviewPlace::FileRow, &|command| {
+        leaves_out(command, folder, attaches)
+    })
+    .into_iter()
+    .filter_map(|entry| match entry {
+        Entry::Command(CommandId::Review(command)) => Some(command),
+        _ => None,
+    })
+    .collect()
+}
+
+/// `menu` with an All files row's items, for a file wherever it shows: that
+/// row, or a chip in a chat.
+///
+/// Each runs `pick`, disabled where `ctx` says so. `folder` says the path is
+/// one, and `attaches` that a chat can take it ([`leaves_out`]). `open_in` is
+/// the Workspace and path Open in ▸ opens; without it there is none. `window`
+/// and `cx` fit the menu. Returns the built menu.
+pub(crate) fn file_items(
+    menu: PopupMenu,
+    ctx: &Ctx,
+    pick: &Pick,
+    (folder, attaches): (bool, bool),
+    open_in: Option<(WorkspaceId, &RepoPath)>,
+    window: &mut Window,
+    cx: &mut App,
+) -> PopupMenu {
+    items(
+        menu,
+        ReviewPlace::FileRow,
+        ctx,
+        pick,
+        |command| leaves_out(command, folder, attaches),
+        false,
+        open_in,
+        window,
+        cx,
+    )
+}
+
+/// An All files row's menu, for `path`, a `folder` or a file, in the worktree
+/// `review` shows. `window` and `cx` fit the menu. Returns the built menu.
 pub(crate) fn file_row(
     menu: PopupMenu,
     review: &Entity<ReviewState>,
@@ -219,31 +273,15 @@ pub(crate) fn file_row(
     cx: &mut Context<'_, PopupMenu>,
 ) -> PopupMenu {
     let ctx = ctx(review, cx);
-    let viewed = viewed(review, path, cx);
-    let workspace = review.read(cx).shown().workspace;
     let pick = row_pick(review, path, ReviewCommand::OpenFile);
-    let read_only = review.read(cx).read_only();
-    let skip = move |command| {
-        (folder
-            && matches!(
-                command,
-                ReviewCommand::OpenFile | ReviewCommand::KeepPreviewTabOpen
-            ))
-            || (read_only && is_attach(command))
-    };
-    items(
-        menu,
-        ReviewPlace::FileRow,
-        &ctx,
-        &pick,
-        skip,
-        viewed,
-        workspace
-            .filter(|_| !read_only)
-            .map(|workspace| (workspace, path)),
-        window,
-        cx,
-    )
+    let own = !review.read(cx).read_only();
+    let open_in = review
+        .read(cx)
+        .shown()
+        .workspace
+        .filter(|_| own)
+        .map(|workspace| (workspace, path));
+    file_items(menu, &ctx, &pick, (folder, own), open_in, window, cx)
 }
 
 /// Makes `thread` the one the thread commands act on and opens its menu at

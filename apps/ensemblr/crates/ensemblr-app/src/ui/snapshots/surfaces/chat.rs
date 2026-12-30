@@ -1,5 +1,5 @@
 //! The chat's surfaces: a tab's right-click menu, the transcript's text
-//! menu, the model picker opened from the
+//! menu and a file chip's, the model picker opened from the
 //! composer's button; and the composer as it grows: one line, grown to
 //! its cap and scrolling inside, and the `@` popup kept inside the column
 //! over a grown composer at the smallest window.
@@ -11,6 +11,7 @@ use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Window};
 
 use super::super::LEDGER_SHOWN;
+use super::super::chat::chips;
 use super::super::chat::composer::filled;
 use super::super::surface::Surface;
 use super::surface;
@@ -58,6 +59,15 @@ pub(super) fn scenes() -> Vec<Surface> {
                 d.right_click("read-picture");
             },
         ),
+        surface("surface-chat-answer-chip-menu", chips::exchange, |d| {
+            d.right_click("answer-path-chip");
+        }),
+        surface("surface-chat-prompt-chip-menu", chips::exchange, |d| {
+            d.right_click("prompt-word-chip");
+        }),
+        surface("surface-chat-prompt-card-menu", chips::exchange, |d| {
+            d.right_click("prompt-file-chip");
+        }),
         surface(
             "surface-chat-permission-mode",
             super::on("timeline-failures"),

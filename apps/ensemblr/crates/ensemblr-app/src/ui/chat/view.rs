@@ -248,8 +248,9 @@ impl ChatTabsView {
         self.aim_review(cx);
     }
 
-    /// The open tab's composer state.
-    fn composer_state(&self, cx: &App) -> Option<Entity<ComposerState>> {
+    /// The open tab's composer state, read through `cx`; `None` for a
+    /// sub-agent's, which takes no messages.
+    pub(crate) fn composer_state(&self, cx: &App) -> Option<Entity<ComposerState>> {
         self.current()?.read(cx).composer().cloned()
     }
 

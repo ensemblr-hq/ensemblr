@@ -5,8 +5,9 @@
 //! [`markdown`] writes the words as `markdown::verbatim` does, each token
 //! as a link to `ensemblr-chip:<n>`, and [`Chips`], a Markdown plugin,
 //! draws each such link as an inline chip: its kind's icon and its name on
-//! a pill, which opens its file on a click. Selecting across it copies the
-//! token's own text. A token inside a pasted block, which is code, stays
+//! a pill, which opens its file on a click; the app may wrap it, to add a
+//! right click menu ([`WrapChip`]). Selecting across it copies the token's
+//! own text. A token inside a pasted block, which is code, stays
 //! its text there, and one Show more hides shows under the bubble instead.
 
 use std::ops::Range;
@@ -178,6 +179,12 @@ fn escaped(text: &str) -> String {
 /// Opens a chip's file.
 pub type OpenChip = Arc<dyn Fn(&Path, &mut Window, &mut App) + Send + Sync>;
 
+/// Wraps an inline chip with what the app adds to its file, a right click
+/// menu say, as `WrapFile` does for a file on a row of its own: given the
+/// chip's key, its file, the first line it names, if any, and the chip.
+pub type WrapChip =
+    Arc<dyn Fn(&str, &Path, Option<u32>, AnyElement, &mut App) -> AnyElement + Send + Sync>;
+
 /// A token's file, as its chip shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chip {
@@ -205,6 +212,8 @@ pub struct Chips {
     files: Vec<Chip>,
     /// What a click on a chip does; without it a chip only shows.
     open: Option<OpenChip>,
+    /// What the app adds to each chip.
+    wrap: Option<WrapChip>,
     reading: Option<PathBuf>,
 }
 
@@ -216,7 +225,17 @@ impl Chips {
             key,
             files,
             open,
+            wrap: None,
             reading: None,
+        }
+    }
+
+    /// The chips, each wrapped by `wrap` as it is drawn.
+    #[must_use]
+    pub fn wrapped(self, wrap: WrapChip) -> Self {
+        Self {
+            wrap: Some(wrap),
+            ..self
         }
     }
 
@@ -240,6 +259,7 @@ impl std::fmt::Debug for Chips {
             .field("key", &self.key)
             .field("files", &self.files)
             .field("open", &self.open.is_some())
+            .field("wrap", &self.wrap.is_some())
             .field("reading", &self.reading)
             .finish()
     }
@@ -290,11 +310,12 @@ impl MarkdownPlugin for Chips {
             id: "prompt-chip",
             key: &key,
             path: &chip.path,
+            line: None,
             icon: chip.icon,
             busy: self.reading.as_ref() == Some(&chip.path),
             text: node.as_text(),
             aria: None,
-            probe: None,
+            probe: Some("prompt-word-chip"),
             compact: false,
         };
         let press = self.open.clone().map(|open| {
@@ -302,12 +323,24 @@ impl MarkdownPlugin for Chips {
             let press: Press = Arc::new(move |window, cx| open(&path, window, cx));
             press
         });
-        Some(chip_element(&look, press, context, window, cx))
+        let does = ChipDoes {
+            press,
+            wrap: self.wrap.as_ref(),
+        };
+        Some(chip_element(&look, does, context, window, cx))
     }
 }
 
 /// What a click on a chip does.
 pub(crate) type Press = Arc<dyn Fn(&mut Window, &mut App) + Send + Sync>;
+
+/// What one inline chip does besides showing.
+pub(crate) struct ChipDoes<'a> {
+    /// What a click does; without it the chip only shows.
+    pub press: Option<Press>,
+    /// What the app adds to it.
+    pub wrap: Option<&'a WrapChip>,
+}
 
 /// What one inline chip shows and how it is found.
 pub(crate) struct ChipLook<'a> {
@@ -318,6 +351,8 @@ pub(crate) struct ChipLook<'a> {
     pub key: &'a str,
     /// The file its tooltip names in full.
     pub path: &'a Path,
+    /// The first line of the file it names, if any.
+    pub line: Option<u32>,
     /// Its kind's glyph.
     pub icon: crate::file_icon::Glyph,
     /// What its click asked for is still being read: a spinner takes the
@@ -358,12 +393,14 @@ fn chip_mark(look: &ChipLook<'_>, cx: &App) -> AnyElement {
 }
 
 /// An inline chip on the text's own line: the pill, its file's icon and
-/// `look.text`, the tooltip with the file's full path, and, when `press`
-/// is given, a pointer, a hover and a press the keyboard reaches too. Its
-/// baseline is the text box's, as gpui-base places an inline object's.
+/// `look.text`, the tooltip with the file's full path, and, when
+/// `does.press` is given, a pointer, a hover and a press the keyboard
+/// reaches too. Its baseline is the text box's, as gpui-base places an
+/// inline object's.
 ///
-/// `look` says what it shows, `press` what a click does, `context` is the
-/// text it sits in, and `window` and `cx` shape its text and read the theme.
+/// `look` says what it shows, `does` what a click does and what the app wraps
+/// it in, `context` is the text it sits in, and `window` and `cx` shape its
+/// text and read the theme.
 /// Its text is on the prompt's own size, the reading step. A press shows the
 /// hover fill and the strong edge under the pointer and the ring on the
 /// keyboard; a compact one, an answer's, also takes link ink on its label
@@ -371,7 +408,7 @@ fn chip_mark(look: &ChipLook<'_>, cx: &App) -> AnyElement {
 /// Returns the inline element, one code span tall when `look.compact`.
 pub(crate) fn chip_element(
     look: &ChipLook<'_>,
-    press: Option<Press>,
+    ChipDoes { press, wrap }: ChipDoes<'_>,
     context: &InlineRenderContext,
     window: &mut Window,
     cx: &mut App,
@@ -462,6 +499,10 @@ pub(crate) fn chip_element(
             .reachable()
             .into_any_element(),
         None => element.into_any_element(),
+    };
+    let element = match wrap {
+        Some(wrap) => wrap(look.key, look.path, look.line, element, cx),
+        None => element,
     };
     InlineElement::new(element).with_baseline(baseline)
 }
