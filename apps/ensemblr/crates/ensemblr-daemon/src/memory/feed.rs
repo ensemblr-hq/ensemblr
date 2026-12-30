@@ -49,10 +49,11 @@ pub(crate) fn answer(shared: &Arc<Shared>, request: MemoryRequest) -> Result<Res
     let answer = match request {
         MemoryRequest::Subscribe => return Err(Failure::Unsupported),
         MemoryRequest::Read { id } => MemoryResponse::Memory {
-            memory: super::read(shared, None)
+            memory: shared
+                .state
+                .store()
+                .read(|sql| super::find(sql, id))
                 .map_err(|error| internal(&error))?
-                .into_iter()
-                .find(|memory| memory.id == id)
                 .ok_or(Failure::Memory(MemoryFailure::Gone))?,
         },
         MemoryRequest::Save {
@@ -96,8 +97,9 @@ fn failure(refused: Refused) -> Failure {
 ///
 /// [`Failure::Internal`] when the store can't be read.
 pub(crate) fn subscribe(shared: &Arc<Shared>, subscriber: Subscriber) -> Result<Response, Failure> {
+    let here = projects_here(shared);
     let mut inner = lock(&shared.memory.inner);
-    let list = list(shared).map_err(|error| internal(&error))?;
+    let list = list(shared, &here).map_err(|error| internal(&error))?;
     inner.followers.push(Follower {
         subscriber,
         dirty: false,
@@ -151,9 +153,10 @@ fn plan(shared: &Arc<Shared>, inner: &mut Inner) {
 /// Sends the list to every follower that hasn't heard it; a full queue tries
 /// again at the next flush, and a gone one is forgotten.
 fn flush(shared: &Arc<Shared>) {
+    let here = projects_here(shared);
     let mut inner = lock(&shared.memory.inner);
     inner.planned = false;
-    match list(shared) {
+    match list(shared, &here) {
         Ok(list) => inner.followers.retain_mut(|follower| {
             follower.retell(|| Update::Memory(MemoryUpdate::Changed { list: list.clone() }))
         }),
@@ -166,10 +169,10 @@ fn flush(shared: &Arc<Shared>) {
 }
 
 /// Every memory without its text, grouped by place: all repositories, then
-/// repositories, Projects and Unfiled folders, each by name.
-fn list(shared: &Shared) -> Result<MemoryList, StoreError> {
+/// repositories, Projects and Unfiled folders, each by its name among the
+/// Projects `here`.
+fn list(shared: &Shared, here: &[Here]) -> Result<MemoryList, StoreError> {
     let memories = super::read(shared, None)?;
-    let here = projects_here(shared);
     let mut groups: Vec<MemoryGroup> = Vec::new();
     for memory in memories {
         let row = MemoryInfo {
@@ -182,13 +185,13 @@ fn list(shared: &Shared) -> Result<MemoryList, StoreError> {
         match groups.iter_mut().find(|group| group.place == memory.place) {
             Some(group) => group.rows.push(row),
             None => groups.push(MemoryGroup {
-                projects: of(&memory.place, &here).map(|held| held.id).collect(),
+                projects: of(&memory.place, here).map(|held| held.id).collect(),
                 place: memory.place,
                 rows: vec![row],
             }),
         }
     }
-    groups.sort_by_cached_key(|group| order(group, &here));
+    groups.sort_by_cached_key(|group| order(group, here));
     Ok(MemoryList { groups })
 }
 
@@ -212,7 +215,8 @@ fn of<'a>(place: &'a MemoryPlace, here: &'a [Here]) -> impl Iterator<Item = &'a 
     })
 }
 
-/// This Machine's Projects with their `origin`s, read with no lock held.
+/// This Machine's Projects with their `origin`s. It asks git of each, so it is
+/// read before the feed's lock is taken.
 fn projects_here(shared: &Shared) -> Vec<Here> {
     let projects: Vec<(ProjectId, String, PathBuf)> = shared
         .state

@@ -34,8 +34,9 @@ pub struct Note<'a> {
 /// heading and notes in the order given.
 ///
 /// A note's text is shown only when it fits whole; a note whose line doesn't
-/// fit is left out, and the block's last line says how many are. No field can
-/// close the block or open a tag.
+/// fit is left out, and the block's last line says how many are. A section
+/// leaves the later ones the room their lines take, up to half, so a long one
+/// can't push them out. No field can close the block or open a tag.
 ///
 /// Takes the `sections`, each a heading and its notes. Returns `None` when no
 /// section has a note.
@@ -50,26 +51,36 @@ pub fn block(sections: &[(&str, &[Note<'_>])]) -> Option<String> {
     out.push(BACKGROUND);
     let lines = MAX_LINES - 2;
     let bytes = MAX_BYTES - CLOSING.len() - left_out(total).len() - 2;
-    let fits = |out: &Rendered, more: &[&str]| {
-        out.lines
-            + more
-                .iter()
-                .map(|part| part.split('\n').count())
-                .sum::<usize>()
-            <= lines
-            && out.text.len() + more.iter().map(|part| part.len() + 1).sum::<usize>() <= bytes
-    };
     let mut omitted = 0;
-    for (heading, notes) in sections {
-        let heading = format!("## {}", one_line(heading, usize::MAX));
+    for (at, (heading, notes)) in sections.iter().enumerate() {
+        let (mut later_lines, mut later_bytes) = (0, 0);
+        for (heading, notes) in &sections[at + 1..] {
+            if !notes.is_empty() {
+                later_lines += 1 + notes.len();
+                later_bytes += head_line(heading).len() + 1;
+                later_bytes += notes
+                    .iter()
+                    .map(|note| index_line(note).len() + 1)
+                    .sum::<usize>();
+            }
+        }
+        let (lines, bytes) = (
+            lines - later_lines.min(lines / 2),
+            bytes - later_bytes.min(bytes / 2),
+        );
+        let fits = |out: &Rendered, more: &[&str]| {
+            out.lines
+                + more
+                    .iter()
+                    .map(|part| part.split('\n').count())
+                    .sum::<usize>()
+                <= lines
+                && out.text.len() + more.iter().map(|part| part.len() + 1).sum::<usize>() <= bytes
+        };
+        let heading = head_line(heading);
         let mut headed = false;
         for note in *notes {
-            let line = format!(
-                "- {} ({}): {}",
-                one_line(note.name, usize::MAX),
-                one_line(note.kind, usize::MAX),
-                one_line(note.description, DESCRIPTION_MAX),
-            );
+            let line = index_line(note);
             let text = note.text.map(body).filter(|text| !text.is_empty());
             let head = if headed { "" } else { heading.as_str() };
             let with_head = |parts: &[&str]| -> bool {
@@ -104,6 +115,21 @@ pub fn block(sections: &[(&str, &[Note<'_>])]) -> Option<String> {
     }
     out.push(CLOSING);
     Some(out.text)
+}
+
+/// The line that heads the section `heading`.
+fn head_line(heading: &str) -> String {
+    format!("## {}", one_line(heading, usize::MAX))
+}
+
+/// The line that lists `note`, without its text.
+fn index_line(note: &Note<'_>) -> String {
+    format!(
+        "- {} ({}): {}",
+        one_line(note.name, usize::MAX),
+        one_line(note.kind, usize::MAX),
+        one_line(note.description, DESCRIPTION_MAX),
+    )
 }
 
 /// The block so far, and how many lines it has.
@@ -181,6 +207,22 @@ mod tests {
     fn no_note_makes_no_block() {
         assert_eq!(block(&[]), None);
         assert_eq!(block(&[("All repositories", &[])]), None);
+    }
+
+    #[test]
+    fn a_long_first_section_leaves_the_next_one_its_room_and_takes_what_is_unused() {
+        let long: Vec<_> = (0..300).map(|_| note("everywhere", None)).collect();
+        let few = [note("here", None); 5];
+        let text = block(&[("All repositories", &long), ("This repository", &few)]).unwrap();
+
+        assert_eq!(text.matches("- here ").count(), 5);
+        assert!(text.matches("- everywhere ").count() > MAX_LINES / 2);
+        assert!(text.split('\n').count() <= MAX_LINES);
+
+        let text = block(&[("All repositories", &long), ("This repository", &long)]).unwrap();
+
+        assert_eq!(text.matches("## This repository").count(), 1);
+        assert!(text.split('\n').count() <= MAX_LINES);
     }
 
     #[test]

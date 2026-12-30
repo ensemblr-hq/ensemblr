@@ -6,7 +6,7 @@ With **Shared memory** on, every agent reads and writes one memory, whichever Ha
 
 Agents save a short memory when you correct how they work or state a lasting rule, preference or fact. Each memory has a name, a type (about you, feedback, project or reference), a one-line description and the text.
 
-A memory belongs to all repositories or to one. A repository is recognised by its `origin` remote, so every clone of it shares it.
+A memory belongs to all repositories or to one. A repository is recognised by its `origin` remote, so every clone of it shares it. If a git `insteadOf` rule turns that remote into a local path, its memories stay on this computer.
 
 Agents don't save secrets or tokens: Ensemblr refuses a memory that looks like it holds one.
 

@@ -32,7 +32,8 @@ const DESCRIPTION_MAX_CHARS: usize = 1_000;
 /// The folders one walk lists before it gives up and matches nothing.
 const WALK_MAX_FOLDERS: usize = 1_000;
 
-/// The file Claude Code keeps its own index in, which is no memory.
+/// The file Claude Code keeps its own index in. It is a memory only where it
+/// is a folder's one file and holds notes of its own.
 const INDEX: &str = "MEMORY.md";
 
 /// What a read of Claude Code's folders gives.
@@ -46,6 +47,8 @@ struct Scan {
     matched: usize,
     /// The files and links left out.
     skipped: usize,
+    /// The files left out for being over [`FILE_MAX_BYTES`].
+    oversized: usize,
 }
 
 /// Imports in the background when Shared memory is on, on a daemon that
@@ -115,6 +118,13 @@ fn take_in(shared: &Arc<Shared>, claude: &Path) {
         skipped = scan.skipped,
         "read Claude Code's memories"
     );
+    if scan.oversized > 0 {
+        tracing::warn!(
+            files = scan.oversized,
+            limit = FILE_MAX_BYTES,
+            "left out Claude Code memory files over the limit"
+        );
+    }
     if let Err(error) = super::import(shared, scan.found) {
         tracing::warn!(%error, "couldn't store the imported memories");
     }
@@ -136,7 +146,7 @@ fn scan(claude: &Path, projects: &[PathBuf], first: bool) -> io::Result<Scan> {
         Err(error) => return Err(error),
     };
     for folder in folders {
-        let memories = read_folder(&top.join(&folder), &mut scan.skipped);
+        let memories = read_folder(&top.join(&folder), &mut scan);
         if memories.is_empty() {
             continue;
         }
@@ -175,28 +185,45 @@ fn is_folder(path: &Path) -> bool {
 }
 
 /// The memories of one entry of `projects`: each file's name, the hash of its
-/// bytes and its content. Counts what it leaves out into `skipped`.
-fn read_folder(entry: &Path, skipped: &mut usize) -> Vec<(String, String, MemoryDraft)> {
+/// bytes and its content. Counts what it leaves out into `scan`.
+fn read_folder(entry: &Path, scan: &mut Scan) -> Vec<(String, String, MemoryDraft)> {
     let memory = entry.join("memory");
     if !is_folder(entry) || !is_folder(&memory) {
-        *skipped += usize::from(fs::symlink_metadata(&memory).is_ok());
+        scan.skipped += usize::from(fs::symlink_metadata(&memory).is_ok());
         return Vec::new();
     }
-    let Ok(files) = names(&memory) else {
-        *skipped += 1;
+    let Ok(mut files) = names(&memory) else {
+        scan.skipped += 1;
         return Vec::new();
     };
+    files.retain(|file| file.strip_suffix(".md").is_some());
+    let alone = files.len() == 1;
     files
         .into_iter()
-        .filter(|file| file != INDEX)
+        .filter(|file| alone || file != INDEX)
         .filter_map(|file| {
-            let stem = file.strip_suffix(".md")?;
-            let read = read_memory(&memory.join(&file), stem);
-            *skipped += usize::from(read.is_none());
+            let path = memory.join(&file);
+            if fs::symlink_metadata(&path)
+                .is_ok_and(|metadata| metadata.is_file() && metadata.len() > FILE_MAX_BYTES)
+            {
+                scan.oversized += 1;
+                return None;
+            }
+            let read = read_memory(&path, file.strip_suffix(".md")?);
+            scan.skipped += usize::from(read.is_none());
             let (hash, draft) = read?;
-            Some((file, hash, draft))
+            (file != INDEX || holds_notes(&draft.text)).then_some((file, hash, draft))
         })
         .collect()
+}
+
+/// Whether the index `text` says something itself: a line that is neither a
+/// heading nor an item linking a file.
+fn holds_notes(text: &str) -> bool {
+    text.lines().map(str::trim).any(|line| {
+        let link = line.starts_with("- [") && line.contains("](");
+        !(line.is_empty() || line.starts_with('#') || link)
+    })
 }
 
 /// The hash and content of the memory file at `path`, whose name without the

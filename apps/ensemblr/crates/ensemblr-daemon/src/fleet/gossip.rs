@@ -571,7 +571,8 @@ async fn send(stream: FleetStream<TcpStream>, list: FleetList) -> Result<Met, Mi
 /// tells it so, and nothing else; it counts as told once it was sent that,
 /// though it hangs up to leave before it answers. Answers the items the member left out or this
 /// Machine couldn't take in, which hold up no other. With `memories`, exchanges
-/// memories once the lists admit each other, even if the item exchange fails.
+/// memories once the lists admit each other, even if the item exchange fails;
+/// a memory exchange that fails is an error too, so the member is tried again.
 ///
 /// # Errors
 ///
@@ -651,15 +652,8 @@ async fn tell(
         Ok(left_out)
     }
     .await;
-    if memories {
-        exchange_memories(shared, member).await;
+    if memories && let Err(reason) = super::memory::exchange(shared, member).await {
+        return told.and(Err(format!("couldn't exchange memories with it: {reason}")));
     }
     told
-}
-
-/// Exchanges memories between `shared` and an admitted `member`, logging any failure.
-async fn exchange_memories(shared: &Arc<Shared>, member: &FleetMember) {
-    if let Err(reason) = super::memory::exchange(shared, member).await {
-        tracing::debug!(%reason, "couldn't exchange memories with a member");
-    }
 }
