@@ -29,8 +29,8 @@ pub(super) struct Unsorted {
     memory: Entity<MemoryModel>,
     /// The groups whose memories show.
     open: Vec<MemoryPlace>,
-    /// Why the last move was refused.
-    refused: Option<SharedString>,
+    /// The folder whose last move was refused, and why.
+    refused: Option<(MemoryPlace, SharedString)>,
     _changed: Subscription,
 }
 
@@ -70,9 +70,11 @@ impl Unsorted {
         cx.notify();
     }
 
-    /// Moves the memories `ids` to `to`, and says why when that is refused.
+    /// Moves the memories `ids` of the folder `from` to `to`, and says why
+    /// beside it when that is refused.
     pub(super) fn move_to(
         &mut self,
+        from: MemoryPlace,
         ids: Vec<MemoryId>,
         to: MemoryPlace,
         cx: &mut Context<'_, Self>,
@@ -87,18 +89,20 @@ impl Unsorted {
         cx.spawn(async move |unsorted, cx| {
             let Err(why) = moved.await else { return };
             let _gone = unsorted.update(cx, |unsorted, cx| {
-                unsorted.refused = Some(why);
+                unsorted.refused = Some((from, why));
                 cx.notify();
             });
         })
         .detach();
     }
 
-    /// The Move to… button of the `at`th group, named `name`, over the
-    /// memories `ids`; its menu lists the places when it opens.
+    /// The Move to… button of the `at`th group, the folder `from` named
+    /// `name`, over the memories `ids`; its menu lists the places when it
+    /// opens.
     fn mover(
         &self,
         at: usize,
+        from: MemoryPlace,
         name: &str,
         ids: Vec<MemoryId>,
         cx: &mut Context<'_, Self>,
@@ -117,10 +121,11 @@ impl Unsorted {
                     .map(|(daemon, _)| daemon.projects(cx))
                     .unwrap_or_default();
                 let rows = destinations(&projects).into_iter().map(|held| {
-                    let (view, ids, to) = (view.clone(), ids.clone(), held.place);
+                    let (view, from, ids, to) =
+                        (view.clone(), from.clone(), ids.clone(), held.place);
                     MenuRow::new(held.label).on_click(move |_, _, cx| {
                         let _gone = view.update(cx, |unsorted, cx| {
-                            unsorted.move_to(ids.clone(), to.clone(), cx);
+                            unsorted.move_to(from.clone(), ids.clone(), to.clone(), cx);
                         });
                     })
                 });
@@ -142,7 +147,7 @@ impl Unsorted {
     ) -> AnyElement {
         let name = SharedString::from(shown::label(&held.place));
         let ids: Vec<_> = held.rows.iter().map(|row| row.id).collect();
-        let mover = self.mover(at, &name, ids, cx);
+        let mover = self.mover(at, held.place.clone(), &name, ids, cx);
         let open = self.open.contains(&held.place);
         let place = held.place.clone();
         let toggle = disclosure(("memory-open-folder", at), open, name.clone(), cx)
@@ -174,15 +179,31 @@ impl Unsorted {
                 row(&self.memory, info, &held.place, now, corners, cx)
             })
             .collect();
-        v_flex().child(line).children(rows).into_any_element()
+        let why = self
+            .refused
+            .as_ref()
+            .filter(|(from, _)| *from == held.place)
+            .map(|(_, why)| {
+                div()
+                    .px(px(space::CARD))
+                    .pb_2()
+                    .child(crate::ui::settings::repo::refused(why, cx))
+            });
+        v_flex()
+            .child(line)
+            .children(why)
+            .children(rows)
+            .into_any_element()
     }
 }
 
 impl Render for Unsorted {
-    /// Draws each group as a line of one list, and why a move was refused.
+    /// Draws each group as a line of one list, under why the list can't be
+    /// read.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let now = ensemblr_ui::clock::now_ms(cx);
         let list = self.memory.read(cx).list().cloned();
+        let failure = self.memory.read(cx).failure().cloned();
         let groups: Vec<&MemoryGroup> =
             list.iter().flat_map(|list| shown::unsorted(list)).collect();
         let count = groups.len();
@@ -194,7 +215,7 @@ impl Render for Unsorted {
         v_flex()
             .gap_3()
             .children(
-                self.refused
+                failure
                     .as_ref()
                     .map(|why| crate::ui::settings::repo::refused(why, cx)),
             )

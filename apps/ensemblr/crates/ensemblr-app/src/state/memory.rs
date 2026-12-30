@@ -2,6 +2,7 @@
 //! asks, followed over its subscription, and the changes its dialogs ask for.
 
 use std::future::Future;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use ensemblr_client::{Client, ClientError, MemoryEvent, MemoryList};
@@ -68,9 +69,9 @@ impl Daemon {
     }
 
     /// The Projects whose repositories it can keep memories for, as (id, name,
-    /// `origin`), read through `cx`. This Machine's daemon serves its own and
-    /// every repository of the Fleet's members.
-    pub(crate) fn projects(&self, cx: &App) -> Vec<(ProjectId, String, Option<String>)> {
+    /// `origin`, folder), read through `cx`. This Machine's daemon serves its
+    /// own and every repository of the Fleet's members.
+    pub(crate) fn projects(&self, cx: &App) -> Vec<(ProjectId, String, Option<String>, PathBuf)> {
         let app = self.app.read(cx);
         let held: Vec<_> = match self.env {
             Some(env) => app.store_for(env).into_iter().map(|s| (s, true)).collect(),
@@ -88,7 +89,15 @@ impl Daemon {
                     .projects()
                     .filter(move |project| all || project.origin.is_some())
             })
-            .map(|project| (project.id, project.name.to_string(), project.origin.clone()))
+            .map(|project| {
+                let name = project.name.to_string();
+                (
+                    project.id,
+                    name,
+                    project.origin.clone(),
+                    project.path.clone(),
+                )
+            })
             .collect()
     }
 
@@ -130,6 +139,8 @@ pub(crate) struct MemoryModel {
     failure: Option<SharedString>,
     /// The daemon `list` is of.
     env: Option<EnvironmentId>,
+    /// The place the page lists, which a Project's new `origin` changes.
+    place: Option<MemoryPlace>,
     followed: Option<Followed>,
     _app_changed: Subscription,
 }
@@ -143,6 +154,7 @@ impl MemoryModel {
             list: None,
             failure: None,
             env: None,
+            place: None,
             followed: None,
             _app_changed: cx.observe(&app, |memory, _, cx| memory.follow(cx)),
             app,
@@ -165,6 +177,12 @@ impl MemoryModel {
     /// Why the list couldn't be read, if it couldn't.
     pub(crate) const fn failure(&self) -> Option<&SharedString> {
         self.failure.as_ref()
+    }
+
+    /// The app it is read over, for a test.
+    #[cfg(test)]
+    pub(crate) const fn app(&self) -> &Entity<AppState> {
+        &self.app
     }
 
     /// Whose memories these are.
@@ -216,7 +234,11 @@ impl MemoryModel {
         if self.scope == Scope::Project(None) {
             return;
         }
-        let home = self.home(cx).map(|(daemon, _)| daemon);
+        let (home, place) = self.home(cx).unzip();
+        if place != self.place {
+            self.place = place;
+            cx.notify();
+        }
         let env = home.as_ref().and_then(|daemon| daemon.env);
         if env != self.env {
             self.env = env;

@@ -1,7 +1,19 @@
 ## Settings, Memory: what agents remember (ADR 0318).
 
-# Under the list’s title, or in place of an empty list, while the Shared memory switch is off.
-memory-off = Bereits laufende Chats nutzen es bis zu ihrem Neustart weiter.
+# Label of the Shared memory switch.
+memory-switch = Gemeinsames Gedächtnis
+
+# Under that label: what the switch does.
+memory-switch-line = Claude Code, Codex und Pi teilen sich in Ihrer Flotte ein Gedächtnis. Ist dies aus, nutzt jedes wieder sein eigenes.
+
+# Under the switch while it is off.
+memory-restart = Bereits laufende Chats nutzen es bis zu ihrem Neustart weiter.
+
+# On a repository’s page while the switch is off.
+memory-off = Das gemeinsame Gedächtnis ist aus.
+
+# In place of an empty list under All repositories while the switch is off.
+memory-nothing = Noch nichts.
 
 # Button that adds a memory.
 memory-add = Hinzufügen
@@ -23,11 +35,7 @@ memory-summary-hint = Was sollen sich Agenten merken?
 
 # Label of the field with the memory’s full text.
 # Same as English.
-memory-details = Details
-
-# The same label while adding a memory, where the field may stay empty.
-# Same as English.
-memory-details-optional = Details (optional)
+memory-details = Details (optional)
 
 # What the empty Details field shows.
 memory-details-hint = Was sollten Agenten noch wissen?
@@ -66,16 +74,16 @@ memory-actions-for = Aktionen für { $name }
 memory-failure-gone = Diese Erinnerung wurde gelöscht oder verschoben.
 
 # Why a save failed.
-memory-failure-description = Eine Beschreibung ist eine Zeile mit höchstens 1.000 Zeichen.
+memory-failure-description = Die Zusammenfassung ist eine Zeile mit höchstens 1.000 Zeichen.
 
 # Why a save failed.
-memory-failure-text = Der Text darf nicht leer und höchstens 16 KB groß sein.
+memory-failure-text = Die Details dürfen höchstens 16 KB groß sein.
 
 # Why a save failed.
-memory-failure-secret = Hier scheint ein Geheimnis oder Token drinzustehen. Entferne es und speichere erneut.
+memory-failure-secret = Hier scheint ein Geheimnis oder Token drinzustehen. Entfernen Sie es und speichern Sie erneut.
 
 # Shown in place of the list when nothing is remembered there.
-memory-empty = Noch nichts. Agenten speichern hier, wenn du sie korrigierst oder eine dauerhafte Regel nennst.
+memory-empty = Noch nichts. Agenten speichern hier, wenn Sie sie korrigieren oder eine dauerhafte Regel nennen.
 
 # Title of one row and its dialog: memories that no repository’s page shows.
 memory-unsorted = Unsortiert
@@ -96,7 +104,7 @@ memory-count = { $count ->
 memory-by = { $who }, { $when }
 
 # The user, as the one who saved a memory.
-memory-you = Du
+memory-you = Sie
 
 # Who saved a row that was brought in from a Harness’s own memory files.
 memory-imported = Importiert

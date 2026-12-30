@@ -1,7 +1,19 @@
 ## Settings, Memory: what agents remember (ADR 0318).
 
-# Under the list’s title, or in place of an empty list, while the Shared memory switch is off.
-memory-off = Chats that are already running keep using it until they restart.
+# Label of the Shared memory switch.
+memory-switch = Shared memory
+
+# Under that label: what the switch does.
+memory-switch-line = Claude Code, Codex and Pi share one memory across your Fleet. When this is off, each uses its own again.
+
+# Under the switch while it is off.
+memory-restart = Chats that are already running keep using it until they restart.
+
+# On a repository’s page while the switch is off.
+memory-off = Shared memory is off.
+
+# In place of an empty list under All repositories while the switch is off.
+memory-nothing = Nothing yet.
 
 # Button that adds a memory.
 memory-add = Add
@@ -22,10 +34,7 @@ memory-summary = Summary
 memory-summary-hint = What should agents remember?
 
 # Label of the field with the memory’s full text.
-memory-details = Details
-
-# The same label while adding a memory, where the field may stay empty.
-memory-details-optional = Details (optional)
+memory-details = Details (optional)
 
 # What the empty Details field shows.
 memory-details-hint = What else should agents know?
@@ -64,10 +73,10 @@ memory-actions-for = Actions for { $name }
 memory-failure-gone = This memory was deleted or moved.
 
 # Why a save failed.
-memory-failure-description = A description is one line of up to 1,000 characters.
+memory-failure-description = The summary is one line of up to 1,000 characters.
 
 # Why a save failed.
-memory-failure-text = The text can’t be empty or larger than 16 KB.
+memory-failure-text = Details can’t be larger than 16 KB.
 
 # Why a save failed.
 memory-failure-secret = This looks like it holds a secret or a token. Remove it, then save again.

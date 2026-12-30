@@ -5,17 +5,18 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use ensemblr_core::config::UserConfig;
 use ensemblr_core::memory::{Memory, MemoryKind, MemoryPlace};
 use ensemblr_core::paths::Places;
 use ensemblr_fake_harness::{FakeConfig, FakeJournal, Script};
-use ensemblr_protocol::{NewSession, Request, Response};
+use ensemblr_protocol::{MemorySwitch, NewSession, Request, Response};
 use ensemblr_sandbox::claude_projects_name;
 use tempfile::TempDir;
 
 use super::{claude_home, run, start};
+use crate::PATIENCE;
 use crate::config::Config;
 use crate::control::ops::workspace::tests::fixture::Fixture;
+use crate::memory::switch;
 use crate::memory::{delete, read, relocate, settled};
 use crate::shared::Shared;
 
@@ -30,7 +31,7 @@ struct World {
 }
 
 impl World {
-    /// A new one, with Shared memory on.
+    /// A new one, with Shared memory on, as it starts.
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let top = fs::canonicalize(dir.path()).unwrap();
@@ -40,10 +41,6 @@ impl World {
         config.harness_homes.home = top.join("home");
         config.import_memories = true;
         let shared = Shared::open(config).unwrap();
-        shared.state.set_user_config(UserConfig {
-            shared_memory: true,
-            ..shared.state.user_config()
-        });
         Self {
             shared,
             top,
@@ -295,6 +292,37 @@ async fn a_launch_waits_for_the_first_import_and_not_forever() {
 }
 
 #[tokio::test]
+async fn turning_it_on_from_either_side_starts_the_import() {
+    let world = World::new();
+    let gone = world.top.join("gone");
+    let theirs = MemorySwitch {
+        revision: 10,
+        on: true,
+    };
+
+    switch::set(&world.shared, false).unwrap();
+    world.memory(&gone, "here.md", "Turned on here.\n");
+    switch::set(&world.shared, true).unwrap();
+    imported(&world.shared, 1).await;
+
+    switch::set(&world.shared, false).unwrap();
+    world.memory(&gone, "there.md", "Turned on at another Machine.\n");
+    switch::adopt(&world.shared, theirs).unwrap();
+    imported(&world.shared, 2).await;
+}
+
+/// Waits until the memory of `shared` holds `count` memories.
+async fn imported(shared: &Shared, count: usize) {
+    tokio::time::timeout(PATIENCE, async {
+        while read(shared, None).unwrap().len() < count {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the import ran");
+}
+
+#[tokio::test]
 async fn a_sessions_launch_waits_for_the_first_import() {
     let home = tempfile::tempdir().unwrap();
     let journal = FakeJournal::default();
@@ -314,10 +342,6 @@ async fn a_sessions_launch_waits_for_the_first_import() {
     })
     .await;
     let shared = Arc::clone(&fixture.shared);
-    shared.state.set_user_config(UserConfig {
-        shared_memory: true,
-        ..shared.state.user_config()
-    });
     let memory = home.path().join(".claude/projects/-gone/memory");
     fs::create_dir_all(&memory).unwrap();
     fs::write(memory.join("note.md"), "Note.\n").unwrap();
@@ -338,7 +362,7 @@ async fn a_sessions_launch_waits_for_the_first_import() {
         tokio::spawn(
             async move { crate::ops::handle(&launching, Request::StartSession(new)).await },
         );
-    tokio::time::timeout(crate::PATIENCE, async {
+    tokio::time::timeout(PATIENCE, async {
         while shared.memory_imported.receiver_count() == 0 {
             tokio::task::yield_now().await;
         }
@@ -348,7 +372,7 @@ async fn a_sessions_launch_waits_for_the_first_import() {
     assert!(!launch.is_finished());
 
     start(&shared);
-    let started = tokio::time::timeout(crate::PATIENCE, launch).await.unwrap();
+    let started = tokio::time::timeout(PATIENCE, launch).await.unwrap();
 
     assert!(matches!(
         started.unwrap(),

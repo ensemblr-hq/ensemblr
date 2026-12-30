@@ -1,27 +1,22 @@
 //! The Memory pages (ADR 0318): You → Memory and a repository's, nothing
-//! remembered, the switch off, long names, a daemon that doesn't answer, two
-//! Machines in the Fleet, and each dialog.
+//! remembered, the switch off, long names, a daemon that doesn't answer and
+//! each dialog.
 
-use ensemblr_client::{ListenSetting, MemoryGroup, MemoryInfo, MemoryList, ProjectInfo};
-use ensemblr_core::config::resolve::Source;
-use ensemblr_core::config::spec::SettingId as S;
+use ensemblr_client::{MemoryGroup, MemoryInfo, MemoryList};
+use ensemblr_core::HarnessId;
 use ensemblr_core::memory::{MemoryKind, MemoryPlace, SavedBy};
-use ensemblr_core::{EnvironmentId, HarnessId};
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Window};
-use serde_json::json;
 
 use super::Chromes;
 use super::fixtures::crowded;
-use super::fleet_scenes;
 use super::repo_settings::PROJECT;
 use super::settings::{on_settings, on_settings_in, snapshot, usual};
 use super::surface::{Act, Surface};
 use crate::model::View;
 use crate::model::settings::{Pane, Route};
-use crate::model::workspaces::Everything;
-use crate::model::workspaces::testing::{project, project_id};
+use crate::model::workspaces::testing::project_id;
 use crate::state::app::AppState;
 use crate::state::memory::Fixture;
 use crate::strings::memory::UNANSWERED;
@@ -89,7 +84,6 @@ pub(super) fn surfaces() -> Vec<Surface> {
         surface("settings-repo-memory-many", repo_many, None),
         surface("settings-repo-memory-off", repo_off, None),
         surface("settings-repo-memory-none", repo_none, None),
-        surface("settings-repo-memory-fleet", repo_fleet, None),
         surface("settings-memory-empty-off", empty_off, None),
         surface("settings-memory-add", usual_list, Some(add)),
         surface("settings-memory-dialog", usual_list, Some(open)),
@@ -139,55 +133,6 @@ fn repo_none(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         window,
         cx,
     )
-}
-
-/// The page of a repository this Machine and another of the Fleet hold, with
-/// no picker of either.
-fn repo_fleet(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let origin = "example.com/acme/shop";
-    let groups = groups(ensemblr_ui::clock::now_ms(cx));
-    let mut held = vec![group(repository(origin), groups[1].rows.clone())];
-    held.extend(groups.into_iter().take(1));
-    cx.set_global(Fixture {
-        list: Some(MemoryList {
-            on: true,
-            groups: held,
-        }),
-        text: TEXT,
-        failure: None,
-    });
-    let studio = EnvironmentId::from_uuid(uuid::Uuid::from_u128(2));
-    let clone = ProjectInfo {
-        origin: Some(origin.to_owned()),
-        ..project(200, "shop")
-    };
-    let remote = Everything {
-        projects: vec![clone],
-        ..Everything::default()
-    };
-    let app = cx.new(|_| crowded().with_ready_environment(studio, "Studio", remote));
-    app.update(cx, |app, cx| {
-        let view = fleet_scenes::view(true, ListenSetting::default(), None);
-        app.take_fleet_view(view, cx);
-    });
-    let view = on_settings_in(
-        &app,
-        Pane::RepoMemory,
-        snapshot(&usual()),
-        |_, _| {},
-        chrome,
-        window,
-        cx,
-    );
-    app.update(cx, |app, cx| {
-        let route = Route {
-            project: Some(project_id(200)),
-            env: Some(studio),
-            ..Route::to(Pane::RepoMemory)
-        };
-        app.show(View::Settings(route), cx);
-    });
-    view
 }
 
 /// `count` memories of mixed length from the `first` id on, the newest first,
@@ -246,15 +191,20 @@ fn repo_page(
     view
 }
 
-/// The pane with the switch `on`, showing `fixture`.
-fn pane(on: bool, fixture: Fixture, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+/// The pane showing `fixture`.
+fn pane(fixture: Fixture, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     cx.set_global(Fixture {
         text: TEXT,
         ..fixture
     });
-    let mut set = usual();
-    set.push((S::SharedMemory, json!(on), Source::Config, false));
-    on_settings(Pane::Memory, snapshot(&set), |_, _| {}, chrome, window, cx)
+    on_settings(
+        Pane::Memory,
+        snapshot(&usual()),
+        |_, _| {},
+        chrome,
+        window,
+        cx,
+    )
 }
 
 /// The pane with the switch `on` and `groups` listed.
@@ -269,7 +219,7 @@ fn listed(
         list: Some(MemoryList { on, groups }),
         ..Fixture::default()
     };
-    pane(on, fixture, chrome, window, cx)
+    pane(fixture, chrome, window, cx)
 }
 
 /// The usual list.
@@ -300,12 +250,12 @@ fn unanswered(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         failure: Some(UNANSWERED.get().into()),
         ..Fixture::default()
     };
-    pane(true, fixture, chrome, window, cx)
+    pane(fixture, chrome, window, cx)
 }
 
 /// Before the daemon answered.
 fn loading(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    pane(true, Fixture::default(), chrome, window, cx)
+    pane(Fixture::default(), chrome, window, cx)
 }
 
 /// Eight memories with [`LONG`] descriptions, from the `first` id on.
@@ -407,13 +357,6 @@ fn id<T: std::str::FromStr<Err: std::fmt::Debug>>(n: &str) -> T {
     format!("0190a000-0000-7000-8000-{n:0>12}")
         .parse()
         .unwrap_or_else(|error| unreachable!("a fixed id parses: {error:?}"))
-}
-
-/// The repository of `origin`.
-fn repository(origin: &str) -> MemoryPlace {
-    MemoryPlace::Repository {
-        origin: origin.to_owned(),
-    }
 }
 
 /// The place of [`PROJECT`], a clone without `origin`.

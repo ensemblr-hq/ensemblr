@@ -1,7 +1,19 @@
 ## Settings, Memory: what agents remember (ADR 0318).
 
-# Under the list’s title, or in place of an empty list, while the Shared memory switch is off.
-memory-off = すでに実行中のチャットは、再起動するまで使い続けます。
+# Label of the Shared memory switch.
+memory-switch = 共有メモリ
+
+# Under that label: what the switch does.
+memory-switch-line = Claude Code、Codex、Pi がフリート全体で1つのメモリを共有します。オフにすると、それぞれが自分のメモリに戻ります。
+
+# Under the switch while it is off.
+memory-restart = すでに実行中のチャットは、再起動するまで使い続けます。
+
+# On a repository’s page while the switch is off.
+memory-off = 共有メモリはオフです。
+
+# In place of an empty list under All repositories while the switch is off.
+memory-nothing = まだ何もありません。
 
 # Button that adds a memory.
 memory-add = 追加
@@ -22,10 +34,7 @@ memory-summary = 要約
 memory-summary-hint = エージェントに何を覚えてもらいますか？
 
 # Label of the field with the memory’s full text.
-memory-details = 詳細
-
-# The same label while adding a memory, where the field may stay empty.
-memory-details-optional = 詳細（任意）
+memory-details = 詳細（任意）
 
 # What the empty Details field shows.
 memory-details-hint = ほかにエージェントが知っておくべきことは？
@@ -64,10 +73,10 @@ memory-actions-for = { $name } の操作
 memory-failure-gone = このメモリは削除または移動されました。
 
 # Why a save failed.
-memory-failure-description = 説明は1行で1000文字までです。
+memory-failure-description = 要約は1行で1000文字までです。
 
 # Why a save failed.
-memory-failure-text = 本文は空にできず、16 KB までです。
+memory-failure-text = 詳細は 16 KB までです。
 
 # Why a save failed.
 memory-failure-secret = シークレットやトークンが含まれているようです。削除してから保存し直してください。

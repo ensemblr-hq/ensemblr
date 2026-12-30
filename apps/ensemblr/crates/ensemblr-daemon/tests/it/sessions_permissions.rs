@@ -10,7 +10,7 @@
 use std::time::Duration;
 
 use crate::support;
-use crate::support::sessions::{Follow, MEMORY_OFF, World, fake};
+use crate::support::sessions::{Follow, World, fake};
 use ensemblr_client::{ClientError, Failure, SessionState};
 use ensemblr_core::SessionId;
 use ensemblr_core::modes::ModeChange;
@@ -74,7 +74,7 @@ async fn permission_modes_decide_each_request() {
     use AskReason::{ApprovalRequired, OutsideWorkspace};
     use Outcome::{Allowed, Asked, Refused};
 
-    let world = World::new(fake(50.0), Some(MEMORY_OFF)).await;
+    let world = World::without_memory(fake(50.0)).await;
     let table = [
         ("ask-read", [Allowed, Allowed, Allowed]),
         (

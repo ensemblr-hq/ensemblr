@@ -1,7 +1,19 @@
 ## Settings, Memory: what agents remember (ADR 0318).
 
-# Under the list’s title, or in place of an empty list, while the Shared memory switch is off.
-memory-off = 이미 실행 중인 채팅은 다시 시작할 때까지 계속 사용해요.
+# Label of the Shared memory switch.
+memory-switch = 공유 메모리
+
+# Under that label: what the switch does.
+memory-switch-line = Claude Code, Codex, Pi가 플릿 전체에서 하나의 메모리를 함께 써요. 끄면 각자 자신의 메모리를 다시 써요.
+
+# Under the switch while it is off.
+memory-restart = 이미 실행 중인 채팅은 다시 시작할 때까지 계속 사용해요.
+
+# On a repository’s page while the switch is off.
+memory-off = 공유 메모리가 꺼져 있어요.
+
+# In place of an empty list under All repositories while the switch is off.
+memory-nothing = 아직 아무것도 없어요.
 
 # Button that adds a memory.
 memory-add = 추가
@@ -22,10 +34,7 @@ memory-summary = 요약
 memory-summary-hint = 에이전트가 무엇을 기억해야 하나요?
 
 # Label of the field with the memory’s full text.
-memory-details = 세부 정보
-
-# The same label while adding a memory, where the field may stay empty.
-memory-details-optional = 세부 정보(선택)
+memory-details = 세부 정보(선택)
 
 # What the empty Details field shows.
 memory-details-hint = 에이전트가 또 알아야 할 것이 있나요?
@@ -64,10 +73,10 @@ memory-actions-for = { $name } 작업
 memory-failure-gone = 이 메모리는 삭제되었거나 옮겨졌어요.
 
 # Why a save failed.
-memory-failure-description = 설명은 1,000자 이하의 한 줄이어야 해요.
+memory-failure-description = 요약은 1,000자 이하의 한 줄이어야 해요.
 
 # Why a save failed.
-memory-failure-text = 내용은 비워 둘 수 없고 16KB를 넘을 수 없어요.
+memory-failure-text = 세부 정보는 16KB를 넘을 수 없어요.
 
 # Why a save failed.
 memory-failure-secret = 비밀 값이나 토큰이 들어 있는 것 같아요. 지운 뒤 다시 저장해 주세요.

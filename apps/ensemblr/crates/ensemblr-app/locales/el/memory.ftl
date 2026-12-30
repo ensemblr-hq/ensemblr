@@ -1,7 +1,19 @@
 ## Settings, Memory: what agents remember (ADR 0318).
 
-# Under the list’s title, or in place of an empty list, while the Shared memory switch is off.
-memory-off = Οι συνομιλίες που εκτελούνται ήδη συνεχίζουν να τη χρησιμοποιούν μέχρι να επανεκκινηθούν.
+# Label of the Shared memory switch.
+memory-switch = Κοινή μνήμη
+
+# Under that label: what the switch does.
+memory-switch-line = Τα Claude Code, Codex και Pi μοιράζονται μία μνήμη σε όλο το Fleet σας. Όταν είναι ανενεργή, το καθένα χρησιμοποιεί ξανά τη δική του.
+
+# Under the switch while it is off.
+memory-restart = Οι συνομιλίες που εκτελούνται ήδη συνεχίζουν να τη χρησιμοποιούν μέχρι να επανεκκινηθούν.
+
+# On a repository’s page while the switch is off.
+memory-off = Η κοινή μνήμη είναι ανενεργή.
+
+# In place of an empty list under All repositories while the switch is off.
+memory-nothing = Τίποτα ακόμη.
 
 # Button that adds a memory.
 memory-add = Προσθήκη
@@ -22,10 +34,7 @@ memory-summary = Σύνοψη
 memory-summary-hint = Τι πρέπει να θυμούνται οι πράκτορες;
 
 # Label of the field with the memory’s full text.
-memory-details = Λεπτομέρειες
-
-# The same label while adding a memory, where the field may stay empty.
-memory-details-optional = Λεπτομέρειες (προαιρετικά)
+memory-details = Λεπτομέρειες (προαιρετικά)
 
 # What the empty Details field shows.
 memory-details-hint = Τι άλλο πρέπει να γνωρίζουν οι πράκτορες;
@@ -64,10 +73,10 @@ memory-actions-for = Ενέργειες για { $name }
 memory-failure-gone = Αυτή η μνήμη διαγράφηκε ή μετακινήθηκε.
 
 # Why a save failed.
-memory-failure-description = Η περιγραφή είναι μία γραμμή έως 1.000 χαρακτήρες.
+memory-failure-description = Η σύνοψη είναι μία γραμμή έως 1.000 χαρακτήρες.
 
 # Why a save failed.
-memory-failure-text = Το κείμενο δεν μπορεί να είναι κενό ή μεγαλύτερο από 16 KB.
+memory-failure-text = Οι λεπτομέρειες δεν μπορούν να ξεπερνούν τα 16 KB.
 
 # Why a save failed.
 memory-failure-secret = Φαίνεται ότι περιέχει μυστικό ή διακριτικό. Αφαιρέστε το και αποθηκεύστε ξανά.

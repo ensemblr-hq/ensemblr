@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use ensemblr_control::audience::MemoryUse;
 use ensemblr_control::origin::Origin;
-use ensemblr_core::config::{patch::ConfigChange, spec::SettingId};
 use ensemblr_core::control::Lineage;
 use ensemblr_core::followup::SendHow;
 use ensemblr_core::memory::{MemoryDraft, MemoryKind, MemoryPlace, SavedBy};
@@ -17,12 +16,13 @@ use ensemblr_core::timeline::EntryKind;
 use ensemblr_core::{HarnessId, PermissionMode, SessionId};
 use ensemblr_fake_harness::{FakeCall, FakeConfig, FakeJournal, Script};
 use ensemblr_harness::{SessionStart, SpawnSettings};
-use ensemblr_protocol::{Response, SessionState};
+use ensemblr_protocol::{RequestId, Response, SessionState};
 use serde_json::json;
 
 use super::{Spawn, spawn};
 use crate::control::ops::workspace::tests::fixture::Fixture;
 use crate::memory::{self, Replaces};
+use crate::outbox::{ConnectionId, Outbox, Subscriber};
 use crate::sessions::{Position, SessionFeed, recorded};
 
 /// The line that asks a caller who may save to do so.
@@ -300,7 +300,45 @@ async fn launched(fixture: &Fixture) -> (SessionId, SpawnSettings) {
     (id, settings)
 }
 
-/// One config switch controls the advertised tools, first-turn index, reminder
+/// The origin of the one Project, as the app's subscription has it.
+fn published_origin(fixture: &Fixture) -> Option<String> {
+    let (frames, _received) = tokio::sync::mpsc::channel(8);
+    let outbox = Outbox::new(ConnectionId(7), frames);
+    let (projects, _, _) = fixture
+        .shared
+        .live
+        .hub
+        .subscribe_summaries(Subscriber::new(RequestId(1), outbox));
+    projects.into_iter().find_map(|project| project.origin)
+}
+
+/// A page that is open follows a clone's first `origin`: the Project is
+/// published again where the daemon resolves its memories' place.
+#[tokio::test]
+async fn a_first_origin_publishes_the_project_again() {
+    let (fixture, _journal) = daemon().await;
+    assert_eq!(published_origin(&fixture), None);
+    let added = std::process::Command::new("git")
+        .args([
+            "remote",
+            "add",
+            "origin",
+            "https://example.com/acme/shop.git",
+        ])
+        .current_dir(&fixture.worktree)
+        .status()
+        .unwrap();
+    assert!(added.success());
+
+    memory::place_of(&fixture.shared, fixture.workspace).unwrap();
+
+    assert_eq!(
+        published_origin(&fixture).as_deref(),
+        Some("example.com/acme/shop")
+    );
+}
+
+/// The stored switch controls the advertised tools, first-turn index, reminder
 /// and native-memory write refusal through a real launch on the fake Harness.
 #[tokio::test]
 async fn the_shared_memory_setting_switches_the_whole_launch_together() {
@@ -308,15 +346,7 @@ async fn the_shared_memory_setting_switches_the_whole_launch_together() {
     crate::control::server::started(&fixture.shared);
     fixture.mode(PermissionMode::WorkspaceTrusted);
     for enabled in [true, false] {
-        crate::user_config::patch(
-            &fixture.shared,
-            vec![ConfigChange {
-                id: SettingId::SharedMemory,
-                value: Some(json!(enabled)),
-            }],
-        )
-        .await
-        .unwrap();
+        memory::switch::set(&fixture.shared, enabled).unwrap();
         let (session, settings) = launched(&fixture).await;
         assert_eq!(settings.native_memory, !enabled);
         let token = settings

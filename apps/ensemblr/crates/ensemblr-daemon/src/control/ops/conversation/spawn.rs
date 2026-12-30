@@ -281,7 +281,8 @@ pub(super) async fn review(shared: &Arc<Shared>, origin: &Origin, args: StartRev
     let caller = Caller::of(shared, origin)?;
     let workspace = scope::home(origin, args.workspace_id.as_deref())?;
     let started_by = started_by(origin);
-    let for_task = origin.session().is_none() && started_by.is_some() && crate::memory::on(shared);
+    let shared_memory = crate::memory::on(shared).map_err(|failure| failed(origin, &failure))?;
+    let for_task = origin.session().is_none() && started_by.is_some() && shared_memory;
     if let Some(existing) = open_review(shared, workspace, origin.session(), for_task) {
         if let Some(by) = &started_by
             && !shared.control.bridge.started.adopt(existing, by)

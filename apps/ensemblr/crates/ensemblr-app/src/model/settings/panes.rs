@@ -18,7 +18,6 @@ pub(crate) enum GroupId {
     Updates,
     ComputeQueue,
     Agents,
-    Memory,
     Storage,
     Startup,
     NewSessions,
@@ -91,8 +90,6 @@ const GENERAL: &[Group] = &[
     group(GroupId::Storage, &[]),
     group(GroupId::Startup, &[]),
 ];
-
-const MEMORY: &[Group] = &[group(GroupId::Memory, &[S::SharedMemory])];
 
 const MODELS: &[Group] = &[
     group(
@@ -196,12 +193,12 @@ pub(crate) const fn groups(pane: Pane) -> &'static [Group] {
         Pane::Environment => ENVIRONMENT,
         Pane::Git => GIT,
         Pane::Appearance => APPEARANCE,
-        Pane::Memory => MEMORY,
         Pane::Integrations => INTEGRATIONS,
         Pane::Diagnostics => DIAGNOSTICS,
         Pane::Experimental => EXPERIMENTAL,
         Pane::Automations
         | Pane::RepoAutomations
+        | Pane::Memory
         | Pane::RepoMemory
         | Pane::About
         | Pane::Environments

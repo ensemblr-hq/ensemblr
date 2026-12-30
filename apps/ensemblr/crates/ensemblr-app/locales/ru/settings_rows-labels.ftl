@@ -194,9 +194,6 @@ settings-rows-labels-environment = Переменные
 # The label of the permission mode setting, in the You panes.
 settings-rows-labels-permission-mode = Режим разрешений по умолчанию
 
-# The label of the shared memory setting, in the You panes.
-settings-rows-labels-shared-memory = Общая память
-
 # The label of the codex executable path setting, in the You panes.
 # Same as English.
 settings-rows-labels-codex-executable-path = Codex
@@ -212,9 +209,6 @@ settings-rows-labels-tool-call-collapse-description = Показывать вх�
 
 # The line under the permission mode setting's label.
 settings-rows-labels-permission-mode-description = Что агенты могут делать без вопросов, если проект не решает иначе.
-
-# The line under the shared memory setting's label.
-settings-rows-labels-shared-memory-description = Claude Code, Codex и Pi пользуются одной памятью во всём вашем Fleet. Если выключить её, каждый снова будет использовать свою.
 
 # The line under the hidden models setting's label.
 settings-rows-labels-hidden-models-description = Снимите отметку с моделей, которые вы никогда не выбираете.

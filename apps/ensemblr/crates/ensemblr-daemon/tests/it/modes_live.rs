@@ -554,9 +554,6 @@ async fn one_memory_serves_every_enabled_harness() {
     ];
     let facts = &facts[..harnesses.len()];
     let fixture = Fixture::new();
-    let config = fixture.places.config_file();
-    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
-    std::fs::write(&config, r#"{"app":{"general":{"sharedMemory":true}}}"#).unwrap();
     let (daemon, client, workspace) = start(&fixture).await;
     let rewrite = format!("url.{}.insteadOf", fixture.origin.display());
     git(&fixture.root, &["config", "--unset", &rewrite]);

@@ -8,7 +8,6 @@ mod unsorted;
 use std::rc::Rc;
 
 use ensemblr_client::{MemoryInfo, MemoryList};
-use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::memory::MemoryPlace;
 use ensemblr_ui::menu::{Menu, Row as MenuRow};
 use ensemblr_ui::parts::Dense as _;
@@ -26,31 +25,27 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::DropdownMenu as _;
+use gpui_component::switch::Switch;
 use gpui_component::{Disableable as _, IconName, h_flex, v_flex};
 
 use super::pane::PaneContext;
 use super::repo::{empty, refused};
-use super::row::form::{Form, pane_view, stack};
+use super::row::form::stack;
 use crate::model::memory as shown;
-use crate::model::settings::Pane;
 use crate::state::app::AppState;
 use crate::state::memory::{MemoryModel, Scope};
 use crate::strings::memory as words;
 
-/// You → Memory, built in `window` and `cx` over this Machine's settings of
-/// `context`.
-pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
+/// You → Memory, built in `cx` over this Machine's daemon of `context`.
+pub(super) fn pane(context: &PaneContext, _window: &mut Window, cx: &mut App) -> AnyView {
     let app = context.app.clone();
-    pane_view(context, window, cx, |config, window, cx| {
-        let form = Form::new(Pane::Memory, config, window, cx);
-        MemoryPane::new(app, Scope::You, Some(form), cx)
-    })
+    cx.new(|cx| MemoryPane::new(app, Scope::You, cx)).into()
 }
 
 /// Repository → Memory of the Project `context` names, built in `cx`.
 pub(super) fn repo_pane(context: &PaneContext, _window: &mut Window, cx: &mut App) -> AnyView {
     let (app, project) = (context.app.clone(), context.project);
-    cx.new(|cx| MemoryPane::new(app, Scope::Project(project), None, cx))
+    cx.new(|cx| MemoryPane::new(app, Scope::Project(project), cx))
         .into()
 }
 
@@ -76,9 +71,11 @@ pub(super) fn title_action(view: &AnyView, cx: &App) -> Option<AnyElement> {
 
 /// A Memory page, while it shows.
 struct MemoryPane {
-    /// The switch of You → Memory; a repository's page has none.
-    form: Option<Form>,
     memory: Entity<MemoryModel>,
+    /// Whether the switch was pressed and the daemon hasn't answered.
+    turning: bool,
+    /// Why the switch wasn't turned.
+    unturned: Option<SharedString>,
     _memory_changed: Subscription,
 }
 
@@ -91,10 +88,10 @@ impl std::fmt::Debug for MemoryPane {
 impl Render for MemoryPane {
     /// Draws the switch on You → Memory, why the list can't be read, and the
     /// memories; on a repository's page with none picked, that.
-    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let mut sections = Vec::new();
-        if let Some(form) = &self.form {
-            sections.push(form.body(&[SettingId::SharedMemory], Vec::new(), window, cx));
+        if self.memory.read(cx).scope() == Scope::You {
+            sections.push(self.switch(cx));
         }
         let memory = self.memory.read(cx);
         let scope = memory.scope();
@@ -121,25 +118,70 @@ impl Render for MemoryPane {
 }
 
 impl MemoryPane {
-    /// The page over `app` for `scope`, with `form`'s switch, following its
-    /// memories through `cx`.
-    fn new(
-        app: Entity<AppState>,
-        scope: Scope,
-        form: Option<Form>,
-        cx: &mut Context<'_, Self>,
-    ) -> Self {
+    /// The page over `app` for `scope`, following its memories through `cx`.
+    fn new(app: Entity<AppState>, scope: Scope, cx: &mut Context<'_, Self>) -> Self {
         let memory = cx.new(|cx| MemoryModel::new(app, scope, cx));
         Self {
-            form,
+            turning: false,
+            unturned: None,
             _memory_changed: cx.observe(&memory, |_, _, cx| cx.notify()),
             memory,
         }
     }
 
+    /// The Shared memory switch of this Machine's daemon, off to the pointer
+    /// until it answers and while it turns. Under it, while it is off, what
+    /// running chats go on doing, and why it wasn't turned.
+    fn switch(&self, cx: &mut Context<'_, Self>) -> AnyElement {
+        let memory = self.memory.read(cx);
+        let on = memory.list().is_none_or(|list| list.on);
+        let switch = Switch::new("shared-memory")
+            .checked(on)
+            .disabled(self.turning || !memory.answers())
+            .on_click(cx.listener(|pane, on: &bool, _, cx| pane.turn(*on, cx)));
+        let line = setting_row(
+            words::SWITCH.get(),
+            Some(words::SWITCH_LINE.get().into()),
+            div()
+                .probe("shared-memory")
+                .child(switch)
+                .into_any_element(),
+            None,
+            cx,
+        );
+        v_flex()
+            .gap_3()
+            .child(group(vec![line], cx))
+            .children((!on).then(|| note(words::RESTART.get(), cx).px(px(space::CARD))))
+            .children(self.unturned.as_ref().map(|why| refused(why, cx)))
+            .into_any_element()
+    }
+
+    /// Asks the daemon, through `cx`, to turn the switch `on` or off. The
+    /// switch follows the list the daemon sends after it.
+    fn turn(&mut self, on: bool, cx: &mut Context<'_, Self>) {
+        let Some((daemon, _)) = self.memory.read(cx).home(cx) else {
+            return;
+        };
+        self.turning = true;
+        self.unturned = None;
+        cx.notify();
+        let turned = daemon.ask(cx, move |client| async move {
+            client.set_shared_memory(on).await
+        });
+        cx.spawn(async move |pane, cx| {
+            let unturned = turned.await.err();
+            let _gone = pane.update(cx, |pane, cx| {
+                pane.turning = false;
+                pane.unturned = unturned;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// What the page lists of `list`: the memories of its place, and on You
-    /// the Unsorted row. While the switch is off, a line says that running
-    /// chats go on as they were.
+    /// the Unsorted row. While the switch is off, a repository's page says so.
     fn sections(&self, list: &MemoryList, cx: &mut Context<'_, Self>) -> Vec<AnyElement> {
         let memory = self.memory.read(cx);
         let scope = memory.scope();
@@ -163,15 +205,20 @@ impl MemoryPane {
                 row(&self.memory, info, &place, now, corners, cx)
             })
             .collect();
-        let off = (!list.on).then(|| words::OFF.get());
+        let off = (!list.on && scope != Scope::You).then(|| words::OFF.get());
         let (line, body) = if rows.is_empty() {
-            (None, empty(off.unwrap_or_else(|| words::EMPTY.get()), cx))
+            let nothing = if list.on {
+                words::EMPTY
+            } else {
+                words::NOTHING
+            };
+            (None, empty(off.unwrap_or_else(|| nothing.get()), cx))
         } else {
             (off, group(rows, cx).into_any_element())
         };
         match scope {
             Scope::You => {
-                let all = section(words::ALL.get(), line, body, cx).into_any_element();
+                let all = section(words::ALL.get(), None, body, cx).into_any_element();
                 std::iter::once(all)
                     .chain(self.unsorted(list, cx))
                     .collect()

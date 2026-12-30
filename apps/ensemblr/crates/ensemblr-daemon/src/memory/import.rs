@@ -56,7 +56,7 @@ struct Scan {
 ///
 /// Takes the daemon's `shared` state. Has to be called inside its runtime.
 pub(crate) fn start(shared: &Arc<Shared>) {
-    if !shared.config.import_memories || !super::on(shared) {
+    if !shared.config.import_memories || !matches!(super::on(shared), Ok(true)) {
         return;
     }
     let shared = Arc::clone(shared);

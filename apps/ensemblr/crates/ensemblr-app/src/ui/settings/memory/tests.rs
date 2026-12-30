@@ -1,9 +1,11 @@
 //! Memory's pages and dialogs against fake daemons: which daemon a page asks,
 //! what each dialog sends, and that a refusal stays where it was asked.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
-use ensemblr_client::{Client, FleetView, ListenSetting, MemoryInfo};
+use ensemblr_client::{Client, FleetView, ListenSetting, MemoryInfo, ProjectInfo, WorkspacesEvent};
 use ensemblr_core::fleet::{FleetList, FleetMember, MachineKey};
 use ensemblr_core::memory::{MemoryKind, MemoryPlace, SavedBy};
 use ensemblr_core::{EnvironmentId, ProjectId};
@@ -13,7 +15,7 @@ use serde_json::{Value, json};
 
 use super::dialogs;
 use super::unsorted::Unsorted;
-use crate::model::workspaces::testing::project_id;
+use crate::model::workspaces::testing::{project, project_id};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
 use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_closed, wait_until_window};
@@ -61,6 +63,12 @@ fn folder() -> MemoryPlace {
 /// A daemon holding [`info`] in `place`, which takes every change, or refuses
 /// it with `refusal`.
 fn daemon(place: MemoryPlace, refusal: Option<Value>) -> FakeDaemon {
+    daemon_holding(TEXT, place, refusal)
+}
+
+/// [`daemon`], the held memory's text being `text`.
+fn daemon_holding(text: &str, place: MemoryPlace, refusal: Option<Value>) -> FakeDaemon {
+    let text = text.to_owned();
     FakeDaemon::start(move |request| {
         let answer = |body: Value| json!({"ok": body});
         match (request["type"].as_str(), request["op"].as_str()) {
@@ -75,7 +83,7 @@ fn daemon(place: MemoryPlace, refusal: Option<Value>) -> FakeDaemon {
                     "draft": {
                         "name": "test-scope", "kind": MemoryKind::Project,
                         "description": "Run only the changed crate's tests",
-                        "text": TEXT,
+                        "text": text,
                     },
                 },
             })),
@@ -334,6 +342,51 @@ fn an_add_without_details_says_its_summary(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_memory_of_its_summary_alone_reopens_without_details_and_is_corrected_whole(
+    cx: &mut TestAppContext,
+) {
+    let fake = daemon_holding(&info().description, MemoryPlace::All, None);
+    let (memory, window, _runtime) = you(&fake, cx);
+
+    let editor = edit(&memory, MemoryPlace::All, window);
+    assert_eq!(editor.read_with(window, dialogs::Editor::details), "");
+    window.update(|window, cx| {
+        editor.update(cx, |editor, cx| {
+            editor.type_in("Run the whole suite", "", None, window, cx);
+        });
+    });
+    press(window);
+
+    wait_closed(window);
+    let saved = sent(&fake);
+    assert_eq!(saved[0]["draft"]["description"], "Run the whole suite");
+    assert_eq!(saved[0]["draft"]["text"], "Run the whole suite");
+}
+
+#[gpui::test]
+fn a_repositorys_first_origin_moves_the_open_page_to_it(cx: &mut TestAppContext) {
+    let here = daemon(shared_repository(), None);
+    let (memory, window, _runtime) = opened(repository_page(102), &here, None, |_, _| {}, cx);
+    let app = memory.read_with(window, |memory, _| memory.app().clone());
+    let notified = Rc::new(Cell::new(false));
+    let seen = notified.clone();
+    let _watching = window.update(|_, cx| cx.observe(&memory, move |_, _| seen.set(true)));
+
+    app.update(window, |app, cx| {
+        let cloned = ProjectInfo {
+            origin: Some("github.com/o/r".to_owned()),
+            ..project(102, "only there")
+        };
+        app.hear_from(env(2), WorkspacesEvent::ProjectChanged(cloned), cx);
+    });
+    window.run_until_parked();
+
+    assert!(notified.get(), "the page is drawn again");
+    let place = memory.read_with(window, |memory, cx| memory.home(cx).map(|(_, place)| place));
+    assert_eq!(place, Some(shared_repository()));
+}
+
+#[gpui::test]
 fn a_group_moves_the_ids_it_shows(cx: &mut TestAppContext) {
     let fake = daemon(folder(), None);
     let (memory, window, _runtime) = you(&fake, cx);
@@ -341,7 +394,7 @@ fn a_group_moves_the_ids_it_shows(cx: &mut TestAppContext) {
     let unsorted = window.update(|window, cx| cx.new(|cx| Unsorted::new(memory, window, cx)));
     window.update(|_, cx| {
         unsorted.update(cx, |unsorted, cx| {
-            unsorted.move_to(vec![info().id], MemoryPlace::All, cx);
+            unsorted.move_to(folder(), vec![info().id], MemoryPlace::All, cx);
         });
     });
     wait_until_window(window, |_| !sent(&fake).is_empty());

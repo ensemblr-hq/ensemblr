@@ -20,7 +20,6 @@ const MACHINE_BOUND: &[&str] = &[
     "app.general.notificationSound",
     "app.general.caffeinateWhileRunning",
     "app.general.automaticUpdates",
-    "app.general.sharedMemory",
 ];
 
 /// The settings only the app reads, from the Environment it runs on, by
@@ -142,11 +141,6 @@ mod tests {
         ] {
             assert!(!copyable(id), "{id:?}");
         }
-    }
-
-    #[test]
-    fn the_fleets_own_switch_is_left_out() {
-        assert!(!copyable(SettingId::SharedMemory));
     }
 
     #[test]

@@ -43,6 +43,11 @@ pub enum MemoryRequest {
         /// The memory.
         id: MemoryId,
     },
+    /// Turns the daemon's Shared memory switch on or off → `Done`.
+    Set {
+        /// Whether it is on from now on.
+        on: bool,
+    },
 }
 
 /// What a [`MemoryRequest`] answers.

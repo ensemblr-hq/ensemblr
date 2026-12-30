@@ -65,7 +65,7 @@ pub(super) async fn answer(
     members(shared, peer)?;
     match request {
         FleetRequest::MemoryMarks { after, switch } => {
-            store::switch::adopt(shared, switch).await;
+            store::switch::adopt(shared, switch).map_err(failed)?;
             let (marks, more) = store::marks(shared, after).map_err(failed)?;
             let switch = store::switch::current(shared).map_err(failed)?;
             Ok(FleetResponse::MemoryMarks {
@@ -227,7 +227,7 @@ async fn next_page(
     {
         let _turn = shared.fleet.change.lock().await;
         members(shared, peer).map_err(|e| e.to_string())?;
-        store::switch::adopt(shared, switch).await;
+        store::switch::adopt(shared, switch).map_err(|e| e.to_string())?;
     }
     page.set(marks, more)
 }
@@ -370,8 +370,6 @@ async fn transfer(
 mod tests {
     use super::*;
     use crate::fleet::tests::{Node, node_with, pair, quiet};
-    use ensemblr_core::config::patch::ConfigChange;
-    use ensemblr_core::config::spec::SettingId;
     use ensemblr_core::memory::{MemoryDraft, MemoryKind, MemoryPlace, SavedBy};
 
     /// Saves synthetic `text` on `node` in `place`, optionally replacing `old`.
@@ -406,19 +404,13 @@ mod tests {
 
     /// Turns `node`'s Shared memory `on` or off, as Settings does.
     async fn turn(node: &Node, on: bool) {
-        let change = ConfigChange {
-            id: SettingId::SharedMemory,
-            value: Some(on.into()),
-        };
-        crate::user_config::patch(node.shared(), vec![change])
-            .await
-            .unwrap();
+        node.client.set_shared_memory(on).await.unwrap();
     }
 
     /// Whether `node` has Shared memory on, and at which change of the Fleet's.
     fn switched(node: &Node) -> (u64, bool) {
         let switch = store::switch::current(node.shared()).unwrap();
-        assert_eq!(switch.on, store::on(node.shared()));
+        assert_eq!(switch.on, store::on(node.shared()).unwrap());
         (switch.revision, switch.on)
     }
 
@@ -443,30 +435,47 @@ mod tests {
         assert_eq!(switched(&b), (2, true));
     }
 
-    /// Two Machines that reached the same change apart end up off.
+    /// Every change counts when it is made, so the side that was changed
+    /// twice while apart wins.
     #[tokio::test(flavor = "multi_thread")]
-    async fn switches_changed_apart_end_up_off() {
+    async fn two_changes_made_apart_beat_one_on_the_other_side() {
         let a = node_with(|_| {}).await;
         let b = node_with(|_| {}).await;
         pair(&a, &b).await;
         quiet(&[&a.daemon, &b.daemon]).await;
         hush(&a);
         hush(&b);
+
+        turn(&b, false).await;
         turn(&a, false).await;
-        assert_eq!(switched(&a), (1, false));
-        b.shared()
+        turn(&a, true).await;
+        pass(&b, &a).await;
+
+        assert_eq!(switched(&a), (2, true));
+        assert_eq!(switched(&b), (2, true));
+    }
+
+    /// A switch the store can't write is an error the app hears, and nothing
+    /// changed.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_switch_that_cannot_be_written_is_told_and_changes_nothing() {
+        let a = node_with(|_| {}).await;
+        a.shared()
             .state
             .store()
             .local(|sql| {
-                sql.execute("INSERT INTO memory_switch VALUES (1, 1, 1)", [])?;
+                sql.execute_batch(
+                    "CREATE TRIGGER stuck BEFORE INSERT ON memory_switch
+                     BEGIN SELECT RAISE(ABORT, 'stuck'); END",
+                )?;
                 Ok(())
             })
             .unwrap();
 
-        pass(&b, &a).await;
+        assert!(a.client.set_shared_memory(false).await.is_err());
 
-        assert_eq!(switched(&a), (1, false));
-        assert_eq!(switched(&b), (1, false));
+        assert_eq!(switched(&a), (0, true));
+        a.daemon.shutdown().await;
     }
 
     /// A switch taken from another member is told on and settles.
@@ -728,7 +737,7 @@ mod tests {
         b.daemon.shutdown().await;
     }
 
-    /// A pass that exhausts 64 batches resumes beyond its committed prefix on retry.
+    /// A pass cut at 64 batches starts over and takes a later delete.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_cut_pass_is_retried_from_the_start_and_takes_a_later_delete() {
         let a = node_with(|_| {}).await;

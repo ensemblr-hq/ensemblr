@@ -148,7 +148,7 @@ async fn open(
         linked: Vec::new(),
         worktree: None,
     };
-    let lineage = if review && crate::memory::on(shared) {
+    let lineage = if review && crate::memory::on(shared)? {
         Lineage {
             spawn: Some(SpawnKind::Review),
             ..Lineage::ROOT

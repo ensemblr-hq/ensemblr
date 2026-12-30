@@ -4,11 +4,13 @@ use ensemblr_core::memory::{
     Memory, MemoryDraft, MemoryId, MemoryKind, MemoryPlace, MemoryRow, SavedBy,
 };
 use ensemblr_core::{HarnessId, ProjectId, WorkspaceId};
+use ensemblr_protocol::MemorySwitch;
 use ensemblr_secrets::Secret;
 use tempfile::TempDir;
 
 use super::{
-    Found, Refused, Replaces, delete, import, imported, marks, read, relocate, rows, save, take_in,
+    Found, Refused, Replaces, delete, import, imported, marks, read, relocate, rows, save, switch,
+    take_in,
 };
 use crate::control::ops::workspace::tests::open_harnessless;
 use crate::shared::Shared;
@@ -326,4 +328,20 @@ async fn a_users_save_of_the_place_alone_keeps_who_saved_it_and_nothing_new_writ
     assert_ne!(moved.id, old.id);
     assert_eq!((&moved.place, &moved.by), (&repository(), &old.by));
     assert_eq!(read(&shared, None).unwrap(), [moved]);
+}
+
+/// The count of a switch taken from another Machine is on disk with its value.
+#[tokio::test]
+async fn a_received_switch_keeps_its_count_across_a_restart() {
+    let (shared, top) = daemon();
+    let theirs = MemorySwitch {
+        revision: 7,
+        on: false,
+    };
+    switch::adopt(&shared, theirs).unwrap();
+    drop(shared);
+
+    let shared = open_harnessless(top.path());
+
+    assert_eq!(switch::current(&shared).unwrap(), theirs);
 }

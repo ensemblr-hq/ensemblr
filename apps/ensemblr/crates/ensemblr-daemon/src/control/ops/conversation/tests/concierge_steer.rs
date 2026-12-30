@@ -12,7 +12,6 @@ use std::time::Duration;
 use ensemblr_control::guardrails::Spend;
 use ensemblr_control::{Code, Op, Origin, OriginKind};
 use ensemblr_core::SessionId;
-use ensemblr_core::config::UserConfig;
 use ensemblr_core::config::control::ControlConfig;
 use ensemblr_core::control::{Lineage, SpawnKind};
 use ensemblr_core::followup::{Disposition, SendHow};
@@ -105,11 +104,7 @@ async fn a_task_reopens_a_closed_root() {
 #[tokio::test]
 async fn a_review_with_no_recorded_starter_is_adopted_and_another_tasks_is_refused() {
     let world = world().await;
-    let config = world.shared.state.user_config();
-    world.shared.state.set_user_config(UserConfig {
-        shared_memory: false,
-        ..config
-    });
+    crate::memory::switch::set(&world.shared, false).unwrap();
     let workspace = json!({"workspaceId": world.workspace.to_string()});
     let opened = world
         .call(&bridge(), Op::StartReview, workspace.clone())
@@ -786,11 +781,7 @@ async fn a_task_that_starts_a_root_is_recorded_before_another_tasks_follow_up_ca
 #[tokio::test]
 async fn a_task_leaves_the_users_own_review_alone_while_memory_is_shared() {
     let world = world().await;
-    let config = world.shared.state.user_config();
-    world.shared.state.set_user_config(UserConfig {
-        shared_memory: true,
-        ..config
-    });
+    crate::memory::switch::set(&world.shared, true).unwrap();
     let new = NewSession {
         prompt_id: None,
         id: None,

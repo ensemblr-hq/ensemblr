@@ -1,79 +1,90 @@
-//! The Shared memory switch across a Fleet (ADR 0318): this Machine's value
-//! with a count of its changes, which two members compare as they exchange
-//! memories.
+//! The Shared memory switch (ADR 0318): one row in the store, holding the value
+//! and a count of its changes, which two members of a Fleet compare as they
+//! exchange memories.
 
 use std::sync::Arc;
 
-use ensemblr_core::config::patch::ConfigChange;
-use ensemblr_core::config::spec::SettingId;
 use ensemblr_protocol::MemorySwitch;
 use rusqlite::{Connection, OptionalExtension as _, params};
 
 use crate::shared::Shared;
 use crate::store::StoreError;
 
-/// What a Machine that never changed it holds: the setting's default.
+/// What a Machine that never changed it holds.
 const UNCHANGED: MemorySwitch = MemorySwitch {
     revision: 0,
     on: true,
 };
 
-/// This Machine's switch. A setting that no longer says what was recorded,
-/// however it was changed, takes the next revision.
+/// This Machine's switch. Reading it writes nothing.
 ///
 /// # Errors
 ///
 /// The store's.
 pub(crate) fn current(shared: &Shared) -> Result<MemorySwitch, StoreError> {
-    let known = crate::user_config::known(shared);
-    let on = super::on(shared);
-    shared.state.store().local(|sql| {
-        let held = held(sql)?;
-        if !known || held.on == on {
-            return Ok(held);
-        }
-        let next = MemorySwitch {
-            revision: held.revision + 1,
+    shared.state.store().read(held)
+}
+
+/// Turns the switch of `shared` `on` or off, as the user asks. A change takes
+/// the next count; asking for what it holds writes nothing.
+///
+/// Has to be called inside the daemon's runtime.
+///
+/// # Errors
+///
+/// The store's. Nothing changed then.
+pub(crate) fn set(shared: &Arc<Shared>, on: bool) -> Result<(), StoreError> {
+    replace(shared, |ours| {
+        (ours.on != on).then(|| MemorySwitch {
+            revision: ours.revision + 1,
             on,
-        };
-        record(sql, next)?;
-        Ok(next)
+        })
     })
 }
 
-/// Takes another member's switch `theirs` when it wins: writes the setting,
-/// which applies it as the user's own change does, then records it. A setting
-/// that can't be written, a locked one say, is left as it is.
+/// Takes another member's switch `theirs` when it wins, with its count, so the
+/// members beyond this one hear of it.
 ///
-/// The caller holds the Fleet's `change` lock, so two members' switches are
-/// taken one after the other.
-pub(crate) async fn adopt(shared: &Arc<Shared>, theirs: MemorySwitch) {
-    let ours = match current(shared) {
-        Ok(ours) => ours,
-        Err(error) => {
-            tracing::warn!(%error, "couldn't read the Shared memory switch");
-            return;
-        }
-    };
-    if !beats(theirs, ours) {
-        return;
-    }
-    if theirs.on != ours.on {
-        let change = ConfigChange {
-            id: SettingId::SharedMemory,
-            value: Some(theirs.on.into()),
+/// Has to be called inside the daemon's runtime.
+///
+/// # Errors
+///
+/// The store's. Nothing changed then.
+pub(crate) fn adopt(shared: &Arc<Shared>, theirs: MemorySwitch) -> Result<(), StoreError> {
+    replace(shared, |ours| beats(theirs, ours).then_some(theirs))
+}
+
+/// Records what `next` makes of the switch `shared` holds, read and written in
+/// one transaction, then announces it and starts the import a switch that
+/// came on allows.
+///
+/// # Remarks
+///
+/// Announcing takes the list's lock, which is held while the store is read, so
+/// it waits until the store's is released.
+///
+/// # Errors
+///
+/// The store's.
+fn replace(
+    shared: &Arc<Shared>,
+    next: impl FnOnce(MemorySwitch) -> Option<MemorySwitch>,
+) -> Result<(), StoreError> {
+    let replaced = shared.state.store().local(|sql| {
+        let before = held(sql)?;
+        let Some(after) = next(before) else {
+            return Ok(None);
         };
-        if let Err(failure) = crate::user_config::patch(shared, vec![change]).await {
-            tracing::warn!(%failure, "couldn't take the Fleet's Shared memory switch");
-            return;
+        record(sql, after)?;
+        Ok(Some((before.on, after.on)))
+    })?;
+    if let Some((was_on, is_on)) = replaced {
+        super::changed(shared);
+        if is_on && !was_on {
+            super::import::start(shared);
         }
     }
-    if super::on(shared) != theirs.on {
-        return;
-    }
-    if let Err(error) = shared.state.store().local(|sql| record(sql, theirs)) {
-        tracing::warn!(%error, "couldn't record the Shared memory switch");
-    }
+    Ok(())
 }
 
 /// Whether `theirs` replaces `ours`: a higher revision, or off at the same

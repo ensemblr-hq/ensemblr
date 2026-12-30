@@ -194,9 +194,6 @@ settings-rows-labels-environment = Μεταβλητές
 # The label of the permission mode setting, in the You panes.
 settings-rows-labels-permission-mode = Προεπιλεγμένη λειτουργία δικαιωμάτων
 
-# The label of the shared memory setting, in the You panes.
-settings-rows-labels-shared-memory = Κοινή μνήμη
-
 # The label of the codex executable path setting, in the You panes.
 # Same as English.
 settings-rows-labels-codex-executable-path = Codex
@@ -212,9 +209,6 @@ settings-rows-labels-tool-call-collapse-description = Εμφάνιση της ε
 
 # The line under the permission mode setting's label.
 settings-rows-labels-permission-mode-description = Τι μπορούν να κάνουν οι πράκτορες χωρίς να ρωτήσουν, εκτός αν ένα έργο ορίζει κάτι άλλο.
-
-# The line under the shared memory setting's label.
-settings-rows-labels-shared-memory-description = Τα Claude Code, Codex και Pi μοιράζονται μία μνήμη σε όλο το Fleet σας. Όταν είναι ανενεργή, το καθένα χρησιμοποιεί ξανά τη δική του.
 
 # The line under the hidden models setting's label.
 settings-rows-labels-hidden-models-description = Αποεπιλέξτε τα μοντέλα που δεν διαλέγετε ποτέ.

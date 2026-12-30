@@ -73,6 +73,15 @@ impl Client {
         self.done_memory(MemoryRequest::Delete { id }).await
     }
 
+    /// Turns the daemon's Shared memory switch `on` or off.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`], as when the daemon can't write it.
+    pub async fn set_shared_memory(&self, on: bool) -> Result<(), ClientError> {
+        self.done_memory(MemoryRequest::Set { on }).await
+    }
+
     /// Follows the list of every memory: as it is now, then after each change.
     ///
     /// # Errors

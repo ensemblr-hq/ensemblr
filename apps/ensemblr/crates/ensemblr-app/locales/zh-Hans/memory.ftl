@@ -1,7 +1,19 @@
 ## Settings, Memory: what agents remember (ADR 0318).
 
-# Under the list’s title, or in place of an empty list, while the Shared memory switch is off.
-memory-off = 已在运行的对话会继续使用它，直到重新启动。
+# Label of the Shared memory switch.
+memory-switch = 共享记忆
+
+# Under that label: what the switch does.
+memory-switch-line = Claude Code、Codex 和 Pi 在整个设备群中共用一份记忆。关闭后，它们各自使用自己的记忆。
+
+# Under the switch while it is off.
+memory-restart = 已在运行的对话会继续使用它，直到重新启动。
+
+# On a repository’s page while the switch is off.
+memory-off = 共享记忆已关闭。
+
+# In place of an empty list under All repositories while the switch is off.
+memory-nothing = 还没有内容。
 
 # Button that adds a memory.
 memory-add = 添加
@@ -22,10 +34,7 @@ memory-summary = 摘要
 memory-summary-hint = 智能体应该记住什么？
 
 # Label of the field with the memory’s full text.
-memory-details = 详情
-
-# The same label while adding a memory, where the field may stay empty.
-memory-details-optional = 详情（可选）
+memory-details = 详情（可选）
 
 # What the empty Details field shows.
 memory-details-hint = 智能体还应该知道什么？
@@ -64,10 +73,10 @@ memory-actions-for = { $name } 的操作
 memory-failure-gone = 这条记忆已被删除或移动。
 
 # Why a save failed.
-memory-failure-description = 说明须为一行，最多 1000 个字符。
+memory-failure-description = 摘要须为一行，最多 1000 个字符。
 
 # Why a save failed.
-memory-failure-text = 正文不能为空，也不能超过 16 KB。
+memory-failure-text = 详情不能超过 16 KB。
 
 # Why a save failed.
 memory-failure-secret = 其中似乎包含密钥或令牌。请删除后再保存。

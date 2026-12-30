@@ -94,7 +94,6 @@ const GROUPS: &[(GroupId, Msg)] = &[
         msg("settings-rows-group-compute-queue"),
     ),
     (GroupId::Agents, msg("settings-rows-group-agents")),
-    (GroupId::Memory, msg("settings-pane-memory")),
     (GroupId::Storage, msg("settings-rows-group-storage")),
     (GroupId::Startup, msg("settings-rows-group-startup")),
     (

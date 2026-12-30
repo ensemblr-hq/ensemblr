@@ -21,6 +21,7 @@ use ensemblr_core::memory::{
     DraftProblem, Memory, MemoryDraft, MemoryId, MemoryPlace, MemoryRow, SavedBy,
 };
 use ensemblr_core::{ProjectId, WorkspaceId};
+use ensemblr_protocol::Failure;
 use rusqlite::{Connection, OptionalExtension as _, Row, params};
 use sha2::{Digest as _, Sha256};
 
@@ -94,16 +95,23 @@ pub(crate) struct Found {
     pub(crate) draft: MemoryDraft,
 }
 
-/// Whether the user turned Shared memory on: its only reader.
+/// Whether the user turned Shared memory on: what every reader of the switch
+/// but its exchange asks. Takes the daemon's `shared` state.
 ///
-/// Takes the daemon's `shared` state.
-pub(crate) fn on(shared: &Shared) -> bool {
-    shared.state.user_config().shared_memory
+/// # Errors
+///
+/// [`Failure::Internal`] when the store can't be read: nothing guesses which
+/// memory to use.
+pub(crate) fn on(shared: &Shared) -> Result<bool, Failure> {
+    switch::current(shared)
+        .map(|switch| switch.on)
+        .map_err(|error| crate::workspaces::internal(&error))
 }
 
 /// The repository `workspace`'s memories belong to: its clone's `origin`, or
 /// its Project alone for a clone without one. What was filed under the Project
-/// of a clone that now has an `origin` moves there first.
+/// of a clone that now has an `origin` moves there first, and the Project is
+/// published again, so a client finds its memories under the `origin` read here.
 ///
 /// # Errors
 ///
@@ -126,7 +134,9 @@ pub(crate) fn place_of(
             .ok_or("its Project is gone")?;
         (project, entry.place.path.clone())
     };
-    let Some(origin) = crate::projects::automation_origin_of(&path)? else {
+    let origin = crate::projects::automation_origin_of(&path)?;
+    crate::projects::republish(shared, project);
+    let Some(origin) = origin else {
         return Ok(MemoryPlace::Project { project });
     };
     if let Err(error) = follow_origin(shared, project, &origin) {
@@ -164,7 +174,10 @@ fn follow_origin(shared: &Arc<Shared>, project: ProjectId, origin: &str) -> Resu
 /// Takes the daemon's `shared` state. Returns at once while the memory is off,
 /// on a daemon that imports nothing, and once an import is stored.
 pub(crate) async fn settled(shared: &Shared) {
-    if !shared.config.import_memories || !on(shared) || imported(shared).unwrap_or(true) {
+    if !shared.config.import_memories
+        || !matches!(on(shared), Ok(true))
+        || imported(shared).unwrap_or(true)
+    {
         return;
     }
     let mut done = shared.memory_imported.subscribe();

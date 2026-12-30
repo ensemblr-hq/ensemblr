@@ -7,8 +7,16 @@ use crate::strings::{msg, tr, tr_with};
 
 /// The daemon that keeps the memories doesn't answer.
 pub(crate) const UNANSWERED: Msg = msg("memory-unanswered");
-/// Over the list, or in place of an empty one, while the switch is off.
+/// The switch's label.
+pub(crate) const SWITCH: Msg = msg("memory-switch");
+/// What the switch turns on, and what off does.
+pub(crate) const SWITCH_LINE: Msg = msg("memory-switch-line");
+/// Under the switch while it is off: running chats go on as they were.
+pub(crate) const RESTART: Msg = msg("memory-restart");
+/// On a repository's page while the switch is off.
 pub(crate) const OFF: Msg = msg("memory-off");
+/// In place of an empty list on You while the switch is off.
+pub(crate) const NOTHING: Msg = msg("memory-nothing");
 /// Adds a memory.
 pub(crate) const ADD: Msg = msg("memory-add");
 /// The Add dialog's title.
@@ -21,10 +29,8 @@ pub(crate) const SAVE: Msg = msg("memory-save");
 pub(crate) const SUMMARY: Msg = msg("memory-summary");
 /// What the empty summary field shows.
 pub(crate) const SUMMARY_HINT: Msg = msg("memory-summary-hint");
-/// The details' label over a saved memory.
+/// The label of the details, which may stay empty.
 pub(crate) const DETAILS: Msg = msg("memory-details");
-/// The details' label while adding, where they may stay empty.
-pub(crate) const DETAILS_OPTIONAL: Msg = msg("memory-details-optional");
 /// What the empty details field shows.
 pub(crate) const DETAILS_HINT: Msg = msg("memory-details-hint");
 /// The label of where a memory applies.

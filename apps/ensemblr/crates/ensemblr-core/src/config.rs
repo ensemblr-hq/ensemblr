@@ -50,8 +50,6 @@ pub struct UserConfig {
     pub repository_rules: Vec<RepoRule>,
     /// `app.general.followUpBehavior`.
     pub follow_up: FollowUp,
-    /// `app.general.sharedMemory`.
-    pub shared_memory: bool,
     /// `app.models.defaultModel`: the model id new Sessions open on.
     pub default_model: Option<String>,
     /// `app.models.defaultThinkingLevel`.
@@ -100,7 +98,6 @@ impl Default for UserConfig {
             repository_defaults: RepoLayer::default(),
             repository_rules: Vec::default(),
             follow_up: FollowUp::default(),
-            shared_memory: true,
             default_model: Option::default(),
             default_thinking: Option::default(),
             environment: BTreeMap::default(),

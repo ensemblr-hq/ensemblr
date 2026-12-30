@@ -388,24 +388,9 @@ fn take_held(shared: &Arc<Shared>, mut now: MutexGuard<'_, Now>, text: Option<&s
         }
     }
     shared.updates.set_enabled(updates_enabled(&now));
-    let remembered = crate::memory::on(shared);
     shared.state.set_user_config(now.good.config.clone());
     crate::terminals::config_changed(shared);
-    if !remembered {
-        crate::memory::import::start(shared);
-    }
-    if remembered != crate::memory::on(shared) {
-        crate::memory::changed(shared);
-    }
     publish(shared, &mut now)
-}
-
-/// Whether the settings in use came from the user: a `config.json` that
-/// parsed at least once, or one that isn't there. Until then they are the
-/// defaults standing in for a file that doesn't parse.
-pub(crate) fn known(shared: &Shared) -> bool {
-    let now = lock(&shared.settings.config.now);
-    now.last_good_at_ms.is_some() || !matches!(now.file, FileState::Unparseable { .. })
 }
 
 /// Whether the current read in `now` allows automatic updates.

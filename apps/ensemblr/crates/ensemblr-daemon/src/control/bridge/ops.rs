@@ -96,10 +96,11 @@ fn projects(shared: &Shared) -> Vec<EnsemblrProject> {
 /// within the Bridge's limits; none while Shared memory is off. Its answer is
 /// plain strings, so it always serializes.
 fn shared_memories(shared: &Shared) -> Reply {
-    let memories = if crate::memory::on(shared) {
+    let unreadable = || Envelope::new(Code::Internal, "Ensemblr could not read its Shared memory.");
+    let memories = if crate::memory::on(shared).map_err(|_| unreadable())? {
         crate::memory::read(shared, Some(&[MemoryPlace::All])).map_err(|error| {
             tracing::error!(%error, "could not read the Shared memory for Concierge");
-            Envelope::new(Code::Internal, "Ensemblr could not read its Shared memory.")
+            unreadable()
         })?
     } else {
         Vec::new()
@@ -203,7 +204,6 @@ fn expired_token() -> Envelope {
 mod tests {
     use ensemblr_bridge::ops::{MEMORIES_MAX, SharedMemories};
     use ensemblr_core::HarnessId;
-    use ensemblr_core::config::UserConfig;
     use ensemblr_core::memory::{MemoryDraft, MemoryKind, MemoryPlace, SavedBy};
 
     use super::shared_memories;
@@ -240,17 +240,9 @@ mod tests {
         let answered =
             || serde_json::from_value::<SharedMemories>(shared_memories(&shared).unwrap()).unwrap();
 
-        let config = shared.state.user_config();
-        shared.state.set_user_config(UserConfig {
-            shared_memory: false,
-            ..config
-        });
+        crate::memory::switch::set(&shared, false).unwrap();
         assert_eq!(answered().memories, []);
-        let config = shared.state.user_config();
-        shared.state.set_user_config(UserConfig {
-            shared_memory: true,
-            ..config
-        });
+        crate::memory::switch::set(&shared, true).unwrap();
 
         let memories = answered().memories;
         assert_eq!(memories.len(), MEMORIES_MAX);

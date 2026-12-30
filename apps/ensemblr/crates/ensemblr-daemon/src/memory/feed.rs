@@ -61,6 +61,10 @@ pub(crate) fn answer(shared: &Arc<Shared>, request: MemoryRequest) -> Result<Res
         }
         MemoryRequest::Move { ids, to } => done(super::relocate(shared, &ids, &to))?,
         MemoryRequest::Delete { id } => done(super::delete(shared, id, None))?,
+        MemoryRequest::Set { on } => {
+            super::switch::set(shared, on).map_err(|error| internal(&error))?;
+            MemoryResponse::Done
+        }
     };
     Ok(Response::Memory(answer))
 }
@@ -180,7 +184,7 @@ fn list(shared: &Shared) -> Result<MemoryList, StoreError> {
     }
     groups.sort_by_cached_key(|group| order(&group.place));
     Ok(MemoryList {
-        on: super::on(shared),
+        on: super::switch::current(shared)?.on,
         groups,
     })
 }

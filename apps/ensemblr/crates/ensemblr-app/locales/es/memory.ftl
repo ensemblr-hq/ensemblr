@@ -1,7 +1,19 @@
 ## Settings, Memory: what agents remember (ADR 0318).
 
-# Under the list’s title, or in place of an empty list, while the Shared memory switch is off.
-memory-off = Los chats que ya están en marcha la siguen usando hasta que se reinician.
+# Label of the Shared memory switch.
+memory-switch = Memoria compartida
+
+# Under that label: what the switch does.
+memory-switch-line = Claude Code, Codex y Pi comparten una sola memoria en toda tu flota. Si la desactivas, cada uno vuelve a usar la suya.
+
+# Under the switch while it is off.
+memory-restart = Los chats que ya están en marcha la siguen usando hasta que se reinician.
+
+# On a repository’s page while the switch is off.
+memory-off = La memoria compartida está desactivada.
+
+# In place of an empty list under All repositories while the switch is off.
+memory-nothing = Todavía no hay nada.
 
 # Button that adds a memory.
 memory-add = Añadir
@@ -22,10 +34,7 @@ memory-summary = Resumen
 memory-summary-hint = ¿Qué deben recordar los agentes?
 
 # Label of the field with the memory’s full text.
-memory-details = Detalles
-
-# The same label while adding a memory, where the field may stay empty.
-memory-details-optional = Detalles (opcional)
+memory-details = Detalles (opcional)
 
 # What the empty Details field shows.
 memory-details-hint = ¿Qué más deben saber los agentes?
@@ -64,10 +73,10 @@ memory-actions-for = Acciones de { $name }
 memory-failure-gone = Este recuerdo se ha eliminado o movido.
 
 # Why a save failed.
-memory-failure-description = La descripción es una línea de 1000 caracteres como máximo.
+memory-failure-description = El resumen es una línea de 1000 caracteres como máximo.
 
 # Why a save failed.
-memory-failure-text = El texto no puede estar vacío ni superar los 16 KB.
+memory-failure-text = Los detalles no pueden superar los 16 KB.
 
 # Why a save failed.
 memory-failure-secret = Parece que contiene un secreto o un token. Quítalo y vuelve a guardar.

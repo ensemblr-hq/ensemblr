@@ -1,7 +1,19 @@
 ## Settings, Memory: what agents remember (ADR 0318).
 
-# Under the list’s title, or in place of an empty list, while the Shared memory switch is off.
-memory-off = Уже запущенные чаты используют её, пока не перезапустятся.
+# Label of the Shared memory switch.
+memory-switch = Общая память
+
+# Under that label: what the switch does.
+memory-switch-line = Claude Code, Codex и Pi пользуются одной памятью во всём вашем Fleet. Если выключить её, каждый снова будет использовать свою.
+
+# Under the switch while it is off.
+memory-restart = Уже запущенные чаты используют её, пока не перезапустятся.
+
+# On a repository’s page while the switch is off.
+memory-off = Общая память выключена.
+
+# In place of an empty list under All repositories while the switch is off.
+memory-nothing = Пока ничего нет.
 
 # Button that adds a memory.
 memory-add = Добавить
@@ -22,10 +34,7 @@ memory-summary = Кратко
 memory-summary-hint = Что должны запомнить агенты?
 
 # Label of the field with the memory’s full text.
-memory-details = Подробности
-
-# The same label while adding a memory, where the field may stay empty.
-memory-details-optional = Подробности (необязательно)
+memory-details = Подробности (необязательно)
 
 # What the empty Details field shows.
 memory-details-hint = Что ещё должны знать агенты?
@@ -64,10 +73,10 @@ memory-actions-for = Действия для { $name }
 memory-failure-gone = Эту запись удалили или переместили.
 
 # Why a save failed.
-memory-failure-description = Описание — одна строка не длиннее 1000 символов.
+memory-failure-description = «Кратко» — одна строка не длиннее 1000 символов.
 
 # Why a save failed.
-memory-failure-text = Текст не может быть пустым или больше 16 КБ.
+memory-failure-text = Подробности не могут быть больше 16 КБ.
 
 # Why a save failed.
 memory-failure-secret = Похоже, здесь есть секрет или токен. Уберите его и сохраните снова.

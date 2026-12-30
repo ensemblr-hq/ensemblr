@@ -166,10 +166,6 @@ pub(crate) struct World {
     tweak: fn(&mut Config),
 }
 
-/// config.json with the shared memory off, for a test of what a Harness gets
-/// without it.
-pub(crate) const MEMORY_OFF: &str = r#"{"app":{"general":{"sharedMemory":false}}}"#;
-
 impl World {
     /// `fake` with config.json holding `config_json`, if any.
     pub(crate) async fn new(fake: FakeConfig, config_json: Option<&str>) -> Self {
@@ -199,6 +195,14 @@ impl World {
             fake,
             tweak,
         }
+    }
+
+    /// A new world with the shared memory off, for a test of what a Harness
+    /// gets without it.
+    pub(crate) async fn without_memory(fake: FakeConfig) -> Self {
+        let world = Self::new(fake, None).await;
+        world.client.set_shared_memory(false).await.unwrap();
+        world
     }
 
     /// Stops the daemon and starts it again on the same places, with

@@ -1,6 +1,8 @@
 //! What Settings › Memory shows of the daemon's list (ADR 0318): the places a
 //! memory can go, folder names and row lines.
 
+use std::path::PathBuf;
+
 use ensemblr_client::{MemoryGroup, MemoryInfo, MemoryList};
 use ensemblr_core::ProjectId;
 use ensemblr_core::memory::{MemoryPlace, SavedBy};
@@ -31,24 +33,40 @@ pub(crate) fn place_of(id: ProjectId, origin: Option<&str>) -> MemoryPlace {
 }
 
 /// Where a memory can go: all repositories, then the repository of each of
-/// `projects` (id, name, `origin`), one entry per place.
-pub(crate) fn destinations(projects: &[(ProjectId, String, Option<String>)]) -> Vec<Destination> {
+/// `projects` (id, name, `origin`, folder), one entry per place. Two of one
+/// name also say their `origin`, or for a clone without one their folder.
+pub(crate) fn destinations(
+    projects: &[(ProjectId, String, Option<String>, PathBuf)],
+) -> Vec<Destination> {
+    let held = projects.iter().fold(
+        Vec::new(),
+        |mut held: Vec<(MemoryPlace, &str, String)>, (id, name, origin, folder)| {
+            let place = place_of(*id, origin.as_deref());
+            if held.iter().all(|(other, ..)| *other != place) {
+                let whence = origin
+                    .clone()
+                    .unwrap_or_else(|| folder.display().to_string());
+                held.push((place, name, whence));
+            }
+            held
+        },
+    );
     let all = Destination {
         place: MemoryPlace::All,
         label: words::ALL.get().to_owned(),
     };
-    let held = projects.iter().map(|(id, name, origin)| Destination {
-        place: place_of(*id, origin.as_deref()),
-        label: name.clone(),
+    let named = held.iter().map(|(place, name, whence)| {
+        let twice = held.iter().filter(|(_, other, _)| other == name).count() > 1;
+        Destination {
+            place: place.clone(),
+            label: if twice {
+                format!("{name} · {whence}")
+            } else {
+                (*name).to_owned()
+            },
+        }
     });
-    std::iter::once(all)
-        .chain(held)
-        .fold(Vec::new(), |mut places: Vec<Destination>, next| {
-            if places.iter().all(|place| place.place != next.place) {
-                places.push(next);
-            }
-            places
-        })
+    std::iter::once(all).chain(named).collect()
 }
 
 /// What a picker calls `place` when it isn't one of the destinations.
@@ -203,9 +221,9 @@ mod tests {
         let shop = repository("example.com/acme/shop");
         let origin = Some("example.com/acme/shop".to_owned());
         let projects = [
-            (id("3"), "shop".to_owned(), origin.clone()),
-            (id("4"), "shop again".to_owned(), origin),
-            (local, "scratch".to_owned(), None),
+            (id("3"), "shop".to_owned(), origin.clone(), "/a".into()),
+            (id("4"), "shop again".to_owned(), origin, "/b".into()),
+            (local, "scratch".to_owned(), None, "/c".into()),
         ];
 
         let places: Vec<_> = destinations(&projects)
@@ -220,6 +238,27 @@ mod tests {
                 shop,
                 MemoryPlace::Project { project: local },
             ]
+        );
+    }
+
+    #[test]
+    fn two_destinations_of_one_name_say_where_they_are() {
+        let fork = Some("example.com/me/shop".to_owned());
+        let projects = [
+            (id("2"), "shop".to_owned(), fork, "/a".into()),
+            (id("3"), "shop".to_owned(), None, "/code/shop".into()),
+            (id("4"), "till".to_owned(), None, "/code/till".into()),
+        ];
+
+        let labels: Vec<_> = destinations(&projects)
+            .into_iter()
+            .skip(1)
+            .map(|destination| destination.label)
+            .collect();
+
+        assert_eq!(
+            labels,
+            ["shop · example.com/me/shop", "shop · /code/shop", "till"]
         );
     }
 

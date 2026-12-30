@@ -156,6 +156,12 @@ impl Editor {
         }
     }
 
+    /// What the details field shows, for a test.
+    #[cfg(test)]
+    pub(super) fn details(&self, cx: &App) -> SharedString {
+        self.details.read(cx).value()
+    }
+
     /// Whether the edited memory has arrived, for a test.
     #[cfg(test)]
     pub(super) const fn has_read(&self) -> bool {
@@ -201,10 +207,14 @@ impl Editor {
         .detach();
     }
 
-    /// Shows `memory`, as read.
+    /// Shows `memory`, as read. A text that only repeats the summary shows as
+    /// no details.
     fn take(&mut self, memory: Memory, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.place.clone_from(&memory.place);
-        self.fill(&memory.draft.description, &memory.draft.text, window, cx);
+        let details = Some(&memory.draft.text)
+            .filter(|text| **text != memory.draft.description)
+            .map_or("", String::as_str);
+        self.fill(&memory.draft.description, details, window, cx);
         self.read = Some(Read {
             summary: self.summary.read(cx).value(),
             details: self.details.read(cx).value(),
@@ -213,36 +223,29 @@ impl Editor {
     }
 
     /// What the fields say now. A field left as it was read keeps the stored
-    /// value byte for byte, and an added memory without details says its
-    /// summary.
+    /// value byte for byte, and empty details mean the text is the summary.
     fn draft(&self, cx: &App) -> MemoryDraft {
         let summary = self.summary.read(cx).value();
         let details = self.details.read(cx).value();
-        let Some(read) = &self.read else {
-            let description = summary.trim().to_owned();
-            let text = Some(details.trim())
-                .filter(|details| !details.is_empty())
-                .map_or_else(|| description.clone(), str::to_owned);
-            return MemoryDraft {
-                name: name_from(&description),
-                kind: MemoryKind::Feedback,
-                description,
-                text,
-            };
-        };
-        let kept = |now: &SharedString, shown: &SharedString, stored: &String| {
-            if now == shown {
-                stored.clone()
-            } else {
-                now.trim().to_owned()
-            }
-        };
-        let stored = &read.memory.draft;
+        let read = self.read.as_ref();
+        let description = read.filter(|read| read.summary == summary).map_or_else(
+            || summary.trim().to_owned(),
+            |read| read.memory.draft.description.clone(),
+        );
+        let text = read
+            .filter(|read| read.details == details && !details.is_empty())
+            .map(|read| read.memory.draft.text.clone())
+            .or_else(|| Some(details.trim().to_owned()).filter(|text| !text.is_empty()))
+            .unwrap_or_else(|| description.clone());
+        let (name, kind) = read.map_or_else(
+            || (name_from(&description), MemoryKind::Feedback),
+            |read| (read.memory.draft.name.clone(), read.memory.draft.kind),
+        );
         MemoryDraft {
-            name: stored.name.clone(),
-            kind: stored.kind,
-            description: kept(&summary, &read.summary, &stored.description),
-            text: kept(&details, &read.details, &stored.text),
+            name,
+            kind,
+            description,
+            text,
         }
     }
 
@@ -304,11 +307,6 @@ impl Render for Editor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let failed = ensemblr_ui::theme::hues(cx).failed_text;
         let waiting = self.waiting();
-        let details = if self.edited.is_some() {
-            words::DETAILS
-        } else {
-            words::DETAILS_OPTIONAL
-        };
         v_flex()
             .gap_4()
             .child(field(
@@ -316,7 +314,7 @@ impl Render for Editor {
                 Input::new(&self.summary).dense().disabled(waiting),
             ))
             .child(field(
-                details.get(),
+                words::DETAILS.get(),
                 Textarea::new(&self.details).disabled(waiting),
             ))
             .child(field(words::PLACE.get(), self.place_picker(cx)))
@@ -348,7 +346,7 @@ impl Dialog for Editor {
     /// Whether there is something to save, read through `cx`.
     fn ready(&self, cx: &Context<'_, Self>) -> bool {
         let draft = self.draft(cx);
-        !self.waiting() && !draft.description.is_empty() && !draft.text.is_empty()
+        !self.waiting() && !draft.description.is_empty()
     }
 
     /// Saves the fields in the picked place with one request; none when
