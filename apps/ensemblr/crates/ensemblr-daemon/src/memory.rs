@@ -6,10 +6,12 @@
 //! Fleet's exchange is a union in which a tombstone always wins.
 
 mod clean;
+pub(crate) mod import;
 #[cfg(test)]
 mod tests;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::memory::{
@@ -26,6 +28,9 @@ const MARKS_PAGE: usize = 5_000;
 
 /// The text one batch of [`rows`] stops at.
 const ROWS_MAX_BYTES: usize = 1 << 20;
+
+/// The longest a Session's launch waits for the first import.
+const FIRST_IMPORT_WAIT: Duration = Duration::from_secs(10);
 
 /// The columns [`memory_of`] reads, in order.
 const COLUMNS: &str = "id, scope, scope_id, name, kind, description, body, saved_by";
@@ -73,10 +78,7 @@ impl From<StoreError> for Refused {
 }
 
 /// A memory an import found in a Harness's own files.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the importer comes with its own package")
-)]
+#[derive(Debug)]
 pub(crate) struct Found {
     /// The folder and file it is in.
     pub(crate) source: String,
@@ -122,15 +124,18 @@ pub(crate) fn place_of(shared: &Shared, workspace: WorkspaceId) -> Result<Memory
     })
 }
 
-/// Waits until a starting Session may read the memory, which is at once until
-/// the first import exists.
+/// Waits until a starting Session may read the memory: until the first
+/// import ever has ended, and at most [`FIRST_IMPORT_WAIT`].
 ///
-/// Takes the daemon's `shared` state.
-#[expect(
-    clippy::unused_async,
-    reason = "the importer makes it wait for its first run"
-)]
-pub(crate) async fn settled(_shared: &Shared) {}
+/// Takes the daemon's `shared` state. Returns at once while the memory is off,
+/// on a daemon that looks for no Harness, and once an import is stored.
+pub(crate) async fn settled(shared: &Shared) {
+    if !shared.config.harnesses || !on(shared) || imported(shared).unwrap_or(true) {
+        return;
+    }
+    let mut done = shared.memory_imported.subscribe();
+    let _waited = tokio::time::timeout(FIRST_IMPORT_WAIT, done.wait_for(|done| *done)).await;
+}
 
 /// Saves `draft` in `place` as `by`, burying what it `replaces` in the same
 /// transaction.
@@ -281,10 +286,6 @@ pub(crate) fn relocate(
 /// # Errors
 ///
 /// The store's.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the importer comes with its own package")
-)]
 pub(crate) fn import(shared: &Arc<Shared>, found: Vec<Found>) -> Result<usize, StoreError> {
     let found: Vec<Found> = found
         .into_iter()
@@ -313,10 +314,6 @@ pub(crate) fn import(shared: &Arc<Shared>, found: Vec<Found>) -> Result<usize, S
 /// # Errors
 ///
 /// The store's.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the importer comes with its own package")
-)]
 pub(crate) fn imported(shared: &Shared) -> Result<bool, StoreError> {
     shared.state.store().read(|sql| {
         Ok(sql.query_row(

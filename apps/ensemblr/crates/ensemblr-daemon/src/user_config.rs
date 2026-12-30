@@ -388,8 +388,12 @@ fn take_held(shared: &Arc<Shared>, mut now: MutexGuard<'_, Now>, text: Option<&s
         }
     }
     shared.updates.set_enabled(updates_enabled(&now));
+    let remembered = crate::memory::on(shared);
     shared.state.set_user_config(now.good.config.clone());
     crate::terminals::config_changed(shared);
+    if !remembered {
+        crate::memory::import::start(shared);
+    }
     publish(shared, &mut now)
 }
 

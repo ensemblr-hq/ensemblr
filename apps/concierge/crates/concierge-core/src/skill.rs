@@ -5,7 +5,7 @@ use std::error::Error;
 use std::fmt;
 use std::str::FromStr;
 
-use crate::front_matter::front_matter_value;
+use ensemblr_base::front_matter_value;
 
 /// The most characters a Skill's name has, as the Agent Skills format
 /// every Harness reads allows.
