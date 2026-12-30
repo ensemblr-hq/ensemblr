@@ -7,7 +7,7 @@ use crate::support;
 use std::cell::Cell;
 
 use crate::support::modes::{AWAY, fake_with, open, ran, refused, text};
-use crate::support::sessions::{Follow, World, fake};
+use crate::support::sessions::{Follow, MEMORY_OFF, World, fake};
 use ensemblr_client::SessionState;
 use ensemblr_core::modes::ModeChange;
 use ensemblr_core::modes::SessionModes;
@@ -69,7 +69,7 @@ async fn afk_auto_approves_approval_required_and_refuses_outside_writes() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn afk_saves_claude_codes_memory_without_asking() {
-    let world = World::new(fake(50.0), None).await;
+    let world = World::new(fake(50.0), Some(MEMORY_OFF)).await;
 
     let session = open(&world, "ask-remember", "Remember it", AWAY).await.id;
     let (saved, asked) = waited(&world, session).await;

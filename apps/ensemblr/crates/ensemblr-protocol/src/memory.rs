@@ -3,6 +3,7 @@
 //! answered with [`crate::Response::Memory`], and pushed to its
 //! subscription as [`crate::Update::Memory`].
 
+use ensemblr_core::ProjectId;
 use serde::{Deserialize, Serialize};
 
 pub use ensemblr_core::memory::{
@@ -108,8 +109,8 @@ pub struct MemoryList {
 pub struct MemoryGroup {
     /// The place.
     pub place: MemoryPlace,
-    /// The name of a Project here with that `origin` or id.
-    pub project: Option<String>,
+    /// The Projects here with that `origin` or id.
+    pub projects: Vec<ProjectId>,
     /// Its memories.
     pub rows: Vec<MemoryInfo>,
 }

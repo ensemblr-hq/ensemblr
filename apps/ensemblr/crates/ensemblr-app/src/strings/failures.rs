@@ -4,8 +4,8 @@
 //! the codes by what they are about, and each group words its own.
 
 use ensemblr_client::{
-    BlobFailure, ClientError, Failure, FleetFailure, FolderFailure, MoveFailure, ProblemKind,
-    SessionSetting, UploadFailure,
+    BlobFailure, ClientError, Failure, FleetFailure, FolderFailure, MemoryFailure, MoveFailure,
+    ProblemKind, SessionSetting, UploadFailure,
 };
 use ensemblr_core::NameProblem;
 use ensemblr_core::branch::Holder;
@@ -184,7 +184,17 @@ fn feature(failure: &Failure) -> String {
         Failure::Control(failure) => super::control::failure(failure),
         Failure::Integrations(failure) => super::integrations::failure(failure),
         Failure::Automation(failure) => super::automations::failure(failure),
+        Failure::Memory(failure) => memory(failure),
         _ => any().to_owned(),
+    }
+}
+
+/// A refusal about the shared memory.
+fn memory(failure: &MemoryFailure) -> String {
+    match failure {
+        MemoryFailure::Gone => super::memory::gone().to_owned(),
+        MemoryFailure::Invalid { problem } => super::memory::invalid(*problem).to_owned(),
+        MemoryFailure::Secret => super::memory::secret().to_owned(),
     }
 }
 

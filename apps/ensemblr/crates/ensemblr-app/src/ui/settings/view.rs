@@ -431,7 +431,9 @@ impl SettingsView {
             .then(|| shown.and_then(|config| Self::block_error(&config, cx)))
             .flatten();
         let line = Some(words::pane_line(route.pane)).filter(|line| !line.is_empty());
-        let action = pane.as_ref().and_then(|pane| repo::title_action(pane, cx));
+        let action = pane.as_ref().and_then(|pane| {
+            repo::title_action(pane, cx).or_else(|| super::memory::title_action(pane, cx))
+        });
         let trailing = (switcher.is_some() || action.is_some()).then(|| {
             h_flex()
                 .items_center()

@@ -6,7 +6,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use crate::support::sessions::{World, ended, fake, long_paste, worktree};
+use crate::support::sessions::{MEMORY_OFF, World, ended, fake, long_paste, worktree};
 use ensemblr_client::{AttachmentProblem, AttachmentSource, ClientError, Failure, NewSession};
 use ensemblr_core::attachment::{Attachment, AttachmentKind, STORE_DIR};
 use ensemblr_core::message::{Message, Token};
@@ -71,7 +71,7 @@ async fn what_was_stored_survives_a_restart_and_reaches_the_harness_in_order() {
         journal: Some(journal.clone()),
         ..fake(50.0)
     };
-    let mut world = World::new(config, None).await;
+    let mut world = World::new(config, Some(MEMORY_OFF)).await;
     let worktree = worktree(&world).await;
     let shot = world.fixture.temp.path().join("shot.png");
     fs::write(&shot, PNG).unwrap();

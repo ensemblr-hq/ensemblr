@@ -39,7 +39,7 @@ mod typed;
 pub const FILE: &str = "config.json";
 
 /// The fields of `config.json` the daemon uses.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UserConfig {
     /// `app.git`.
     pub git: AppGit,
@@ -89,6 +89,34 @@ pub struct UserConfig {
     pub linear: linear::LinearConfig,
     /// How the daemon treats the pictures answers link to (ADR 0132).
     pub media: MediaConfig,
+}
+
+impl Default for UserConfig {
+    /// What an empty `config.json` gives: every field empty but the shared
+    /// memory, which is on.
+    fn default() -> Self {
+        Self {
+            git: AppGit::default(),
+            repository_defaults: RepoLayer::default(),
+            repository_rules: Vec::default(),
+            follow_up: FollowUp::default(),
+            shared_memory: true,
+            default_model: Option::default(),
+            default_thinking: Option::default(),
+            environment: BTreeMap::default(),
+            permission_mode: Option::default(),
+            terminal: TerminalConfig::default(),
+            review_model: Option::default(),
+            review_thinking: Option::default(),
+            text_generation_model: Option::default(),
+            text_generation_thinking: Option::default(),
+            title_instructions: String::default(),
+            policy: policy::PolicyConfig::default(),
+            control: control::ControlConfig::default(),
+            linear: linear::LinearConfig::default(),
+            media: MediaConfig::default(),
+        }
+    }
 }
 
 /// How the daemon treats the pictures answers link to (ADR 0132).

@@ -625,3 +625,9 @@ integrations-list-and = { $rest } 和 { $last }
 integrations-list-comma = {"、"}
 
 settings-rows-pane-automations = 自動化在哪裡執行，以及執行情況。
+
+# The line under the Memory page’s title.
+settings-rows-pane-memory = 代理程式在不同對話之間記住的內容。
+
+# The line under a repository’s Memory page title.
+settings-rows-pane-repo-memory = 代理程式記住的關於此儲存庫的內容。

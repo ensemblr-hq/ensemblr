@@ -165,3 +165,6 @@ settings-quick-start-this-computer = This computer only
 settings-quick-start-local-only = Sign in with gh or glab and Quick start can publish the Project too.
 # A GitLab namespace the user owns, among the owners. $path is the namespace.
 settings-quick-start-gitlab-you = { $path } (you)
+
+# A Settings page: what agents remember.
+settings-pane-memory = Memory
