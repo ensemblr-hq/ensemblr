@@ -19,6 +19,7 @@ mod blobs;
 mod disk;
 mod error;
 mod locate;
+mod memory_index;
 mod merge;
 mod outputs;
 mod places;

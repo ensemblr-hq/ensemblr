@@ -696,3 +696,146 @@ async fn a_file_left_unsent_is_looked_at_again_though_it_didnt_change() {
         "the next pass sends what this one couldn't"
     );
 }
+
+/// Makes both `laptop` and `studio` agree that the index of `project`'s
+/// Memory holds `content`.
+async fn agreed_index(laptop: &Machine, studio: &Machine, project: &Project, content: &str) {
+    write(&index(laptop, project), content);
+    pass(laptop, project).await;
+    studio.take_from(laptop).await;
+    pass(studio, project).await;
+    assert_eq!(text(&index(studio, project)).as_deref(), Some(content));
+}
+
+/// Where the index of `project`'s Memory is on `machine`.
+fn index(machine: &Machine, project: &Project) -> PathBuf {
+    memory(machine, project).join("MEMORY.md")
+}
+
+/// Checks that the index of `project`'s Memory holds `content` on each of
+/// `machines`, that no Project there shows a Conflict copy, and that another
+/// pass records nothing.
+async fn assert_index_settled(machines: &[&Machine], project: &Project, content: &str) {
+    for machine in machines {
+        assert_eq!(text(&index(machine, project)).as_deref(), Some(content));
+        assert_eq!(
+            conflicts(&machine.shared, project).await,
+            Vec::<PathBuf>::new()
+        );
+        let before = sequence(machine).await;
+        pass(machine, project).await;
+        assert_eq!(before, sequence(machine).await, "nothing was said");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn memories_two_machines_saved_while_apart_are_both_in_the_index() {
+    let (_server, laptop, studio, project) = two_machines(40).await;
+    agreed_index(&laptop, &studio, &project, "- [Tone](tone.md) — brief\n").await;
+
+    write(
+        &index(&laptop, &project),
+        "- [Tone](tone.md) — brief\n- [Units](units.md) — metric\n",
+    );
+    pass(&laptop, &project).await;
+    write(
+        &index(&studio, &project),
+        "- [Tone](tone.md) — brief\n- [Dates](dates.md) — ISO\n",
+    );
+    set_modified(
+        &index(&studio, &project),
+        SystemTime::now() + Duration::from_secs(3600),
+    );
+    studio.take_from(&laptop).await;
+    pass(&studio, &project).await;
+    laptop.take_from(&studio).await;
+    pass(&laptop, &project).await;
+
+    assert_index_settled(
+        &[&laptop, &studio],
+        &project,
+        "- [Tone](tone.md) — brief\n- [Units](units.md) — metric\n- [Dates](dates.md) — ISO\n",
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_first_indexes_become_one_with_the_lines_of_both() {
+    let (_server, laptop, studio, project) = two_machines(41).await;
+    write(&index(&laptop, &project), "- [Units](units.md) — metric\n");
+    pass(&laptop, &project).await;
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    write(&index(&studio, &project), "- [Dates](dates.md) — ISO\n");
+    pass(&studio, &project).await;
+    laptop.exchange(&studio).await;
+
+    pass(&laptop, &project).await;
+    studio.take_from(&laptop).await;
+    pass(&studio, &project).await;
+
+    assert_index_settled(
+        &[&laptop, &studio],
+        &project,
+        "- [Units](units.md) — metric\n- [Dates](dates.md) — ISO\n",
+    )
+    .await;
+}
+
+/// The Desk's version reaches the two others before either sent its own, so
+/// both merge it and neither knows of the other's merge.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_index_both_machines_merged_at_once_ends_up_the_same_on_both() {
+    let (server, laptop, studio, project) = two_machines(42).await;
+    let desk = Machine::start(&server, "Desk").await;
+    agreed_index(&laptop, &studio, &project, "- [Tone](tone.md)\n").await;
+    desk.take_from(&laptop).await;
+    pass(&desk, &project).await;
+    for (machine, line) in [
+        (&desk, "- [Desk](desk.md)"),
+        (&laptop, "- [Laptop](laptop.md)"),
+        (&studio, "- [Studio](studio.md)"),
+    ] {
+        write(
+            &index(machine, &project),
+            &format!("- [Tone](tone.md)\n{line}\n"),
+        );
+        set_modified(
+            &index(machine, &project),
+            UNIX_EPOCH + Duration::from_secs(1000),
+        );
+    }
+    pass(&desk, &project).await;
+    laptop.take_from(&desk).await;
+    studio.take_from(&desk).await;
+
+    pass(&laptop, &project).await;
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    pass(&studio, &project).await;
+    laptop.exchange(&studio).await;
+    pass(&laptop, &project).await;
+    pass(&studio, &project).await;
+    laptop.exchange(&studio).await;
+    pass(&laptop, &project).await;
+    pass(&studio, &project).await;
+
+    assert_index_settled(
+        &[&laptop, &studio],
+        &project,
+        "- [Tone](tone.md)\n- [Laptop](laptop.md)\n- [Studio](studio.md)\n- [Desk](desk.md)\n",
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_index_that_isnt_text_still_gets_a_conflict_copy() {
+    let (_server, laptop, studio, project) = two_machines(43).await;
+    agreed_index(&laptop, &studio, &project, "- [Tone](tone.md)\n").await;
+    write(&index(&laptop, &project), "- [Tone](tone.md) — brief\n");
+    pass(&laptop, &project).await;
+    fs::write(index(&studio, &project), [0xff, 0xfe]).unwrap();
+    studio.take_from(&laptop).await;
+
+    pass(&studio, &project).await;
+
+    assert_eq!(conflicts(&studio.shared, &project).await.len(), 1);
+}

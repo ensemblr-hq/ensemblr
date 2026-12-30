@@ -363,7 +363,8 @@ impl Pass<'_> {
     /// Both sides changed the file at `key`, which `versions` says are this
     /// way: merges the base, the file here and the log's version, line by
     /// line; when the same lines differ, the newer wins and the other is
-    /// kept beside it. `state` is what the pass read. A base that can never
+    /// kept beside it, except in the index of a Memory, which takes the lines
+    /// of both (ADR 0320). `state` is what the pass read. A base that can never
     /// be read, or that the server doesn't hold, is treated as none; any other
     /// failure to fetch it leaves the file for a later pass.
     ///
@@ -405,11 +406,16 @@ impl Pass<'_> {
             },
             None => None,
         };
+        let newer_index = key
+            .is_memory_index()
+            .then(|| merge::winner(here.modified_millis, at_millis));
         let merged = {
             let (root, path) = (self.places.root(key).to_owned(), path.clone());
             let log_file = log_file.clone();
-            disk::blocking(move || merge_files(&root, base_file.as_deref(), &path, &log_file))
-                .await?
+            disk::blocking(move || {
+                merge_files(&root, base_file.as_deref(), &path, &log_file, newer_index)
+            })
+            .await?
         };
         match merged {
             Merged::Clean(text) => {
@@ -652,8 +658,14 @@ fn copy_beside(
 /// Merges the base (when there is one), the file `here` and the log's
 /// version. A version too large, or one that can't be read, is a conflict.
 /// `root` is the directory `here` is under, which nothing is read through a
-/// link of. Blocks.
-fn merge_files(root: &Path, base: Option<&Path>, here: &Path, log: &Path) -> Merged {
+/// link of, and `newer_index` is as [`merge::merge`] has it. Blocks.
+fn merge_files(
+    root: &Path,
+    base: Option<&Path>,
+    here: &Path,
+    log: &Path,
+    newer_index: Option<Winner>,
+) -> Merged {
     let read = |path: &Path| -> Option<Vec<u8>> {
         let mut file = disk::open_source(root, path).ok()?;
         if file.metadata().ok()?.len() > MAX_MERGE_BYTES {
@@ -671,7 +683,7 @@ fn merge_files(root: &Path, base: Option<&Path>, here: &Path, log: &Path) -> Mer
         None => None,
     };
     match (read(here), read(log)) {
-        (Some(here), Some(log)) => merge::merge(base_bytes.as_deref(), &here, &log),
+        (Some(here), Some(log)) => merge::merge(base_bytes.as_deref(), &here, &log, newer_index),
         _ => Merged::Conflict,
     }
 }
@@ -680,9 +692,9 @@ fn merge_files(root: &Path, base: Option<&Path>, here: &Path, log: &Path) -> Mer
 mod tests {
     use std::fs;
 
-    use super::{Kept, MAX_COPIES, as_seen, copy_beside, merge_files};
+    use super::{Kept, MAX_COPIES, MAX_MERGE_BYTES, as_seen, copy_beside, merge_files};
     use crate::sync::files::disk::Stamp;
-    use crate::sync::files::merge::{Merged, conflict_copy};
+    use crate::sync::files::merge::{Merged, Winner, conflict_copy};
 
     #[test]
     fn two_files_are_merged_from_their_base_and_a_version_too_large_to_merge_is_a_conflict() {
@@ -697,7 +709,7 @@ mod tests {
         fs::write(&log, "one\ntwo\nthree\nFOUR\n").unwrap();
 
         assert_eq!(
-            merge_files(root.path(), Some(&base), &here, &log),
+            merge_files(root.path(), Some(&base), &here, &log, None),
             Merged::Clean(b"ONE\ntwo\nthree\nFOUR\n".to_vec())
         );
         assert_eq!(
@@ -705,8 +717,25 @@ mod tests {
                 root.path(),
                 Some(&base),
                 &here,
-                &root.path().join("missing")
+                &root.path().join("missing"),
+                None
             ),
+            Merged::Conflict
+        );
+    }
+
+    #[test]
+    fn an_index_too_large_to_merge_is_a_conflict() {
+        let root = tempfile::tempdir().unwrap();
+        let (here, log) = (root.path().join("here"), root.path().join("log"));
+        fs::write(&here, "- [a](a.md)\n").unwrap();
+        fs::File::create(&log)
+            .unwrap()
+            .set_len(MAX_MERGE_BYTES + 1)
+            .unwrap();
+
+        assert_eq!(
+            merge_files(root.path(), None, &here, &log, Some(Winner::Log)),
             Merged::Conflict
         );
     }
@@ -787,7 +816,7 @@ mod tests {
         let here = root.path().join("sub/secret");
 
         assert_eq!(
-            merge_files(root.path(), None, &here, &log),
+            merge_files(root.path(), None, &here, &log, None),
             Merged::Conflict
         );
         assert!(copy_beside(root.path(), "a.md".as_ref(), "Studio", &here).is_err());
