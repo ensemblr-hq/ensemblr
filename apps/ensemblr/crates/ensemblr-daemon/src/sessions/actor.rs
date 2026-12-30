@@ -708,7 +708,7 @@ impl Actor {
         self.out.close_turn(end);
         conversation::delivered(&self.out.shared, self.out.id);
         self.out.feed.end_turn();
-        crate::workspaces::children::refresh_soon(&self.out.shared, self.out.workspace);
+        crate::workspaces::children::turn_ended(&self.out.shared, self.out.id);
         self.turn_over().await;
         if matches!(
             self.out.state,

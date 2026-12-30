@@ -70,8 +70,12 @@ struct Gpu {
 struct Display {
     #[serde(rename = "_name", default)]
     name: String,
+    /// The mode, with its rate; a Mac's built-in display has it only as
+    /// [`Self::built_in_resolution`].
     #[serde(rename = "spdisplays_resolution", default)]
     resolution: String,
+    #[serde(rename = "_spdisplays_resolution", default)]
+    built_in_resolution: String,
     #[serde(rename = "_spdisplays_pixels", default)]
     pixels: String,
     #[serde(rename = "spdisplays_online", default)]
@@ -103,6 +107,7 @@ fn displays(json: &str, refresh_hz: Option<f64>) -> DisplayProfile {
         .filter(|display| display.online != "spdisplays_no")
         .map(|display| {
             let (width, height, measured_refresh) = resolution(&display.resolution)
+                .or_else(|| resolution(&display.built_in_resolution))
                 .or_else(|| {
                     resolution(&display.pixels).map(|(width, height, _)| (width, height, None))
                 })
@@ -177,6 +182,19 @@ mod tests {
                 }],
             }
         );
+    }
+
+    /// What an M1 Pro's `system_profiler` says of its own display.
+    #[test]
+    fn a_built_in_display_tells_its_refresh_under_another_name() {
+        let built_in = PROFILE
+            .replace("\"spdisplays_resolution\"", "\"_spdisplays_resolution\"")
+            .replace("EM160", "Color LCD");
+
+        let screens = displays(&built_in, None).screens;
+
+        assert_eq!(screens[0].name, "Color LCD");
+        assert_eq!(screens[0].refresh_hz, 120.0);
     }
 
     #[test]

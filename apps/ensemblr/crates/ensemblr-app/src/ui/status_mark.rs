@@ -50,7 +50,37 @@ pub(crate) fn tab_icon(
     identity: Icon,
     mark: Mark,
     ink: Hsla,
+    surface: (Under, Option<SharedString>),
+    cx: &App,
+) -> AnyElement {
+    let spinner = |size, ink| ensemblr_ui::status_mark::spinner(size, ink).into_any_element();
+    drawn(identity, mark, ink, surface, spinner, cx)
+}
+
+/// [`tab_icon`] with its spinner held still, as reduced motion holds it: a
+/// mark that turns draws its bar 30 times a second for as long as its program
+/// runs, a dev server's for hours. Takes and returns what that does.
+pub(crate) fn still_tab_icon(
+    identity: Icon,
+    mark: Mark,
+    ink: Hsla,
+    surface: (Under, Option<SharedString>),
+    cx: &App,
+) -> AnyElement {
+    let still = |size, ink| {
+        let icon = ensemblr_ui::status_mark::Shape::Working.icon();
+        icon.size(px(size)).text_color(ink).into_any_element()
+    };
+    drawn(identity, mark, ink, surface, still, cx)
+}
+
+/// [`tab_icon`], its spinner drawn by `spinner` at a size in an ink.
+fn drawn(
+    identity: Icon,
+    mark: Mark,
+    ink: Hsla,
     (under, group): (Under, Option<SharedString>),
+    spinner: impl FnOnce(f32, Hsla) -> AnyElement,
     cx: &App,
 ) -> AnyElement {
     let identity = identity.size(px(TAB_ICON)).text_color(ink).flex_none();
@@ -61,7 +91,11 @@ pub(crate) fn tab_icon(
             .flex_none()
             .size(px(TAB_ICON))
             .child(identity)
-            .child(running_badge(ink, under, group))
+            .child(running_badge(
+                spinner(2.0f32.mul_add(-BADGE_RING, BADGE), ink),
+                under,
+                group,
+            ))
             .into_any_element(),
         TabGlyph::Needs(_) | TabGlyph::Failed => {
             ensemblr_ui::status_mark::glyph(shape(&mark), TAB_ICON, color(tone(&mark), cx))
@@ -69,10 +103,10 @@ pub(crate) fn tab_icon(
     }
 }
 
-/// The spinner in `ink` on a disc of the surface's fill, laid over an
-/// icon's bottom-right corner; `under` and `group` as [`tab_icon`]'s.
-/// Returns the disc.
-fn running_badge(ink: Hsla, under: Under, group: Option<SharedString>) -> Stateful<Div> {
+/// `spinner` on a disc of the surface's fill, laid over an icon's
+/// bottom-right corner; `under` and `group` as [`tab_icon`]'s. Returns the
+/// disc.
+fn running_badge(spinner: AnyElement, under: Under, group: Option<SharedString>) -> Stateful<Div> {
     div()
         .id("running-badge")
         .absolute()
@@ -88,10 +122,7 @@ fn running_badge(ink: Hsla, under: Under, group: Option<SharedString>) -> Statef
             disc.group_hover(group.clone(), move |style| style.bg(under.hover))
                 .group_active(group, move |style| style.bg(under.pressed))
         })
-        .child(ensemblr_ui::status_mark::spinner(
-            2.0f32.mul_add(-BADGE_RING, BADGE),
-            ink,
-        ))
+        .child(spinner)
 }
 
 /// `mark`, drawn.

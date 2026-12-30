@@ -34,7 +34,7 @@ use crate::state::{Records, WorkspaceEntry};
 
 pub(crate) use discard::discard_all;
 pub(crate) use recover::{recover, trust_links};
-pub(crate) use watch::{refresh, refresh_soon};
+pub(crate) use watch::{refresh, refresh_soon, turn_ended};
 
 /// A Child worktree that was cut.
 #[derive(Debug, Clone, PartialEq, Eq)]

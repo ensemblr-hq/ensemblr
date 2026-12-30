@@ -9,7 +9,8 @@
 //! A's too.
 //!
 //! Everything that reads git runs on the blocking pool, one job at a time
-//! per Workspace and four across the daemon. Each job opens its
+//! per Workspace, but for a count that keeps nothing ([`uncommitted`]), and
+//! four across the daemon. Each job opens its
 //! repository on its own thread: gix's `ThreadSafeRepository` is `Send`
 //! only with its `parallel` feature, which the workspace leaves off.
 
@@ -92,7 +93,10 @@ pub(crate) struct PatchText {
 pub(crate) struct Changes {
     caches: Arc<Caches>,
     /// One read at a time per Workspace.
-    turns: Mutex<HashMap<WorkspaceId, Arc<Semaphore>>>,
+    turns: Turns,
+    /// One count of the uncommitted files at a time per Workspace, so that the
+    /// last one answered is the last one read.
+    counts: Turns,
     /// [`READS_AT_ONCE`] reads across the daemon.
     slots: Arc<Semaphore>,
     sources: Mutex<Sources>,
@@ -119,18 +123,28 @@ impl Changes {
         Self {
             caches: Arc::default(),
             turns: Mutex::default(),
+            counts: Mutex::default(),
             slots: Arc::new(Semaphore::new(READS_AT_ONCE)),
             sources: Mutex::default(),
         }
     }
 
+    /// `workspace`'s turn: held by the one read of it that runs.
     fn turn(&self, workspace: WorkspaceId) -> Arc<Semaphore> {
-        Arc::clone(
-            lock(&self.turns)
-                .entry(workspace)
-                .or_insert_with(|| Arc::new(Semaphore::new(1))),
-        )
+        turn_of(&self.turns, workspace)
     }
+}
+
+/// What each Workspace's reads of one kind queue for, one at a time.
+type Turns = Mutex<HashMap<WorkspaceId, Arc<Semaphore>>>;
+
+/// `workspace`'s turn in `turns`, made when it has none yet.
+fn turn_of(turns: &Turns, workspace: WorkspaceId) -> Arc<Semaphore> {
+    Arc::clone(
+        lock(turns)
+            .entry(workspace)
+            .or_insert_with(|| Arc::new(Semaphore::new(1))),
+    )
 }
 
 /// What a read on the blocking pool can fail with: a git read, which the
@@ -213,8 +227,28 @@ where
     T: Send + 'static,
     F: FnOnce(&Repository, &WorkspaceGit, &Caches) -> Result<T, Fault> + Send + 'static,
 {
+    let _turn = shared.review.changes.turn(workspace).acquire_owned().await;
+    out_of_turn(shared, workspace, git, job).await
+}
+
+/// Runs `job` as [`blocking_in`] does, with one of the daemon's slots but
+/// not in `workspace`'s turn: for a read that keeps nothing in the sources,
+/// which the turn puts in order (ADR 0274).
+///
+/// # Errors
+///
+/// What `job` refuses with, or the failure of a git read.
+async fn out_of_turn<T, F>(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    git: WorkspaceGit,
+    job: F,
+) -> Result<T, Failure>
+where
+    T: Send + 'static,
+    F: FnOnce(&Repository, &WorkspaceGit, &Caches) -> Result<T, Fault> + Send + 'static,
+{
     let changes = &shared.review.changes;
-    let _turn = changes.turn(workspace).acquire_owned().await;
     let _slot = Arc::clone(&changes.slots).acquire_owned().await;
     let caches = Arc::clone(&changes.caches);
     let ran = spawn_blocking(move || {
@@ -800,23 +834,67 @@ pub(crate) async fn conflicts(
     })
 }
 
-/// How many files have uncommitted changes: the Checks tab's git status.
+/// How many files of `workspace` have uncommitted changes, read through
+/// `shared`: the Checks tab's git status.
+///
+/// It diffs every one of them, on each change of the worktree, and keeps
+/// nothing. In the Workspace's turn, a file's diff opened meanwhile would
+/// wait for all of them, so counts take turns among themselves alone.
+///
+/// # Errors
+///
+/// An unknown Workspace, or a worktree git can't read.
 pub(crate) async fn uncommitted(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
 ) -> Result<u32, Failure> {
-    Ok(count(
-        &source_files(shared, workspace, DiffSource::Uncommitted)
-            .await?
-            .files,
-    ))
+    let git = workspaces::git(shared, workspace)?;
+    let _turn = turn_of(&shared.review.changes.counts, workspace)
+        .acquire_owned()
+        .await;
+    out_of_turn(shared, workspace, git, |_, git, _| {
+        Ok(count(&Stats::uncommitted(git)?.changed()))
+    })
+    .await
 }
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_core::RepoPath;
+    use std::pin::pin;
 
-    use super::WholeFiles;
+    use ensemblr_core::RepoPath;
+    use tokio::time::timeout;
+
+    use super::{WholeFiles, turn_of};
+    use crate::PATIENCE;
+    use crate::review::forge::fixture::World;
+
+    #[tokio::test]
+    async fn counting_uncommitted_files_holds_up_no_other_read_of_the_workspace() {
+        let world = World::new().await;
+        std::fs::write(world.worktree.join("new.txt"), "new\n").unwrap();
+        let turn = world.shared.review.changes.turn(world.workspace);
+        let _held = turn.acquire().await.unwrap();
+
+        let counted = timeout(PATIENCE, super::uncommitted(&world.shared, world.workspace)).await;
+
+        assert_eq!(counted.expect("it waited for the turn").unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_count_of_uncommitted_files_waits_for_the_one_under_way() {
+        let world = World::new().await;
+        let turn = turn_of(&world.shared.review.changes.counts, world.workspace);
+        let under_way = turn.acquire().await.unwrap();
+        let mut next = pin!(super::uncommitted(&world.shared, world.workspace));
+
+        assert!(futures_util::poll!(next.as_mut()).is_pending());
+        std::fs::write(world.worktree.join("new.txt"), "new\n").unwrap();
+        drop(under_way);
+
+        let counted = timeout(PATIENCE, next).await;
+        assert_eq!(counted.expect("its turn never came").unwrap(), 1);
+    }
 
     #[test]
     fn a_patch_is_cut_on_whole_files_and_names_the_ones_left_out() {

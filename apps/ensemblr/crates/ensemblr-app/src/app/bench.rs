@@ -218,7 +218,8 @@ async fn play_step(
 ) -> Result<Option<Phase>, String> {
     Ok(match step {
         Step::Stream { label, ms } => {
-            Some(stream(label, *ms, scenario.refresh_hz, frames, cx).await?)
+            let hz = scenario.refresh_hz;
+            Some(stream_shown((label, *ms, hz), app, main, frames, cx).await?)
         }
         Step::Typing { ms, keys_per_s } => Some(typing(*ms, *keys_per_s, main, cx).await?),
         Step::Switch {
@@ -273,6 +274,26 @@ async fn wait_until_ready(
         }
         cx.background_executor().timer(STARTING_POLL).await;
     }
+}
+
+/// Plays the stream step `label`, `ms` long on a screen of `refresh_hz`. On
+/// the Workspace view, a Session that streams is in the open tab of `main`, of
+/// `app`, first. It counts `frames` through `cx` and returns the phase.
+///
+/// # Errors
+///
+/// When no Session streams there, or no frame was drawn.
+async fn stream_shown(
+    (label, ms, refresh_hz): (&str, u64, f64),
+    app: &Entity<AppState>,
+    main: WindowHandle<Root>,
+    frames: &mut Frames,
+    cx: &mut AsyncApp,
+) -> Result<Phase, String> {
+    if cx.update(|cx| app.read(cx).view()) == View::Workspace {
+        transcript::show_streaming(app, main, frames, cx).await?;
+    }
+    stream(label, ms, refresh_hz, frames, cx).await
 }
 
 /// A `ms` long stream step.

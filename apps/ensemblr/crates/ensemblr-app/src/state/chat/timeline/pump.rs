@@ -9,7 +9,7 @@ use std::time::Instant;
 use ensemblr_client::{Client, SessionEvent};
 use ensemblr_core::SessionId;
 use ensemblr_core::timeline::TimelineSeq;
-use gpui::Context;
+use gpui::{Context, px};
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::{Asked, SessionTimeline, TimelineFeed};
@@ -53,12 +53,7 @@ impl SessionTimeline {
     /// while the window is short, newer coming back down. `None` while a
     /// page is on its way or the timeline can't read one.
     pub(super) fn page_wanted(&self) -> Option<Asked> {
-        if self.asked.is_some()
-            || self.stalled
-            || self.suspended
-            || !self.opened()
-            || self.fixed.is_some()
-        {
+        if !self.can_ask() {
             return None;
         }
         let visible = self.visible();
@@ -66,6 +61,51 @@ impl SessionTimeline {
             Some(Asked::Older)
         } else {
             self.window.wants_newer(&visible).map(|_| Asked::Newer)
+        }
+    }
+
+    /// Whether it can ask for a page now: it reads its Session, and no page
+    /// is on its way or failed since the view moved.
+    fn can_ask(&self) -> bool {
+        self.asked.is_none()
+            && !self.stalled
+            && !self.suspended
+            && self.opened()
+            && self.fixed.is_none()
+    }
+
+    /// Notes whether the rows the list just laid out leave the view short,
+    /// and returns whether an older page would fill it, for
+    /// [`Self::fill_view`] to ask for.
+    ///
+    /// Rows folded into their turn's work line draw nothing, so the fewest
+    /// rows a window holds (`window::FILL`) may not fill a view, and a view
+    /// they don't fill can't scroll to ask for more. Only heights say so,
+    /// and the list counts a row it hasn't laid out as 0 px. Noted in place,
+    /// as the rows in view are: the view calls this while it draws.
+    pub(crate) fn notes_short_view(&self) -> bool {
+        let list = &self.list;
+        let short = self.shown.older
+            && list.viewport_bounds().size.height > px(0.)
+            && list.max_offset_for_scrollbar().y <= px(0.);
+        if short {
+            self.needs.set(usize::MAX);
+        } else if self.is_short() {
+            self.needs.set(self.window.rows().len());
+        }
+        short && self.can_ask()
+    }
+
+    /// Whether the rows, as last laid out, leave the view short.
+    pub(super) fn is_short(&self) -> bool {
+        self.needs.get() == usize::MAX
+    }
+
+    /// Asks for the older page a short view wants, after
+    /// [`Self::notes_short_view`]. `cx` runs the read.
+    pub(crate) fn fill_view(&mut self, cx: &mut Context<'_, Self>) {
+        if self.is_short() && self.can_ask() {
+            self.read(Asked::Older, cx);
         }
     }
 

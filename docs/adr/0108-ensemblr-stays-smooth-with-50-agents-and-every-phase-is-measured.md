@@ -6,7 +6,7 @@ Speed is why Ensemblr is being rewritten. Once several agents run at once, Ensem
 
 **The target is 50 agents.** The scenario is 50 sessions across 10 Workspaces, run by a fake Harness so no tokens are spent. Each session streams text at about 60 tokens a second, makes a tool call about every 5 seconds, and includes thinking blocks and sub-agent cards. One Workspace is on screen with 5 of its sessions streaming. From phase 9, 10 terminals also print about 200 lines a second between them.
 
-**The budgets, on the reference machine.** The reference is the user's Linux desktop. Each report records its CPU, GPU, display refresh rate and kernel.
+**The budgets, on the reference machine.** The reference is a MacBook Pro with an M1 Pro ([ADR 0322](0322-the-m1-pro-macbook-is-the-reference-machine-and-every-run-names-its-commit.md)); until 2026-12-30 it was the user's Linux desktop. Each report records its CPU, GPU, display refresh rate and kernel.
 
 | Measure | Budget |
 | --- | --- |

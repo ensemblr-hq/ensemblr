@@ -61,13 +61,16 @@ impl SessionTimeline {
 
     /// Takes in what `event` changed beyond the rows in view, which
     /// [`Self::hears_more_than_rows`] noted, and asks for a page if the
-    /// view wants one. `cx` redraws the timeline when following changed.
+    /// view wants one. `cx` redraws the timeline when following changed, and
+    /// after a page that failed, for a short view to ask for it again.
     ///
     /// The unpinning is deferred because the list is borrowed while its
     /// scroll handler runs.
     fn scrolled(&mut self, event: &ListScrollEvent, cx: &mut Context<'_, Self>) {
         let (_, following) = self.scroll_view(event);
-        self.stalled = false;
+        if std::mem::take(&mut self.stalled) {
+            cx.notify();
+        }
         if following != self.following {
             self.following = following;
             if following {

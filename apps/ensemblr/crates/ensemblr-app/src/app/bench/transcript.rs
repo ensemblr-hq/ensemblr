@@ -15,12 +15,13 @@
 
 use std::time::{Duration, Instant};
 
+use ensemblr_client::SessionState;
 use ensemblr_core::SessionId;
 use gpui::base::Root;
 use gpui::{AsyncApp, Entity, WindowHandle};
 
 use super::report::{Phase, Stats, Step};
-use super::{Frames, count, main_window, monotonic_ns, ms_of, painted, wheel};
+use super::{Frames, count, main_window, monotonic_ns, ms_of, painted, until, wait, wheel};
 use crate::model::chat::TabKey;
 use crate::state::app::AppState;
 use crate::state::chat::tabs::TabsModel;
@@ -29,6 +30,10 @@ use ensemblr_ui::highlight::HighlightCache;
 
 /// How long one open may take to show its content.
 const PATIENCE: Duration = Duration::from_secs(10);
+
+/// How long a tab opened for a streaming step gets to draw before the step
+/// starts.
+const SETTLE: Duration = Duration::from_secs(1);
 
 /// How often an open is looked at while it loads.
 const POLL: Duration = Duration::from_millis(1);
@@ -77,6 +82,47 @@ fn other(long: SessionId, app: &Entity<AppState>, cx: &mut AsyncApp) -> Result<S
             .find(|id| *id != long)
     })
     .ok_or_else(|| "the visible Workspace has no other Session".to_owned())
+}
+
+/// Opens the tab of a Session of the visible Workspace whose turn runs, for a
+/// step that measures streaming, unless the open tab is one. The window draws
+/// it into `frames` for [`SETTLE`], which that step doesn't count.
+///
+/// The Workspace opens on its first tab, and that is the long transcript's:
+/// setup made it before the load started its Sessions, and it is idle. The
+/// steps that measure the long transcript leave its tab open too.
+///
+/// The tabs are in `main`, of `app`, reached through `cx`.
+///
+/// # Errors
+///
+/// When no turn runs there within [`PATIENCE`].
+pub(super) async fn show_streaming(
+    app: &Entity<AppState>,
+    main: WindowHandle<Root>,
+    frames: &mut Frames,
+    cx: &mut AsyncApp,
+) -> Result<(), String> {
+    let tabs = tabs(main, cx)?;
+    let open = cx.update(|cx| tabs.read(cx).active());
+    let streaming = until(main, PATIENCE, cx, |_, cx| {
+        let app = app.read(cx);
+        let running: Vec<_> = app
+            .store()
+            .sessions_of(app.selected()?)
+            .filter(|session| session.state == SessionState::Running)
+            .map(|session| TabKey::Session(session.id))
+            .collect();
+        let first = running.first().copied();
+        open.filter(|open| running.contains(open)).or(first)
+    })
+    .await?
+    .ok_or("no Session of the visible Workspace streams")?;
+    if open != Some(streaming) {
+        activate(&tabs, streaming, cx);
+        wait(SETTLE, frames, cx).await;
+    }
+    Ok(())
 }
 
 /// Opens `key`'s tab.
@@ -160,7 +206,13 @@ async fn until_content(
             return Ok(Instant::now());
         }
         if at.elapsed() > PATIENCE {
-            return Err("the long transcript never showed its content".to_owned());
+            let awaits = timeline.map_or(Some("its timeline"), |timeline| {
+                cx.update(|cx| timeline.read(cx).content_awaits())
+            });
+            return Err(format!(
+                "the long transcript never showed its content: it waits for {}",
+                awaits.unwrap_or("nothing any more")
+            ));
         }
         cx.background_executor().timer(POLL).await;
     }

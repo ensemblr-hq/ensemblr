@@ -13,6 +13,10 @@ use super::{Ensemblr, Frames, monotonic_ns, wait};
 use crate::model::dock::DockTab;
 use crate::state::terminal;
 
+/// How long a closed dock gets before its terminals' frames are counted: one
+/// the daemon had sent before it heard of the close is still on its way.
+const SETTLE: Duration = Duration::from_millis(250);
+
 /// Opens or closes `workspace`'s dock on `tab`.
 pub(super) fn show(workspace: WorkspaceId, open: bool, tab: DockTabName, cx: &mut AsyncApp) {
     let tab = match tab {
@@ -32,8 +36,10 @@ pub(super) fn show(workspace: WorkspaceId, open: bool, tab: DockTabName, cx: &mu
     });
 }
 
-/// Counts the terminal frames received over `ms`.
+/// Counts the terminal frames received over `ms`, once the dock closed just
+/// before has settled. The window draws into `frames` meanwhile, through `cx`.
 pub(super) async fn hidden(ms: u64, frames: &mut Frames, cx: &mut AsyncApp) -> Phase {
+    wait(SETTLE, frames, cx).await;
     let from = Instant::now();
     let before = terminal::frames_received();
     wait(Duration::from_millis(ms), frames, cx).await;

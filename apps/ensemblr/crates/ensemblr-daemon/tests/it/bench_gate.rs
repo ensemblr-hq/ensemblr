@@ -2,10 +2,13 @@
 //! mode, every event of every Session waits 5 ms behind one lock in the
 //! daemon's hot path, events back up, and a short run of the bench must
 //! miss the update latency budget. Only the miss is checked; passing is
-//! `just bench`'s job, on a quiet machine.
+//! `just bench`'s job, on a quiet machine. Its load also runs in the
+//! Workspace its setup made, where the long transcript is.
 #![cfg(target_os = "linux")]
 
 use ensemblr_bench::{Budget, Options, Scenario};
+
+use crate::support::sessions::{World, fake};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_bench_misses_the_latency_budget_when_the_daemon_is_slow() {
@@ -33,4 +36,17 @@ async fn the_bench_misses_the_latency_budget_when_the_daemon_is_slow() {
         report.markdown()
     );
     assert!(temp.path().join("report/report.json").is_file());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_bench_loads_the_workspace_its_setup_made() {
+    let world = World::new(fake(50.0), None).await;
+
+    let workspaces =
+        ensemblr_bench::workspaces(&world.client, std::slice::from_ref(&world.fixture.root), 2)
+            .await
+            .unwrap();
+
+    assert_eq!(workspaces.first(), Some(&world.workspace));
+    assert_eq!(workspaces.len(), 2);
 }

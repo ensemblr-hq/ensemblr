@@ -68,10 +68,18 @@ const fn settled(state: SessionState) -> bool {
     matches!(state, SessionState::Idle | SessionState::Failed { .. })
 }
 
-/// Opens each repo as a Project and creates `per_project` Workspaces in
-/// it, `bench-<n>`, from its default branch, keeping one of that name setup
-/// already made (the long transcript's, phase 8). Answers them in order.
-pub(crate) async fn workspaces(
+/// Opens each of `repos` as a Project through `client` and creates
+/// Workspaces in it from its default branch until it has `per_project`,
+/// keeping those setup already made (the long transcript's, phase 8) as its
+/// first ones. Answers them in order, `bench-<n>` by place.
+///
+/// One setup made is told by being there, not by its name: the daemon may
+/// store the name a caller asks for in another form.
+///
+/// # Errors
+///
+/// [`BenchError`] when the daemon refuses a Project or a Workspace.
+pub async fn workspaces(
     client: &Client,
     repos: &[PathBuf],
     per_project: u32,
@@ -86,10 +94,10 @@ pub(crate) async fn workspaces(
             .list_workspaces(Some(project.id), false)
             .await
             .map_err(failed("listing the Workspaces"))?;
+        let mut kept = made.iter().map(|made| made.id);
         for _ in 0..per_project {
-            let name = name(workspaces.len());
-            if let Some(kept) = made.iter().find(|made| made.name.as_str() == name) {
-                workspaces.push(kept.id);
+            if let Some(kept) = kept.next() {
+                workspaces.push(kept);
                 continue;
             }
             let new = NewWorkspace {
@@ -97,7 +105,7 @@ pub(crate) async fn workspaces(
                 project: project.id,
                 source: SourceRequest::DefaultBranch,
                 base: None,
-                name: Some(name),
+                name: Some(name(workspaces.len())),
                 prompt: None,
             };
             let created = client

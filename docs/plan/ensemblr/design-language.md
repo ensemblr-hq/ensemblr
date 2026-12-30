@@ -159,7 +159,8 @@ A workspace row, a chat tab, a board card and a dock tab all show the same 12 px
 mark is its most urgent session state: needs you, then working, then failed, then finished, then
 idle; its last line comes from the session that set the mark. A working tab (chat, dock, Agents
 row) keeps its own icon and wears the turning arc as a 10 px badge on a disc of the tab's fill,
-over the icon's bottom-right corner. At rest (idle or finished) a
+over the icon's bottom-right corner. While the dock is closed, its tabs' arcs stand still, as under
+reduced motion, and turn again once it opens. At rest (idle or finished) a
 Workspace shows its git state instead. ADR 0138 has the icons, which replace the shapes below.
 
 | State | Daemon meaning | Icon (12 px slot) | Light | Dark | Motion |

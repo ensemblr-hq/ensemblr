@@ -55,6 +55,16 @@ fn fixed(_: &Row, _: &Entity<SessionTimeline>, _: &mut Window, _: &mut App) -> A
     div().w_full().h(px(ROW)).into_any_element()
 }
 
+/// A row of [`ROW`] for every twentieth entry and nothing for the rest, as
+/// settled turns show folded into their work lines.
+fn folded(row: &Row, _: &Entity<SessionTimeline>, _: &mut Window, _: &mut App) -> AnyElement {
+    let height = match row {
+        Row::Entry(entry) if entry.entry.seq.0 % 20 != 0 => 0.,
+        _ => ROW,
+    };
+    div().w_full().h(px(height)).into_any_element()
+}
+
 /// A row of [`ROW`], half that under compact Markdown, as a row of
 /// Markdown would shrink.
 fn by_density(_: &Row, _: &Entity<SessionTimeline>, _: &mut Window, _: &mut App) -> AnyElement {
@@ -338,6 +348,118 @@ fn a_fling_asks_for_the_older_page_at_the_same_distance_from_the_top(cx: &mut Te
         (NEAR - 4..=NEAR + 1).contains(&top),
         "asked with row {top} at the top"
     );
+}
+
+/// Gives `shown` each older page it asks for, 100 entries at a time down from
+/// `first`, drawing in between as frames do. Returns how many it asked for
+/// before it stopped, `most` at most.
+fn give_older_pages(
+    shown: &Entity<SessionTimeline>,
+    first: u64,
+    most: u64,
+    cx: &mut VisualTestContext,
+) -> u64 {
+    for given in 0..most {
+        draw(cx);
+        cx.run_until_parked();
+        if !shown.read_with(cx, |timeline, _| timeline.awaits_older_page()) {
+            return given;
+        }
+        let end = first - 100 * given;
+        let page = TimelinePage {
+            entries: entries(end - 100..=end - 1),
+            more: true,
+            more_after: true,
+        };
+        shown.update(cx, |timeline, cx| {
+            timeline.receive(TimelineFeed::Page(page), cx);
+        });
+    }
+    most
+}
+
+#[gpui::test]
+fn folded_turns_that_leave_the_view_short_bring_older_pages_until_it_is_full(
+    cx: &mut TestAppContext,
+) {
+    let shown = timeline(cx);
+    feed(&shown, view(entries(2001..=2160), Vec::new(), true), cx);
+    cx.update(gpui_component::init);
+    let (mut cx, _view) = open_view(shown.clone(), Some(folded), cx);
+
+    let pages = give_older_pages(&shown, 2001, 10, &mut cx);
+
+    let tall = shown.read_with(&cx, |timeline, _| {
+        timeline.list().max_offset_for_scrollbar().y
+    });
+    assert_eq!(pages, 2, "160 entries draw 8 rows, 360 draw 18, for 15");
+    assert!(tall >= px(ROW), "the rows fill the view: {tall} past it");
+    assert!(pinned(&shown, &cx), "and it still follows the end");
+}
+
+/// Draws `row` as a test of a long folded turn does: entries past 1000 are
+/// folded and draw nothing, the ones before are [`ROW`] tall. The timeline,
+/// window and app aren't needed.
+fn folded_past_1000(
+    row: &Row,
+    _: &Entity<SessionTimeline>,
+    _: &mut Window,
+    _: &mut App,
+) -> AnyElement {
+    let height = match row {
+        Row::Entry(entry) if entry.entry.seq.0 > 1000 => 0.,
+        _ => ROW,
+    };
+    div().w_full().h(px(height)).into_any_element()
+}
+
+/// A settled turn of more entries than a window holds draws a line or two, so
+/// a window kept to its cap would never fill the view: each page would come in
+/// and go again.
+#[gpui::test]
+fn a_folded_turn_longer_than_the_window_still_fills_the_view(cx: &mut TestAppContext) {
+    let shown = timeline(cx);
+    feed(&shown, view(entries(2001..=2160), Vec::new(), true), cx);
+    cx.update(gpui_component::init);
+    let (mut cx, _view) = open_view(shown.clone(), Some(folded_past_1000), cx);
+
+    let pages = give_older_pages(&shown, 2001, 20, &mut cx);
+
+    assert_eq!(pages, 11, "ten of the turn, and one before it");
+    assert!(pinned(&shown, &cx), "it still follows the end");
+}
+
+/// Entries keep coming under a folded turn longer than the window's cap. Were
+/// its rows dropped for them, each would leave the view short again and have
+/// the same pages read again.
+#[gpui::test]
+fn entries_under_a_folded_turn_longer_than_the_window_ask_for_no_page_again(
+    cx: &mut TestAppContext,
+) {
+    let shown = timeline(cx);
+    feed(&shown, view(entries(2001..=2160), Vec::new(), true), cx);
+    cx.update(gpui_component::init);
+    let (mut cx, _view) = open_view(shown.clone(), Some(folded_past_1000), cx);
+    give_older_pages(&shown, 2001, 20, &mut cx);
+
+    let mut asked = Vec::new();
+    for seq in 2161..=2170 {
+        let entry = SessionChange::Entry {
+            entry: text(seq, "a"),
+            completes: None,
+        };
+        shown.update(&mut cx, |timeline, cx| {
+            timeline.receive(TimelineFeed::Changes(vec![entry]), cx);
+        });
+        draw(&mut cx);
+        cx.run_until_parked();
+        if shown.read_with(&cx, |timeline, _| timeline.awaits_older_page()) {
+            asked.push(seq);
+        }
+    }
+
+    assert_eq!(asked, Vec::<u64>::new(), "entries that had a page read");
+    assert!(pinned(&shown, &cx), "it still follows the end");
 }
 
 #[gpui::test]
