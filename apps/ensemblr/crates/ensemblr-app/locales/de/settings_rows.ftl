@@ -651,3 +651,9 @@ integrations-list-and = { $rest } und { $last }
 integrations-list-comma = {", "}
 
 settings-rows-pane-automations = Wo Automatisierungen laufen und wie es um sie steht.
+
+# The line under the Memory page’s title.
+settings-rows-pane-memory = Was Agenten sich von einem Chat zum nächsten merken.
+
+# The line under a repository’s Memory page title.
+settings-rows-pane-repo-memory = Was sich Agenten über dieses Repository merken.

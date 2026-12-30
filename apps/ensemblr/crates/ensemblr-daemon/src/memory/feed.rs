@@ -183,19 +183,19 @@ fn list(shared: &Shared) -> Result<MemoryList, StoreError> {
         match groups.iter_mut().find(|group| group.place == memory.place) {
             Some(group) => group.rows.push(row),
             None => groups.push(MemoryGroup {
-                project: name_of(&memory.place, &here),
+                projects: of(&memory.place, &here).map(|held| held.id).collect(),
                 place: memory.place,
                 rows: vec![row],
             }),
         }
     }
-    groups.sort_by_cached_key(order);
+    groups.sort_by_cached_key(|group| order(group, &here));
     Ok(MemoryList { groups })
 }
 
-/// Where `group` stands in the list.
-fn order(group: &MemoryGroup) -> (u8, String) {
-    let name = group.project.clone();
+/// Where `group` stands in the list, named by its Project among `here`.
+fn order(group: &MemoryGroup, here: &[Here]) -> (u8, String) {
+    let name = of(&group.place, here).next().map(|held| held.name.clone());
     match &group.place {
         MemoryPlace::All => (0, String::new()),
         MemoryPlace::Repository { origin } => (1, name.unwrap_or_else(|| origin.clone())),
@@ -204,14 +204,13 @@ fn order(group: &MemoryGroup) -> (u8, String) {
     }
 }
 
-/// The name of a Project here that `place` belongs to.
-fn name_of(place: &MemoryPlace, here: &[Here]) -> Option<String> {
-    let found = here.iter().find(|project| match place {
+/// The Projects of `here` that `place` belongs to.
+fn of<'a>(place: &'a MemoryPlace, here: &'a [Here]) -> impl Iterator<Item = &'a Here> {
+    here.iter().filter(move |project| match place {
         MemoryPlace::Repository { origin } => project.origin.as_ref() == Some(origin),
         MemoryPlace::Project { project: id } => project.id == *id,
         MemoryPlace::All | MemoryPlace::Unfiled { .. } => false,
-    })?;
-    Some(found.name.clone())
+    })
 }
 
 /// This Machine's Projects with their `origin`s, read with no lock held.

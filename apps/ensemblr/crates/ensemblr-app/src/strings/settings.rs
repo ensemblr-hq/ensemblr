@@ -56,6 +56,7 @@ pub(crate) fn pane_name(pane: SettingsPane) -> &'static str {
         SettingsPane::General => tr("settings-pane-general"),
         SettingsPane::Models => tr("settings-pane-models"),
         SettingsPane::Harnesses => tr("settings-pane-harnesses"),
+        SettingsPane::Memory | SettingsPane::RepoMemory => tr("settings-pane-memory"),
         SettingsPane::Environment
         | SettingsPane::RepoEnvironment
         | SettingsPane::Git

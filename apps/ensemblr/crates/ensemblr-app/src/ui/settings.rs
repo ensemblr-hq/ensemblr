@@ -34,6 +34,7 @@ mod git;
 pub(crate) mod harnesses;
 pub(crate) mod header;
 mod integrations;
+pub(crate) mod memory;
 mod models;
 mod nav;
 pub(crate) mod pane;

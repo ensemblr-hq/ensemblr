@@ -372,6 +372,15 @@ impl AppState {
         self.merged.as_ref().unwrap_or(&self.environments.own.store)
     }
 
+    /// The summaries of `env`'s daemon alone, this Machine's for `None`; none
+    /// while there is no such Environment.
+    pub(crate) fn store_of(&self, env: Option<ensemblr_core::EnvironmentId>) -> Option<&Store> {
+        env.filter(|env| *env != self.environments.own_key())
+            .map_or(Some(self.own_store()), |env| {
+                self.environments.get(env).map(|conn| &conn.store)
+            })
+    }
+
     /// This Machine's own summaries: what its daemon runs and can stop.
     pub(crate) const fn own_store(&self) -> &Store {
         &self.environments.own.store

@@ -633,3 +633,9 @@ integrations-list-and = { $rest }と{ $last }
 integrations-list-comma = {"、"}
 
 settings-rows-pane-automations = オートメーションの実行場所と、その状況です。
+
+# The line under the Memory page’s title.
+settings-rows-pane-memory = エージェントがチャットをまたいで覚えていること。
+
+# The line under a repository’s Memory page title.
+settings-rows-pane-repo-memory = このリポジトリについてエージェントが覚えていること。

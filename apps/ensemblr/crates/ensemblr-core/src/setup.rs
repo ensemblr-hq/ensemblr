@@ -237,6 +237,8 @@ pub enum SettingsPane {
     Models,
     /// You: Harnesses (`app.providers` in the file; phase 15 Q1).
     Harnesses,
+    /// You: Memory, what agents remember (ADR 0318).
+    Memory,
     /// You: Environment.
     Environment,
     /// You: Git.
@@ -263,6 +265,8 @@ pub enum SettingsPane {
     RepoSecrets,
     /// Repository: Issues, the Linear and Kaneo links (ADR 0278).
     RepoIssues,
+    /// Repository: Memory, what agents remember about it (ADR 0318).
+    RepoMemory,
     /// Repository: Automations.
     RepoAutomations,
     /// Repository: Git.
@@ -279,10 +283,11 @@ pub enum SettingsPane {
 
 impl SettingsPane {
     /// The You panes, in the nav's order.
-    pub const YOU: [Self; 13] = [
+    pub const YOU: [Self; 14] = [
         Self::General,
         Self::Models,
         Self::Harnesses,
+        Self::Memory,
         Self::Environment,
         Self::Git,
         Self::Appearance,
@@ -296,10 +301,11 @@ impl SettingsPane {
     ];
 
     /// The Repository panes, in the nav's order.
-    pub const REPO: [Self; 9] = [
+    pub const REPO: [Self; 10] = [
         Self::RepoEnvironment,
         Self::RepoSecrets,
         Self::RepoIssues,
+        Self::RepoMemory,
         Self::RepoAutomations,
         Self::RepoGit,
         Self::RepoScripts,
@@ -325,6 +331,7 @@ impl SettingsPane {
             Self::General
                 | Self::Models
                 | Self::Harnesses
+                | Self::Memory
                 | Self::Environment
                 | Self::Git
                 | Self::Experimental

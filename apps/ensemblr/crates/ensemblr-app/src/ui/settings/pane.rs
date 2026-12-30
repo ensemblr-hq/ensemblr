@@ -10,7 +10,7 @@ use gpui::{AnyView, App, AppContext as _, Entity, ScrollHandle, Window};
 
 use super::{
     about, appearance, diagnostics, environment, environments, experimental, general, git,
-    harnesses, integrations, models, repo, shortcuts,
+    harnesses, integrations, memory, models, repo, shortcuts,
 };
 use crate::model::settings::Pane;
 use crate::state::app::AppState;
@@ -44,6 +44,8 @@ pub(crate) fn build(
         Pane::About => about::pane(context, window, cx),
         Pane::General => general::pane(context, window, cx),
         Pane::Models => models::pane(context, window, cx),
+        Pane::Memory => memory::pane(context, window, cx),
+        Pane::RepoMemory => memory::repo_pane(context, cx),
         Pane::Harnesses => harnesses::pane(context, window, cx),
         Pane::Environment => environment::pane(context, window, cx),
         Pane::Git => git::pane(context, window, cx),

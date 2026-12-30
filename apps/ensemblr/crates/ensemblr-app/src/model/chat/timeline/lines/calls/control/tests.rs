@@ -419,3 +419,29 @@ fn a_launch_tracks_the_live_label_of_only_its_destination() {
     assert_ne!(closed.control_tabs_revision(Some(&store)), digest);
     assert_session_link(&closed, "Requested title", false);
 }
+
+/// A memory tool's line says what was saved; a refused save reads as not saved.
+#[test]
+fn a_save_shows_its_description_and_a_refused_one_reads_as_not_saved() {
+    let input = serde_json::json!({
+        "name": "test-scope",
+        "description": "Run only the changed crate's tests",
+        "text": "Never the whole suite."
+    });
+    let saved = |output: Value| answered("ensemblr_save_memory", &input, &output);
+
+    let new = saved(serde_json::json!({"saved": true, "replaced": []}));
+    let updated = saved(serde_json::json!({"saved": true, "replaced": ["a"]}));
+    let refused = saved(serde_json::json!({"saved": false, "message": "read these first"}));
+
+    assert_eq!(new.verb, "Saved a memory");
+    assert_eq!(updated.verb, "Updated a memory");
+    assert_eq!(refused.verb, "Couldn't save a memory");
+    assert!(matches!(refused.state, CallState::Failed { .. }));
+    for line in [new, updated, refused] {
+        assert_eq!(
+            line.target.as_deref(),
+            Some("Run only the changed crate's tests")
+        );
+    }
+}

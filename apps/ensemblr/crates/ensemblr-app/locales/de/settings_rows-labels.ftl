@@ -216,7 +216,7 @@ settings-rows-labels-tool-call-collapse-description = Eingabe und Ausgabe jedes 
 settings-rows-labels-permission-mode-description = Was Agenten ohne Nachfrage dürfen, sofern ein Projekt nichts anderes sagt.
 
 # The line under the shared memory setting's label.
-settings-rows-labels-shared-memory-description = Agenten auf jedem Harness und Rechner teilen sich ein Gedächtnis, anstelle des eigenen jedes Harness.
+settings-rows-labels-shared-memory-description = Agenten auf jedem Harness teilen sich ein Gedächtnis, anstelle des eigenen jedes Harness.
 
 # The line under the hidden models setting's label.
 settings-rows-labels-hidden-models-description = Modelle abwählen, die Sie nie nutzen.

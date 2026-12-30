@@ -643,3 +643,30 @@ control-calls-kaneo-create-issue-attempt = créer le ticket Kaneo
 control-calls-kaneo-update-issue-pending = Mise à jour du ticket Kaneo
 control-calls-kaneo-update-issue-done = Ticket Kaneo mis à jour
 control-calls-kaneo-update-issue-attempt = mettre à jour le ticket Kaneo
+
+# The timeline line while ensemblr_save_memory runs.
+control-calls-save-memory-pending = Enregistrement d’un souvenir
+
+# The line once ensemblr_save_memory is done.
+control-calls-save-memory-done = Souvenir enregistré
+
+# ensemblr_save_memory as the end of "Couldn't …", "Didn't …" and "Stopped trying to …"; lowercase, no full stop.
+control-calls-save-memory-attempt = enregistrer un souvenir
+
+# The timeline line while ensemblr_delete_memory runs.
+control-calls-delete-memory-pending = Suppression d’un souvenir
+
+# The line once ensemblr_delete_memory is done.
+control-calls-delete-memory-done = Souvenir supprimé
+
+# ensemblr_delete_memory as the end of "Couldn't …", "Didn't …" and "Stopped trying to …"; lowercase, no full stop.
+control-calls-delete-memory-attempt = supprimer un souvenir
+
+# The line once a save replaced an older memory.
+control-calls-memory-updated = Souvenir mis à jour
+
+# A count of memories in a call’s detail line. $count is the number.
+control-calls-count-memories = { $count ->
+    [one] { $count } souvenir
+   *[other] { $count } souvenirs
+}

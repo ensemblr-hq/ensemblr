@@ -30,6 +30,7 @@ pub(crate) fn pane_line(pane: SettingsPane) -> &'static str {
         | SettingsPane::RepoEnvironment
         | SettingsPane::RepoSecrets
         | SettingsPane::RepoIssues
+        | SettingsPane::RepoMemory
         | SettingsPane::RepoGit
         | SettingsPane::RepoScripts
         | SettingsPane::RepoSettingsFile
@@ -47,6 +48,7 @@ fn you_pane_line(pane: SettingsPane) -> &'static str {
         SettingsPane::General => tr("settings-rows-pane-general"),
         SettingsPane::Models => tr("settings-rows-pane-models"),
         SettingsPane::Harnesses => tr("settings-rows-pane-harnesses"),
+        SettingsPane::Memory => tr("settings-rows-pane-memory"),
         SettingsPane::Environment => tr("settings-rows-pane-environment"),
         SettingsPane::Git => tr("settings-rows-pane-git"),
         SettingsPane::Appearance => tr("settings-rows-pane-appearance"),
@@ -66,6 +68,7 @@ fn project_pane_line(pane: SettingsPane) -> &'static str {
         SettingsPane::RepoEnvironment => tr("settings-rows-pane-repo-environment"),
         SettingsPane::RepoSecrets => tr("settings-rows-pane-repo-secrets"),
         SettingsPane::RepoIssues => tr("settings-rows-pane-repo-issues"),
+        SettingsPane::RepoMemory => tr("settings-rows-pane-repo-memory"),
         SettingsPane::RepoGit => tr("settings-rows-pane-repo-git"),
         SettingsPane::RepoScripts => tr("settings-rows-pane-repo-scripts"),
         SettingsPane::RepoSettingsFile => tr("settings-rows-pane-repo-settings-file"),
@@ -91,6 +94,7 @@ const GROUPS: &[(GroupId, Msg)] = &[
         msg("settings-rows-group-compute-queue"),
     ),
     (GroupId::Agents, msg("settings-rows-group-agents")),
+    (GroupId::Memory, msg("settings-pane-memory")),
     (GroupId::Storage, msg("settings-rows-group-storage")),
     (GroupId::Startup, msg("settings-rows-group-startup")),
     (

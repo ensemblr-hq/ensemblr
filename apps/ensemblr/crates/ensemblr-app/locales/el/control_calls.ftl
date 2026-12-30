@@ -640,3 +640,30 @@ control-calls-kaneo-create-issue-attempt = δημιουργία ζητήματο
 control-calls-kaneo-update-issue-pending = Ενημέρωση ζητήματος Kaneo
 control-calls-kaneo-update-issue-done = Ενημερώθηκε ζήτημα Kaneo
 control-calls-kaneo-update-issue-attempt = ενημέρωση ζητήματος Kaneo
+
+# The timeline line while ensemblr_save_memory runs.
+control-calls-save-memory-pending = Αποθήκευση μνήμης
+
+# The line once ensemblr_save_memory is done.
+control-calls-save-memory-done = Η μνήμη αποθηκεύτηκε
+
+# ensemblr_save_memory as the end of "Couldn't …", "Didn't …" and "Stopped trying to …"; lowercase, no full stop.
+control-calls-save-memory-attempt = αποθήκευση μνήμης
+
+# The timeline line while ensemblr_delete_memory runs.
+control-calls-delete-memory-pending = Διαγραφή μνήμης
+
+# The line once ensemblr_delete_memory is done.
+control-calls-delete-memory-done = Η μνήμη διαγράφηκε
+
+# ensemblr_delete_memory as the end of "Couldn't …", "Didn't …" and "Stopped trying to …"; lowercase, no full stop.
+control-calls-delete-memory-attempt = διαγραφή μνήμης
+
+# The line once a save replaced an older memory.
+control-calls-memory-updated = Η μνήμη ενημερώθηκε
+
+# A count of memories in a call’s detail line. $count is the number.
+control-calls-count-memories = { $count ->
+    [one] { $count } μνήμη
+   *[other] { $count } μνήμες
+}

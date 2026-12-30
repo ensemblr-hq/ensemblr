@@ -172,3 +172,6 @@ settings-quick-start-local-only = Выполните вход через gh ил
 # A GitLab namespace the user owns, among the owners. $path is the namespace.
 settings-quick-start-gitlab-you = { $path } (вы)
 settings-command-open-repo-automations = Автоматизации репозитория…
+
+# A Settings page: what agents remember.
+settings-pane-memory = Память

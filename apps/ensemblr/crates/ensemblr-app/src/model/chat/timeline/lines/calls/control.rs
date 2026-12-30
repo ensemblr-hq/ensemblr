@@ -133,6 +133,12 @@ fn outcome(op: Op, state: &CallState, result: &Value) -> CallState {
         field(result, "/status"),
         Some("failed" | "not-connected" | "not-found" | "refused")
     );
+    if op == Op::SaveMemory
+        && *state == CallState::Done
+        && result.get("saved").and_then(Value::as_bool) == Some(false)
+    {
+        return CallState::Failed { reason: None };
+    }
     let rejected = linear_rejected
         || matches!(field(result, "/outcome"), Some("failed"))
         || result.get("ok").and_then(Value::as_bool) == Some(false)
@@ -206,6 +212,15 @@ fn verb(action: Action, facts: details::Facts<'_>, state: &CallState) -> String 
             Some(words::QUESTIONS_UNANSWERED.get())
         }
         (O::CancelJob, CallState::Done) => cancellation_verb(facts.result),
+        (O::SaveMemory, CallState::Done)
+            if facts
+                .result
+                .pointer("/replaced")
+                .and_then(Value::as_array)
+                .is_some_and(|replaced| !replaced.is_empty()) =>
+        {
+            Some(words::MEMORY_UPDATED.get())
+        }
         (O::RunQueued, CallState::Done) => facts.job_verb(),
         _ => None,
     };

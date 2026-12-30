@@ -179,7 +179,11 @@ impl<'a> Facts<'a> {
                 field(self.input, "/query"),
                 count(self.result, "/issues", words::issues).as_deref(),
             ),
-            O::RecallMemory => field(self.input, "/query").map(excerpt),
+            O::SaveMemory => field(self.input, "/description").map(excerpt),
+            O::RecallMemory => join(
+                field(self.input, "/query"),
+                count(self.result, "/memories", words::memories).as_deref(),
+            ),
             O::GetAppSettings | O::UpdateAppSettings => self.settings(),
             O::AskUserQuestion if unanswered_questionnaire(self.result) => {
                 field(self.result, "/summary").map(str::to_owned)

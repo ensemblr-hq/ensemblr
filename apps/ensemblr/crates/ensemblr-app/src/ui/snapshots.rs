@@ -30,6 +30,7 @@ pub(crate) mod issue_links;
 pub(crate) mod issues_view;
 mod kaneo;
 mod linear_script;
+mod memory;
 mod move_scenes;
 mod newer_version;
 mod notifications;
@@ -117,6 +118,7 @@ fn all() -> Vec<surface::Surface> {
         .chain(automations::surfaces())
         .chain(kaneo::surfaces())
         .chain(issue_links::surfaces())
+        .chain(memory::surfaces())
         .chain(sidebar::menu_surfaces())
         .chain(fleet_scenes::surfaces())
         .chain(fleet_share::surfaces())
