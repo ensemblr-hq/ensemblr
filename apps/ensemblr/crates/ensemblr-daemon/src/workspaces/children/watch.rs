@@ -250,18 +250,26 @@ mod tests {
     use std::pin::pin;
 
     use ensemblr_core::WorkspaceId;
+    use ensemblr_core::paths::Places;
     use tokio::time::timeout;
 
     use super::{again, claim, refresh, turn_of};
     use crate::PATIENCE;
-    use crate::review::forge::fixture::World;
+    use crate::config::Config;
+    use crate::shared::Shared;
 
     #[tokio::test]
     async fn a_refresh_waits_for_the_one_under_way() {
-        let world = World::new().await;
-        let turn = turn_of(world.workspace);
+        let places = tempfile::tempdir().unwrap();
+        let config = Config {
+            harnesses: false,
+            ..Config::new(Places::under(places.path())).without_file_watching()
+        };
+        let shared = Shared::open(config).unwrap();
+        let workspace = WorkspaceId::from_uuid(uuid::Uuid::now_v7());
+        let turn = turn_of(workspace);
         let under_way = turn.lock().await;
-        let mut next = pin!(refresh(&world.shared, world.workspace));
+        let mut next = pin!(refresh(&shared, workspace));
 
         assert!(futures_util::poll!(next.as_mut()).is_pending());
         drop(under_way);
