@@ -4,14 +4,15 @@ use std::sync::{Arc, Mutex};
 
 use gpui::base::Root;
 use gpui::{
-    AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, TestAppContext, VisualTestContext, Window, div, px,
+    AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, SharedString, Styled as _, TestAppContext, VisualTestContext, Window, div, px,
 };
 use gpui_component::text::{SelectionFormat, TextView, TextViewState};
 
 use super::{Cited, Confirmed, OpenPath, PathChips, label};
 use crate::markdown::tests::settle;
 use crate::markdown::{Answers, Shown};
+use crate::timeline::chips::WrapChip;
 
 const KEY: &str = "answer-1";
 
@@ -30,8 +31,18 @@ fn no_open() -> OpenPath {
     Arc::new(|_, _, _, _| {})
 }
 
-/// An answer drawn through a state, as the timeline draws it: its paths
-/// can change between frames.
+/// A wrapper that puts each chip in an element of its own, as an app's does.
+fn holder() -> WrapChip {
+    Arc::new(|key, _, _, chip, _| {
+        div()
+            .id(SharedString::from(format!("held-{key}")))
+            .child(chip)
+            .into_any_element()
+    })
+}
+
+/// An answer drawn through a state, as the timeline draws it, its chips
+/// wrapped: its paths can change between frames.
 struct Drawn {
     state: Entity<TextViewState>,
     paths: Option<(Confirmed, u64)>,
@@ -47,12 +58,12 @@ impl Render for Drawn {
     fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
         let answers = Answers::answer(Shown::DEFAULT);
         let answers = match &self.paths {
-            Some((confirmed, generation)) => answers.paths(PathChips::new(
-                SharedString::from(KEY),
-                confirmed.clone(),
-                *generation,
-                self.open.clone(),
-            )),
+            Some((confirmed, generation)) => {
+                let key = SharedString::from(KEY);
+                let open = self.open.clone();
+                let chips = PathChips::new(key, confirmed.clone(), *generation, open);
+                answers.paths(chips.wrapped(holder()))
+            }
             None => answers,
         };
         div().w(px(720.)).child(

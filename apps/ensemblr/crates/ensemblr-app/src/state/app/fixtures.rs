@@ -1,16 +1,47 @@
 //! Fixtures with several Environments, for the tests and the scenes: no
 //! daemons, each Environment's summaries folded as its feed would.
 
-use ensemblr_client::{Older, WorkspacesEvent};
-use ensemblr_core::EnvironmentId;
+use std::path::PathBuf;
+
+use ensemblr_client::{Older, WorkspaceDetail, WorkspacesEvent};
+use ensemblr_core::{EnvironmentId, WorkspaceId};
+use gpui::{AppContext as _, Context};
 
 use super::{AppState, Feed};
 use crate::model::Connection;
 use crate::model::environment::Reach;
 use crate::model::workspaces::Everything;
 use crate::state::environments::{EnvironmentConn, Slot};
+use crate::state::workspace::WorkspaceModel;
 
 impl AppState {
+    /// Puts the worktree of `workspace`, which the state holds, at `folder`,
+    /// as its detail says once the daemon answers. `cx` makes its model.
+    pub(crate) fn place_worktree(
+        &mut self,
+        workspace: WorkspaceId,
+        folder: PathBuf,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(summary) = self.store().workspace(workspace).cloned() else {
+            return;
+        };
+        let detail = WorkspaceDetail {
+            summary,
+            path: folder,
+            port: 0,
+            source: ensemblr_core::Source::DefaultBranch,
+            settings: ensemblr_core::settings::RepoSettings::default(),
+            settings_diagnostics: Vec::new(),
+            files: Vec::new(),
+            watch: ensemblr_client::WatchState::default(),
+            dock: ensemblr_client::Dock::default(),
+        };
+        let key = self.key(workspace);
+        self.models
+            .insert(key, cx.new(|_| WorkspaceModel::holding(detail)));
+    }
+
     /// The own Environment given an id, as its daemon says it once it
     /// answers; its summaries stay what they were.
     pub(crate) fn with_own_environment(mut self, id: EnvironmentId) -> Self {
@@ -73,7 +104,7 @@ impl AppState {
     /// Whether the app would make `workspace` again from the request that
     /// made it.
     #[cfg(test)]
-    pub(crate) fn remembers_source(&self, workspace: ensemblr_core::WorkspaceId) -> bool {
+    pub(crate) fn remembers_source(&self, workspace: WorkspaceId) -> bool {
         self.sources.contains_key(&workspace)
     }
 
@@ -160,7 +191,7 @@ impl AppState {
     /// A switch of `workspace` under way, as the composer shows it.
     pub(crate) fn set_switching(
         &mut self,
-        workspace: ensemblr_core::WorkspaceId,
+        workspace: WorkspaceId,
         switching: crate::model::environment_picker::Switching,
     ) {
         self.switching.insert(workspace, switching);

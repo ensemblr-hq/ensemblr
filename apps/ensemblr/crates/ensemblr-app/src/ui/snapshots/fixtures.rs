@@ -329,7 +329,7 @@ pub(super) fn harnesses() -> Vec<HarnessInfo> {
 }
 
 /// The selected Workspace in [`crowded`].
-pub(super) const SELECTED: u128 = 1;
+pub(crate) const SELECTED: u128 = 1;
 
 /// 10 Projects and 50 live Workspaces, one selected, every mark, two that
 /// need the user, unread rows, long names; their Sessions; and 6 archived.

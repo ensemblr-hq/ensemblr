@@ -4,7 +4,8 @@
 //! bars. A prompt's tokens are chips in its words, which open their files
 //! (`ensemblr_ui::timeline::chips`). Each keeps its right-click menu:
 //! Copy, Select All, and on a prompt Branch from here and Restore files to
-//! before this turn. Also what the app draws in a line's place: phase
+//! before this turn; a file's chip in it opens the file's (`chip_menu`). Also
+//! what the app draws in a line's place: phase
 //! 11's plan card and its decision.
 
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
@@ -24,7 +25,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use super::{column, menu, open_tab, row};
+use super::{TimelineView, chip_menu, column, menu, open_tab, row};
 use crate::model::chat::timeline::Row;
 use crate::model::chat::timeline::lines::{Source, prompt_file, token_ranges};
 use crate::state::chat::timeline::SessionTimeline;
@@ -38,11 +39,14 @@ const REPORT: u32 = 1;
 /// A prompt not yet recorded, keyed by its id.
 const PENDING: u32 = 3;
 
-/// The text callback of `timeline`'s column.
-pub(super) fn drawing(timeline: WeakEntity<SessionTimeline>) -> DrawText {
+/// The text callback of the column of `timeline`, shown in `view`.
+pub(super) fn drawing(
+    timeline: WeakEntity<SessionTimeline>,
+    view: WeakEntity<TimelineView>,
+) -> DrawText {
     Rc::new(
         move |id: &Id, part: TextPart, text: &SharedString, cx: &mut App| match timeline.upgrade() {
-            Some(timeline) => draw(&timeline, id, part, text, cx),
+            Some(timeline) => draw((&timeline, &view), id, part, text, cx),
             None => div().child(text.clone()).into_any_element(),
         },
     )
@@ -50,12 +54,12 @@ pub(super) fn drawing(timeline: WeakEntity<SessionTimeline>) -> DrawText {
 
 /// One text of the timeline as an element.
 ///
-/// `timeline` is the Session's, `id` the row, `part` which text of it and
-/// `text` its source. Returns the text's view. A prompt with a link is a
-/// paragraph, not a code block, so it takes the bubble's ink
-/// (`ensemblr_ui::markdown::verbatim`).
+/// `timeline` is the Session's and `view` shows it, `id` is the row, `part`
+/// which text of it and `text` its source; `cx` reads them. Returns the text's
+/// view. A prompt with a link is a paragraph, not a code block, so it takes
+/// the bubble's ink (`ensemblr_ui::markdown::verbatim`).
 fn draw(
-    timeline: &Entity<SessionTimeline>,
+    (timeline, view): (&Entity<SessionTimeline>, &WeakEntity<TimelineView>),
     id: &Id,
     part: TextPart,
     text: &SharedString,
@@ -85,7 +89,7 @@ fn draw(
         _ => return div().child(text.clone()).into_any_element(),
     };
     let chipped = (part == TextPart::Prompt)
-        .then(|| chipped(timeline, source, id, text, cx))
+        .then(|| chipped((timeline, view), source, id, text, cx))
         .flatten();
     let source = match (&chipped, part) {
         (Some((markdown, _)), _) => markdown.clone(),
@@ -96,26 +100,27 @@ fn draw(
     if part == TextPart::Answer && timeline.read(cx).is_parsing(seq, slot) {
         return parsing(seq, cx);
     }
-    let view = TextView::new(&state)
+    let shown = TextView::new(&state)
         .selectable(true)
         .on_link_click(attachment::on_link(workspace, session));
-    let view = match part {
-        TextPart::Prompt => view
+    let shown = match part {
+        TextPart::Prompt => shown
             .style(verbatim_style(cx))
             .text_color(cx.theme().secondary_foreground)
             .when_some(chipped.map(|(_, plugin)| plugin), TextView::plugin),
-        TextPart::Answer | TextPart::Report => view.plugin(timeline.read(cx).answers_at(
+        TextPart::Answer | TextPart::Report => shown.plugin(timeline.read(cx).answers_at(
             seq,
             SharedString::from(format!("{}-{slot}", id.key)),
             path_opener(timeline),
+            chip_menu::wrapper(timeline, view),
         )),
-        TextPart::Streaming => view.plugin(timeline.read(cx).answers()),
-        TextPart::Printed | TextPart::Thinking => view,
+        TextPart::Streaming => shown.plugin(timeline.read(cx).answers()),
+        TextPart::Printed | TextPart::Thinking => shown,
     };
     let element = div()
         .id(SharedString::from(format!("text-{}-{slot}", seq.0)))
         .w_full()
-        .child(view);
+        .child(shown);
     let (branching, restoring) = match (part, slot) {
         (TextPart::Prompt, MAIN) => prompt_menu(timeline, seq, cx),
         _ => (None, None),
@@ -137,11 +142,13 @@ fn path_opener(timeline: &Entity<SessionTimeline>) -> OpenPath {
     )
 }
 
-/// The prompt `source` stands for, its words `shown` as Markdown with its
-/// tokens as chips, which open their files, and the plugin that draws
-/// them; `None` when none shows in `shown` (`ensemblr_ui::timeline::chips`).
+/// The prompt of `timeline`, shown in `view`, that `source` stands for on the
+/// row `id`: its words `shown` as Markdown with its tokens as chips, which
+/// open their files and their files' menus, and the plugin that draws them.
+/// `cx` reads the timeline. Returns `None` when none shows in `shown`
+/// (`ensemblr_ui::timeline::chips`).
 fn chipped(
-    timeline: &Entity<SessionTimeline>,
+    (timeline, view): (&Entity<SessionTimeline>, &WeakEntity<TimelineView>),
     source: Option<Source>,
     id: &Id,
     shown: &str,
@@ -178,6 +185,7 @@ fn chipped(
     Some((
         marked.markdown,
         Chips::new(id.key.clone(), files, Some(open))
+            .wrapped(chip_menu::wrapper(timeline, view))
             .reading(row::app(cx).and_then(|app| app.read(cx).pending_link().map(PathBuf::from))),
     ))
 }

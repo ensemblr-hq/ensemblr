@@ -5,6 +5,7 @@
 
 mod activity_rows;
 mod activity_strip;
+pub(crate) mod chips;
 pub(super) mod code;
 mod code_themes;
 pub(super) mod composer;

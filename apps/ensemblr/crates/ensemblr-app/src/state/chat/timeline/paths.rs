@@ -9,6 +9,7 @@ use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_core::{RepoPath, WorkspaceId, WorktreeId, WorktreeState};
 use ensemblr_ui::markdown::Answers;
 use ensemblr_ui::markdown::path_chips::{OpenPath, PathChips};
+use ensemblr_ui::timeline::chips::WrapChip;
 use gpui::{AppContext as _, Context, Entity, SharedString, Subscription, WeakEntity};
 
 use super::{SYNC_BYTES, SessionTimeline};
@@ -184,22 +185,23 @@ impl SessionTimeline {
 
     /// The Markdown plugin the settled answer at `seq` draws with: its
     /// pictures, as [`Self::answers`], and its confirmed files as chips that
-    /// call `open` when pressed. `key` tells its chips from other answers'.
-    /// While none is confirmed it is exactly [`Self::answers`].
+    /// call `open` when pressed, each wrapped by `wrap`. `key` tells its chips
+    /// from other answers'. While none is confirmed it is exactly
+    /// [`Self::answers`].
     pub(crate) fn answers_at(
         &self,
         seq: TimelineSeq,
         key: SharedString,
         open: OpenPath,
+        wrap: WrapChip,
     ) -> Answers {
         let answers = self.answers();
         match self.confirmed_paths(seq) {
-            Some(confirmed) if !confirmed.is_empty() => answers.paths(PathChips::new(
-                key,
-                Arc::clone(confirmed),
-                self.generation(seq),
-                open,
-            )),
+            Some(confirmed) if !confirmed.is_empty() => {
+                let generation = self.generation(seq);
+                let chips = PathChips::new(key, Arc::clone(confirmed), generation, open);
+                answers.paths(chips.wrapped(wrap))
+            }
             _ => answers,
         }
     }

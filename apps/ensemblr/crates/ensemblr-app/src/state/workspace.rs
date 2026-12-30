@@ -53,6 +53,17 @@ impl WorkspaceModel {
         }
     }
 
+    /// The model holding `detail`, for fixtures, which have no daemon to read
+    /// one from.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn holding(detail: WorkspaceDetail) -> Self {
+        Self {
+            workspace: detail.summary.id,
+            detail: Some(Box::new(detail)),
+            follow: None,
+        }
+    }
+
     /// The last detail, from this subscription or an earlier one: the dock
     /// folds it (phase 9).
     pub(crate) fn detail(&self) -> Option<&WorkspaceDetail> {

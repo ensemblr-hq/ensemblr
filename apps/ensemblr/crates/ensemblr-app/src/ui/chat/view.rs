@@ -248,8 +248,9 @@ impl ChatTabsView {
         self.aim_review(cx);
     }
 
-    /// The open tab's composer state.
-    fn composer_state(&self, cx: &App) -> Option<Entity<ComposerState>> {
+    /// The open tab's composer state, read through `cx`; `None` for a
+    /// sub-agent's, which takes no messages.
+    pub(crate) fn composer_state(&self, cx: &App) -> Option<Entity<ComposerState>> {
         self.current()?.read(cx).composer().cloned()
     }
 
@@ -468,7 +469,9 @@ impl ChatTabsView {
     }
 
     /// Makes the code surface of the preview tab in front when that tab
-    /// changed, and drops it when a chat tab came to the front.
+    /// changed, and drops it when a chat tab came to the front. A preview
+    /// takes the place of the timeline, so a chip's open menu closes with it.
+    /// `cx` is the view's.
     fn make_surface(&mut self, cx: &mut Context<'_, Self>) {
         let review = self.review.clone();
         let Some(shown) = self.shown.as_mut() else {
@@ -482,6 +485,9 @@ impl ChatTabsView {
         };
         if same {
             return;
+        }
+        if let Some(open) = shown.timeline.as_ref().filter(|_| wanted.is_some()) {
+            open.view.update(cx, |view, cx| view.close_chip_menu(cx));
         }
         shown.surface = wanted.zip(review).map(|(preview, review)| {
             let surface = cx.new(|cx| CodeSurface::new(review, preview.clone(), cx));

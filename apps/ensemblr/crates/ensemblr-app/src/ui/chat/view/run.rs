@@ -59,13 +59,18 @@ impl ChatTabsView {
         }
     }
 
-    /// The commands on the open tab's timeline.
+    /// Runs `command` on the open tab's timeline in `window`, if it is one of
+    /// those. They all move the transcript, so a chip's open menu closes.
+    /// `cx` is the view's.
     fn run_on_timeline(
         &mut self,
         command: ChatTabCommand,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        if let Some(view) = self.timeline_view().cloned() {
+            view.update(cx, |view, cx| view.close_chip_menu(cx));
+        }
         match command {
             ChatTabCommand::CollapseToolCalls => {
                 self.on_timeline(cx, SessionTimeline::collapse_all);
