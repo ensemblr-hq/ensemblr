@@ -251,7 +251,7 @@ fn refusal(harness: HarnessId, folder: &Path, request: &PermissionRequest) -> St
         linked: &[],
         worktree: folder,
         root: None,
-        memory_folder: None,
+        memory_folders: &[],
         connectors: &[],
         annotated: &[],
     };

@@ -235,7 +235,7 @@ pub(super) fn check_plan_mode_tool(
                     linked: &facts.linked,
                     worktree: &worktree,
                     root: None,
-                    memory_folder: None,
+                    memory_folders: &[],
                     connectors: &facts.connectors,
                     annotated: &facts.annotated,
                 };
@@ -299,7 +299,7 @@ fn unattended(shared: &Shared, origin: &Origin, call: &Call<'_>, worktree: &Path
         linked: &[],
         worktree,
         root: None,
-        memory_folder: None,
+        memory_folders: &[],
         connectors: &[],
         annotated: &[],
     };

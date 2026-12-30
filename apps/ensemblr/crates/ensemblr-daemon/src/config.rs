@@ -65,6 +65,8 @@ pub struct LoginEnvironment {
 struct LoginState {
     /// The forge variables the shell set at the last read that answered.
     forge: RwLock<Vec<(&'static str, SecretValue)>>,
+    /// The shell's `CLAUDE_CONFIG_DIR` at that read.
+    claude: RwLock<Option<OsString>>,
     /// When the last read started.
     last_read: Mutex<Option<Instant>>,
     /// What a read answers instead of asking the shell, in tests.
@@ -139,8 +141,8 @@ impl LoginEnvironment {
         }
     }
 
-    /// Takes the forge variables `environment` sets, replacing the ones
-    /// kept. An empty `environment` is a read that failed and changes
+    /// Takes the forge variables and `CLAUDE_CONFIG_DIR` `environment`
+    /// sets, replacing the ones kept. An empty `environment` is a read that failed and changes
     /// nothing; a variable it doesn't set, or sets empty or not as text, is
     /// no longer kept. A shell family replaces that forge's entire inherited
     /// family when it contains any tracked variable; credentials and authority
@@ -149,6 +151,13 @@ impl LoginEnvironment {
         if environment.is_empty() {
             return;
         }
+        *self
+            .state
+            .claude
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = environment
+            .iter()
+            .find_map(|(name, value)| (name == "CLAUDE_CONFIG_DIR").then(|| value.clone()));
         let taken = FORGE_VARIABLES
             .iter()
             .filter_map(|&name| {
@@ -165,6 +174,16 @@ impl LoginEnvironment {
             .forge
             .write()
             .unwrap_or_else(PoisonError::into_inner) = taken;
+    }
+
+    /// The `CLAUDE_CONFIG_DIR` the login shell gives its processes, if it
+    /// set one at the last read.
+    pub(crate) fn claude_config_directory(&self) -> Option<OsString> {
+        self.state
+            .claude
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Calls `each` with the name and the value of every forge variable the

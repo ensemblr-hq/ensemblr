@@ -147,8 +147,9 @@ pub struct Moment<'a> {
     /// sibling children, the other folders beside its own, are refused
     /// (ADR 0207).
     pub root: Option<&'a Path>,
-    /// Resolved Claude projects folder whose memory files may not be written.
-    pub memory_folder: Option<&'a Path>,
+    /// The resolved Claude Code `projects` folders whose memory files may not
+    /// be written, none while the Harness keeps its own memory.
+    pub memory_folders: &'a [PathBuf],
     /// The Session's Connectors set to Ask first or Off (ADR 0145).
     pub connectors: &'a [ConnectorRule],
 }
@@ -335,16 +336,19 @@ const NEVER_TRUSTED: &[&str] = &["bash", "edit", "write", "powershell", "mcp", "
 /// nothing.
 #[must_use]
 pub fn gate(moment: &Moment<'_>, call: &Call<'_>) -> Gate {
-    gate_with_display_name(moment, call, None)
+    gate_with_display_name(moment, call, None, &[])
 }
 
-/// Judges `call` in `moment`, using `display_name` only in Codex's refusal text.
-/// Ensemblr's control tools are judged by [`control_call`].
+/// Judges `call` in `moment`, using `display_name` only in Codex's refusal text
+/// and `resolved`, the paths the call writes as the disk has them, against the
+/// memory folders only. Ensemblr's control tools are judged by
+/// [`control_call`].
 #[must_use]
 pub fn gate_with_display_name(
     moment: &Moment<'_>,
     call: &Call<'_>,
     display_name: Option<&str>,
+    resolved: &[PathBuf],
 ) -> Gate {
     if moment.stopped && !call.sub_agent {
         return Gate::Stopped;
@@ -360,7 +364,7 @@ pub fn gate_with_display_name(
     if let Some(rule) = connector.filter(|rule| rule.setting == ConnectorSetting::Off) {
         return Gate::Refuse(crate::connector::off(rule));
     }
-    if let Some(refusal) = write_refusal(moment, call, kind) {
+    if let Some(refusal) = write_refusal(moment, call, kind, resolved) {
         return Gate::Refuse(refusal);
     }
     if let Some(gate) = plan_gate(moment, call, kind) {
@@ -376,23 +380,29 @@ pub fn gate_with_display_name(
 }
 
 /// Returns a refusal for write `kind` from `call` when `moment` protects
-/// its linked directories, other worktrees or native memory.
-fn write_refusal(moment: &Moment<'_>, call: &Call<'_>, kind: ToolKind<'_>) -> Option<Refusal> {
+/// its linked directories, other worktrees or native memory, the last also
+/// by the call's `resolved` paths.
+fn write_refusal(
+    moment: &Moment<'_>,
+    call: &Call<'_>,
+    kind: ToolKind<'_>,
+    resolved: &[PathBuf],
+) -> Option<Refusal> {
     let ToolKind::Write { path, from } = kind else {
         return None;
     };
     linked(moment, call.tool, [path, from])
         .or_else(|| other_worktree(moment, call.tool, [path, from]))
         .or_else(|| {
-            let projects = moment.memory_folder?;
-            [path, from].into_iter().flatten().find_map(|path| {
-                ensemblr_core::permission::in_claude_memory(
-                    Path::new(path),
-                    moment.worktree,
-                    projects,
-                )
+            let spelled = [path, from].into_iter().flatten().map(Path::new);
+            spelled
+                .chain(resolved.iter().map(PathBuf::as_path))
+                .any(|path| {
+                    moment.memory_folders.iter().any(|projects| {
+                        ensemblr_core::permission::in_claude_memory(path, moment.worktree, projects)
+                    })
+                })
                 .then(|| Refusal::harness_memory(moment.spelling))
-            })
         })
 }
 

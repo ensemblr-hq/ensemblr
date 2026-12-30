@@ -101,8 +101,9 @@ pub(super) struct Gate {
     /// Code Session: its `<project>/memory/` files are written without
     /// asking (ADR 0198).
     claude_projects: Option<PathBuf>,
-    /// Resolved projects folder protected while native memory is disabled.
-    pub(super) memory_folder: Option<PathBuf>,
+    /// The [`memory_folders`] protected while native memory is disabled,
+    /// none while it is on.
+    pub(super) memory_folders: Vec<PathBuf>,
     /// Its tab was closed while a turn ran (phase 12's `close_tab`): it
     /// shows closed, and stops once the turn ends.
     pub(super) closing: bool,
@@ -227,12 +228,11 @@ impl Gate {
             pending: Vec::new(),
             subagents: HashMap::new(),
             context: context_of(&worktree, root.as_deref()),
-            memory_folder: (!native_memory).then(|| {
-                resolve(
-                    &shared.config.harness_homes.home.join(".claude/projects"),
-                    &worktree,
-                )
-            }),
+            memory_folders: if native_memory {
+                Vec::new()
+            } else {
+                memory_folders(shared, session, &worktree)
+            },
             claude_projects,
             worktree,
             root,
@@ -335,6 +335,36 @@ impl Gate {
     }
 }
 
+/// The `projects` folders Claude Code's memory can be in for a launch of
+/// `session` in `worktree`, as the disk has them: the default one, that of
+/// the login shell's `CLAUDE_CONFIG_DIR`, which the importer reads, and that
+/// of the Workspace's own. A relative directory is against the worktree.
+fn memory_folders(shared: &Shared, session: SessionId, worktree: &Path) -> Vec<PathBuf> {
+    let workspace = shared
+        .state
+        .records()
+        .session(session)
+        .map(|(entry, _)| entry.workspace.id);
+    let own = workspace
+        .and_then(|workspace| crate::settings::workspace_layers(shared, workspace).ok())
+        .and_then(|layers| super::launch::plain_variables(&layers).remove("CLAUDE_CONFIG_DIR"));
+    let folders: BTreeSet<PathBuf> = [
+        Some(shared.config.harness_homes.home.join(".claude")),
+        shared
+            .config
+            .login
+            .claude_config_directory()
+            .map(PathBuf::from),
+        own.map(PathBuf::from),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|directory| !directory.as_os_str().is_empty())
+    .map(|directory| resolve(&worktree.join(directory).join("projects"), worktree))
+    .collect();
+    folders.into_iter().collect()
+}
+
 /// The `.context/` a Session in `worktree` writes without asking: the
 /// `root` worktree's when it works in a child, which shares it (ADR 0207).
 pub(super) fn context_of(worktree: &Path, root: Option<&Path>) -> PathBuf {
@@ -404,7 +434,6 @@ impl Actor {
         if let Some(refusal) = self
             .linked_write(&request.tool_name, &class)
             .or_else(|| self.other_worktree_write(&request.tool_name, &class))
-            .or_else(|| self.memory_write(&class))
         {
             return self.refuse(request, refusal, parent_call).await;
         }
@@ -456,20 +485,6 @@ impl Actor {
     /// Session's Harness spells them.
     fn controls(&self, tool: &str) -> bool {
         ensemblr_policy::Spelling::of(self.out.harness).controls(tool)
-    }
-
-    /// Refuses `class` when a resolved write bypasses shared memory.
-    pub(super) fn memory_write(&self, class: &ToolClass) -> Option<Refusal> {
-        let projects = self.gate.memory_folder.as_deref()?;
-        let ToolClass::Write { paths } = class else {
-            return None;
-        };
-        paths
-            .iter()
-            .any(|path| {
-                ensemblr_core::permission::in_claude_memory(path, &self.gate.worktree, projects)
-            })
-            .then(|| Refusal::harness_memory(ensemblr_policy::Spelling::of(self.out.harness)))
     }
 
     /// The refusal of a write whose resolved path lies under one of the
