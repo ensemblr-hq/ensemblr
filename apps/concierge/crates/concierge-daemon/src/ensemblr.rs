@@ -38,7 +38,10 @@ use std::time::Duration;
 
 use concierge_core::{AccessLevel, ENSEMBLR_CONNECTOR, EnsemblrProject, Project, Task, TaskId};
 use concierge_protocol::{ConnectorTool, EnsemblrBridge, EnsemblrState, Failure, FailureKind};
-use ensemblr_bridge::ops::{APPROVE_SETTINGS, CONCIERGE_LEASE_MS, MINT, RELEASE, RENEW};
+use ensemblr_bridge::ops::{
+    APPROVE_SETTINGS, CONCIERGE_LEASE_MS, LIST_MEMORIES, ListSharedMemories, MINT, RELEASE, RENEW,
+    SharedMemories, SharedMemory,
+};
 use ensemblr_bridge::{
     ApproveConciergeSettings, Approved, ControlFile, FileProblem, MintConciergeToken, Minted,
     ReleaseConciergeToken, Released, RenewConciergeToken, Renewed, is_token,
@@ -77,6 +80,9 @@ const RENEW_EVERY: Duration = Duration::from_millis(CONCIERGE_LEASE_MS / 4);
 /// A failed call retries soon enough to survive a transient outage without
 /// polling a broken Ensemblr in a tight loop.
 const RENEW_RETRY_EVERY: Duration = Duration::from_secs(2);
+
+/// The longest a starting Task waits for Ensemblr's Shared memory.
+const MEMORY_WAIT: Duration = Duration::from_secs(1);
 
 /// Ensemblr's control server: its port on the loopback and the Bridge
 /// token. The token never shows in `Debug`.
@@ -157,6 +163,9 @@ pub(crate) struct Bridge {
     /// How often an Attached token renews. Production uses
     /// [`RENEW_EVERY`]; tests shorten it.
     renew_every: Duration,
+    /// How long a starting Task waits for the Shared memory. Production uses
+    /// [`MEMORY_WAIT`].
+    memory_wait: Duration,
 }
 
 impl Bridge {
@@ -195,6 +204,16 @@ impl Bridge {
             confirming_tasks: Mutex::default(),
             refresh: tokio::sync::Mutex::default(),
             renew_every: renew_every.unwrap_or(RENEW_EVERY),
+            memory_wait: MEMORY_WAIT,
+        }
+    }
+
+    /// This with a starting Task waiting `wait` for the Shared memory, or
+    /// [`MEMORY_WAIT`] without one.
+    pub(crate) fn with_memory_wait(self, wait: Option<Duration>) -> Self {
+        Self {
+            memory_wait: wait.unwrap_or(MEMORY_WAIT),
+            ..self
         }
     }
 
@@ -661,6 +680,36 @@ pub(crate) struct Attachment {
 pub(crate) async fn link_for(shared: &Shared, plan: &Plan) -> Option<Link> {
     let link = refresh(shared).await;
     plan.ensemblr.then_some(link)
+}
+
+/// Ensemblr's all-repositories memories, newest first, for a starting Task,
+/// with the Connector on or off (ADR 0318). It asks only while the link, as
+/// [`link_for`] left it, is running, and waits at most [`MEMORY_WAIT`]. Any
+/// failure, an Ensemblr without the operation included, is none.
+///
+/// Takes the daemon's `shared` state.
+pub(crate) async fn shared_memories(shared: &Shared) -> Vec<SharedMemory> {
+    let link = shared.ensemblr.link();
+    let Some(endpoint) = link
+        .endpoint
+        .filter(|_| link.state == EnsemblrState::Running)
+    else {
+        return Vec::new();
+    };
+    client::invoke::<SharedMemories>(
+        &endpoint,
+        LIST_MEMORIES,
+        &ListSharedMemories {},
+        shared.ensemblr.memory_wait,
+    )
+    .await
+    .map_or_else(
+        |error| {
+            tracing::info!(%error, "started a Task without Ensemblr's Shared memory");
+            Vec::new()
+        },
+        |answer| answer.memories,
+    )
 }
 
 /// What [`connect`] works from: the link from [`link_for`], and the

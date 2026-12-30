@@ -162,11 +162,14 @@ pub enum Op {
     /// `/invoke` only, the Bridge token's: every Ensemblr Project, for
     /// Concierge's picker.
     ListConciergeProjects,
+    /// `/invoke` only, the Bridge token's: the all-repositories memories,
+    /// for a Concierge Task's prompt.
+    ListSharedMemories,
 }
 
 impl Op {
     /// Every op, in table order.
-    pub const ALL: [Self; 74] = [
+    pub const ALL: [Self; 75] = [
         Self::SpawnChatTab,
         Self::StartConversation,
         Self::SendFollowUp,
@@ -241,6 +244,7 @@ impl Op {
         Self::RenewConciergeToken,
         Self::ExchangeUpdates,
         Self::ListConciergeProjects,
+        Self::ListSharedMemories,
     ];
 
     /// Its row of the table.

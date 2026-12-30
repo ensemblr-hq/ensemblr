@@ -181,6 +181,7 @@ impl Daemon {
         .with_chat_idle(config.chat_idle)
         .with_tool_gate_hold(config.tool_gate_hold)
         .with_ensemblr(ensemblr, config.ensemblr_renewal)
+        .with_ensemblr_memory_wait(config.ensemblr_memory_wait)
         .with_process(Process::begun(config.socket.clone(), config.log));
         shared.updates = local_updates;
         shared.updates.worker.confirm_started(*stopping.borrow());

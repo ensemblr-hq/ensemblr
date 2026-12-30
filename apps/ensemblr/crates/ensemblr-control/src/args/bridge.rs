@@ -4,8 +4,8 @@
 //! checks.
 
 pub use ensemblr_bridge::ops::{
-    ApproveConciergeSettings, ListConciergeProjects, MintConciergeToken, ReleaseConciergeToken,
-    RenewConciergeToken, TakeConciergeMessages,
+    ApproveConciergeSettings, ListConciergeProjects, ListSharedMemories, MintConciergeToken,
+    ReleaseConciergeToken, RenewConciergeToken, TakeConciergeMessages,
 };
 
 pub use ensemblr_bridge::updates::ExchangeUpdates;
@@ -30,6 +30,8 @@ pub enum Args {
     ExchangeUpdates(ExchangeUpdates),
     /// `listConciergeProjects`.
     ListConciergeProjects(ListConciergeProjects),
+    /// `listSharedMemories`.
+    ListSharedMemories(ListSharedMemories),
 }
 
 impl Args {
@@ -47,7 +49,7 @@ impl Args {
             Self::ApproveConciergeSettings(args) => args.check(),
             Self::RenewConciergeToken(args) => args.check(),
             Self::ExchangeUpdates(args) => args.check(),
-            Self::ListConciergeProjects(_) => Ok(()),
+            Self::ListConciergeProjects(_) | Self::ListSharedMemories(_) => Ok(()),
         };
         checked.map_err(invalid)
     }

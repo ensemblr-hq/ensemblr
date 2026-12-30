@@ -186,6 +186,7 @@ fn the_bridge_holds_only_its_own_operations() {
         Op::RenewConciergeToken,
         Op::ExchangeUpdates,
         Op::ListConciergeProjects,
+        Op::ListSharedMemories,
     ];
     let bridge = by("bridge");
     let mut refused = 0;

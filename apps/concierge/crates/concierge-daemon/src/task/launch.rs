@@ -84,7 +84,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     let mut plan = connectors::for_launch(shared, task, working_directory(task, &places)?).await?;
     let link = crate::ensemblr::link_for(shared, &plan).await;
     let ensemblr_roots = crate::ensemblr::read_only_roots(shared, link.as_ref()).await;
-    let ensemblr_root = ensemblr_roots.first().cloned();
+    let remembered = prompt::shared_block(&crate::ensemblr::shared_memories(shared).await);
     let linked = crate::ensemblr::scope(task, project.as_ref(), plan.ensemblr)?;
     let own_read_only = read_only_here(task, project.as_ref(), &folders)?;
     let given = given(task, project.as_ref(), &folders);
@@ -105,12 +105,13 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         run: run.as_ref(),
         memory: told_memory(memory.as_deref(), index.as_deref()),
         read_only: &[],
-        ensemblr_root: ensemblr_root.as_deref().map(|path| EnsemblrRoot {
+        ensemblr_root: ensemblr_roots.first().map(|path| EnsemblrRoot {
             path,
             reads: &reads,
         }),
         ensemblr_reached: &reached,
         ensemblr_unreached: unreached,
+        shared: remembered.as_deref(),
     };
     let mut settings = settings(task, project.as_ref(), &places, surroundings, &folders)?;
     let mandatory_read_only: Vec<PathBuf> = ensemblr_roots

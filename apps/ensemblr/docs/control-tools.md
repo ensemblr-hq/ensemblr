@@ -857,3 +857,9 @@ No arguments.
 `/invoke` only, for the Ensemblr Bridge's token. Every Project Ensemblr has, for Concierge's picker of the Projects a Task links: `{projects}`, each `{projectId, name}`, by name.
 
 No arguments.
+
+### `listSharedMemories`
+
+`/invoke` only, for the Ensemblr Bridge's token. The Shared memory's all-repositories memories, newest first, for a starting Concierge Task's prompt: `{memories}`, each `{name, kind, description, text}`, at most 200, `text` null past 64 KB. Empty while Shared memory is off.
+
+No arguments.
