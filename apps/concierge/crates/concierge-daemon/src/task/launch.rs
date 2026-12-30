@@ -31,6 +31,7 @@ use self::settings::{Places, given, read_only_here, settings, working_directory}
 #[derive(Debug)]
 pub(crate) struct Launch {
     pub(crate) settings: SpawnSettings,
+    pub(crate) shared_memory: Option<String>,
     /// The sandbox it runs in below Full access, or at Full access with a
     /// Folder it only reads, with the Programs on this computer the daemon
     /// runs for it. It has to live as long as the `claude` in it.
@@ -111,7 +112,6 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         }),
         ensemblr_reached: &reached,
         ensemblr_unreached: unreached,
-        shared: remembered.as_deref(),
     };
     let mut settings = settings(task, project.as_ref(), &places, surroundings, &folders)?;
     let mandatory_read_only: Vec<PathBuf> = ensemblr_roots
@@ -140,7 +140,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     }
     if !sandboxed {
         let launch = unsandboxed(shared, task, settings, &plan, memory.as_deref());
-        return with_ensemblr(launch, ensemblr, given);
+        return with_ensemblr(launch, ensemblr, given, remembered);
     }
     let reachable = ensemblr_sandbox::Places {
         mandatory_read_only,
@@ -159,7 +159,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     } else {
         contained(shared, task, settings, plan, reachable).await
     };
-    with_ensemblr(launch, ensemblr, given)
+    with_ensemblr(launch, ensemblr, given, remembered)
 }
 
 /// Mints `task` its token for Ensemblr's server when the Connector is on,
@@ -206,9 +206,11 @@ fn with_ensemblr(
     launch: Result<Launch, String>,
     attachment: Option<EnsemblrAttachment>,
     folders: Result<Vec<Given>, String>,
+    shared_memory: Option<String>,
 ) -> Result<Launch, String> {
     let mut launch = launch?;
     launch.folders = folders?;
+    launch.shared_memory = shared_memory;
     if let Some(attachment) = attachment {
         launch.connectors.ensemblr = Some(attachment.generation);
         launch.connectors.ensemblr_retry = attachment.retry;
@@ -264,6 +266,7 @@ async fn contained(
         connectors.probe = Some(probed);
     }
     Ok(Launch {
+        shared_memory: None,
         settings,
         sandbox: Some(Sandboxed { prepared, programs }),
         computer_use: None,
@@ -463,6 +466,7 @@ fn unsandboxed(
     } = attach_computer_use(shared, task, &mut settings)?;
     let connectors = Launched::new(plan, settings.working_directory.clone(), overridden);
     Ok(Launch {
+        shared_memory: None,
         settings,
         sandbox: None,
         computer_use,
@@ -521,6 +525,7 @@ async fn guarded(
     );
     connectors.probe = probe;
     Ok(Launch {
+        shared_memory: None,
         settings,
         sandbox: Some(Sandboxed { prepared, programs }),
         computer_use,

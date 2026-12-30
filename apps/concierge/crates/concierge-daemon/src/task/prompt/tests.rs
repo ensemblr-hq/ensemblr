@@ -683,7 +683,7 @@ fn a_task_on_another_harness_is_not_told_it_has_the_browser() {
 }
 
 #[test]
-fn every_agent_reads_the_shared_memories_after_the_tasks_own_values() {
+fn shared_memories_are_separate_from_the_system_prompt() {
     let memories = [SharedMemory {
         name: "short-answers".to_owned(),
         kind: "feedback".to_owned(),
@@ -691,24 +691,6 @@ fn every_agent_reads_the_shared_memories_after_the_tasks_own_values() {
         text: Some("Two lines at most.".to_owned()),
     }];
     let remembered = shared_block(&memories).unwrap();
-    let surroundings = Surroundings {
-        shared: Some(&remembered),
-        ..Surroundings::default()
-    };
-
-    let prompt = system_prompt(
-        &task(1, AccessLevel::Sandboxed),
-        None,
-        scratch(),
-        surroundings,
-    );
-
-    let (_, own) = prompt.split_once("This Task:").unwrap();
-    assert!(own.contains("## All repositories in Ensemblr"), "{prompt}");
-    assert!(
-        own.contains("- short-answers (feedback): Keep answers short"),
-        "{prompt}"
-    );
-    assert!(own.contains("  Two lines at most."), "{prompt}");
+    assert!(remembered.contains("  Two lines at most."));
     assert_eq!(shared_block(&[]), None);
 }

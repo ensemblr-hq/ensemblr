@@ -44,3 +44,14 @@ fn a_replay_keeps_only_messages_after_its_match() {
         assert_eq!(turn.resent, resent, "{replay}");
     }
 }
+
+#[test]
+fn a_memory_prefixed_replay_takes_only_its_original_message() {
+    let mut turn = Turn {
+        memory_prefix: Some("snapshot\n\n".to_owned()),
+        unread: unread(&["first", "second"]),
+        ..Turn::default()
+    };
+    turn.replayed("snapshot\n\nfirst");
+    assert_eq!(turn.unread, unread(&["second"]));
+}

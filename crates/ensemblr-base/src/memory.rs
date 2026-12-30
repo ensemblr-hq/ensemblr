@@ -163,6 +163,17 @@ fn escape(value: &str) -> String {
     value.replace('<', "&lt;")
 }
 
+/// Marks `block` as the current snapshot replacing earlier blocks, or reports
+/// that no notes are available now, without inferring deletion from a failed read.
+#[must_use]
+pub fn current(block: Option<&str>) -> String {
+    let notice = "Current Ensemblr memory snapshot; this replaces any earlier Ensemblr memory blocks in this conversation.";
+    format!(
+        "{notice}\n{}",
+        block.unwrap_or("No current Ensemblr memories are available.")
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::{BACKGROUND, MAX_BYTES, MAX_LINES, Note, block};

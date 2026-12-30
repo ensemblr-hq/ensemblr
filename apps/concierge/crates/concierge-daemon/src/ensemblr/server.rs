@@ -114,6 +114,7 @@ mod tests {
             settings.environment.extend(environment);
 
             let launch = Launch {
+                shared_memory: None,
                 settings,
                 sandbox: None,
                 computer_use: None,
