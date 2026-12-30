@@ -59,7 +59,7 @@ If the connection fails, the dialog shows a plain-language reason (or **Couldn't
 
 ### Headless servers
 
-A server with no display needs only the daemon and the CLI. On NixOS, the flake provides an `ensemblr-headless` package. Lingering and secrets without a keyring are covered in [Linux install](../../linux-install.md#ensemblr-on-a-server-with-no-display). On a server without a keyring, run `ensemblr secrets use-file-store` once, so the daemon can keep sign-ins in a file readable only by your user.
+A server with no display needs only the daemon and the CLI. The [install script](../../linux-install.md#install-script) installs just those with `--headless`, and the Nix flake has an `ensemblr-headless` package. Lingering and secrets without a keyring are covered in [Linux install](../../linux-install.md#ensemblr-on-a-server-with-no-display). On a server without a keyring, run `ensemblr secrets use-file-store` once, so the daemon can keep sign-ins in a file readable only by your user.
 
 ### The Environments list
 

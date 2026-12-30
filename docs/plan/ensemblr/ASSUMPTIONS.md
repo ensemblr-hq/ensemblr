@@ -5111,3 +5111,16 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** the list still reads text only. A script file that calls `gh` and a run script the agent wrote aren't caught, and neither is a line edited with the arrow keys.
 - **How to undo:** revert the change; nothing is stored.
 - **ADR:** none new. It applies 0197's list where 0235 already checks for a Harness launch.
+
+### 2026-12-30 · The install script and the short README
+
+- **Decision:** chosen without the user:
+  - The script installs Concierge too, with `concierge` as its argument, since both apps ship the same way. Concierge has no headless installation.
+  - It is served from `master` through `raw.githubusercontent.com`. A shorter address on `www.ensemblr.dev` would need a redirect there.
+  - `--headless` turns on lingering when the system lets it without a password. It doesn't turn on the unencrypted file store for secrets, which stays the user's choice; it prints the command.
+  - The app and the headless copy don't install over each other. The script names `--uninstall`, which keeps the data.
+  - The README keeps the header, one line for each app and the install commands. The feature lists moved to the guides, and building from source, the layout and the rules for a change to `CONTRIBUTING.md`. The table of download links went, so a release no longer edits the README.
+- **Why:** the user asked for a README as simple as possible and a script for generic Linux, with the app or without it.
+- **Known limits:** x86-64 and glibc 2.39 or later only, as the AppImages. The script checks `SHA256SUMS`, not the minisign signature, which the updater checks from the first update on.
+- **How to undo:** revert the change; `install.sh --uninstall` removes an installation.
+- **ADR:** 0318.

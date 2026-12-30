@@ -15,15 +15,35 @@ The work is organized in four levels:
 
 A background process, the daemon, owns all the work: Projects, Workspaces, git, terminals and the agents themselves. The app only shows what the daemon reports. If you quit the app, the daemon keeps running agents, and the app picks them up again when you reopen it.
 
+What Ensemblr does:
+
+- Runs Claude Code, Codex and Pi Sessions in any number of Workspaces at once, with a model and thinking level per Session.
+- Shows every Workspace on a **Board** with five columns: Backlog, In progress, In review, Done and Canceled.
+- Puts Sessions in **Plan Mode**, **AFK** or a stricter **Permission mode**, and checks every tool call an agent makes against the mode it is in.
+- Lets one agent orchestrate others: an Orchestrator starts sub-agents in their own chat tabs, or in child worktrees it merges back when they finish.
+- Runs setup scripts, run scripts and terminals in a **Dock** under each Workspace, configured by a `.ensemblr/settings.toml` checked into your repository.
+- Reviews changes in a diff with comments and viewed marks, opens pull requests on GitHub or merge requests on GitLab through `gh` or `glab`, shows their checks and merges them.
+- Creates Workspaces from Linear, Kaneo, GitHub and GitLab issues, and loads secrets from Infisical.
+- Runs **Automations** on an interval: a command, or an **Issue pickup** that creates a Workspace for each ready issue (or one for a batch of up to 20) and starts an agent in it with AFK on.
+- Has the factory built in: `/factory:adopt` prepares a repository, `/factory:maintain` triages issues or turns them into pull requests, and `/factory:build` turns a spec, an issue, a Figma file or a live site into an app.
+- Turns speech into text in the composer, on your own computer.
+- Works across your computers: add another computer's Ensemblr as an Environment over SSH or pair your computers in a Fleet, then Move a Workspace from one to another when you choose.
+
 Concierge, a separate app in the same repository, gives agents work outside code repositories. See the [Concierge guide](../concierge/README.md). The two apps meet only through the Ensemblr Bridge, described in [Integrations](integrations.md).
 
 ## Install
 
 ### Linux
 
-Ensemblr ships for Linux as an AppImage and as a Nix package.
+Ensemblr ships for Linux as an AppImage and as a Nix package. This installs the AppImage, its menu entry and the `ensemblr` command for your user:
 
-Download `Ensemblr-<version>-x86_64.AppImage` from GitHub Releases, run `chmod +x` on it and start it. It needs an x86_64 distribution with glibc 2.39 or later, such as Ubuntu 24.04, Debian 13 or Fedora 40, and a Vulkan driver. The release AppImage starts its own daemon and updates itself where supported. Run `Ensemblr-<version>-x86_64.AppImage cli` to use the `ensemblr` command. See [Installing on Linux](../../linux-install.md) for details.
+```sh
+curl -fsSL https://raw.githubusercontent.com/ensemblr-hq/ensemblr/master/install.sh | sh
+```
+
+On a server, add `-s -- --headless` after `sh` to install only the daemon and the `ensemblr` command. [Install script](../../linux-install.md#install-script) covers both, with updating and uninstalling.
+
+To set it up by hand, download `Ensemblr-<version>-x86_64.AppImage` from GitHub Releases, run `chmod +x` on it and start it. Either way it needs an x86_64 distribution with glibc 2.39 or later, such as Ubuntu 24.04, Debian 13 or Fedora 40, and a Vulkan driver. The release AppImage starts its own daemon and updates itself where supported. Without the script, `Ensemblr-<version>-x86_64.AppImage cli` is the `ensemblr` command. See [Installing on Linux](../../linux-install.md) for details.
 
 To try the Nix package without changing your profile:
 

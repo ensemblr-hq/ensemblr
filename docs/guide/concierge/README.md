@@ -6,11 +6,20 @@ Concierge is a background service plus an app. The service (the daemon) runs the
 
 Concierge doesn't hold Claude, Codex or Pi credentials. It drives the Claude Code, Codex or Pi program installed on your computer, so you need at least one of them installed and signed in.
 
+What Concierge does:
+
+- Runs Tasks as Chats, with no Folder, or as Cowork tasks that read and write the files in the Folders you attach. Projects group Tasks that share Folders, Instructions and Memory, and Skills teach every Task how to do a kind of work.
+- Sets how far each agent reaches with its **Access level**. Below Full access the agent runs inside an OS sandbox; at Full access it acts as you. Concierge can also stop and ask before an agent acts.
+- Connects agents to online services, apps and programs on your computer through **Connectors**, with Browser control and Computer use for the jobs that need them.
+- Runs **Automations** on a schedule, when something in a watched Folder changes, on a local webhook call, at login or wake, or from a terminal command.
+- Opens a **Quick panel** from a global shortcut, takes files, links and text shared from other apps, and puts an icon in the tray or menu bar.
+- Syncs Tasks and Projects across your Machines through a Sync server you can host yourself, with end-to-end encryption, Published copies and Collaborators.
+
 ## Install and sign in
 
 Pick the page for your system and follow it:
 
-- [Installing on Linux](../../linux-install.md): the Nix flake, with or without home-manager, or the AppImage for x86_64 distributions with glibc 2.39 or later, such as Ubuntu 24.04, Debian 13 or Fedora 40.
+- [Installing on Linux](../../linux-install.md): the install script or the AppImage by hand for x86_64 distributions with glibc 2.39 or later, such as Ubuntu 24.04, Debian 13 or Fedora 40, or the Nix flake, with or without home-manager.
 - Drag `Concierge.app` from the DMG into Applications, or run `brew install --cask ensemblr-hq/tap/concierge`. Concierge needs macOS 14 or later on Apple silicon or Intel. [Installing Concierge on macOS](../../macos-install.md)
 
 The AppImage, the home-manager module and the macOS app set the background service to start at login, and Concierge then starts with no window open. Open the app from the launcher, from Applications, or from the tray or menu-bar icon. Closing the window doesn't stop the service.

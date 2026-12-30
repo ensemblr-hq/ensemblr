@@ -332,6 +332,8 @@ integrations/              KDE's Share menu plugin and the browser extension (AD
 docs/adr/                  architecture decision records, one sequence for both apps
 docs/plan/                 Concierge's implementation phases, mirrored in Linear
 docs/plan/ensemblr/        Ensemblr's implementation phases, mirrored in Linear
+install.sh                 installs either app, or Ensemblr without its app, from the last release on any x86-64 Linux; served from `master`, so a change reaches users when it merges (ADR 0318)
+CONTRIBUTING.md            how to build from source, and the repository's layout for contributors
 LICENSE-APACHE             the license of the whole repository
 ```
 
