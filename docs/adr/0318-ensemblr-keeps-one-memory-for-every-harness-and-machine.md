@@ -14,7 +14,9 @@ Claude Code, Codex and Pi each kept what they learned to themselves, on the Mach
 
 **Who saved a memory names no Machine**, only the Harness or the user, and when. The user has no Machines to manage here: the memory is simply everywhere.
 
-**Two pages and one dialog.** You → Memory has the switch, what is kept for all repositories and one Unsorted row; Repository → Memory has its own. A memory opens in one dialog, where Applies to moves it.
+**One list per place, and no Machine to pick.** You → Memory asks this Machine's daemon and has the switch, what is kept for all repositories and one Unsorted row. Repository → Memory lists one place: a repository with an `origin` held here or by a Fleet member is read from this Machine's copy, also while that member sleeps, and a clone without `origin` or a computer outside the Fleet asks the daemon that holds it. A daemon that can't be reached is said so, and nothing is written elsewhere. Unsorted is the Unfiled folders alone. A repository with no Project anywhere isn't shown: no Session loads its memories, and they are back when it is.
+
+**One dialog, one save.** A memory is a summary, details and Applies to. Its name and type are the agents': a new one from Settings is named by the start of its summary, and an edit keeps both. Save sends the final content and place in one request, done in one transaction. A change of place alone keeps who saved it and when, and nothing changed writes nothing.
 
 **The launch settles who may save.** A Session the user opened saves for its repository and for all repositories. Its sub-agents, peers and roots that an agent or a Concierge Task started save for its repository only. A review, a Session an automation started and everything under either only recall. A parent that can't be proven counts as one of those. Terminals, Concierge Tasks and the Bridge have no memory tools.
 
@@ -25,6 +27,8 @@ Claude Code, Codex and Pi each kept what they learned to themselves, on the Mach
 **The index travels with a turn.** Each Harness process is told it in the preamble of its first turn that carries one, and again after a compaction. It isn't in the system prompt, which Claude Code and Codex keep from a conversation's first start. A change made while a process runs isn't pushed to it; `recall_memory` without arguments answers the current index. A caller who may save is also reminded to in every turn's preamble, outside Plan Mode and Read only. Without that line no Harness saved a correction in the probe; with it Claude Code saved 5 of 5, Codex 1 of 5 and Pi 2 of 5, on their cheapest models.
 
 **One switch, Shared memory, and one reading of it per launch.** `memory::on` is the only reader of the setting. The launch puts its answer in `SpawnSettings::native_memory`, and everything about a running process reads that field, so one process never mixes two answers and a change counts from the next start. With the switch off a Session launches as before: its Harness's own memory, no index, no memory tools and ADR 0198's rule.
+
+**The switch is the Fleet's.** Each Machine keeps it with a count of its changes, and the two sides of a memory exchange say theirs with every page of ids, also with nothing remembered and while off. The higher count wins and off wins a tie; the loser writes the setting, which applies as a change the user made there. No clock and no Machine name takes part, and "Copy settings to…" leaves the setting out.
 
 **With the switch on, a Harness's own memory is off,** and the gate refuses file tools that write into Claude Code's memory folder, naming `ensemblr_save_memory`.
 

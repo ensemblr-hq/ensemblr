@@ -12,13 +12,13 @@ What one agent learns, every agent knows: Claude Code, Codex and Pi, on every Ma
 
 ## What each part does
 
-- **The store and the tools.** Two tables in the daemon's store, and `saveMemory`, `recallMemory` and `deleteMemory` on every Harness. ADR 0318 says who may call which. A search by name or words also finds Unfiled memories, marked `unsorted`; a clone that gets an `origin` takes its memories along.
+- **The store and the tools.** Three tables in the daemon's store, and `saveMemory`, `recallMemory` and `deleteMemory` on every Harness. ADR 0318 says who may call which. A search by name or words also finds Unfiled memories, marked `unsorted`; a clone that gets an `origin` takes its memories along.
 - **The preamble.** The index with a process's first turn and after a compaction, and a reminder to save in every turn of a caller who may.
 - **The app's requests.** A list that stays current, one memory with its text, add, edit, Move to… and delete.
 - **Native memory off.** The switches of Claude Code and Codex, the gate's refusal of the old folder, and the same for Concierge.
 - **The import.** `~/.claude/projects/*/memory/` into the store, at the daemon's start and when the switch turns on. Later runs only add.
 - **The Fleet.** Two requests of its own: ids with a live or deleted mark, then the missing rows in batches of 1 MiB.
-- **The pages.** You → Memory (the switch, all repositories, one Unsorted row) and Repository → Memory (its own), with one dialog per memory that has Applies to, in eleven languages. No Machine is named.
+- **The pages.** You → Memory (the switch, all repositories, one Unsorted row) and Repository → Memory (its own), with one dialog per memory (Summary, Details, Applies to), in eleven languages. No Machine is named or picked, and the switch is the whole Fleet's.
 - **Concierge.** Its Tasks read the memories kept for all repositories, up to 25 KB, at every Access level.
 
 ## Where it stands
