@@ -507,7 +507,8 @@ ensemblr-test-live-glab:
 # fake Harness, in a temporary root under /var/tmp, and the app in a real
 # window on this desktop (keep it visible). Writes target/bench/report.json and
 # report.md. Needs a quiet machine and a graphical session, so `check` and CI
-# never run it. Arguments go to ensemblr-bench: `just bench --keep`.
+# never run it. The runs that count are made on MacFlurry at a pushed commit
+# (ADR 0322). Arguments go to ensemblr-bench: `just bench --keep`.
 # Run the 50-agent benchmark; fails on a missed budget.
 [positional-arguments]
 bench *args:
