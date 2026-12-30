@@ -88,14 +88,23 @@ impl SessionTimeline {
         let short = self.shown.older
             && list.viewport_bounds().size.height > px(0.)
             && list.max_offset_for_scrollbar().y <= px(0.);
-        self.short.set(short);
+        if short {
+            self.needs.set(usize::MAX);
+        } else if self.is_short() {
+            self.needs.set(self.window.rows().len());
+        }
         short && self.can_ask()
+    }
+
+    /// Whether the rows, as last laid out, leave the view short.
+    pub(super) fn is_short(&self) -> bool {
+        self.needs.get() == usize::MAX
     }
 
     /// Asks for the older page a short view wants, after
     /// [`Self::notes_short_view`]. `cx` runs the read.
     pub(crate) fn fill_view(&mut self, cx: &mut Context<'_, Self>) {
-        if self.short.get() && self.can_ask() {
+        if self.is_short() && self.can_ask() {
             self.read(Asked::Older, cx);
         }
     }

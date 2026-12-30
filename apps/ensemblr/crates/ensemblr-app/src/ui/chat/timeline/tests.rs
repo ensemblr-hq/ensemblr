@@ -389,7 +389,6 @@ fn folded_turns_that_leave_the_view_short_bring_older_pages_until_it_is_full(
 
     let pages = give_older_pages(&shown, 2001, 10, &mut cx);
 
-    // A row for every twentieth entry, and the loading row out of view.
     let tall = shown.read_with(&cx, |timeline, _| {
         timeline.list().max_offset_for_scrollbar().y
     });
@@ -398,31 +397,68 @@ fn folded_turns_that_leave_the_view_short_bring_older_pages_until_it_is_full(
     assert!(pinned(&shown, &cx), "and it still follows the end");
 }
 
+/// Draws `row` as a test of a long folded turn does: entries past 1000 are
+/// folded and draw nothing, the ones before are [`ROW`] tall. The timeline,
+/// window and app aren't needed.
+fn folded_past_1000(
+    row: &Row,
+    _: &Entity<SessionTimeline>,
+    _: &mut Window,
+    _: &mut App,
+) -> AnyElement {
+    let height = match row {
+        Row::Entry(entry) if entry.entry.seq.0 > 1000 => 0.,
+        _ => ROW,
+    };
+    div().w_full().h(px(height)).into_any_element()
+}
+
 /// A settled turn of more entries than a window holds draws a line or two, so
 /// a window kept to its cap would never fill the view: each page would come in
 /// and go again.
 #[gpui::test]
 fn a_folded_turn_longer_than_the_window_still_fills_the_view(cx: &mut TestAppContext) {
-    fn prompts_only(
-        row: &Row,
-        _: &Entity<SessionTimeline>,
-        _: &mut Window,
-        _: &mut App,
-    ) -> AnyElement {
-        let height = match row {
-            Row::Entry(entry) if entry.entry.seq.0 > 1000 => 0.,
-            _ => ROW,
-        };
-        div().w_full().h(px(height)).into_any_element()
-    }
     let shown = timeline(cx);
     feed(&shown, view(entries(2001..=2160), Vec::new(), true), cx);
     cx.update(gpui_component::init);
-    let (mut cx, _view) = open_view(shown.clone(), Some(prompts_only), cx);
+    let (mut cx, _view) = open_view(shown.clone(), Some(folded_past_1000), cx);
 
     let pages = give_older_pages(&shown, 2001, 20, &mut cx);
 
     assert_eq!(pages, 11, "ten of the turn, and one before it");
+    assert!(pinned(&shown, &cx), "it still follows the end");
+}
+
+/// Entries keep coming under a folded turn longer than the window's cap. Were
+/// its rows dropped for them, each would leave the view short again and have
+/// the same pages read again.
+#[gpui::test]
+fn entries_under_a_folded_turn_longer_than_the_window_ask_for_no_page_again(
+    cx: &mut TestAppContext,
+) {
+    let shown = timeline(cx);
+    feed(&shown, view(entries(2001..=2160), Vec::new(), true), cx);
+    cx.update(gpui_component::init);
+    let (mut cx, _view) = open_view(shown.clone(), Some(folded_past_1000), cx);
+    give_older_pages(&shown, 2001, 20, &mut cx);
+
+    let mut asked = Vec::new();
+    for seq in 2161..=2170 {
+        let entry = SessionChange::Entry {
+            entry: text(seq, "a"),
+            completes: None,
+        };
+        shown.update(&mut cx, |timeline, cx| {
+            timeline.receive(TimelineFeed::Changes(vec![entry]), cx);
+        });
+        draw(&mut cx);
+        cx.run_until_parked();
+        if shown.read_with(&cx, |timeline, _| timeline.awaits_older_page()) {
+            asked.push(seq);
+        }
+    }
+
+    assert_eq!(asked, Vec::<u64>::new(), "entries that had a page read");
     assert!(pinned(&shown, &cx), "it still follows the end");
 }
 

@@ -202,9 +202,11 @@ pub(crate) struct SessionTimeline {
     /// The window's rows in view, as the scroll handler last said; `None`
     /// while it sits at the bottom, where it opens.
     visible: RefCell<Option<Range<usize>>>,
-    /// The rows, as last laid out, leave the view short: all of them are in
-    /// view, and so is the loading row over them.
-    short: Cell<bool>,
+    /// How many of the window's newest rows the view, pinned to the end,
+    /// needs to be full: as many as it held when they first filled it, 0
+    /// while they always did, and `usize::MAX` while the rows, as last laid
+    /// out, leave it short, with all of them and the loading row in view.
+    needs: Cell<usize>,
     /// Its tab is off screen.
     pub(super) suspended: bool,
     pub(super) client: Option<Client>,
@@ -364,7 +366,7 @@ impl SessionTimeline {
             settled: Settled::default(),
             cache: RefCell::default(),
             visible: RefCell::new(None),
-            short: Cell::new(false),
+            needs: Cell::new(0),
             suspended: false,
             client: None,
             io: None,
@@ -697,7 +699,7 @@ impl SessionTimeline {
         } else if self.cache.borrow().parsing() > 0 {
             Some("a text to parse")
         } else if self.shown.older
-            && (self.short.get() || self.list.item_is_above_viewport(0) != Some(true))
+            && (self.is_short() || self.list.item_is_above_viewport(0) != Some(true))
         {
             Some("an older page, whose loading row is in view")
         } else {
