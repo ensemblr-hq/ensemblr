@@ -20,7 +20,7 @@ Claude Code, Codex and Pi each kept what they learned to themselves, on the Mach
 
 **The launch settles who may save.** A Session the user opened saves for its repository and for all repositories. Its sub-agents, peers and roots that an agent or a Concierge Task started save for its repository only. A review, a Session an automation started and everything under either only recall. A parent that can't be proven counts as one of those. Terminals, Concierge Tasks and the Bridge have no memory tools.
 
-**A memory write asks nothing.** Under Approval required it runs unasked, and Read only and Plan Mode refuse it (amends ADR 0121). A native sub-agent calls under its root's token, so the gate refuses its save or deletion for all repositories.
+**A memory write asks nothing.** Under Approval required it runs unasked, and Read only and Plan Mode refuse it (amends ADR 0121). A native sub-agent calls under its root's token, so the gate refuses its save or deletion for all repositories. If a user's own hook denies a call that the gate passed, its note stays until the turn ends, so an identical call in that turn would be done once.
 
 **A save with a secret is refused,** and an import has the secret replaced. The daemon checks the values it knows and the shapes of common tokens.
 

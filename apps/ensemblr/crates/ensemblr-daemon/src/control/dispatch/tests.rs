@@ -739,6 +739,10 @@ async fn claude_memory_endpoints_require_the_exact_root_input() {
         ] {
             let answer = memory_http(&server.url(), &token, path, op, input).await;
             assert!(answer.contains("denied-scope"), "{answer}");
+            assert!(
+                answer.contains("Don't save it for this repository instead."),
+                "{answer}"
+            );
             assert_eq!(
                 crate::memory::read(&fixture.shared, None).unwrap(),
                 vec![stored.clone()]

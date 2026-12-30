@@ -22,6 +22,11 @@ pub const DESCENDANT: &str = "You are a planning investigator. Report what you f
 pub const MEMORY_DESCENDANT: &str = "Only a conversation the user opened saves for all \
      repositories, and you are its sub-agent. Save it for this repository, or report it.";
 
+/// A write for all repositories that no note from the gate matches.
+pub const MEMORY_UNMATCHED: &str = "Ensemblr couldn't match this to a call the conversation \
+     itself made, so nothing changed. Call the tool again; if that fails too, tell the user. \
+     Don't save it for this repository instead.";
+
 /// The gate couldn't judge the call (the Session's record, the config or a
 /// lock wasn't there), so it was blocked.
 pub const UNREACHABLE: &str = "Ensemblr couldn't confirm whether this call is allowed, so it was \

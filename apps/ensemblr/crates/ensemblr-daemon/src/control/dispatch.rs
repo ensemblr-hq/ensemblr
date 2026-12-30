@@ -194,7 +194,7 @@ async fn dispatch(
     {
         return Err(Envelope::new(
             Code::DeniedScope,
-            ensemblr_policy::reason::MEMORY_DESCENDANT,
+            ensemblr_policy::reason::MEMORY_UNMATCHED,
         ));
     }
     let op = args.op();
