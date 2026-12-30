@@ -4,6 +4,8 @@
 //! Both travel with the turn and not in the system prompt, which Claude Code
 //! and Codex keep from a conversation's first start.
 
+use std::sync::Arc;
+
 use ensemblr_base::memory::{Note, block};
 use ensemblr_control::audience::MemoryUse;
 use ensemblr_core::memory::{Memory, MemoryPlace};
@@ -56,7 +58,7 @@ impl Index {
     /// so it counts as told once the turn reaches the Harness.
     pub(crate) fn added(
         self,
-        shared: &Shared,
+        shared: &Arc<Shared>,
         session: SessionId,
         workspace: WorkspaceId,
         preamble: Option<String>,
@@ -80,7 +82,7 @@ impl Index {
 /// The index of what is remembered for `workspace`, without the texts: all
 /// repositories first, so a long list of the repository's can't push them out.
 /// A clone that can't be read gets all repositories alone.
-fn index_block(shared: &Shared, workspace: WorkspaceId) -> Result<Option<String>, StoreError> {
+fn index_block(shared: &Arc<Shared>, workspace: WorkspaceId) -> Result<Option<String>, StoreError> {
     let here = super::place_of(shared, workspace)
         .inspect_err(|error| tracing::warn!(%error, "the index leaves the repository out"))
         .ok();

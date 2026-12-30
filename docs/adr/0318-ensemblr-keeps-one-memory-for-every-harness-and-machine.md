@@ -8,9 +8,13 @@ Claude Code, Codex and Pi each kept what they learned to themselves, on the Mach
 
 **The daemon keeps the memory in its store, and agents reach it only through tools.** `ensemblr_save_memory`, `ensemblr_recall_memory` and `ensemblr_delete_memory` work on every Harness. `recallMemory`, retired by ADR 0112, is back. There is no memory folder, because a folder an agent can write is a way round every rule below.
 
-**A memory is kept for all repositories or for one.** A repository is named by its normalised `origin`, as Issue links are (ADR 0278). A clone without `origin` keeps its memories on its Machine, under its Project. A clone that can't be read is refused a save and is never filed under its Project instead. A memory brought in from a Harness's files whose folder fits no one repository is Unfiled, and no Session reads it until the user moves it.
+**A memory is kept for all repositories or for one.** A repository is named by its normalised `origin`, as Issue links are (ADR 0278). A clone without `origin` keeps its memories on its Machine, under its Project; once it has one, they move to that repository by themselves, the next time the daemon resolves where a Workspace's memories belong. Only one Machine holds them until then, so nothing is doubled. A clone that can't be read is refused a save and is never filed under its Project instead. A memory brought in from a Harness's files whose folder fits no one repository is Unfiled. It is in no index; `recall_memory` with a `query` or `names` finds it and marks it `unsorted` with the old folder's name, so sorting is optional. An agent may file one under its repository, by saving for the repository with its id in `replaces`. Only the user deletes one unfiled.
 
-**A row never changes.** An edit saves a new row and deletes the old one in one transaction. A deletion blanks the content and keeps the id, for good. Machines of a Fleet then merge by union, and a deleted row always wins, so no clock decides anything. An import's id is a hash of its place and content, so two Machines that import one file make one row, and a deleted one stays deleted.
+**A row that can cross the Fleet never changes.** An edit saves a new row and deletes the old one in one transaction. A deletion blanks the content and keeps the id, for good. Machines of a Fleet then merge by union, and a deleted row always wins, so no clock decides anything. An import's id is a hash of its place and content, so two Machines that import one file make one row, and a deleted one stays deleted.
+
+**Who saved a memory names no Machine**, only the Harness or the user, and when. The user has no Machines to manage here: the memory is simply everywhere.
+
+**Two pages and one dialog.** You → Memory has the switch, what is kept for all repositories and one Unsorted row; Repository → Memory has its own. A memory opens in one dialog, where Applies to moves it.
 
 **The launch settles who may save.** A Session the user opened saves for its repository and for all repositories. Its sub-agents, peers and roots that an agent or a Concierge Task started save for its repository only. A review, a Session an automation started and everything under either only recall. A parent that can't be proven counts as one of those. Terminals, Concierge Tasks and the Bridge have no memory tools.
 
@@ -40,4 +44,4 @@ Text on a web page or in an issue that gets itself saved can steer later Session
 
 A shell command or a patch the gate can't see can still write a Harness's old folder. A `claude` run in a terminal keeps its native memory, which the import picks up.
 
-A clone whose `origin` changes leaves its memories in the old group until the user moves them.
+A clone whose `origin` changes leaves its memories in the old group until the user moves them; only gaining a first `origin` takes them along.

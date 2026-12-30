@@ -39,7 +39,6 @@ fn draft(name: &str, text: &str) -> MemoryDraft {
 /// An agent on a made-up Machine, at `at`.
 fn agent(at: i64) -> SavedBy {
     SavedBy::Agent {
-        machine: "workbench".to_owned(),
         harness: HarnessId::ClaudeCode,
         at,
     }

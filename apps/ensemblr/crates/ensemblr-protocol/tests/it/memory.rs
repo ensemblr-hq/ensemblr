@@ -23,10 +23,7 @@ fn memory(id: MemoryId) -> Memory {
             description: "how Ada takes tea".to_owned(),
             text: "no sugar".to_owned(),
         },
-        by: SavedBy::User {
-            machine: "den".to_owned(),
-            at: 1,
-        },
+        by: SavedBy::User { at: 1 },
     }
 }
 

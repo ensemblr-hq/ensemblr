@@ -1,9 +1,10 @@
 //! The shared memory in the daemon (ADR 0318): its rows, which every Harness
 //! and Machine reads, its switch, and the facts a launch asks for.
 //!
-//! A row never changes. An edit inserts a new one and buries the old in the
-//! same transaction, and a deleted row keeps nothing but its id, so a
-//! Fleet's exchange is a union in which a tombstone always wins.
+//! A row that can cross the Fleet never changes. An edit inserts a new one
+//! and buries the old in the same transaction, and a deleted row keeps nothing
+//! but its id, so a Fleet's exchange is a union in which a tombstone always
+//! wins.
 
 mod clean;
 pub(crate) mod feed;
@@ -15,10 +16,10 @@ mod tests;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ensemblr_core::WorkspaceId;
 use ensemblr_core::memory::{
     DraftProblem, Memory, MemoryDraft, MemoryId, MemoryPlace, MemoryRow, SavedBy,
 };
+use ensemblr_core::{ProjectId, WorkspaceId};
 use rusqlite::{Connection, OptionalExtension as _, Row, params};
 use sha2::{Digest as _, Sha256};
 
@@ -100,13 +101,17 @@ pub(crate) fn on(shared: &Shared) -> bool {
 }
 
 /// The repository `workspace`'s memories belong to: its clone's `origin`, or
-/// its Project alone for a clone without one.
+/// its Project alone for a clone without one. What was filed under the Project
+/// of a clone that now has an `origin` moves there first.
 ///
 /// # Errors
 ///
 /// Why the clone can't be read, so it is never taken for one without an
 /// `origin`.
-pub(crate) fn place_of(shared: &Shared, workspace: WorkspaceId) -> Result<MemoryPlace, String> {
+pub(crate) fn place_of(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+) -> Result<MemoryPlace, String> {
     let (project, path) = {
         let records = shared.state.records();
         let project = records
@@ -120,10 +125,36 @@ pub(crate) fn place_of(shared: &Shared, workspace: WorkspaceId) -> Result<Memory
             .ok_or("its Project is gone")?;
         (project, entry.place.path.clone())
     };
-    Ok(match crate::projects::automation_origin_of(&path)? {
-        Some(origin) => MemoryPlace::Repository { origin },
-        None => MemoryPlace::Project { project },
-    })
+    let Some(origin) = crate::projects::automation_origin_of(&path)? else {
+        return Ok(MemoryPlace::Project { project });
+    };
+    if let Err(error) = follow_origin(shared, project, &origin) {
+        tracing::warn!(%error, "couldn't move the Project's memories to its repository");
+    }
+    Ok(MemoryPlace::Repository { origin })
+}
+
+/// Files what `project` kept while its clone had no `origin` under the
+/// repository `origin`, in one transaction.
+///
+/// The rows keep their ids: a Project's rows never cross the Fleet, so no other
+/// Machine holds one that could differ.
+///
+/// # Errors
+///
+/// The store's.
+fn follow_origin(shared: &Arc<Shared>, project: ProjectId, origin: &str) -> Result<(), StoreError> {
+    let moved = shared.state.store().local(|sql| {
+        Ok(sql.execute(
+            "UPDATE memories SET scope = 'repository', scope_id = ?1
+             WHERE scope = 'project' AND scope_id = ?2",
+            params![origin, project.to_string()],
+        )?)
+    })?;
+    if moved > 0 {
+        changed(shared);
+    }
+    Ok(())
 }
 
 /// Waits until a starting Session may read the memory: until the first
@@ -185,7 +216,7 @@ fn refusal(
     replaces: &Replaces,
 ) -> Result<Option<Refused>, StoreError> {
     for id in replaces.ids() {
-        if find(sql, *id)?.is_none_or(|found| found.place != memory.place) {
+        if find(sql, *id)?.is_none_or(|found| !may_replace(replaces, &found, &memory.place)) {
             return Ok(Some(Refused::NotHere(*id)));
         }
     }
@@ -195,6 +226,20 @@ fn refusal(
     let named = named(sql, &memory.place, &memory.draft.name)?;
     let unread = named.iter().any(|other| !ids.contains(&other.id));
     Ok(unread.then_some(Refused::InUse(named)))
+}
+
+/// Whether a save for `place` may bury `found`: one that lives there, or for
+/// an agent that saves for its repository an Unfiled one, which files it.
+fn may_replace(replaces: &Replaces, found: &Memory, place: &MemoryPlace) -> bool {
+    found.place == *place
+        || matches!(
+            (replaces, &found.place, place),
+            (
+                Replaces::Agent(_),
+                MemoryPlace::Unfiled { .. },
+                MemoryPlace::Repository { .. } | MemoryPlace::Project { .. }
+            )
+        )
 }
 
 /// The live memories of the places `within`, or of every place for `None`:

@@ -223,7 +223,6 @@ mod tests {
                 text: text.clone(),
             };
             let by = SavedBy::Agent {
-                machine: "workbench".to_owned(),
                 harness: HarnessId::ClaudeCode,
                 at: i64::try_from(at).unwrap(),
             };

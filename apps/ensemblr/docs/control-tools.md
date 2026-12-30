@@ -694,7 +694,7 @@ Saves a note to the memory every agent reads, on every Harness and Machine: a `n
 
 Op `recallMemory`. Gate: read. Withheld from callers without the shared memory.
 
-Reads remembered notes of this repository and of all repositories: those named in `names` (at most 10) or those holding every word of `query`, at most `limit` (1 to 20, 10 when left out), each with its text. With neither, the current index: at most 200 entries without texts. Answers `{memories, more, note}`.
+Reads remembered notes of this repository and of all repositories: those named in `names` (at most 10) or those holding every word of `query`, at most `limit` (1 to 20, 10 when left out), each with its text. A search by `names` or `query` also reads the memories not yet sorted to a repository (`place` is `unsorted`, with their old `folder`): judge whether one fits. With neither, the current index, which leaves them out: at most 200 entries without texts. Answers `{memories, more, note}`.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |

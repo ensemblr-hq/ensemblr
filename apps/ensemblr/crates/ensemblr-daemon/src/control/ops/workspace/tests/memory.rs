@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use ensemblr_control::{Code, Op, Origin, Reply};
-use ensemblr_core::memory::MemoryPlace;
+use ensemblr_core::memory::{MemoryDraft, MemoryKind, MemoryPlace};
 use ensemblr_core::modes::SessionModes;
 use serde_json::{Value, json};
 
@@ -150,4 +150,82 @@ async fn a_clone_without_an_origin_keeps_its_memories_under_its_project() {
         matches!(memories[0].place, MemoryPlace::Project { .. }),
         "{memories:?}"
     );
+}
+
+#[tokio::test]
+async fn an_unsorted_memory_is_found_by_a_search_and_filed_by_a_save_for_the_repository() {
+    let (fixture, origin) = repository().await;
+    let folder = "-home-someone-heron".to_owned();
+    let found = crate::memory::Found {
+        source: format!("{folder}/style.md"),
+        hash: "made-up".to_owned(),
+        place: MemoryPlace::Unfiled {
+            folder: folder.clone(),
+        },
+        draft: MemoryDraft {
+            name: "style".to_owned(),
+            kind: MemoryKind::Feedback,
+            description: "How answers are written".to_owned(),
+            text: "Short.".to_owned(),
+        },
+    };
+    crate::memory::import(&fixture.shared, vec![found]).unwrap();
+
+    let index = call(&fixture, &origin, Op::RecallMemory, json!({}))
+        .await
+        .unwrap();
+    assert_eq!(index["memories"], json!([]));
+
+    let asked = json!({"names": ["style"]});
+    let recalled = call(&fixture, &origin, Op::RecallMemory, asked)
+        .await
+        .unwrap();
+    let unsorted = &recalled["memories"][0];
+    assert_eq!(unsorted["place"], "unsorted");
+    assert_eq!(unsorted["folder"], folder.as_str());
+
+    let deleting = json!({"id": unsorted["id"], "place": "repository"});
+    let refused = call(&fixture, &origin, Op::DeleteMemory, deleting).await;
+    assert_eq!(refused.map_err(|no| no.code).err(), Some(Code::NotFound));
+    let everywhere = note("style", "all", "Short.", &[&unsorted["id"]]);
+    let refused = call(&fixture, &origin, Op::SaveMemory, everywhere).await;
+    assert_eq!(refused.map_err(|no| no.code).err(), Some(Code::NotFound));
+
+    let filing = note("style", "repository", "Short.", &[&unsorted["id"]]);
+    call(&fixture, &origin, Op::SaveMemory, filing)
+        .await
+        .unwrap();
+    let memories = crate::memory::read(&fixture.shared, None).unwrap();
+    assert_eq!(memories.len(), 1, "{memories:?}");
+    assert!(
+        matches!(memories[0].place, MemoryPlace::Repository { .. }),
+        "{memories:?}"
+    );
+}
+
+#[tokio::test]
+async fn memories_follow_a_clone_that_gets_an_origin_and_stay_when_it_changes() {
+    let fixture = Fixture::new().await;
+    let origin = fixture.root(SessionModes::OFF);
+    let arguments = note("style", "repository", "Short.", &[]);
+    call(&fixture, &origin, Op::SaveMemory, arguments)
+        .await
+        .unwrap();
+
+    set_origin(&fixture.worktree, "https://github.com/example/heron.git");
+    let recalled = call(&fixture, &origin, Op::RecallMemory, json!({}))
+        .await
+        .unwrap();
+    assert_eq!(recalled["memories"][0]["name"], "style", "{recalled}");
+    let moved = crate::memory::read(&fixture.shared, None).unwrap();
+    assert!(
+        matches!(moved[0].place, MemoryPlace::Repository { .. }),
+        "{moved:?}"
+    );
+
+    set_origin(&fixture.worktree, "https://github.com/example/egret.git");
+    call(&fixture, &origin, Op::RecallMemory, json!({}))
+        .await
+        .unwrap();
+    assert_eq!(crate::memory::read(&fixture.shared, None).unwrap(), moved);
 }
