@@ -684,18 +684,18 @@ pub(crate) async fn link_for(shared: &Shared, plan: &Plan) -> Option<Link> {
 
 /// Ensemblr's all-repositories memories, newest first, for a starting Task,
 /// with the Connector on or off (ADR 0318). It asks only while the link, as
-/// [`link_for`] left it, is running, and waits at most [`MEMORY_WAIT`]. Any
-/// failure, an Ensemblr without the operation included, is none.
+/// [`link_for`] left it, is running, and waits at most [`MEMORY_WAIT`].
+///
+/// Returns `None` when Ensemblr wasn't asked or the call failed, an Ensemblr
+/// without the operation included: nothing is known then, unlike an empty
+/// answer.
 ///
 /// Takes the daemon's `shared` state.
-pub(crate) async fn shared_memories(shared: &Shared) -> Vec<SharedMemory> {
+pub(crate) async fn shared_memories(shared: &Shared) -> Option<Vec<SharedMemory>> {
     let link = shared.ensemblr.link();
-    let Some(endpoint) = link
+    let endpoint = link
         .endpoint
-        .filter(|_| link.state == EnsemblrState::Running)
-    else {
-        return Vec::new();
-    };
+        .filter(|_| link.state == EnsemblrState::Running)?;
     client::invoke::<SharedMemories>(
         &endpoint,
         LIST_MEMORIES,
@@ -703,13 +703,11 @@ pub(crate) async fn shared_memories(shared: &Shared) -> Vec<SharedMemory> {
         shared.ensemblr.memory_wait,
     )
     .await
-    .map_or_else(
-        |error| {
-            tracing::info!(%error, "started a Task without Ensemblr's Shared memory");
-            Vec::new()
-        },
-        |answer| answer.memories,
-    )
+    .map_err(|error| {
+        tracing::info!(%error, "started a Task without Ensemblr's Shared memory");
+    })
+    .ok()
+    .map(|answer| answer.memories)
 }
 
 /// What [`connect`] works from: the link from [`link_for`], and the

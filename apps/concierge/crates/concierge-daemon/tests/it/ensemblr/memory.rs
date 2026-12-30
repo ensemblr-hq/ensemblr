@@ -52,6 +52,9 @@ async fn prompt_beside(ensemblr: &FakeEnsemblr, wait: Option<Duration>) -> Strin
         .to_string()
 }
 
+/// What Claude reads of a first "hello" with nothing put in front of it.
+const TYPED: &str = r#"[{"type":"text","text":"hello"}]"#;
+
 /// A made-up memory.
 fn memory() -> SharedMemory {
     SharedMemory {
@@ -79,7 +82,7 @@ async fn an_ensemblr_without_the_operation_starts_the_task_without_memories() {
 
     let prompt = prompt_beside(&ensemblr, None).await;
 
-    assert!(!prompt.contains(HEADING), "{prompt}");
+    assert_eq!(prompt, TYPED, "it goes out as typed");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -90,7 +93,7 @@ async fn an_ensemblr_that_does_not_answer_is_not_waited_for() {
 
     let prompt = prompt_beside(&ensemblr, Some(Duration::from_millis(100))).await;
 
-    assert!(!prompt.contains(HEADING), "{prompt}");
+    assert_eq!(prompt, TYPED, "it goes out as typed");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -107,6 +110,12 @@ async fn a_stopped_ensemblr_starts_the_task_without_memories() {
 
     let prompt = harness.system_prompt();
     assert!(!prompt.contains(HEADING), "{prompt}");
+    let sent = harness
+        .stdin()
+        .into_iter()
+        .find(|value| value["type"] == "user")
+        .unwrap();
+    assert_eq!(sent["message"]["content"].to_string(), TYPED);
 }
 
 /// A resumed process receives the current snapshot after a change or removal.

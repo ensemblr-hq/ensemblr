@@ -31,6 +31,8 @@ use self::settings::{Places, given, read_only_here, settings, working_directory}
 #[derive(Debug)]
 pub(crate) struct Launch {
     pub(crate) settings: SpawnSettings,
+    /// The memory snapshot its first ordinary message carries; `None` when
+    /// Ensemblr didn't answer.
     pub(crate) shared_memory: Option<String>,
     /// The sandbox it runs in below Full access, or at Full access with a
     /// Folder it only reads, with the Programs on this computer the daemon
@@ -85,7 +87,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     let mut plan = connectors::for_launch(shared, task, working_directory(task, &places)?).await?;
     let link = crate::ensemblr::link_for(shared, &plan).await;
     let ensemblr_roots = crate::ensemblr::read_only_roots(shared, link.as_ref()).await;
-    let remembered = prompt::shared_block(&crate::ensemblr::shared_memories(shared).await);
+    let remembered = memory_snapshot(shared).await;
     let linked = crate::ensemblr::scope(task, project.as_ref(), plan.ensemblr)?;
     let own_read_only = read_only_here(task, project.as_ref(), &folders)?;
     let given = given(task, project.as_ref(), &folders);
@@ -198,6 +200,14 @@ fn ensemblr_names(attachment: Option<&EnsemblrAttachment>) -> (Vec<String>, &[St
             .collect();
         (reached, attachment.unreached.as_slice())
     })
+}
+
+/// What a launch's first ordinary message says of Ensemblr's Shared memory,
+/// or `None` when Ensemblr didn't answer.
+async fn memory_snapshot(shared: &Shared) -> Option<String> {
+    let memories = crate::ensemblr::shared_memories(shared).await?;
+    let block = prompt::shared_block(&memories);
+    Some(ensemblr_base::memory::current(block.as_deref()))
 }
 
 /// `launch` holding the `folders` it starts with, and what it got of the

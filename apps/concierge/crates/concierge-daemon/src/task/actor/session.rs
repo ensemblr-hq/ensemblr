@@ -153,7 +153,7 @@ impl Actor {
                 }
                 tracing::info!(task = %self.task.id(), level = %self.task.access().level(), harness = %self.task.harness(), "claude started");
                 self.note_session(session.session_id()).await;
-                self.shared_memory = Some(ensemblr_base::memory::current(shared_memory.as_deref()));
+                self.shared_memory = shared_memory;
                 self.session = Slot::Running(session);
                 self.launched_model.clone_from(&model);
                 self.effort = effort;
@@ -270,19 +270,14 @@ impl Actor {
             tracing::info!(task = %self.task.id(), "claude exited before a message reached it");
             return;
         }
-        let memory_prefix = self
-            .shared_memory
-            .as_ref()
-            .filter(|_| !text.trim_start().starts_with('/'))
-            .map(|memory| format!("{memory}\n\n"));
         match send_with_memory(&mut self.shared_memory, text, |outbound| async move {
             session.send_user_message(&outbound).await
         })
         .await
         {
-            Ok(()) => {
-                if memory_prefix.is_some() {
-                    self.turn.memory_prefix = memory_prefix;
+            Ok(sent_prefix) => {
+                if sent_prefix.is_some() {
+                    self.turn.memory_prefix = sent_prefix;
                 }
                 self.stop_hold.release();
                 if self.task.harness() == Harness::ClaudeCode {
@@ -412,23 +407,26 @@ fn describe_exit(exit: &Exit, agent: &str) -> String {
     format!("{agent} stopped. Send a message to start it again. ({detail})")
 }
 
-/// Sends `text` through `send`, adding the pending snapshot to ordinary text;
-/// returns the send result and consumes `pending` only after successful delivery.
+/// Sends `text` through `send`, adding the pending snapshot to ordinary text.
+/// Returns the prefix it put in front, and consumes `pending` only after
+/// successful delivery.
 async fn send_with_memory<E, F: Future<Output = Result<(), E>>>(
     pending: &mut Option<String>,
     text: &str,
     send: impl FnOnce(String) -> F,
-) -> Result<(), E> {
-    let memory = pending
+) -> Result<Option<String>, E> {
+    let prefix = pending
         .as_ref()
-        .filter(|_| !text.trim_start().starts_with('/'));
-    let indexed = memory.is_some();
-    let outbound = memory.map_or_else(|| text.to_owned(), |memory| format!("{memory}\n\n{text}"));
+        .filter(|_| !text.trim_start().starts_with('/'))
+        .map(|memory| format!("{memory}\n\n"));
+    let outbound = prefix
+        .as_ref()
+        .map_or_else(|| text.to_owned(), |prefix| format!("{prefix}{text}"));
     send(outbound).await?;
-    if indexed {
+    if prefix.is_some() {
         *pending = None;
     }
-    Ok(())
+    Ok(prefix)
 }
 
 #[cfg(test)]
