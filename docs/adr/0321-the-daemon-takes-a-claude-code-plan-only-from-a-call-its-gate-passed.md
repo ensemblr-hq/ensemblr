@@ -1,6 +1,6 @@
 # The daemon takes a Claude Code plan only from a call its gate passed
 
-Applies to Ensemblr. Amends [ADR 0121](0121-one-daemon-gate-judges-every-agent-tool-call.md) and [ADR 0223](0223-claude-code-submits-ensemblr-plans-through-the-control-tool.md), and shares the check of [ADR 0318](0318-ensemblr-keeps-one-memory-for-every-harness-and-machine.md). PS-520.
+Applies to Ensemblr. Amends [ADR 0121](0121-one-daemon-gate-judges-every-agent-tool-call.md), [ADR 0223](0223-claude-code-submits-ensemblr-plans-through-the-control-tool.md), and [ADR 0318](0318-ensemblr-keeps-one-memory-for-every-harness-and-machine.md), whose check it shares. PS-520.
 
 A native Claude Code sub-agent runs in its root's process and has the root's control token. The gate refuses its `exit_plan_mode` call, but it only sees named tools. A post to `/invoke` or `/mcp` with that token never reached the gate, so the daemon saved the plan and showed it for review as the root's own. A test that posted to the server reproduced this.
 
@@ -25,4 +25,4 @@ It was hard to reach. In Plan Mode the gate refuses `curl` and every interpreter
 
 - A script the root runs can't submit a plan by posting it. The root has to call the tool.
 - A hook of the user's that changes the tool's input makes the call differ from its note, so the plan is refused. The refusal says to call the tool again and to tell the user if that fails too.
-- When a user's own hook denies a call the gate passed, its note stays until the turn ends. An identical post in that turn would be taken once, as with memories.
+- When a user's own hook denies a call the gate passed, its note stays like any unused one. An identical post before the note goes would be taken once, as with memories.

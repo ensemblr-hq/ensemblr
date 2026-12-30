@@ -48,7 +48,10 @@ async fn post(bin: &Path) -> String {
     let (url, token) = (format!("{url}/invoke"), format!("Bearer {token}"));
     let body = json!({"op": "exitPlanMode", "args": plan()}).to_string();
     tokio::task::spawn_blocking(move || {
-        let config = ureq::Agent::config_builder().http_status_as_error(false);
+        let config = ureq::Agent::config_builder()
+            .proxy(None)
+            .timeout_global(Some(PATIENCE))
+            .http_status_as_error(false);
         let agent: ureq::Agent = config.build().into();
         let request = agent
             .post(url)
