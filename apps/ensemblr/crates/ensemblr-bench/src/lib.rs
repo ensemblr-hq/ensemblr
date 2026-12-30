@@ -52,6 +52,7 @@ use std::time::Duration;
 use serde::Serialize;
 
 pub use app::{AppInfo, AppPhase, AppReport, AppStats, AppWindow};
+pub use load::workspaces;
 pub use printer::print_lines;
 pub use report::{ConciergeInfo, Info, Machine, ScenarioInfo, Screen};
 pub use stats::percentile;

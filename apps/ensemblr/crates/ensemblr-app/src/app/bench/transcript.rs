@@ -160,7 +160,13 @@ async fn until_content(
             return Ok(Instant::now());
         }
         if at.elapsed() > PATIENCE {
-            return Err("the long transcript never showed its content".to_owned());
+            let awaits = timeline.map_or(Some("its timeline"), |timeline| {
+                cx.update(|cx| timeline.read(cx).content_awaits())
+            });
+            return Err(format!(
+                "the long transcript never showed its content: it waits for {}",
+                awaits.unwrap_or("nothing any more")
+            ));
         }
         cx.background_executor().timer(POLL).await;
     }
