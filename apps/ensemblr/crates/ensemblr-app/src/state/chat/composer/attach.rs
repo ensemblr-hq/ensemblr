@@ -67,12 +67,7 @@ impl ComposerState {
     /// Workspace, which its daemon reads itself. `cx` stores it.
     pub(crate) fn attach_held(&mut self, path: PathBuf, cx: &mut Context<'_, Self>) {
         let id = self.token(None, &file_name(&path), cx);
-        let source = if path.is_absolute() {
-            Sourced::Held(path)
-        } else {
-            Sourced::Source(AttachmentSource::Workspace { path })
-        };
-        self.store_sourced(id, Goes::Field, source, cx);
+        self.store_sourced(id, Goes::Field, Sourced::held(path), cx);
     }
 
     /// Attaches `found`, picked in the `@` popup, in place of `range`, the
@@ -469,6 +464,16 @@ enum Sourced {
 }
 
 impl Sourced {
+    /// The file at `path` as the Workspace's Machine holds it: one of the
+    /// worktree when relative, else one outside it.
+    fn held(path: PathBuf) -> Self {
+        if path.is_absolute() {
+            Self::Held(path)
+        } else {
+            Self::Source(AttachmentSource::Workspace { path })
+        }
+    }
+
     /// The text the user pasted or took from a terminal, when that is what is
     /// stored: what the field gets back when it can't be. Review's documents
     /// stay in review.
@@ -788,12 +793,27 @@ mod tests {
     fn on_another_machine_a_file_it_holds_is_named_and_never_uploaded() {
         use crate::state::fake_daemon::FakeDaemon;
         let fake = FakeDaemon::start(answer);
-        let _stored = run(fake.socket(), Sourced::Held("/data/trace.bin".into()));
+        for path in ["/data/trace.bin", "src/a.rs"] {
+            let _stored = run(fake.socket(), Sourced::held(path.into()));
+        }
         assert_eq!(fake.requests("upload"), [] as [serde_json::Value; 0]);
-        let stored = fake.requests("chat_tab");
-        assert_eq!(stored.len(), 1);
-        assert_eq!(stored[0]["source"]["from"], "external");
-        assert_eq!(stored[0]["source"]["path"], "/data/trace.bin");
+        let sources: Vec<_> = fake
+            .requests("chat_tab")
+            .iter()
+            .map(|asked| {
+                (
+                    asked["source"]["from"].clone(),
+                    asked["source"]["path"].clone(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            sources,
+            [
+                ("external".into(), "/data/trace.bin".into()),
+                ("workspace".into(), "src/a.rs".into()),
+            ]
+        );
     }
 
     #[test]

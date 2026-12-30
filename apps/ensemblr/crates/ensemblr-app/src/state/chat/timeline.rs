@@ -44,9 +44,9 @@ use ensemblr_client::{
     Client, ClientError, LiveKind, SessionChange, SessionDetail, SessionState, SessionSummary,
     SessionView, TimelinePage, TimelinePrompt,
 };
-use ensemblr_core::SessionId;
 use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
+use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_ui::markdown::{Answers, Resolver};
 use ensemblr_ui::timeline::Preset;
 use gpui::{
@@ -150,6 +150,9 @@ pub(crate) struct Paging {
 pub(crate) struct SessionTimeline {
     pub(super) session: SessionId,
     summary: Option<SessionSummary>,
+    /// The Workspace of the draft tab it shows the first prompt of, whose
+    /// Session has no summary yet.
+    draft_in: Option<WorkspaceId>,
     /// Where the Session was when the app last heard, until the feed's
     /// first view brings its summary.
     known: Option<SessionState>,
@@ -343,6 +346,7 @@ impl SessionTimeline {
         Self {
             session,
             summary: None,
+            draft_in: None,
             known: None,
             detail,
             activity: activity::ActivityState::default(),
@@ -416,6 +420,12 @@ impl SessionTimeline {
     /// Its Session.
     pub(crate) const fn session(&self) -> SessionId {
         self.session
+    }
+
+    /// The Workspace of the draft tab it was made for; `None` for a
+    /// Session's timeline.
+    pub(crate) const fn draft_in(&self) -> Option<WorkspaceId> {
+        self.draft_in
     }
 
     /// Counts a change to what the rows show that the timeline didn't fold.

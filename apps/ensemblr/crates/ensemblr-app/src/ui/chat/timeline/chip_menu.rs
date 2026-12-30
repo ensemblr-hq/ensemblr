@@ -131,8 +131,9 @@ fn composer_of(view: &WeakEntity<TimelineView>, cx: &App) -> Option<Entity<Compo
 /// The file a chip names as `path`, as its menu opens it.
 ///
 /// `workspace` is the Session's, `root` its worktree's folder and `child` the
-/// live Child worktree the Session runs in, which a relative path is in.
-/// Returns its file in the child, in the root, or outside both.
+/// live Child worktree the Session runs in, which a relative path is in. No
+/// chip names a home path, so a `~` here is a folder of that name. Returns its
+/// file in the child, in the root, or outside both.
 fn file_of(
     workspace: WorkspaceId,
     path: &Path,
@@ -140,9 +141,8 @@ fn file_of(
     child: Option<(WorktreeId, &Path)>,
 ) -> Preview {
     let own = child.map_or(root, |(_, folder)| folder);
-    let path = open_tab::tool_path(path, own);
     let shown = TabShown::File { line: None };
-    open_tab::tool_tab_preview(workspace, &path, shown, root, child, None).0
+    open_tab::tool_tab_preview(workspace, &own.join(path), shown, root, child, None).0
 }
 
 /// What each row does with `file`: it opens on `line`, and is attached to

@@ -181,13 +181,13 @@ pub(super) fn agent(timeline: &SessionTimeline, cx: &App) -> Option<HarnessId> {
     summary_of(timeline, cx, |summary| summary.harness)
 }
 
-/// The Workspace of `timeline`'s Session.
-/// `cx` reads the app.
+/// The Workspace of `timeline`'s Session, or of the draft tab that has none
+/// yet. `cx` reads the app.
 pub(super) fn workspace(
     timeline: &SessionTimeline,
     cx: &App,
 ) -> Option<ensemblr_core::WorkspaceId> {
-    summary_of(timeline, cx, |summary| summary.workspace)
+    summary_of(timeline, cx, |summary| summary.workspace).or(timeline.draft_in())
 }
 
 /// The worktree of `timeline`'s Workspace, once its detail came.

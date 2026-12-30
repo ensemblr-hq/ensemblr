@@ -5,11 +5,12 @@ use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
 
+use ensemblr_client::settings::{OpenTarget, OpenTargets};
 use ensemblr_client::{FileRef, SessionState, SessionSummary, WorkspacesEvent};
 use ensemblr_core::attachment::{Attachment, AttachmentKind};
 use ensemblr_core::message::Token;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
-use ensemblr_core::{RepoPath, WorktreeId};
+use ensemblr_core::{EnvironmentId, HarnessId, RepoPath, WorktreeId};
 use ensemblr_ui::title_bar::Chrome;
 use gpui::base::{Root, TextSelection};
 use gpui::{
@@ -24,11 +25,14 @@ use crate::model::chat::TabKey;
 use crate::model::chat::echo::{EchoState, new_prompt_id};
 use crate::model::chat::previews::{PreviewTab, label};
 use crate::model::chat::timeline::Row;
-use crate::model::workspaces::testing::workspace_id;
+use crate::model::workspaces::Everything;
+use crate::model::workspaces::testing::{project, workspace, workspace_id};
 use crate::state::app::{AppState, Feed};
 use crate::state::chat::composer::ComposerEvent;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::state::layout::Layout;
+use crate::state::open_in::remote_tests::target;
+use crate::state::prefs::Prefs;
 use crate::state::review::Preview;
 use crate::ui::main_window::MainWindow;
 use crate::ui::review::menus::{file_commands, item_label};
@@ -42,9 +46,10 @@ fn child() -> (WorktreeId, &'static Path) {
     (id, Path::new("/work/child"))
 }
 
-/// The menu of the chip for `path`, a `folder` or a file, in a chat that runs
-/// in the root at `/work/root` or in `child`. Returns its rows' labels and
-/// what Copy Path copies.
+/// What the menu of the chip for `path`, a `folder` or a file, is built from,
+/// in a chat that runs in the root at `/work/root` or in `child`. Returns its
+/// commands' labels, `Open in` above Copy Path where there is a path for it,
+/// and what Copy Path copies.
 fn menu(
     path: &str,
     folder: bool,
@@ -73,14 +78,15 @@ fn a_file_of_the_workspace_has_every_row_of_all_files() {
         "Open in",
         "Copy Path",
     ];
-    for (path, child) in [
-        ("src/a.rs", None),
-        ("/work/root/src/a.rs", None),
-        ("/work/root/src/a.rs", Some(child())),
+    for (path, child, named) in [
+        ("src/a.rs", None, "src/a.rs"),
+        ("~/a.rs", None, "~/a.rs"),
+        ("/work/root/src/a.rs", None, "src/a.rs"),
+        ("/work/root/src/a.rs", Some(child()), "src/a.rs"),
     ] {
         let (rows, copied) = menu(path, false, child);
         assert_eq!(rows, every, "{path}");
-        assert_eq!(copied, "src/a.rs", "{path}");
+        assert_eq!(copied, named, "{path}");
     }
 }
 
@@ -159,28 +165,81 @@ fn file(kind: AttachmentKind, name: &str, path: &str) -> Attachment {
 /// A chat in a Main window, the names of what its composer was given, and
 /// the lines its files were opened at.
 struct Shown<'a> {
+    app: Entity<AppState>,
     main: Entity<MainWindow>,
     attached: Rc<RefCell<Vec<String>>>,
     lines: Rc<RefCell<Vec<Option<u32>>>>,
     cx: &'a mut VisualTestContext,
 }
 
+/// The state with the fixtures' Session open in a Workspace that `Studio`,
+/// another Machine reached over SSH, holds.
+fn remote() -> AppState {
+    let env = |n| EnvironmentId::from_uuid(uuid::Uuid::from_u128(n));
+    let session = SessionSummary::new(
+        fixtures::session(),
+        workspace_id(REMOTE),
+        HarnessId::ClaudeCode,
+        None,
+        SessionState::Idle,
+    );
+    let mut app = AppState::offline()
+        .with_own_environment(env(1))
+        .with_ready_environment(
+            env(2),
+            "Studio",
+            Everything {
+                projects: vec![project(REMOTE, "p")],
+                workspaces: vec![workspace(REMOTE, REMOTE, "w")],
+                sessions: vec![session],
+                ..Everything::default()
+            },
+        )
+        .selecting(workspace_id(REMOTE));
+    app.chat_mut()
+        .workspaces
+        .entry(workspace_id(REMOTE))
+        .or_default()
+        .active = Some(TabKey::Session(fixtures::session()));
+    app
+}
+
+/// The Workspace of [`remote`].
+const REMOTE: u128 = 101;
+
 impl<'a> Shown<'a> {
     /// Opens a Main window in `cx` whose chat shows `asked` and `answer`,
     /// where `src/a.rs:40` is a file, its Workspace's worktree at `/work`.
     fn open(asked: Row, answer: &str, cx: &'a mut TestAppContext) -> Self {
         let rows = vec![asked, fixtures::text(2, 1, answer)];
-        Self::over(app(SessionState::Idle), rows, cx)
+        Self::over(app(SessionState::Idle), rows, Vec::new(), cx)
     }
 
-    /// Opens the window of [`Self::open`] over `app`, its chat showing `rows`.
-    fn over(app: AppState, rows: Vec<Row>, cx: &'a mut TestAppContext) -> Self {
+    /// Opens the window of [`Self::open`] over `app`, its chat showing `rows`
+    /// and Open in offering `targets`, when there are any.
+    fn over(
+        app: AppState,
+        rows: Vec<Row>,
+        targets: Vec<OpenTarget>,
+        cx: &'a mut TestAppContext,
+    ) -> Self {
         cx.update(gpui_component::init);
         cx.update(ensemblr_ui::theme::init);
         let app = cx.new(|_| app);
         app.update(cx, |app, cx| {
-            app.place_worktree(workspace_id(SELECTED), "/work".into(), cx);
+            let workspace = app.selected().expect("a Workspace");
+            app.place_worktree(workspace, "/work".into(), cx);
         });
+        if !targets.is_empty() {
+            cx.update(|cx| {
+                Prefs::offline(&app, cx);
+                let open_in = Prefs::get(cx).expect("the prefs").open_in.clone();
+                let primary = None;
+                let found = OpenTargets { targets, primary };
+                open_in.update(cx, |open_in, cx| open_in.receive(found, cx));
+            });
+        }
+        let state = app.clone();
         let layout = cx.new(|_| Layout::in_memory());
         let made: Rc<RefCell<Option<Entity<MainWindow>>>> = Rc::default();
         let kept = Rc::clone(&made);
@@ -222,6 +281,7 @@ impl<'a> Shown<'a> {
             .detach();
         });
         let mut shown = Self {
+            app: state,
             main,
             attached,
             lines,
@@ -242,11 +302,18 @@ impl<'a> Shown<'a> {
         }
     }
 
-    /// Brings the chat back in front of its preview tabs.
-    fn show_chat(&mut self) {
+    /// Runs `command` on the chat's tabs, as its key would.
+    fn run(&mut self, command: ChatTabCommand) {
         let chat = self.main.read_with(self.cx, |main, _| main.chat().clone());
-        crate::ui::chat::view::tests::run(&chat, ChatTabCommand::GoToTab(1), self.cx);
+        crate::ui::chat::view::tests::run(&chat, command, self.cx);
         self.settle();
+    }
+
+    /// The path the `n`th row of the menu at the answer's chip copies; `None`
+    /// when that row isn't Copy Path.
+    fn copied_by(&mut self, n: usize) -> Option<String> {
+        self.pick(chip("answer-path-chip"), &row(n));
+        self.copied()
     }
 
     /// Clicks at `at`.
@@ -375,12 +442,68 @@ fn a_pending_prompts_chip_opens_the_files_menu(cx: &mut TestAppContext) {
     let carried = message.tokens[0].attachment.path.display().to_string();
     let pinned = message.tray[0].path.display().to_string();
     app.chat_mut().echo(key, message, echo);
-    let mut shown = Shown::over(app, fixtures::before_echo(), cx);
+    let mut shown = Shown::over(app, fixtures::before_echo(), Vec::new(), cx);
 
     shown.pick(chip("prompt-word-chip"), "up enter");
     assert_eq!(shown.copied(), Some(carried));
     shown.pick(chip("prompt-file-chip"), "up enter");
     assert_eq!(shown.copied(), Some(pinned));
+}
+
+#[gpui::test]
+fn the_first_prompt_of_a_draft_has_the_files_menu_before_its_session_exists(
+    cx: &mut TestAppContext,
+) {
+    let mut shown = Shown::over(app(SessionState::Idle), Vec::new(), Vec::new(), cx);
+    shown.run(ChatTabCommand::NewTab);
+    let message = fixtures::echoed_message();
+    let carried = message.tokens[0].attachment.path.display().to_string();
+    let pinned = message.tray[0].path.display().to_string();
+    let app = shown.app.clone();
+    shown.cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            let tabs = &app.chat().workspaces[&workspace_id(SELECTED)];
+            let key = tabs.active.expect("the draft tab");
+            assert!(matches!(key, TabKey::Draft(_)), "{key:?}");
+            let echo = (new_prompt_id(), EchoState::Failed("offline".to_owned()));
+            app.chat_mut().echo(key, message, echo);
+            cx.notify();
+        });
+    });
+    shown.settle();
+
+    shown.pick(chip("prompt-word-chip"), "up enter");
+    assert_eq!(shown.copied(), Some(carried));
+    shown.pick(chip("prompt-file-chip"), "up enter");
+    assert_eq!(shown.copied(), Some(pinned));
+}
+
+/// The answer that cites `src/a.rs:40`, alone in its chat.
+fn cited() -> Vec<Row> {
+    vec![fixtures::text(2, 1, "It is in `src/a.rs:40` now.")]
+}
+
+#[gpui::test]
+fn open_in_sits_above_copy_path_for_a_workspace_here(cx: &mut TestAppContext) {
+    let targets = vec![target("kate.desktop", false)];
+    let mut shown = Shown::over(app(SessionState::Idle), cited(), targets, cx);
+    assert_eq!(shown.copied_by(5).as_deref(), Some("src/a.rs"));
+}
+
+#[gpui::test]
+fn a_remote_workspaces_chip_has_open_in_with_an_editor_that_opens_over_ssh(
+    cx: &mut TestAppContext,
+) {
+    let targets = vec![target("code.desktop", true), target("kate.desktop", false)];
+    let mut shown = Shown::over(remote(), cited(), targets, cx);
+    assert_eq!(shown.copied_by(5).as_deref(), Some("src/a.rs"));
+}
+
+#[gpui::test]
+fn a_remote_workspaces_chip_has_no_open_in_without_such_an_editor(cx: &mut TestAppContext) {
+    let targets = vec![target("kate.desktop", false)];
+    let mut shown = Shown::over(remote(), cited(), targets, cx);
+    assert_eq!(shown.copied_by(4).as_deref(), Some("src/a.rs"));
 }
 
 #[gpui::test]
@@ -405,7 +528,7 @@ fn a_sub_agents_chat_has_no_attach_as_it_has_no_composer(cx: &mut TestAppContext
         sub_agent,
     ])));
     let answer = fixtures::text(2, 1, "It is in `src/a.rs:40` now.");
-    let mut shown = Shown::over(app, vec![answer], cx);
+    let mut shown = Shown::over(app, vec![answer], Vec::new(), cx);
 
     shown.pick(chip("answer-path-chip"), &row(3));
     assert_eq!(shown.copied().as_deref(), Some("src/a.rs"));
@@ -420,7 +543,7 @@ fn a_click_on_a_chip_with_a_menu_opens_its_file_as_before(cx: &mut TestAppContex
     shown.click(chip("answer-path-chip"));
     assert_eq!(shown.previews()[0].preview, previewed("src/a.rs"));
     assert_eq!(*shown.lines.borrow(), [Some(40)]);
-    shown.show_chat();
+    shown.run(ChatTabCommand::GoToTab(1));
     shown.click(words);
     assert_eq!(shown.previews()[0].preview, previewed("docs/notes.md"));
 }

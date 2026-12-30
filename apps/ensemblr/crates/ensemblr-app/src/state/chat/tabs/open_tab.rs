@@ -137,7 +137,8 @@ impl TabsModel {
             (Some(timeline), _) => timeline,
             (None, TabKey::Draft(draft)) if !echoes.is_empty() => {
                 let session = self.opening_of(draft, cx);
-                let timeline = cx.new(|cx| SessionTimeline::echoes_only(session, cx));
+                let workspace = self.workspace;
+                let timeline = cx.new(|cx| SessionTimeline::echoes_only(session, workspace, cx));
                 let recorded = self.follow_echoes(&timeline, cx);
                 self.swap_timeline(Some((timeline.clone(), recorded)), cx);
                 timeline

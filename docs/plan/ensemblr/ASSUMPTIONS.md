@@ -5204,6 +5204,7 @@ The user asked for "software factories": a Workspace whose agents each work in a
   - A right click on a file's chip, in an answer or a prompt, opens All files' menu, from the same builder. It has no Open Diff: a left click on an answer's chip already opens the diff of a changed file.
   - A sub-agent's chat has no composer, so its chips have no Attach to Chat.
   - Attach to Chat takes a file outside the worktree by its path on the Machine that holds the Workspace. The app never reads or uploads it from its own disk, where another file may have the same path.
+  - The first prompt of a new chat shows before its Session exists. Its timeline now knows the draft tab's Workspace, so its chips have the menu, and a left click on them, which did nothing until then, opens the file too.
   - A stored issue document (`AttachmentKind::Issue`) is a file and gets the menu. An issue's link, a pull or merge request, a Session and a terminal keep the text's menu.
 - **Why:** the user asked for All files' menu on the chips.
 - **How to undo:** revert the change; nothing is stored.
