@@ -477,6 +477,23 @@ pub(crate) fn strip_tools(tools: AnyElement, cx: &App) -> Div {
 /// place on every tab. Rows scroll under it. It keeps the pointer from the row
 /// beneath it but lets the wheel through.
 pub(crate) fn floating_tools(tools: AnyElement, cx: &App) -> Div {
+    h_flex()
+        .absolute()
+        .top(px(FLOAT_GAP))
+        .left(px(FLOAT_GAP))
+        .right(px(FLOAT_GAP))
+        .child(
+            island_surface(cx)
+                .block_mouse_except_scroll()
+                .probe("panel-tools-floating")
+                .child(tools),
+        )
+}
+
+/// The surface of [`floating_tools`], in `cx`'s colours. Rows rest right under
+/// it, so its small shadow replaces the deep one `chrome::floating` casts in
+/// dark, which would lie over the first of them.
+fn island_surface(cx: &App) -> Div {
     let surface = h_flex()
         .w_full()
         .min_w_0()
@@ -485,17 +502,8 @@ pub(crate) fn floating_tools(tools: AnyElement, cx: &App) -> Div {
         .border_1()
         .border_color(cx.theme().border)
         .rounded(cx.theme().radius_lg)
-        .bg(cx.theme().popover)
-        .shadow_sm()
-        .block_mouse_except_scroll()
-        .probe("panel-tools-floating")
-        .child(tools);
-    h_flex()
-        .absolute()
-        .top(px(FLOAT_GAP))
-        .left(px(FLOAT_GAP))
-        .right(px(FLOAT_GAP))
-        .child(ensemblr_ui::chrome::floating(surface, cx))
+        .bg(cx.theme().popover);
+    ensemblr_ui::chrome::floating(surface, cx).shadow_sm()
 }
 
 /// A sentence in secondary text where a section's rows would be.
@@ -558,6 +566,25 @@ mod menu_key_tests {
         assert!(super::menu_key(&keys("shift-f10")));
         assert!(!super::menu_key(&keys("f10")));
         assert!(!super::menu_key(&keys("ctrl-shift-f10")));
+    }
+}
+
+#[cfg(test)]
+mod island_tests {
+    use ensemblr_ui::theme::{self, Look};
+    use gpui::{Styled as _, TestAppContext, div};
+    use gpui_component::{Theme, ThemeMode};
+
+    #[gpui::test]
+    fn the_island_casts_the_small_shadow_in_both_modes(cx: &mut TestAppContext) {
+        cx.update(|cx| theme::init_with(Look::Ensemblr, cx));
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            cx.update(|cx| {
+                Theme::change(mode, None, cx);
+                let shadow = super::island_surface(cx).style().box_shadow.clone();
+                assert_eq!(shadow, div().shadow_sm().style().box_shadow, "{mode:?}");
+            });
+        }
     }
 }
 

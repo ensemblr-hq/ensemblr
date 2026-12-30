@@ -464,7 +464,8 @@ pub(crate) fn glab_signed_out() -> ChecksView {
     checks
 }
 
-fn entry(text: &str, kind: DirEntryKind, ignored: bool) -> DirEntry {
+/// The file or folder at `text` in a listing, `ignored` by git or not.
+pub(crate) fn entry(text: &str, kind: DirEntryKind, ignored: bool) -> DirEntry {
     DirEntry {
         path: path(text),
         kind,
