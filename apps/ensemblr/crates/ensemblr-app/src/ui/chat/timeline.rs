@@ -44,7 +44,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     KeyDownEvent, ParentElement as _, Render, Role, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Task, WeakEntity, Window, div, list, px,
+    Subscription, Task, WeakEntity, Window, canvas, div, list, px,
 };
 use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, IconName};
@@ -382,10 +382,27 @@ impl Render for TimelineView {
             .on_key_down(cx.listener(Self::key_down))
             .child(probe.viewport())
             .child(rows)
+            .child(fill(&self.timeline))
             .child(ensemblr_ui::timeline::rail::watch(&self.rail))
             .child(self.rail.clone())
             .when(!following, |this| this.child(jump(unseen, cx)))
     }
+}
+
+/// Nothing to see: once the rows before it are laid out, has `timeline` ask
+/// for an older page if they leave the view short. Returns the element.
+fn fill(timeline: &Entity<SessionTimeline>) -> impl IntoElement + use<> {
+    let timeline = timeline.clone();
+    canvas(
+        move |_, _, cx| {
+            if timeline.read(cx).notes_short_view() {
+                cx.defer(move |cx| timeline.update(cx, SessionTimeline::fill_view));
+            }
+        },
+        |_, (), _, _| {},
+    )
+    .absolute()
+    .size_0()
 }
 
 /// Jump to latest, bottom centre over the timeline, with how many entries

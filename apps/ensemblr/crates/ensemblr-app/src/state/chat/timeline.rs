@@ -19,7 +19,8 @@
 //! only while the window holds the newest entry. One page is read at a time
 //! (`pump`), asked for from the list's scroll handler near either edge and,
 //! after an open or an older page, while the window is shorter than
-//! `window::FILL`. `fold` takes in what the feed and the pages bring.
+//! `window::FILL` or its rows, laid out, leave the view short. `fold` takes
+//! in what the feed and the pages bring.
 //! `prompts` keeps every prompt of the Session, past the window too, for
 //! the rail, and opens the window at one the rail jumps to.
 
@@ -34,7 +35,7 @@ mod toggles;
 
 use super::activity;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::Arc;
@@ -201,6 +202,9 @@ pub(crate) struct SessionTimeline {
     /// The window's rows in view, as the scroll handler last said; `None`
     /// while it sits at the bottom, where it opens.
     visible: RefCell<Option<Range<usize>>>,
+    /// The rows, as last laid out, leave the view short: all of them are in
+    /// view, and so is the loading row over them.
+    short: Cell<bool>,
     /// Its tab is off screen.
     pub(super) suspended: bool,
     pub(super) client: Option<Client>,
@@ -360,6 +364,7 @@ impl SessionTimeline {
             settled: Settled::default(),
             cache: RefCell::default(),
             visible: RefCell::new(None),
+            short: Cell::new(false),
             suspended: false,
             client: None,
             io: None,
@@ -675,13 +680,29 @@ impl SessionTimeline {
         &self.paging
     }
 
-    /// Whether every row in view shows its content: no parse still
-    /// running, and no older page loading in view (the bench's first
+    /// Whether every row in view shows its content (the bench's first
     /// paint).
     #[cfg(any(test, feature = "bench"))]
     pub(crate) fn shows_content(&self) -> bool {
-        let loading = self.shown.older && self.list.item_is_above_viewport(0) != Some(true);
-        self.cache.borrow().parsing() == 0 && !loading && self.opened()
+        self.content_awaits().is_none()
+    }
+
+    /// What the rows in view still wait for before they all show their
+    /// content: the feed's first view, a parse still running, or an older
+    /// page that loads in view. `None` once they show it.
+    #[cfg(any(test, feature = "bench"))]
+    pub(crate) fn content_awaits(&self) -> Option<&'static str> {
+        if !self.opened() {
+            Some("the feed's first view")
+        } else if self.cache.borrow().parsing() > 0 {
+            Some("a text to parse")
+        } else if self.shown.older
+            && (self.short.get() || self.list.item_is_above_viewport(0) != Some(true))
+        {
+            Some("an older page, whose loading row is in view")
+        } else {
+            None
+        }
     }
 
     /// Whether the feed's first view arrived.

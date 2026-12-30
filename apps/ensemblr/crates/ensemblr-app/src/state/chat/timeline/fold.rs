@@ -228,6 +228,7 @@ impl SessionTimeline {
             self.reading = None;
         }
         self.window = window;
+        self.short.set(false);
         self.shown = self.wanted();
         self.list.reset(self.shown.total());
         *self.visible.get_mut() = None;
@@ -306,10 +307,15 @@ impl SessionTimeline {
 
     /// Past the cap, drops the side away from the edge a page `arrived`
     /// at, or else from the view. A view at the bottom, which a flick can
-    /// reach while an older page is on its way, is the side to keep.
+    /// reach while an older page is on its way, is the side to keep. A view
+    /// the rows leave short shows all of them, so none goes.
     fn evict(&mut self, arrived: Option<Edge>) {
         let arrived = arrived.filter(|_| self.visible.borrow().is_some());
-        let visible = self.visible();
+        let visible = if self.short.get() {
+            0..self.window.rows().len()
+        } else {
+            self.visible()
+        };
         let ops = self.window.evict(&visible, CAP, arrived);
         self.apply(ops);
     }
