@@ -153,7 +153,7 @@ impl Publisher {
             Ending::Restarted(done) => {
                 let state = at_rest_now(&self.shared, self.id);
                 self.feed.set_state(&self.shared.live.hub, state);
-                crate::workspaces::children::refresh_soon(&self.shared, self.workspace);
+                crate::workspaces::children::turn_ended(&self.shared, self.id);
                 self.ended(TurnEnd::Stopped);
                 let result = stopped.map(|_| ()).map_err(|error| {
                     tracing::warn!(session = %self.id, %error, "couldn't terminate a Harness");

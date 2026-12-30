@@ -16,9 +16,24 @@ use gix::status::tree_index::TrackRenames;
 use gix::worktree::stack::state::ignore::Source;
 use gix::{AttributeStack, ObjectId, Repository, Tree};
 
+/// Compares file times to the nanosecond, not to the second as git does.
+///
+/// Git can't tell a file as old as its index from one edited since, so a
+/// status reads it and hashes it again. A checkout of thousands of files ends
+/// in the second its index is written in, and stays that way until something
+/// writes the index again: every status of a new Workspace read every file.
+const NANOSECONDS: &str = "gitoxide.core.useNsec=true";
+
 /// The repository of the worktree at `worktree`.
+///
+/// # Errors
+///
+/// gix's error when there is none, or it can't be read.
 pub(crate) fn open(worktree: &Path) -> gix::Result<Repository> {
-    gix::open(worktree)
+    gix::open_opts(
+        worktree,
+        gix::open::Options::default().config_overrides([NANOSECONDS]),
+    )
 }
 
 /// The fetch addresses of `remote` in `repo`: the configured one, then what
@@ -305,9 +320,10 @@ impl<'repo> Ignores<'repo> {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use std::fs;
+    use std::fs::{self, File, FileTimes};
     use std::path::Path;
     use std::process::Command;
+    use std::time::{Duration, SystemTime};
 
     use super::{
         Held, Ignores, ahead_behind, changed_between, head, held, local_branches, merge_base, open,
@@ -398,6 +414,45 @@ pub(crate) mod tests {
             Some(Held::Blob { size: 4, .. })
         ));
         assert_eq!(held(&repo, &base, "u.txt").unwrap(), None);
+    }
+
+    /// Gives the file at `path` the modification time `millis` into `second`.
+    fn touch(path: &Path, second: SystemTime, millis: u64) {
+        let times = FileTimes::new().set_modified(second + Duration::from_millis(millis));
+        File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_times(times)
+            .unwrap();
+    }
+
+    /// A checkout often ends in the second its index is written in. An edit
+    /// that keeps the file's size and time tells the two cases apart, as
+    /// nothing but the content gives it away: before the index, the content
+    /// isn't read; after it, it is.
+    #[test]
+    fn only_a_file_newer_than_the_index_is_read_for_changes() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let second = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let file = root.join("a.txt");
+        git(root, &["init", "--quiet", "--initial-branch", "main"]);
+        git(root, &["config", "core.trustctime", "false"]);
+        for (written, changed) in [(100, Vec::<String>::new()), (500, vec!["a.txt".to_owned()])] {
+            fs::write(&file, "one\n").unwrap();
+            touch(&file, second, written);
+            git(root, &["add", "a.txt"]);
+            git(
+                root,
+                &["commit", "--quiet", "--allow-empty", "--message", "a"],
+            );
+            touch(&root.join(".git/index"), second, 400);
+            fs::write(&file, "two\n").unwrap();
+            touch(&file, second, written);
+
+            assert_eq!(status_paths(&open(root).unwrap()).unwrap(), changed);
+        }
     }
 
     #[test]
