@@ -24,12 +24,25 @@ use gix::{AttributeStack, ObjectId, Repository, Tree};
 /// writes the index again: every status of a new Workspace read every file.
 const NANOSECONDS: &str = "gitoxide.core.useNsec=true";
 
-/// The repository of the worktree at `worktree`.
+/// The repository of the worktree at `worktree`, whose status is as careful
+/// as git's own. What deletes, merges or keeps a worktree by its status opens
+/// it with this.
 ///
 /// # Errors
 ///
 /// gix's error when there is none, or it can't be read.
 pub(crate) fn open(worktree: &Path) -> gix::Result<Repository> {
+    gix::open(worktree)
+}
+
+/// The repository of the worktree at `worktree`, for a status that is only
+/// shown. It compares file times to the nanosecond ([`NANOSECONDS`]), so it
+/// can miss an edit that kept the file's size and put back its time.
+///
+/// # Errors
+///
+/// gix's error when there is none, or it can't be read.
+pub(crate) fn open_to_show(worktree: &Path) -> gix::Result<Repository> {
     gix::open_opts(
         worktree,
         gix::open::Options::default().config_overrides([NANOSECONDS]),
@@ -327,7 +340,7 @@ pub(crate) mod tests {
 
     use super::{
         Held, Ignores, ahead_behind, changed_between, head, held, local_branches, merge_base, open,
-        resolve, status_paths, tree,
+        open_to_show, resolve, status_paths, tree,
     };
 
     /// Runs `git args` in `dir` with [`crate::GIT_ENV`] and none of
@@ -430,9 +443,10 @@ pub(crate) mod tests {
     /// A checkout often ends in the second its index is written in. An edit
     /// that keeps the file's size and time tells the two cases apart, as
     /// nothing but the content gives it away: before the index, the content
-    /// isn't read; after it, it is.
+    /// isn't read; after it, it is. What decides over the worktree reads it
+    /// both times, as git does.
     #[test]
-    fn only_a_file_newer_than_the_index_is_read_for_changes() {
+    fn only_a_file_newer_than_the_index_is_read_for_a_status_to_show() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
         let second = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
@@ -451,7 +465,8 @@ pub(crate) mod tests {
             fs::write(&file, "two\n").unwrap();
             touch(&file, second, written);
 
-            assert_eq!(status_paths(&open(root).unwrap()).unwrap(), changed);
+            assert_eq!(status_paths(&open_to_show(root).unwrap()).unwrap(), changed);
+            assert_eq!(status_paths(&open(root).unwrap()).unwrap(), ["a.txt"]);
         }
     }
 

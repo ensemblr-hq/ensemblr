@@ -67,12 +67,41 @@ pub(crate) async fn refresh(shared: &Arc<Shared>, workspace: WorkspaceId) {
 /// one it names. A Changes view of a child is sent again at the same moments.
 /// `shared` is the daemon's state.
 async fn refresh_of(shared: &Arc<Shared>, which: Which) {
+    let (workspace, _) = which;
+    let turn = turn_of(workspace);
+    let turn = turn.lock().await;
+    let Some((children, moved)) = read_again(shared, which).await else {
+        return;
+    };
+    drop(turn);
+    if moved {
+        workspaces::publish(shared, workspace);
+    }
+    for child in children {
+        crate::review::changes::child::refresh(shared, workspace, child).await;
+    }
+}
+
+/// `workspace`'s turn: held while its children's numbers are read, so that
+/// the last ones kept are the last ones read, and a child that ended while it
+/// was read is forgotten after it.
+fn turn_of(workspace: WorkspaceId) -> Arc<tokio::sync::Mutex<()>> {
+    Arc::clone(lock(&TURNS).entry(workspace).or_default())
+}
+
+/// Each Workspace's turn ([`turn_of`]).
+static TURNS: LazyLock<Mutex<HashMap<WorkspaceId, Arc<tokio::sync::Mutex<()>>>>> =
+    LazyLock::new(Mutex::default);
+
+/// Works out the numbers of `which` children for [`refresh_of`], which holds
+/// their Workspace's turn, and forgets those of children that ended. `shared`
+/// is the daemon's state. Returns the children read and whether any number
+/// moved, or `None` for a Workspace that is gone.
+async fn read_again(shared: &Arc<Shared>, which: Which) -> Option<(Vec<WorktreeId>, bool)> {
     let (workspace, only) = which;
     let (root, children, ended) = {
         let records = shared.state.records();
-        let Some(entry) = records.workspaces.get(&workspace) else {
-            return;
-        };
+        let entry = records.workspaces.get(&workspace)?;
         let live: Vec<_> = entry
             .workspace
             .live_children()
@@ -112,12 +141,7 @@ async fn refresh_of(shared: &Arc<Shared>, which: Which) {
             }
         }
     }
-    if moved {
-        workspaces::publish(shared, workspace);
-    }
-    for child in children {
-        crate::review::changes::child::refresh(shared, workspace, child).await;
-    }
+    Some((children, moved))
 }
 
 /// Reads the Child worktree `session` runs in again, in the background, as a
@@ -200,9 +224,15 @@ fn again(map: &mut HashMap<Which, bool>, which: Which) -> bool {
     false
 }
 
+/// The numbers of the Child worktree at `folder` against the root worktree
+/// at `root`.
+///
+/// # Errors
+///
+/// gix's error when either can't be read.
 fn compute(root: &std::path::Path, folder: &std::path::Path) -> gix::Result<Stats> {
     let root = read::open(root)?;
-    let child = read::open(folder)?;
+    let child = read::open_to_show(folder)?;
     let root_head = read::head(&root)?.0;
     let child_head = read::head(&child)?.0;
     let (ahead, behind) = read::ahead_behind(&child, child_head, root_head)?;
@@ -217,10 +247,27 @@ fn compute(root: &std::path::Path, folder: &std::path::Path) -> gix::Result<Stat
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
+    use std::pin::pin;
 
     use ensemblr_core::WorkspaceId;
+    use tokio::time::timeout;
 
-    use super::{again, claim};
+    use super::{again, claim, refresh, turn_of};
+    use crate::PATIENCE;
+    use crate::review::forge::fixture::World;
+
+    #[tokio::test]
+    async fn a_refresh_waits_for_the_one_under_way() {
+        let world = World::new().await;
+        let turn = turn_of(world.workspace);
+        let under_way = turn.lock().await;
+        let mut next = pin!(refresh(&world.shared, world.workspace));
+
+        assert!(futures_util::poll!(next.as_mut()).is_pending());
+        drop(under_way);
+
+        timeout(PATIENCE, next).await.expect("its turn never came");
+    }
 
     #[test]
     fn a_burst_of_calls_runs_one_refresh_and_one_more() {

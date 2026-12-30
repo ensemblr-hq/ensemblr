@@ -93,7 +93,10 @@ pub(crate) struct PatchText {
 pub(crate) struct Changes {
     caches: Arc<Caches>,
     /// One read at a time per Workspace.
-    turns: Mutex<HashMap<WorkspaceId, Arc<Semaphore>>>,
+    turns: Turns,
+    /// One count of the uncommitted files at a time per Workspace, so that the
+    /// last one answered is the last one read.
+    counts: Turns,
     /// [`READS_AT_ONCE`] reads across the daemon.
     slots: Arc<Semaphore>,
     sources: Mutex<Sources>,
@@ -120,18 +123,28 @@ impl Changes {
         Self {
             caches: Arc::default(),
             turns: Mutex::default(),
+            counts: Mutex::default(),
             slots: Arc::new(Semaphore::new(READS_AT_ONCE)),
             sources: Mutex::default(),
         }
     }
 
+    /// `workspace`'s turn: held by the one read of it that runs.
     fn turn(&self, workspace: WorkspaceId) -> Arc<Semaphore> {
-        Arc::clone(
-            lock(&self.turns)
-                .entry(workspace)
-                .or_insert_with(|| Arc::new(Semaphore::new(1))),
-        )
+        turn_of(&self.turns, workspace)
     }
+}
+
+/// What each Workspace's reads of one kind queue for, one at a time.
+type Turns = Mutex<HashMap<WorkspaceId, Arc<Semaphore>>>;
+
+/// `workspace`'s turn in `turns`, made when it has none yet.
+fn turn_of(turns: &Turns, workspace: WorkspaceId) -> Arc<Semaphore> {
+    Arc::clone(
+        lock(turns)
+            .entry(workspace)
+            .or_insert_with(|| Arc::new(Semaphore::new(1))),
+    )
 }
 
 /// What a read on the blocking pool can fail with: a git read, which the
@@ -239,7 +252,7 @@ where
     let _slot = Arc::clone(&changes.slots).acquire_owned().await;
     let caches = Arc::clone(&changes.caches);
     let ran = spawn_blocking(move || {
-        let repo = read::open(&git.worktree)?;
+        let repo = read::open_to_show(&git.worktree)?;
         job(&repo, &git, &caches)
     })
     .await;
@@ -826,7 +839,7 @@ pub(crate) async fn conflicts(
 ///
 /// It diffs every one of them, on each change of the worktree, and keeps
 /// nothing. In the Workspace's turn, a file's diff opened meanwhile would
-/// wait for all of them.
+/// wait for all of them, so counts take turns among themselves alone.
 ///
 /// # Errors
 ///
@@ -836,6 +849,9 @@ pub(crate) async fn uncommitted(
     workspace: WorkspaceId,
 ) -> Result<u32, Failure> {
     let git = workspaces::git(shared, workspace)?;
+    let _turn = turn_of(&shared.review.changes.counts, workspace)
+        .acquire_owned()
+        .await;
     out_of_turn(shared, workspace, git, |_, git, _| {
         Ok(count(&Stats::uncommitted(git)?.changed()))
     })
@@ -844,16 +860,14 @@ pub(crate) async fn uncommitted(
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::pin::pin;
 
     use ensemblr_core::RepoPath;
     use tokio::time::timeout;
 
-    use super::WholeFiles;
+    use super::{WholeFiles, turn_of};
+    use crate::PATIENCE;
     use crate::review::forge::fixture::World;
-
-    /// Only guards against a hang.
-    const PATIENCE: Duration = Duration::from_secs(60);
 
     #[tokio::test]
     async fn counting_uncommitted_files_holds_up_no_other_read_of_the_workspace() {
@@ -865,6 +879,21 @@ mod tests {
         let counted = timeout(PATIENCE, super::uncommitted(&world.shared, world.workspace)).await;
 
         assert_eq!(counted.expect("it waited for the turn").unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_count_of_uncommitted_files_waits_for_the_one_under_way() {
+        let world = World::new().await;
+        let turn = turn_of(&world.shared.review.changes.counts, world.workspace);
+        let under_way = turn.acquire().await.unwrap();
+        let mut next = pin!(super::uncommitted(&world.shared, world.workspace));
+
+        assert!(futures_util::poll!(next.as_mut()).is_pending());
+        std::fs::write(world.worktree.join("new.txt"), "new\n").unwrap();
+        drop(under_way);
+
+        let counted = timeout(PATIENCE, next).await;
+        assert_eq!(counted.expect("its turn never came").unwrap(), 1);
     }
 
     #[test]
