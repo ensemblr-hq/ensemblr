@@ -63,7 +63,6 @@ The script needs no root. [Installing on Linux](docs/linux-install.md) lists wha
 
 ```sh
 nix profile install github:ensemblr-hq/ensemblr/release#ensemblr
-nix profile install github:ensemblr-hq/ensemblr/release#ensemblr-headless
 nix profile install github:ensemblr-hq/ensemblr/release#concierge
 ```
 

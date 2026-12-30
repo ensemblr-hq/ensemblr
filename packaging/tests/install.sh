@@ -154,11 +154,22 @@ check 'the unit is gone' [ ! -e "$unit" ]
 check 'the data stays' [ -d "$HOME/.local/share/dev.ensemblr.app" ]
 refuses "hasn't installed Ensemblr" --uninstall
 check 'a refused uninstall makes no folder' [ ! -e "$lib" ]
+for order in '--headless --uninstall' '--uninstall --headless'; do
+    runs --headless
+    # shellcheck disable=SC2086 # Two arguments.
+    runs $order
+    check "'$order' removes it" [ ! -e "$lib" ]
+done
+
+# --- It also succeeds when the command's folder is on PATH already.
+fresh
+PATH="$HOME/.local/bin:$PATH" runs --headless
 
 # --- The app: its entry differs from the packaged one only in what it starts.
 fresh
 runs
-diff <(keys "$DESKTOP" | grep -v ^Exec=) <(keys "$entry" | grep -v ^Exec=)
+diff <(keys "$DESKTOP" | grep -v '^Exec=\|^Icon=') <(keys "$entry" | grep -v '^Exec=\|^Icon=')
+check 'the entry has its icon' [ -s "$(sed -n 's/^Icon=//p' "$entry")" ]
 check 'the entry starts the AppImage' grep -Fxq "Exec=\"$lib/Ensemblr.AppImage\"" "$entry"
 "$command" project list
 check 'the command reaches the CLI' grep -qx 'AppImage cli project list' "$LOG"
@@ -185,10 +196,20 @@ for file in .local/bin/ensemblr .config/systemd/user/ensemblr-daemon.service; do
     refuses 'was installed another way' --headless
     check "$file is untouched" [ "$(cat "$HOME/$file")" = theirs ]
 done
+for file in .config/systemd/user/concierge-daemon.service .config/autostart/dev.ensemblr.concierge.desktop \
+    .local/share/applications/dev.ensemblr.concierge.share.desktop; do
+    fresh
+    mkdir -p "$HOME/${file%/*}"
+    echo theirs >"$HOME/$file"
+    refuses 'was installed another way' concierge
+    echo '# Installed by the Concierge AppImage 1.2.2.' >"$HOME/$file"
+    runs concierge
+done
 fresh
-mkdir -p "${unit%/*}"
-echo theirs >"${unit%/*}/concierge-daemon.service"
-refuses 'was installed another way' concierge
+mkdir -p "$lib/2026-backup"
+refuses "isn't empty" --headless
+refuses "isn't empty" --uninstall
+check 'a folder of the same name is untouched' [ -d "$lib/2026-backup" ]
 
 # --- A failed install leaves no program behind.
 fresh

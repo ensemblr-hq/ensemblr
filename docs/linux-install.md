@@ -17,7 +17,7 @@ Arguments go after `sh -s --`, as in `curl … | sh -s -- --headless`:
 | none | Install Ensemblr: the app, its menu entry and the `ensemblr` command. |
 | `--headless` | Install Ensemblr's daemon and the `ensemblr` command, without the app, for [a server](#ensemblr-on-a-server-with-no-display). |
 | `concierge` | Install Concierge: the app, its daemon and the `concierge` command. |
-| `--uninstall` | Remove Ensemblr, or Concierge with `concierge --uninstall`. This stops the daemon and its agents. Your data and settings stay. |
+| `--uninstall` | Remove Ensemblr, or Concierge with `concierge --uninstall`. Quit the app first. This stops the daemon and its agents. Your data and settings stay, and so does lingering, which other services of yours may use. |
 
 It takes the last release, checks the download against the release's `SHA256SUMS` and puts it in `~/.local/lib/ensemblr` or `~/.local/lib/concierge`, with the command in `~/.local/bin`. It never replaces a command, menu entry or service that Nix or you put there.
 

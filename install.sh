@@ -14,8 +14,9 @@
 #   with `current` pointing at one of them. It needs no FUSE. An update leaves
 #   the version a daemon still runs from alone, so its agents keep working.
 #
-# Every file written outside ~/.local/lib carries `marker`, and a file without
-# it is never replaced or removed: Nix or the user put it there.
+# Every file written outside ~/.local/lib carries `marker`, or Concierge's own
+# `concierge_marker`. A file without one is never replaced or removed: Nix or
+# the user put it there.
 #
 # The last line calls `main`, so a download cut short runs nothing.
 set -eu
@@ -24,6 +25,7 @@ releases=https://github.com/ensemblr-hq/ensemblr/releases
 guide=https://github.com/ensemblr-hq/ensemblr/blob/master/docs/linux-install.md
 minimum_glibc=2.39
 marker="# Installed by Ensemblr's install.sh"
+concierge_marker='Installed by the Concierge AppImage'
 unit=ensemblr-daemon.service
 
 # say TEXT: prints TEXT.
@@ -71,12 +73,15 @@ check_host() {
     done
 }
 
-# claim FILE: fails when FILE exists and this script didn't write it.
+# claim FILES: fails when one of FILES exists and neither this script nor
+# Concierge's AppImage wrote it.
 claim() {
-    if [ -e "$1" ] || [ -L "$1" ]; then
-        grep -qxF "$marker" "$1" 2>/dev/null ||
-            fail "$1 was installed another way, so it stays as it is. Remove it first to install with this script"
-    fi
+    for claimed in "$@"; do
+        if [ -e "$claimed" ] || [ -L "$claimed" ]; then
+            grep -qF -e "$marker" -e "$concierge_marker" "$claimed" 2>/dev/null ||
+                fail "$claimed was installed another way, so it stays as it is. Remove it first to install with this script"
+        fi
+    done
 }
 
 # discard FILE: removes FILE if this script wrote it.
@@ -117,18 +122,19 @@ write_command() {
     chmod +x "$command"
 }
 
-# write_desktop_entry: puts Ensemblr's own desktop entry and icon where
-# desktops look, starting the installed AppImage.
+# write_desktop_entry: puts Ensemblr's own desktop entry where desktops look,
+# starting the installed AppImage. Its icon stays beside the AppImage.
 write_desktop_entry() {
     (cd "$work" && "./$file" --appimage-extract 'usr/share/*' >/dev/null) || fail "couldn't unpack $file"
-    mkdir -p "${entry%/*}" "${icon%/*}"
+    cp "$work/squashfs-root/usr/share/icons/hicolor/512x512/apps/dev.ensemblr.app.png" "$lib/icon.png"
+    mkdir -p "${entry%/*}"
     {
         say "$marker"
-        grep -v '^Exec=' "$work/squashfs-root/usr/share/applications/${entry##*/}"
+        grep -v '^Exec=\|^Icon=' "$work/squashfs-root/usr/share/applications/${entry##*/}"
         say "Exec=\"$image\""
+        say "Icon=$lib/icon.png"
     } >"$work/entry"
     mv -f "$work/entry" "$entry"
-    cp "$work/squashfs-root/usr/share/icons/hicolor/512x512/apps/${icon##*/}" "$icon"
 }
 
 # install_app: installs the app's AppImage, its command and its menu entry.
@@ -138,8 +144,10 @@ install_app() {
     claim "$command"
     if [ "$app" = ensemblr ]; then
         claim "$entry"
-    elif [ -e "$concierge_unit" ] && ! grep -q 'Installed by the Concierge AppImage' "$concierge_unit"; then
-        fail "$concierge_unit was installed another way, so it stays as it is. Remove it first to install with this script"
+    else
+        claim "$concierge_unit" "$data"/applications/dev.ensemblr.concierge*.desktop \
+            "$config/autostart/dev.ensemblr.concierge.desktop" \
+            "$data/icons/hicolor/scalable/apps/dev.ensemblr.concierge.svg"
     fi
     updating=
     if [ -e "$image" ]; then updating=1; fi
@@ -244,7 +252,7 @@ install_headless() {
 # it over SSH the way a login shell does.
 say_path() {
     case ":$PATH:" in
-    *":$bin:"*) return ;;
+    *":$bin:"*) return 0 ;;
     esac
     if "${SHELL:-/bin/sh}" -lc "command -v $app" </dev/null >/dev/null 2>&1; then
         say "Log in again to have \`$app\` on your PATH."
@@ -261,14 +269,11 @@ uninstall() {
     else
         "$command" daemon stop || ! in_use '*/usr/bin/ensemblr-daemon' || fail "the daemon didn't stop, so nothing was removed"
         if grep -qxF "$marker" "$unit_file" 2>/dev/null; then
-            systemctl --user disable "$unit" 2>/dev/null || :
+            systemctl --user disable --now "$unit" 2>/dev/null || :
             rm -f "$unit_file"
             systemctl --user daemon-reload 2>/dev/null || :
         fi
-        if [ -e "$entry" ]; then
-            discard "$entry"
-            rm -f "$icon"
-        fi
+        discard "$entry"
         if grep -qF "$image" "$autostart" 2>/dev/null; then rm -f "$autostart"; fi
     fi
     discard "$command"
@@ -291,7 +296,7 @@ main() {
             title=Concierge
             asset=EnsemblrConcierge
             ;;
-        --headless) do=install_headless ;;
+        --headless) [ "$do" = uninstall ] || do=install_headless ;;
         --uninstall) do=uninstall ;;
         -h | --help)
             usage
@@ -313,7 +318,6 @@ main() {
     bin=$HOME/.local/bin
     command=$bin/$app
     entry=$data/applications/dev.ensemblr.app.desktop
-    icon=$data/icons/hicolor/512x512/apps/dev.ensemblr.app.png
     autostart=$config/autostart/dev.ensemblr.app.desktop
     unit_file=$config/systemd/user/$unit
     concierge_unit=$config/systemd/user/concierge-daemon.service
@@ -325,6 +329,8 @@ main() {
     # The kernel names a running program by its real path, which `in_use` reads.
     lib=$(cd "$lib" 2>/dev/null && pwd -P) || fail "this script hasn't installed $title here"
     image=$lib/$asset.AppImage
+    [ -e "$image" ] || [ -e "$lib/current" ] || [ -z "$(ls "$lib")" ] ||
+        fail "$lib isn't empty and this script didn't fill it. Move what is there first"
 
     "$do"
     [ "$do" = uninstall ] || say_path
