@@ -12,6 +12,7 @@
 
 mod board;
 mod focus;
+mod memory;
 mod review;
 mod settings;
 pub(crate) mod trackers;
@@ -62,6 +63,9 @@ pub(crate) fn run<'a>(
             return reply;
         }
         if let Some(reply) = review::route(shared, origin, &args).await {
+            return reply;
+        }
+        if let Some(reply) = memory::route(shared, origin, &args) {
             return reply;
         }
         if let Some(answer) = trackers::route(shared, origin, &args).await {

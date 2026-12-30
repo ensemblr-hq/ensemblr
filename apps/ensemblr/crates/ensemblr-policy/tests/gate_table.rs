@@ -838,3 +838,20 @@ fn a_moment_that_cant_be_read_is_unreachable() {
         );
     }
 }
+
+#[test]
+fn a_native_sub_agent_writes_its_repositorys_memory_and_not_all_repositories() {
+    let all = json!({"place": "all"});
+    let here = json!({"place": "repository"});
+    for tool in [
+        "mcp__ensemblr__ensemblr_save_memory",
+        "mcp__ensemblr__ensemblr_delete_memory",
+    ] {
+        assert_eq!(
+            outcome(&judge(&base(), tool, &all, true)),
+            Refuse(RefuseReason::Descendant)
+        );
+        assert_eq!(judge(&base(), tool, &here, true), Gate::Pass);
+        assert_eq!(judge(&base(), tool, &all, false), Gate::Pass);
+    }
+}

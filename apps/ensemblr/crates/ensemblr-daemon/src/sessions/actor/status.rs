@@ -163,6 +163,7 @@ impl Actor {
             }
             Event::System(system) if system.subtype == "compact_boundary" => {
                 self.status.compacting = false;
+                self.memory = self.memory.forgotten();
             }
             event if output_resumed(event) => self.status.retrying = None,
             _ => {}

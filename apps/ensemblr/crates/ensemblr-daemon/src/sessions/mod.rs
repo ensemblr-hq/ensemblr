@@ -91,6 +91,7 @@ pub(crate) use self::notes::{flush_timeline, note, stop};
 use self::open::send;
 pub(crate) use self::open::{
     Opened, USERS_EXPLORE, check_agent_message, open, open_if, send_agent, send_agent_prompt,
+    start_on,
 };
 pub(crate) use self::timeline::unused;
 

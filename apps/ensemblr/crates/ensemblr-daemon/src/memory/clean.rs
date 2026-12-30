@@ -45,7 +45,8 @@ const fn shape(prefix: &'static str, least: usize) -> Shape {
     }
 }
 
-/// GitHub's, GitLab's, Anthropic's, OpenAI's, Linear's, Slack's and AWS's.
+/// The shapes of the tokens of `GitHub`, `GitLab`, Anthropic, `OpenAI`, Linear,
+/// Slack and AWS.
 const SHAPES: &[Shape] = &[
     shape("ghp_", 30),
     shape("gho_", 30),

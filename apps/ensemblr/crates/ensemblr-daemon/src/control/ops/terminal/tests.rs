@@ -110,6 +110,7 @@ async fn live_tokens_are_redacted_and_released_ones_arent_known() {
     let session = SessionId::from_uuid(uuid::Uuid::from_u128(2));
     let token = server::registry(&shared)
         .mint(Origin {
+            memory: ensemblr_control::audience::MemoryUse::Off,
             kind: OriginKind::Session {
                 session,
                 harness: HarnessId::Fake,
@@ -134,6 +135,7 @@ async fn live_tokens_are_redacted_and_released_ones_arent_known() {
 
 fn session_origin(session: u128, workspace: WorkspaceId, lineage: Lineage) -> Origin {
     Origin {
+        memory: ensemblr_control::audience::MemoryUse::Off,
         kind: OriginKind::Session {
             session: SessionId::from_uuid(uuid::Uuid::from_u128(session)),
             harness: HarnessId::Fake,

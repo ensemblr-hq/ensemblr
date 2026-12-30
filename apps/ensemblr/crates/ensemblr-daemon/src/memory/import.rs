@@ -48,12 +48,12 @@ struct Scan {
     skipped: usize,
 }
 
-/// Imports in the background when Shared memory is on, on a daemon that looks
-/// for Harnesses. Safe to run again: a file is taken in once.
+/// Imports in the background when Shared memory is on, on a daemon that
+/// imports. Safe to run again: a file is taken in once.
 ///
 /// Takes the daemon's `shared` state. Has to be called inside its runtime.
 pub(crate) fn start(shared: &Arc<Shared>) {
-    if !shared.config.harnesses || !super::on(shared) {
+    if !shared.config.import_memories || !super::on(shared) {
         return;
     }
     let shared = Arc::clone(shared);

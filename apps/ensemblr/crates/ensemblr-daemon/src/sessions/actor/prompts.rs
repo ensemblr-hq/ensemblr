@@ -397,16 +397,15 @@ impl Actor {
         self.activity.clear_turn = slash == Some(true);
         conversation::turn(&shared, id, true);
         self.out.disarm_reset();
-        let preamble = if slash.is_some() {
+        let (text, preamble, indexed) = if slash.is_some() {
             let _ = modes::starting_turn(&shared, id);
-            modes::Preamble::default()
+            (prompt, modes::Preamble::default(), false)
         } else {
-            modes::preamble(&shared, id, prompt_id).await
-        };
-        let text = if slash.is_some() {
-            prompt
-        } else {
-            opening::turn_text(opening.as_ref(), preamble.text.as_deref(), &message)
+            let preamble = modes::preamble(&shared, id, prompt_id).await;
+            let base = preamble.text.clone();
+            let (context, indexed) = self.memory.added(&shared, id, workspace, base);
+            let text = opening::turn_text(opening.as_ref(), context.as_deref(), &message);
+            (text, preamble, indexed)
         };
         let sent = self.session.send_user_message(&text).await;
         if sent.is_ok() {
@@ -420,6 +419,7 @@ impl Actor {
             }
             if !opening::is_command(&message) {
                 preamble.told(&shared, id);
+                self.memory = self.memory.told(indexed);
             }
         }
         let settled = self.out.settle_prompt(pending, sent.as_ref().err()).await;

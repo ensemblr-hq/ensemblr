@@ -252,6 +252,11 @@ pub struct Config {
     /// agents, their hooks or their MCP servers. A daemon that runs the
     /// fake runs only the fake either way.
     pub harnesses: bool,
+    /// Whether it imports Claude Code's memories from
+    /// `harness_homes` or `CLAUDE_CONFIG_DIR`, while Shared memory is on.
+    /// `false` in [`Config::new`], so that no test reads the user's own;
+    /// `main.rs` sets it for a daemon that runs the user's Harnesses.
+    pub import_memories: bool,
     /// Where Linear is and which store secrets go to (phase 14). The
     /// default reaches nothing and keeps secrets in memory; `main.rs` sets
     /// [`crate::IntegrationsConfig::production`].
@@ -416,6 +421,7 @@ impl Config {
             login: LoginEnvironment::default(),
             fake: None,
             harnesses: true,
+            import_memories: false,
             integrations: crate::IntegrationsConfig::default(),
             continue_margin: crate::sessions::CONTINUE_MARGIN,
             tool_gate_hold: ensemblr_harness::TOOL_GATE_HOLD,

@@ -6,7 +6,9 @@
 //! Fleet's exchange is a union in which a tombstone always wins.
 
 mod clean;
+pub(crate) mod feed;
 pub(crate) mod import;
+pub(crate) mod prompt;
 #[cfg(test)]
 mod tests;
 
@@ -128,9 +130,9 @@ pub(crate) fn place_of(shared: &Shared, workspace: WorkspaceId) -> Result<Memory
 /// import ever has ended, and at most [`FIRST_IMPORT_WAIT`].
 ///
 /// Takes the daemon's `shared` state. Returns at once while the memory is off,
-/// on a daemon that looks for no Harness, and once an import is stored.
+/// on a daemon that imports nothing, and once an import is stored.
 pub(crate) async fn settled(shared: &Shared) {
-    if !shared.config.harnesses || !on(shared) || imported(shared).unwrap_or(true) {
+    if !shared.config.import_memories || !on(shared) || imported(shared).unwrap_or(true) {
         return;
     }
     let mut done = shared.memory_imported.subscribe();
@@ -149,7 +151,7 @@ pub(crate) fn save(
     shared: &Arc<Shared>,
     place: MemoryPlace,
     draft: MemoryDraft,
-    replaces: Replaces,
+    replaces: &Replaces,
     by: SavedBy,
 ) -> Result<Memory, Refused> {
     draft.check(&by).map_err(Refused::Invalid)?;
@@ -163,7 +165,7 @@ pub(crate) fn save(
         by,
     };
     shared.state.store().local(|sql| {
-        if let Some(refused) = refusal(sql, &memory, &replaces)? {
+        if let Some(refused) = refusal(sql, &memory, replaces)? {
             return Ok(Err(refused));
         }
         insert(sql, &memory)?;
@@ -388,10 +390,6 @@ fn import_id(place: &MemoryPlace, draft: &MemoryDraft) -> MemoryId {
 /// # Errors
 ///
 /// The store's.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the Fleet's exchange comes with its own package")
-)]
 pub(crate) fn marks(
     shared: &Shared,
     after: Option<MemoryId>,
@@ -424,10 +422,6 @@ pub(crate) fn marks(
 /// # Errors
 ///
 /// The store's.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the Fleet's exchange comes with its own package")
-)]
 pub(crate) fn rows(shared: &Shared, ids: &[MemoryId]) -> Result<Vec<MemoryRow>, StoreError> {
     shared.state.store().read(|sql| {
         let mut found = Vec::new();
@@ -459,10 +453,6 @@ pub(crate) fn rows(shared: &Shared, ids: &[MemoryId]) -> Result<Vec<MemoryRow>, 
 /// # Errors
 ///
 /// The store's.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the Fleet's exchange comes with its own package")
-)]
 pub(crate) fn take_in(shared: &Arc<Shared>, rows: Vec<MemoryRow>) -> Result<bool, StoreError> {
     let taken = shared.state.store().local(|sql| {
         let mut taken = 0_usize;
@@ -491,8 +481,10 @@ fn acceptable(id: MemoryId, memory: &Memory) -> bool {
     memory.id == id && memory.place.shared() && memory.draft.check(&SavedBy::Imported).is_ok()
 }
 
-/// Announces a change, once it is committed, to the Fleet's other members.
+/// Announces a change, once it is committed: to the app's subscriptions and
+/// to the Fleet's other members.
 fn changed(shared: &Arc<Shared>) {
+    feed::changed(shared);
     crate::fleet::tell_members(shared);
 }
 

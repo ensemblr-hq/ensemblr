@@ -24,6 +24,7 @@ mod gossip;
 pub(crate) mod items;
 mod key;
 mod listen;
+mod memory;
 pub(crate) mod requests;
 pub(crate) mod runner;
 mod sources;
@@ -94,6 +95,8 @@ pub(crate) struct Fleet {
     runner: runner::Runner,
     /// The list's changes waiting to be passed on.
     gossip: gossip::Gossip,
+    /// Last committed memory prefix per peer, so a bounded pass resumes past it.
+    memory_progress: Mutex<HashMap<MachineKey, ensemblr_core::memory::MemoryId>>,
     /// Held over a shared item's keyring write and its transaction, and
     /// never over a network call, so two members that call each other never
     /// wait for each other.
@@ -140,6 +143,7 @@ impl Fleet {
             sources: sources::Sources::default(),
             runner: runner::Runner::after(store::turned_away(state)?),
             gossip: gossip::Gossip::default(),
+            memory_progress: Mutex::default(),
             items: tokio::sync::Mutex::default(),
             pending_items: Mutex::default(),
             synced: std::sync::atomic::AtomicBool::default(),

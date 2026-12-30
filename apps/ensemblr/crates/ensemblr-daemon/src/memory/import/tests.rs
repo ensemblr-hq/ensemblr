@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
@@ -7,11 +8,14 @@ use std::sync::Arc;
 use ensemblr_core::config::UserConfig;
 use ensemblr_core::memory::{Memory, MemoryPlace};
 use ensemblr_core::paths::Places;
+use ensemblr_fake_harness::{FakeConfig, FakeJournal, Script};
+use ensemblr_protocol::{NewSession, Request, Response};
 use ensemblr_sandbox::claude_projects_name;
 use tempfile::TempDir;
 
 use super::{claude_home, run, start};
 use crate::config::Config;
+use crate::control::ops::workspace::tests::fixture::Fixture;
 use crate::memory::{delete, read, relocate, settled};
 use crate::shared::Shared;
 
@@ -34,6 +38,7 @@ impl World {
             .without_file_watching()
             .with_login_environment(Vec::new());
         config.harness_homes.home = top.join("home");
+        config.import_memories = true;
         let shared = Shared::open(config).unwrap();
         shared.state.set_user_config(UserConfig {
             shared_memory: true,
@@ -270,4 +275,67 @@ async fn a_launch_waits_for_the_first_import_and_not_forever() {
     settled(&world.shared).await;
 
     assert!(*world.shared.memory_imported.borrow());
+}
+
+#[tokio::test]
+async fn a_sessions_launch_waits_for_the_first_import() {
+    let home = tempfile::tempdir().unwrap();
+    let journal = FakeJournal::default();
+    let fixture = Fixture::with_config(|config| {
+        *config = config.clone().with_login_environment(Vec::new());
+        config.harness_homes.home = home.path().to_owned();
+        config.import_memories = true;
+        let script = PathBuf::from("hello.jsonl");
+        let text = r#"{"step":"text","literal":"Hello."}"#;
+        config.fake = Some(FakeConfig {
+            journal: Some(journal.clone()),
+            ..FakeConfig::new(BTreeMap::from([(
+                "hello".to_owned(),
+                Script::parse(&script, text).unwrap(),
+            )]))
+        });
+    })
+    .await;
+    let shared = Arc::clone(&fixture.shared);
+    shared.state.set_user_config(UserConfig {
+        shared_memory: true,
+        ..shared.state.user_config()
+    });
+    let memory = home.path().join(".claude/projects/-gone/memory");
+    fs::create_dir_all(&memory).unwrap();
+    fs::write(memory.join("note.md"), "Note.\n").unwrap();
+    let new = NewSession {
+        prompt_id: None,
+        id: None,
+        workspace: fixture.workspace,
+        model: Some("fake/hello".to_owned()),
+        thinking: None,
+        prompt: None,
+        modes: None,
+        linked: Vec::new(),
+        worktree: None,
+    };
+
+    let launching = Arc::clone(&shared);
+    let launch =
+        tokio::spawn(
+            async move { crate::ops::handle(&launching, Request::StartSession(new)).await },
+        );
+    tokio::time::timeout(crate::PATIENCE, async {
+        while shared.memory_imported.receiver_count() == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(!launch.is_finished());
+
+    start(&shared);
+    let started = tokio::time::timeout(crate::PATIENCE, launch).await.unwrap();
+
+    assert!(matches!(
+        started.unwrap(),
+        Ok(Response::SessionStarted { .. })
+    ));
+    assert_eq!(read(&shared, None).unwrap().len(), 1);
 }

@@ -10,7 +10,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ensemblr_control::OriginKind;
-use ensemblr_core::control::{Delegation, Lineage};
+use ensemblr_control::audience::MemoryUse;
+use ensemblr_core::control::{Delegation, Lineage, SpawnKind};
+use ensemblr_core::modes::SessionModes;
 use ensemblr_core::paths::Places;
 use ensemblr_core::terminal::TerminalKind;
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
@@ -24,6 +26,7 @@ use super::{
     workspace_closed,
 };
 use crate::config::Config;
+use crate::control::ops::workspace::tests::fixture::{Fixture, picked_up_lineage};
 use crate::control::server;
 use crate::shared::Shared;
 
@@ -575,4 +578,118 @@ async fn an_unanswered_plan_status_is_bounded_by_the_readiness_deadline() {
     let before = tokio::time::Instant::now();
     assert!(!connected_within(|| Some(Box::pin(std::future::pending())), super::READY_WAIT).await);
     assert_eq!(before.elapsed(), super::READY_WAIT);
+}
+
+/// What a launch of `lineage` lets its process do with the memory, in
+/// `fixture`'s Workspace, with the Harness's own memory `native`.
+fn settled(fixture: &Fixture, lineage: Lineage, native: bool) -> MemoryUse {
+    let mut settings = SpawnSettings::new(&fixture.worktree);
+    settings.native_memory = native;
+    let mut seen = None;
+    let _launched = super::decorate_with_token(
+        &fixture.shared,
+        fixture.workspace,
+        Some(caller(HarnessId::ClaudeCode, lineage)),
+        settings,
+        |origin| {
+            seen = Some(origin.memory);
+            None
+        },
+    );
+    seen.unwrap()
+}
+
+#[tokio::test]
+async fn who_may_save_is_settled_at_launch() {
+    let fixture = Fixture::new().await;
+    server::started(&fixture.shared);
+    let opened = |lineage| fixture.session(lineage, SessionModes::OFF);
+    let spawned =
+        |parent: SessionId, of: &Lineage, kind| Lineage::spawned(parent, Some(of), true, kind);
+    let user = Lineage::ROOT;
+    let user_id = opened(user);
+    let manager = spawned(user_id, &user, SpawnKind::Child);
+    let manager_id = opened(manager);
+    let automation = picked_up_lineage();
+    let automation_id = opened(automation);
+    let review = Lineage {
+        spawn: Some(SpawnKind::Review),
+        ..Lineage::ROOT
+    };
+    let review_id = opened(review);
+    let started_by_a_task = Lineage {
+        spawn: Some(SpawnKind::Peer),
+        ..Lineage::ROOT
+    };
+    let unrecorded = SessionId::from_uuid(uuid::Uuid::from_u128(99));
+
+    let cases = [
+        ("the user's root", user, MemoryUse::Everywhere),
+        (
+            "a peer",
+            spawned(user_id, &user, SpawnKind::Peer),
+            MemoryUse::Repository,
+        ),
+        ("a Manager", manager, MemoryUse::Repository),
+        (
+            "a Leaf",
+            spawned(manager_id, &manager, SpawnKind::Child),
+            MemoryUse::Repository,
+        ),
+        ("a Task's root", started_by_a_task, MemoryUse::Repository),
+        ("the app's review", review, MemoryUse::Recall),
+        (
+            "an agent's review",
+            spawned(user_id, &user, SpawnKind::Review),
+            MemoryUse::Recall,
+        ),
+        (
+            "a review's child",
+            spawned(review_id, &review, SpawnKind::Child),
+            MemoryUse::Recall,
+        ),
+        ("an automation's root", automation, MemoryUse::Recall),
+        (
+            "its child",
+            spawned(automation_id, &automation, SpawnKind::Child),
+            MemoryUse::Recall,
+        ),
+        (
+            "its peer",
+            spawned(automation_id, &automation, SpawnKind::Peer),
+            MemoryUse::Recall,
+        ),
+        (
+            "a child of no recorded parent",
+            spawned(unrecorded, &user, SpawnKind::Child),
+            MemoryUse::Recall,
+        ),
+        (
+            "a sub-agent with no proven root",
+            Lineage::spawned(user_id, None, true, SpawnKind::Child),
+            MemoryUse::Recall,
+        ),
+    ];
+    for (who, lineage, expected) in cases {
+        assert_eq!(settled(&fixture, lineage, false), expected, "{who}");
+        assert_eq!(settled(&fixture, lineage, true), MemoryUse::Off, "{who}");
+    }
+}
+
+#[tokio::test]
+async fn a_terminals_and_a_concierge_tasks_tokens_have_no_part_in_the_memory() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let registry = server::registry(&shared);
+    let terminal = registry.terminal(workspace(), "ws:1:run").unwrap();
+    let task = registry
+        .mint_concierge("task-1", "Title", Vec::new())
+        .unwrap();
+
+    let terminal = registry.resolve(&terminal.hex()).unwrap();
+    let task = registry.resolve(&task.hex()).unwrap();
+
+    assert_eq!(terminal.memory, MemoryUse::Off);
+    assert_eq!(task.memory, MemoryUse::Off);
+    shared.close();
 }

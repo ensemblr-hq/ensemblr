@@ -12,14 +12,15 @@ use std::time::Duration;
 use ensemblr_control::guardrails::Spend;
 use ensemblr_control::{Code, Op, Origin, OriginKind};
 use ensemblr_core::SessionId;
+use ensemblr_core::config::UserConfig;
 use ensemblr_core::config::control::ControlConfig;
-use ensemblr_core::control::Lineage;
+use ensemblr_core::control::{Lineage, SpawnKind};
 use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::timeline::EntryKind;
 use ensemblr_fake_harness::{FakeConfig, Script};
 use ensemblr_policy::Spelling;
-use ensemblr_protocol::{Request, Response};
+use ensemblr_protocol::{NewSession, Request, Response};
 use serde_json::json;
 use tokio::sync::oneshot;
 use tokio::time::{sleep, timeout};
@@ -34,6 +35,7 @@ use crate::{ops, sessions};
 /// The origin of a Concierge Task token for `task`.
 pub(super) fn concierge(task: &str) -> Origin {
     Origin {
+        memory: ensemblr_control::audience::MemoryUse::Off,
         kind: OriginKind::Concierge {
             task: task.to_owned(),
             title: format!("Title {task}"),
@@ -50,6 +52,7 @@ pub(super) fn concierge(task: &str) -> Origin {
 /// The Bridge token's origin, which starts no Task's review.
 fn bridge() -> Origin {
     Origin {
+        memory: ensemblr_control::audience::MemoryUse::Off,
         kind: OriginKind::Bridge,
         workspace: None,
         lineage: Lineage::ROOT,
@@ -772,5 +775,47 @@ async fn a_task_that_starts_a_root_is_recorded_before_another_tasks_follow_up_ca
     );
     let held = prompts_after(&world, new, 2).await;
     assert_eq!(last_briefed(&held), Some("Title task-2".into()), "{held:?}");
+    world.close();
+}
+
+#[tokio::test]
+async fn a_task_leaves_the_users_own_review_alone_while_memory_is_shared() {
+    let world = world().await;
+    let config = world.shared.state.user_config();
+    world.shared.state.set_user_config(UserConfig {
+        shared_memory: true,
+        ..config
+    });
+    let new = NewSession {
+        prompt_id: None,
+        id: None,
+        workspace: world.workspace,
+        model: Some("fake/hello".to_owned()),
+        thinking: None,
+        prompt: None,
+        modes: None,
+        linked: Vec::new(),
+        worktree: None,
+    };
+    let review = Lineage {
+        spawn: Some(SpawnKind::Review),
+        ..Lineage::ROOT
+    };
+    let started = sessions::start_on(&world.shared, new, None, review).await;
+    let Ok(Response::SessionStarted { summary }) = started else {
+        panic!("{started:?}");
+    };
+
+    let opened = world
+        .call(
+            &concierge("task-1"),
+            Op::StartReview,
+            json!({"workspaceId": world.workspace.to_string()}),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(opened["reused"], false, "{opened}");
+    assert_ne!(id(&opened["agentSessionId"]), summary.id);
     world.close();
 }
