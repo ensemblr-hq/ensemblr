@@ -2,8 +2,9 @@
 //! dock): every control at the tab pill's height on one centre line, with
 //! even room above and below (`ensemblr_ui::nested`). The dock's toggle at
 //! its start, then each tab, a pill with its 14 px icon (Setup's wrench,
-//! the run script's own, a terminal), which turns into a spinner while it
-//! works and a glyph in the needs or failed hue when it waits or failed,
+//! the run script's own, a terminal), which wears a spinner while it works,
+//! still in a closed dock so that it costs nothing (ADR 0108), and a glyph
+//! in the needs or failed hue when it waits or failed,
 //! and a Shell's × laid over its end under the pointer, its label's tail
 //! fading under it as a chat tab's does; the open tab's label in ink over
 //! the shared strip's 2 px accent underline. More tabs than the bar holds
@@ -35,7 +36,7 @@ use crate::state::dock::{select, stop};
 use crate::state::layout::Region;
 use crate::strings::terminals as words;
 use crate::ui::sidebar::nav::tip_with_global_keys;
-use crate::ui::status_mark::tab_icon;
+use crate::ui::status_mark::{still_tab_icon, tab_icon};
 
 /// A tab's pill: every control in the bar is this tall.
 const TAB: f32 = nested::BAR_CONTROL;
@@ -183,7 +184,7 @@ fn identity(icon: TabIcon) -> Icon {
 /// The label keeps one weight in every state, as the shared strip's does,
 /// and the open tab takes that strip's accent underline. The × shows under
 /// the pointer, or while the keyboard is on it, over the label's faded
-/// tail, as a chat tab's does.
+/// tail, as a chat tab's does. A closed dock's spinner is still.
 fn tab_pill(
     view: &DockView,
     workspace: Option<WorkspaceId>,
@@ -207,6 +208,7 @@ fn tab_pill(
         theme.muted_foreground
     };
     let radius = theme.radius;
+    let icon = if open { tab_icon } else { still_tab_icon };
     div()
         .id(group.clone())
         .probe(group.clone())
@@ -242,7 +244,7 @@ fn tab_pill(
                 .rounded(radius)
                 .group_hover(group.clone(), |pill| pill.bg(Fill::Hover.color(cx)))
                 .group_active(group.clone(), |pill| pill.bg(Fill::Pressed.color(cx)))
-                .child(tab_icon(
+                .child(icon(
                     identity(tab.icon),
                     tab.mark,
                     ink,

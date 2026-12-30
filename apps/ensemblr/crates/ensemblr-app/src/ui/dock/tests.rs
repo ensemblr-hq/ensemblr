@@ -1,5 +1,6 @@
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use ensemblr_client::{SshTarget, WebHost, WorkspacesEvent};
 use ensemblr_core::EnvironmentId;
@@ -190,6 +191,43 @@ fn a_stopped_run_script_starts_from_the_bar(cx: &mut TestAppContext) {
         window.debug_bounds("dock-run").is_some(),
         "the bar's run button runs it"
     );
+}
+
+/// A dev server runs for hours: with the dock closed nothing of it is on
+/// screen but its tab's mark, which mustn't draw the window over and over
+/// (ADR 0108's budget for hidden terminals).
+#[gpui::test]
+fn a_running_scripts_mark_turns_only_while_the_dock_is_open(cx: &mut TestAppContext) {
+    cx.update(ensemblr_ui::theme::init);
+    let app = cx.new(|_| crowded());
+    let layout = cx.new(|_| Layout::in_memory());
+    let (dock, window) =
+        cx.add_window_view(|window, cx| DockView::new(app.clone(), layout.clone(), window, cx));
+    let state = window.update(|_, cx| dock.read(cx).state().clone());
+    state.update(window, |state, cx| {
+        let script = "dev-server".to_owned();
+        let running = terminal(2, TerminalKind::Run { script });
+        state.show_offline(facts(workspace_id(1), vec![running]), Vec::new(), cx);
+    });
+    let redraws = Rc::new(Cell::new(0));
+    let count = redraws.clone();
+    let _watch = window.update(|_, cx| cx.observe(&dock, move |_, _| count.set(count.get() + 1)));
+    let mut redraws_in_a_second = |open: bool| {
+        layout.update(window, |layout, cx| {
+            layout.update(|saved| saved.set_dock_open(workspace_id(1), open), cx);
+        });
+        window.run_until_parked();
+        redraws.set(0);
+        for _ in 0..10 {
+            window.executor().advance_clock(Duration::from_millis(100));
+            window.run_until_parked();
+        }
+        redraws.get()
+    };
+
+    assert!(redraws_in_a_second(true) >= 10, "it turns in an open dock");
+    redraws_in_a_second(false);
+    assert_eq!(redraws_in_a_second(false), 0, "a closed dock is still");
 }
 
 #[gpui::test]

@@ -195,9 +195,10 @@ pub(crate) fn runs(info: &TerminalInfo) -> bool {
 /// A terminal's mark: setup or a run script running works, waiting at a
 /// prompt needs you, ended well is finished, ended badly failed; a Shell
 /// that runs is idle, as it always does; never run is
-/// idle. A dev server's spinner turns for hours, as the user asked: it
-/// shares the marks' synced 30 frames a second and redraws the dock but
-/// not the terminal in it, a cached view (ADR 0108).
+/// idle. A dev server's spinner turns for hours, as the user asked, while the
+/// dock is open: it shares the marks' synced 30 frames a second and redraws
+/// the dock but not the terminal in it, a cached view (ADR 0108). A closed
+/// dock's bar holds it still.
 pub(crate) fn mark(info: Option<&TerminalInfo>) -> Mark {
     let Some(info) = info else {
         return Mark::Idle;
