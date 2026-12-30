@@ -66,7 +66,7 @@ impl Stats {
     /// Workspace's last stats, whose files still hold what they held aren't
     /// diffed again.
     pub(crate) fn compute(git: &WorkspaceGit, before: Option<Self>) -> gix::Result<Self> {
-        let repo = read::open_to_show(&git.worktree)?;
+        let repo = read::open(&git.worktree)?;
         let (head, _) = read::head(&repo)?;
         let (base, tip) = merge_base(&repo, git, head)?;
         let (ahead, behind) = match tip {
@@ -95,7 +95,7 @@ impl Stats {
 
     /// The Uncommitted source's stats: `HEAD` against the worktree.
     pub(crate) fn uncommitted(git: &WorkspaceGit) -> gix::Result<Self> {
-        let repo = read::open_to_show(&git.worktree)?;
+        let repo = read::open(&git.worktree)?;
         let (head, _) = read::head(&repo)?;
         let mut stats = Self {
             base: head,
@@ -118,7 +118,7 @@ impl Stats {
         git: &WorkspaceGit,
         paths: &BTreeSet<PathBuf>,
     ) -> gix::Result<()> {
-        let repo = read::open_to_show(&git.worktree)?;
+        let repo = read::open(&git.worktree)?;
         let mut worktree = Worktree::new(&repo, &git.worktree, self.base)?;
         let paths: Vec<String> = paths
             .iter()

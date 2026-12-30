@@ -205,7 +205,9 @@ pub(crate) struct SessionTimeline {
     /// How many of the window's newest rows the view, pinned to the end,
     /// needs to be full: as many as it held when they first filled it, 0
     /// while they always did, and `usize::MAX` while the rows, as last laid
-    /// out, leave it short, with all of them and the loading row in view.
+    /// out, leave it short, with all of them and the loading row in view. It
+    /// isn't lowered when a turn unfolds, so those rows stay until the window
+    /// starts over.
     needs: Cell<usize>,
     /// Its tab is off screen.
     pub(super) suspended: bool,

@@ -25,8 +25,7 @@ use gix::{AttributeStack, ObjectId, Repository, Tree};
 const NANOSECONDS: &str = "gitoxide.core.useNsec=true";
 
 /// The repository of the worktree at `worktree`, whose status is as careful
-/// as git's own. What deletes, merges or keeps a worktree by its status opens
-/// it with this.
+/// as git's own.
 ///
 /// # Errors
 ///
@@ -35,9 +34,11 @@ pub(crate) fn open(worktree: &Path) -> gix::Result<Repository> {
     gix::open(worktree)
 }
 
-/// The repository of the worktree at `worktree`, for a status that is only
-/// shown. It compares file times to the nanosecond ([`NANOSECONDS`]), so it
-/// can miss an edit that kept the file's size and put back its time.
+/// The repository of the worktree at `worktree`, for a count that is shown
+/// and decides nothing. It compares file times to the nanosecond
+/// ([`NANOSECONDS`]), so it can miss an edit that kept the file's size and put
+/// back its time: what deletes, merges, discards or keeps by a status uses
+/// [`open`].
 ///
 /// # Errors
 ///

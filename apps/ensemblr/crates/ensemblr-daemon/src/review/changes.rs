@@ -252,7 +252,7 @@ where
     let _slot = Arc::clone(&changes.slots).acquire_owned().await;
     let caches = Arc::clone(&changes.caches);
     let ran = spawn_blocking(move || {
-        let repo = read::open_to_show(&git.worktree)?;
+        let repo = read::open(&git.worktree)?;
         job(&repo, &git, &caches)
     })
     .await;
