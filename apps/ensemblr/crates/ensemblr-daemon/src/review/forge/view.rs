@@ -67,6 +67,10 @@ const UNCOUNTED_FILES: u32 = 1;
 /// repository the remote names, and without one to name the last refresh's
 /// failure alone, unless the forge is turned off or there is none to reach.
 ///
+/// The uncommitted files are counted after the conflicts are read, because
+/// those wait for the Workspace's turn and the count doesn't: made first, it
+/// would be old by the time they are in.
+///
 /// The pull request is read after the worktree's, with no await between it
 /// and the send: a view begun before Continue cleared the merged one would
 /// otherwise land after the cleared view and bring it back.
@@ -81,17 +85,17 @@ pub(in crate::review) async fn checks_view(
         view.git = tokio::task::spawn_blocking(move || git_status(&read))
             .await
             .unwrap_or_default();
-        view.git.uncommitted = changes::uncommitted(shared, workspace)
-            .await
-            .unwrap_or_else(|failure| {
-                tracing::debug!(%workspace, %failure, "couldn't count the uncommitted files");
-                UNCOUNTED_FILES
-            });
         view.conflicts = changes::conflicts(shared, workspace)
             .await
             .unwrap_or_else(|failure| {
                 tracing::debug!(%workspace, %failure, "couldn't list the conflicts");
                 ensemblr_protocol::ConflictList::default()
+            });
+        view.git.uncommitted = changes::uncommitted(shared, workspace)
+            .await
+            .unwrap_or_else(|failure| {
+                tracing::debug!(%workspace, %failure, "couldn't count the uncommitted files");
+                UNCOUNTED_FILES
             });
     }
     if let Err(failure) = refresh::look(shared, workspace).await {
