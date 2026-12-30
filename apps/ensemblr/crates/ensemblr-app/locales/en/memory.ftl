@@ -1,7 +1,7 @@
 ## Settings, Memory: what agents remember (ADR 0318).
 
 # Under the list’s title, or in place of an empty list, while the Shared memory switch is off.
-memory-off = Agents don’t read or save here while Shared memory is off.
+memory-off = Chats that are already running keep using it until they restart.
 
 # Button that adds a memory.
 memory-add = Add
@@ -15,23 +15,20 @@ memory-edit-title = Edit memory
 # Button that saves the dialog.
 memory-save = Save
 
-# Label of the field with a short name of the memory.
-memory-name = Name
+# Label of the field with one line that says what to remember.
+memory-summary = Summary
 
-# Label of the picker of the kind of memory.
-memory-type = Type
-
-# Label of the field with one line about the memory.
-memory-description = Description
-
-# What the empty Description field shows.
-memory-description-hint = One line that tells agents what this is about
+# What the empty Summary field shows.
+memory-summary-hint = What should agents remember?
 
 # Label of the field with the memory’s full text.
-memory-text = Text
+memory-details = Details
 
-# What the empty Text field shows.
-memory-text-hint = The details agents read when they need them
+# The same label while adding a memory, where the field may stay empty.
+memory-details-optional = Details (optional)
+
+# What the empty Details field shows.
+memory-details-hint = What else should agents know?
 
 # Label of the picker of where a memory applies.
 memory-place = Applies to
@@ -39,11 +36,14 @@ memory-place = Applies to
 # A group title and a choice: memories that every repository gets.
 memory-all = All repositories
 
+# The choice and the timeline word for the repository at hand.
+memory-this-repository = This repository
+
+# On a repository’s page while no repository is picked.
+memory-no-repository = No repository is picked.
+
 # Shown before the list arrives.
 memory-loading = Loading…
-
-# Group title when the repository’s Project was removed.
-memory-removed-project = Removed Project
 
 # Menu item that opens the edit dialog.
 memory-edit = Edit
@@ -57,41 +57,11 @@ memory-delete = Delete
 # Title of the question before a memory is deleted.
 memory-delete-title = Delete this memory?
 
-# Button that moves the memories.
-memory-move-button = Move
-
-# What a picker shows before a place is chosen.
-memory-choose = Choose…
-
-# A type of memory: about the user.
-memory-kind-user = About you
-
-# A type of memory: how to work, from a correction.
-memory-kind-feedback = Feedback
-
-# A type of memory: about the work in a repository.
-memory-kind-project = Project
-
-# A type of memory: where to look something up.
-memory-kind-reference = Reference
-
-# The tooltip of a row’s date: $kind is the type, $by who saved it.
-memory-row-line = { $kind } · { $by }
-
-# What a screen reader calls a row’s menu button. $name is the memory’s name.
+# What a screen reader calls a row’s menu button. $name is the memory’s summary.
 memory-actions-for = Actions for { $name }
-
-# Title of the Move dialog. $count is how many memories move.
-memory-move-title = { $count ->
-    [one] Move memory
-   *[other] Move { $count } memories
-}
 
 # Why a change failed.
 memory-failure-gone = This memory was deleted or moved.
-
-# Why a save failed.
-memory-failure-name = A name is one line of up to 255 characters.
 
 # Why a save failed.
 memory-failure-description = A description is one line of up to 1,000 characters.
@@ -108,8 +78,11 @@ memory-empty = Nothing yet. Agents save here when you correct them or state a la
 # Title of one row and its dialog: memories that no repository’s page shows.
 memory-unsorted = Unsorted
 
-# Under the Unsorted title.
-memory-unsorted-line = Agents find these when they search, so sorting them is optional.
+# Under the Unsorted title: where these came from, and that sorting them is optional.
+memory-unsorted-line = From old Claude Code folders that match no repository. Agents find these when they search, so you can leave them here.
+
+# The same line while the Shared memory switch is off.
+memory-unsorted-line-off = From old Claude Code folders that match no repository.
 
 # Button on the Unsorted row. $count is how many memories it holds.
 memory-count = { $count ->

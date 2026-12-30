@@ -215,7 +215,7 @@ settings-rows-labels-tool-call-collapse-description = Mostra input e output di o
 settings-rows-labels-permission-mode-description = Cosa possono fare gli agenti senza chiedere, salvo impostazioni specifiche del progetto.
 
 # The line under the shared memory setting's label.
-settings-rows-labels-shared-memory-description = Gli agenti di ogni harness condividono un’unica memoria, al posto di quella di ciascun harness.
+settings-rows-labels-shared-memory-description = Claude Code, Codex e Pi condividono un’unica memoria in tutta la flotta. Se la disattivi, ognuno torna a usare la propria.
 
 # The line under the hidden models setting's label.
 settings-rows-labels-hidden-models-description = Deseleziona i modelli che non scegli mai.

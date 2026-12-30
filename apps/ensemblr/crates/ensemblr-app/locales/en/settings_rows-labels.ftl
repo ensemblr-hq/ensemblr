@@ -208,7 +208,7 @@ settings-rows-labels-tool-call-collapse-description = Show each tool call's inpu
 settings-rows-labels-permission-mode-description = What agents may do without asking, unless a Project says otherwise.
 
 # The line under the shared memory setting's label.
-settings-rows-labels-shared-memory-description = Agents on every Harness share one memory, in place of each Harness's own.
+settings-rows-labels-shared-memory-description = Claude Code, Codex and Pi share one memory across your Fleet. When this is off, each uses its own again.
 
 # The line under the hidden models setting's label.
 settings-rows-labels-hidden-models-description = Uncheck the models you never pick.

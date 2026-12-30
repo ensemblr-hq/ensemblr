@@ -84,8 +84,8 @@ fn save(shared: &Arc<Shared>, origin: &Origin, args: &SaveMemory) -> Reply {
 fn delete(shared: &Arc<Shared>, origin: &Origin, args: &DeleteMemory) -> Reply {
     let id = parsed(&args.id)?;
     let place = place(shared, origin, args.place)?;
-    memory::delete(shared, id, Some(&place)).map_err(envelope)?;
-    Ok(json!({"deleted": true, "id": id.to_string()}))
+    let description = memory::delete(shared, id, Some(&place)).map_err(envelope)?;
+    Ok(json!({"deleted": true, "id": id.to_string(), "description": description}))
 }
 
 /// `recall_memory`: of this repository and of all repositories, and of all

@@ -281,3 +281,49 @@ async fn a_move_keeps_who_saved_it_and_buries_the_old_row() {
     relocate(&shared, &[moved[0].id], &repository()).unwrap();
     assert_eq!(read(&shared, None).unwrap(), moved);
 }
+
+#[tokio::test]
+async fn a_users_save_changes_the_text_and_the_place_in_one_step_or_not_at_all() {
+    let (shared, _top) = daemon();
+    let old = add(&shared, MemoryPlace::All, "style", 1);
+    let edit = |text: &str| {
+        save(
+            &shared,
+            repository(),
+            draft("style", text),
+            &Replaces::User(Some(old.id)),
+            agent(2),
+        )
+    };
+
+    assert!(matches!(edit(""), Err(Refused::Invalid(_))));
+    assert_eq!(read(&shared, None).unwrap(), std::slice::from_ref(&old));
+
+    let new = edit("Shorter.").unwrap();
+    assert_eq!(read(&shared, None).unwrap(), std::slice::from_ref(&new));
+    assert_eq!((new.place, new.by), (repository(), agent(2)));
+}
+
+#[tokio::test]
+async fn a_users_save_of_the_place_alone_keeps_who_saved_it_and_nothing_new_writes_nothing() {
+    let (shared, _top) = daemon();
+    let old = add(&shared, MemoryPlace::All, "style", 1);
+    let keep = |place: MemoryPlace, id: MemoryId| {
+        save(
+            &shared,
+            place,
+            old.draft.clone(),
+            &Replaces::User(Some(id)),
+            agent(2),
+        )
+        .unwrap()
+    };
+
+    assert_eq!(keep(MemoryPlace::All, old.id), old);
+    assert_eq!(marks(&shared, None).unwrap().0, [(old.id, true)]);
+
+    let moved = keep(repository(), old.id);
+    assert_ne!(moved.id, old.id);
+    assert_eq!((&moved.place, &moved.by), (&repository(), &old.by));
+    assert_eq!(read(&shared, None).unwrap(), [moved]);
+}

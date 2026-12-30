@@ -1,7 +1,7 @@
 ## Settings, Memory: what agents remember (ADR 0318).
 
 # Under the list’s title, or in place of an empty list, while the Shared memory switch is off.
-memory-off = Les agents ne lisent et n’enregistrent rien ici tant que la mémoire partagée est désactivée.
+memory-off = Les conversations déjà en cours continuent de l’utiliser jusqu’à leur redémarrage.
 
 # Button that adds a memory.
 memory-add = Ajouter
@@ -15,25 +15,20 @@ memory-edit-title = Modifier le souvenir
 # Button that saves the dialog.
 memory-save = Enregistrer
 
-# Label of the field with a short name of the memory.
-memory-name = Nom
+# Label of the field with one line that says what to remember.
+memory-summary = Résumé
 
-# Label of the picker of the kind of memory.
-# Same as English.
-memory-type = Type
-
-# Label of the field with one line about the memory.
-# Same as English.
-memory-description = Description
-
-# What the empty Description field shows.
-memory-description-hint = Une ligne qui dit aux agents de quoi il s’agit
+# What the empty Summary field shows.
+memory-summary-hint = Que doivent retenir les agents ?
 
 # Label of the field with the memory’s full text.
-memory-text = Texte
+memory-details = Détails
 
-# What the empty Text field shows.
-memory-text-hint = Les détails que les agents lisent quand ils en ont besoin
+# The same label while adding a memory, where the field may stay empty.
+memory-details-optional = Détails (facultatif)
+
+# What the empty Details field shows.
+memory-details-hint = Que doivent savoir d’autre les agents ?
 
 # Label of the picker of where a memory applies.
 memory-place = S’applique à
@@ -41,11 +36,14 @@ memory-place = S’applique à
 # A group title and a choice: memories that every repository gets.
 memory-all = Tous les dépôts
 
+# The choice and the timeline word for the repository at hand.
+memory-this-repository = Ce dépôt
+
+# On a repository’s page while no repository is picked.
+memory-no-repository = Aucun dépôt n’est sélectionné.
+
 # Shown before the list arrives.
 memory-loading = Chargement…
-
-# Group title when the repository’s Project was removed.
-memory-removed-project = Projet retiré
 
 # Menu item that opens the edit dialog.
 memory-edit = Modifier
@@ -59,41 +57,11 @@ memory-delete = Supprimer
 # Title of the question before a memory is deleted.
 memory-delete-title = Supprimer ce souvenir ?
 
-# Button that moves the memories.
-memory-move-button = Déplacer
-
-# What a picker shows before a place is chosen.
-memory-choose = Choisir…
-
-# A type of memory: about the user.
-memory-kind-user = À propos de vous
-
-# A type of memory: how to work, from a correction.
-memory-kind-feedback = Retour
-
-# A type of memory: about the work in a repository.
-memory-kind-project = Projet
-
-# A type of memory: where to look something up.
-memory-kind-reference = Référence
-
-# The tooltip of a row’s date: $kind is the type, $by who saved it.
-memory-row-line = { $kind } · { $by }
-
-# What a screen reader calls a row’s menu button. $name is the memory’s name.
+# What a screen reader calls a row’s menu button. $name is the memory’s summary.
 memory-actions-for = Actions pour { $name }
-
-# Title of the Move dialog. $count is how many memories move.
-memory-move-title = { $count ->
-    [one] Déplacer le souvenir
-   *[other] Déplacer { $count } souvenirs
-}
 
 # Why a change failed.
 memory-failure-gone = Ce souvenir a été supprimé ou déplacé.
-
-# Why a save failed.
-memory-failure-name = Un nom tient sur une ligne de 255 caractères au plus.
 
 # Why a save failed.
 memory-failure-description = Une description tient sur une ligne de 1 000 caractères au plus.
@@ -110,8 +78,11 @@ memory-empty = Rien pour l’instant. Les agents enregistrent ici quand vous les
 # Title of one row and its dialog: memories that no repository’s page shows.
 memory-unsorted = Non triés
 
-# Under the Unsorted title.
-memory-unsorted-line = Les agents les trouvent en cherchant : les trier est facultatif.
+# Under the Unsorted title: where these came from, and that sorting them is optional.
+memory-unsorted-line = Issus d’anciens dossiers de Claude Code qui ne correspondent à aucun dépôt. Les agents les trouvent en cherchant : vous pouvez les laisser ici.
+
+# The same line while the Shared memory switch is off.
+memory-unsorted-line-off = Issus d’anciens dossiers de Claude Code qui ne correspondent à aucun dépôt.
 
 # Button on the Unsorted row. $count is how many memories it holds.
 memory-count = { $count ->

@@ -10,6 +10,7 @@ mod clean;
 pub(crate) mod feed;
 pub(crate) mod import;
 pub(crate) mod prompt;
+pub(crate) mod switch;
 #[cfg(test)]
 mod tests;
 
@@ -171,13 +172,15 @@ pub(crate) async fn settled(shared: &Shared) {
 }
 
 /// Saves `draft` in `place` as `by`, burying what it `replaces` in the same
-/// transaction.
+/// transaction. The user may replace a memory of another place, which moves
+/// it; with its content unchanged it keeps who saved it and when, and with
+/// nothing changed nothing is written.
 ///
 /// # Errors
 ///
-/// [`Refused`] for a field over `by`'s limits, a secret, an id that doesn't
-/// live in `place`, an agent's name in use, or a store that fails. Nothing is
-/// written then.
+/// [`Refused`] for a field over `by`'s limits, a secret, an id that is gone
+/// or that an agent doesn't find in `place`, an agent's name in use, or a
+/// store that fails. Nothing is written then.
 pub(crate) fn save(
     shared: &Arc<Shared>,
     place: MemoryPlace,
@@ -185,6 +188,17 @@ pub(crate) fn save(
     replaces: &Replaces,
     by: SavedBy,
 ) -> Result<Memory, Refused> {
+    let edited = match replaces {
+        Replaces::User(Some(id)) => shared.state.store().read(|sql| find(sql, *id))?,
+        _ => None,
+    };
+    if let Some(found) = edited.filter(|found| found.draft == draft) {
+        if found.place == place {
+            return Ok(found);
+        }
+        let moved = relocate(shared, &[found.id], &place)?;
+        return moved.into_iter().next().ok_or(Refused::NotHere(found.id));
+    }
     draft.check(&by).map_err(Refused::Invalid)?;
     if clean::redacted(shared, &draft).1 {
         return Err(Refused::Secret);
@@ -228,10 +242,12 @@ fn refusal(
     Ok(unread.then_some(Refused::InUse(named)))
 }
 
-/// Whether a save for `place` may bury `found`: one that lives there, or for
-/// an agent that saves for its repository an Unfiled one, which files it.
+/// Whether a save for `place` may bury `found`: any for the user, and for an
+/// agent one that lives there, or an Unfiled one when it saves for its
+/// repository, which files it.
 fn may_replace(replaces: &Replaces, found: &Memory, place: &MemoryPlace) -> bool {
-    found.place == *place
+    matches!(replaces, Replaces::User(_))
+        || found.place == *place
         || matches!(
             (replaces, &found.place, place),
             (
@@ -268,7 +284,7 @@ pub(crate) fn read(
 }
 
 /// Deletes the live memory `id`, which has to live in `place` when one is
-/// named.
+/// named, and answers with its description.
 ///
 /// # Errors
 ///
@@ -278,22 +294,22 @@ pub(crate) fn delete(
     shared: &Arc<Shared>,
     id: MemoryId,
     place: Option<&MemoryPlace>,
-) -> Result<(), Refused> {
-    shared.state.store().local(|sql| {
-        let lives =
-            find(sql, id)?.is_some_and(|found| place.is_none_or(|place| found.place == *place));
-        if !lives {
+) -> Result<String, Refused> {
+    let deleted = shared.state.store().local(|sql| {
+        let Some(found) =
+            find(sql, id)?.filter(|found| place.is_none_or(|place| found.place == *place))
+        else {
             return Ok(Err(Refused::NotHere(id)));
-        }
+        };
         bury(sql, id)?;
-        Ok(Ok(()))
+        Ok(Ok(found.draft.description))
     })??;
     changed(shared);
-    Ok(())
+    Ok(deleted)
 }
 
-/// Moves each of `ids` to `to`, as a new row that keeps who saved it. Ids
-/// already gone or already there are skipped.
+/// Moves each of `ids` to `to`, as a new row that keeps who saved it, and
+/// answers with the new rows. Ids already gone or already there are skipped.
 ///
 /// # Errors
 ///
@@ -302,9 +318,9 @@ pub(crate) fn relocate(
     shared: &Arc<Shared>,
     ids: &[MemoryId],
     to: &MemoryPlace,
-) -> Result<(), Refused> {
+) -> Result<Vec<Memory>, Refused> {
     let moved = shared.state.store().local(|sql| {
-        let mut moved = 0_usize;
+        let mut moved = Vec::new();
         for id in ids {
             let Some(memory) = find(sql, *id)?.filter(|memory| memory.place != *to) else {
                 continue;
@@ -316,14 +332,14 @@ pub(crate) fn relocate(
             };
             insert(sql, &new)?;
             bury(sql, *id)?;
-            moved += 1;
+            moved.push(new);
         }
         Ok(moved)
     })?;
-    if moved > 0 {
+    if !moved.is_empty() {
         changed(shared);
     }
-    Ok(())
+    Ok(moved)
 }
 
 /// Takes in what an import `found`, and notes each file as seen, so a memory
@@ -532,7 +548,7 @@ fn acceptable(id: MemoryId, memory: &Memory) -> bool {
 
 /// Announces a change, once it is committed: to the app's subscriptions and
 /// to the Fleet's other members.
-fn changed(shared: &Arc<Shared>) {
+pub(crate) fn changed(shared: &Arc<Shared>) {
     feed::changed(shared);
     crate::fleet::tell_members(shared);
 }

@@ -216,7 +216,7 @@ settings-rows-labels-tool-call-collapse-description = Affiche l'entrée et la so
 settings-rows-labels-permission-mode-description = Ce que les agents peuvent faire sans demander, sauf si un projet en décide autrement.
 
 # The line under the shared memory setting's label.
-settings-rows-labels-shared-memory-description = Les agents de chaque harnais partagent une seule mémoire, à la place de celle de chaque harnais.
+settings-rows-labels-shared-memory-description = Claude Code, Codex et Pi partagent une seule mémoire dans toute votre flotte. Si vous la désactivez, chacun reprend la sienne.
 
 # The line under the hidden models setting's label.
 settings-rows-labels-hidden-models-description = Décochez les modèles que vous ne choisissez jamais.

@@ -1,7 +1,7 @@
 ## Settings, Memory: what agents remember (ADR 0318).
 
 # Under the list’s title, or in place of an empty list, while the Shared memory switch is off.
-memory-off = 共用記憶關閉時，代理程式不會讀取這裡的內容，也不會儲存到這裡。
+memory-off = 已在執行的對話會繼續使用它，直到重新啟動為止。
 
 # Button that adds a memory.
 memory-add = 新增
@@ -15,23 +15,20 @@ memory-edit-title = 編輯記憶
 # Button that saves the dialog.
 memory-save = 儲存
 
-# Label of the field with a short name of the memory.
-memory-name = 名稱
+# Label of the field with one line that says what to remember.
+memory-summary = 摘要
 
-# Label of the picker of the kind of memory.
-memory-type = 類型
-
-# Label of the field with one line about the memory.
-memory-description = 說明
-
-# What the empty Description field shows.
-memory-description-hint = 用一行告訴代理程式這則記憶的內容
+# What the empty Summary field shows.
+memory-summary-hint = 代理程式應該記住什麼？
 
 # Label of the field with the memory’s full text.
-memory-text = 內文
+memory-details = 詳細資訊
 
-# What the empty Text field shows.
-memory-text-hint = 代理程式需要時會讀取的詳細內容
+# The same label while adding a memory, where the field may stay empty.
+memory-details-optional = 詳細資訊（選填）
+
+# What the empty Details field shows.
+memory-details-hint = 代理程式還應該知道什麼？
 
 # Label of the picker of where a memory applies.
 memory-place = 適用範圍
@@ -39,11 +36,14 @@ memory-place = 適用範圍
 # A group title and a choice: memories that every repository gets.
 memory-all = 所有儲存庫
 
+# The choice and the timeline word for the repository at hand.
+memory-this-repository = 這個儲存庫
+
+# On a repository’s page while no repository is picked.
+memory-no-repository = 尚未選擇儲存庫。
+
 # Shown before the list arrives.
 memory-loading = 載入中…
-
-# Group title when the repository’s Project was removed.
-memory-removed-project = 已移除的專案
 
 # Menu item that opens the edit dialog.
 memory-edit = 編輯
@@ -57,38 +57,11 @@ memory-delete = 刪除
 # Title of the question before a memory is deleted.
 memory-delete-title = 刪除這則記憶？
 
-# Button that moves the memories.
-memory-move-button = 移動
-
-# What a picker shows before a place is chosen.
-memory-choose = 選擇…
-
-# A type of memory: about the user.
-memory-kind-user = 關於你
-
-# A type of memory: how to work, from a correction.
-memory-kind-feedback = 回饋
-
-# A type of memory: about the work in a repository.
-memory-kind-project = 專案
-
-# A type of memory: where to look something up.
-memory-kind-reference = 參考
-
-# The tooltip of a row’s date: $kind is the type, $by who saved it.
-memory-row-line = { $kind } · { $by }
-
-# What a screen reader calls a row’s menu button. $name is the memory’s name.
+# What a screen reader calls a row’s menu button. $name is the memory’s summary.
 memory-actions-for = { $name } 的操作
-
-# Title of the Move dialog. $count is how many memories move.
-memory-move-title = 移動 { $count } 則記憶
 
 # Why a change failed.
 memory-failure-gone = 這則記憶已遭刪除或移動。
-
-# Why a save failed.
-memory-failure-name = 名稱須為一行，最多 255 個字元。
 
 # Why a save failed.
 memory-failure-description = 說明須為一行，最多 1000 個字元。
@@ -105,8 +78,11 @@ memory-empty = 目前還沒有內容。當你糾正代理程式或說明長期�
 # Title of one row and its dialog: memories that no repository’s page shows.
 memory-unsorted = 未整理
 
-# Under the Unsorted title.
-memory-unsorted-line = 代理程式搜尋時找得到，因此是否整理皆可。
+# Under the Unsorted title: where these came from, and that sorting them is optional.
+memory-unsorted-line = 來自對應不到任何儲存庫的舊 Claude Code 資料夾。代理程式搜尋時找得到，可以留在這裡。
+
+# The same line while the Shared memory switch is off.
+memory-unsorted-line-off = 來自對應不到任何儲存庫的舊 Claude Code 資料夾。
 
 # Button on the Unsorted row. $count is how many memories it holds.
 memory-count = { $count } 則記憶

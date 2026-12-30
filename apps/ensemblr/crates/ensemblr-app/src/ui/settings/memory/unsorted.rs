@@ -1,22 +1,26 @@
-//! The Unsorted dialog: what no repository page shows, one row per
-//! folder or repository, each with Move to… for all of it and its memories
-//! under it once opened, each with Delete.
+//! The Unsorted dialog: the folders no repository matched, one line each with
+//! Move to… for all of it, and its memories under it once opened.
 
 use ensemblr_client::MemoryGroup;
-use ensemblr_core::memory::MemoryPlace;
-use ensemblr_ui::dialog::Dialog;
+use ensemblr_core::memory::{MemoryId, MemoryPlace};
+use ensemblr_ui::dialog::{self, Dialog};
+use ensemblr_ui::menu::{Menu, Row as MenuRow};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::settings_parts::{disclosure, group, named_row};
+use ensemblr_ui::settings_parts::{disclosure, group, note};
+use ensemblr_ui::space;
+use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    AnyElement, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, Subscription, Window, div,
+    Anchor, AnyElement, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
+    Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::button::Button;
+use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{h_flex, v_flex};
 
-use super::{dialogs, memory_words, menu};
-use crate::model::memory as shown;
+use super::row;
+use crate::model::memory::{self as shown, destinations};
 use crate::state::memory::MemoryModel;
 use crate::strings::memory as words;
 
@@ -25,16 +29,34 @@ pub(super) struct Unsorted {
     memory: Entity<MemoryModel>,
     /// The groups whose memories show.
     open: Vec<MemoryPlace>,
+    /// Why the last move was refused.
+    refused: Option<SharedString>,
     _changed: Subscription,
 }
 
 impl Unsorted {
-    /// The view over `memory`, following it through `cx`.
-    pub(super) fn new(memory: Entity<MemoryModel>, cx: &mut Context<'_, Self>) -> Self {
+    /// The view over `memory`, following it, and closing in `window` once
+    /// nothing is left unsorted.
+    pub(super) fn new(
+        memory: Entity<MemoryModel>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let changed = cx.observe_in(&memory, window, |_, memory, window, cx| {
+            let sorted = memory
+                .read(cx)
+                .list()
+                .is_some_and(|list| shown::unsorted(list).next().is_none());
+            if sorted {
+                dialog::finish(cx.entity_id(), window, cx);
+            }
+            cx.notify();
+        });
         Self {
-            _changed: cx.observe(&memory, |_, _, cx| cx.notify()),
+            _changed: changed,
             memory,
             open: Vec::new(),
+            refused: None,
         }
     }
 
@@ -48,78 +70,140 @@ impl Unsorted {
         cx.notify();
     }
 
-    /// The `at`th group, `held`, as one row: its name, Move to… for all its
-    /// memories, and how many there are, which opens them, read at `now`.
-    fn folder(
+    /// Moves the memories `ids` to `to`, and says why when that is refused.
+    pub(super) fn move_to(
+        &mut self,
+        ids: Vec<MemoryId>,
+        to: MemoryPlace,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some((daemon, _)) = self.memory.read(cx).home(cx) else {
+            return;
+        };
+        self.refused = None;
+        let moved = daemon.ask(cx, move |client| async move {
+            client.move_memories(ids, to).await
+        });
+        cx.spawn(async move |unsorted, cx| {
+            let Err(why) = moved.await else { return };
+            let _gone = unsorted.update(cx, |unsorted, cx| {
+                unsorted.refused = Some(why);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The Move to… button of the `at`th group, named `name`, over the
+    /// memories `ids`; its menu lists the places when it opens.
+    fn mover(
         &self,
         at: usize,
-        held: &MemoryGroup,
-        now: u64,
+        name: &str,
+        ids: Vec<MemoryId>,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
-        let name = shown::title(held);
-        let ids: Vec<_> = held.rows.iter().map(|row| row.id).collect();
-        let memory = self.memory.clone();
-        let move_all = Button::new(("memory-move-folder", at))
+        let (view, memory) = (cx.entity().downgrade(), self.memory.clone());
+        Button::new(("memory-move-folder", at))
             .probe("memory-move-folder")
             .outline()
             .dense()
             .label(words::MOVE)
-            .accessibility_label(words::move_folder(&name))
-            .on_click(move |_, window, cx| {
-                dialogs::move_to(&memory, ids.clone(), window, cx);
-            });
+            .accessibility_label(words::move_folder(name))
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
+                let projects = memory
+                    .read(cx)
+                    .home(cx)
+                    .map(|(daemon, _)| daemon.projects(cx))
+                    .unwrap_or_default();
+                let rows = destinations(&projects).into_iter().map(|held| {
+                    let (view, ids, to) = (view.clone(), ids.clone(), held.place);
+                    MenuRow::new(held.label).on_click(move |_, _, cx| {
+                        let _gone = view.update(cx, |unsorted, cx| {
+                            unsorted.move_to(ids.clone(), to.clone(), cx);
+                        });
+                    })
+                });
+                Menu::new().rows(rows).build(menu, window, cx)
+            })
+            .into_any_element()
+    }
+
+    /// The `at`th group, `held`, as one line: its name and how many memories
+    /// it has, which a click opens, read at `now`, and Move to… for all. The
+    /// `last` group's last memory fills the card's bottom.
+    fn folder(
+        &self,
+        at: usize,
+        last: bool,
+        held: &MemoryGroup,
+        now: u64,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let name = SharedString::from(shown::label(&held.place));
+        let ids: Vec<_> = held.rows.iter().map(|row| row.id).collect();
+        let mover = self.mover(at, &name, ids, cx);
         let open = self.open.contains(&held.place);
         let place = held.place.clone();
-        let toggle = disclosure(
-            ("memory-open-folder", at),
-            open,
-            words::count(held.rows.len()),
-            cx,
-        )
-        .probe("memory-open-folder")
-        .on_click(cx.listener(move |unsorted, _, _, cx| unsorted.toggle(&place, cx)));
-        let rows = held.rows.iter().filter(|_| open).map(|info| {
-            h_flex()
-                .w_full()
-                .gap_4()
-                .items_center()
-                .child(memory_words(info, now, cx))
-                .child(div().flex_none().child(menu(
-                    &self.memory,
-                    &info.id.to_string(),
-                    info,
-                    None,
-                )))
-        });
-        let below = v_flex().items_start().gap_2().child(toggle).children(rows);
-        named_row(
-            ("memory-folder", at),
-            name,
-            None,
-            move_all.into_any_element(),
-            Some(below.into_any_element()),
-            cx,
-        )
+        let toggle = disclosure(("memory-open-folder", at), open, name.clone(), cx)
+            .probe("memory-open-folder")
+            .tip(name)
+            .on_click(cx.listener(move |unsorted, _, _, cx| unsorted.toggle(&place, cx)));
+        let line = h_flex()
+            .gap_4()
+            .items_center()
+            .px(px(space::CARD))
+            .py_2()
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_2()
+                    .overflow_hidden()
+                    .child(div().min_w_0().overflow_hidden().text_body().child(toggle))
+                    .child(note(words::count(held.rows.len()), cx).flex_none()),
+            )
+            .child(div().flex_none().child(mover));
+        let rows: Vec<AnyElement> = held
+            .rows
+            .iter()
+            .enumerate()
+            .filter(|_| open)
+            .map(|(row_at, info)| {
+                let corners = (false, last && row_at + 1 == held.rows.len());
+                row(&self.memory, info, &held.place, now, corners, cx)
+            })
+            .collect();
+        v_flex().child(line).children(rows).into_any_element()
     }
 }
 
 impl Render for Unsorted {
-    /// Draws each group as a row of one list.
+    /// Draws each group as a line of one list, and why a move was refused.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let now = ensemblr_ui::clock::now_ms(cx);
         let list = self.memory.read(cx).list().cloned();
-        let folders: Vec<AnyElement> = list
-            .iter()
-            .flat_map(shown::unsorted)
+        let groups: Vec<&MemoryGroup> =
+            list.iter().flat_map(|list| shown::unsorted(list)).collect();
+        let count = groups.len();
+        let folders: Vec<AnyElement> = groups
+            .into_iter()
             .enumerate()
-            .map(|(at, held)| self.folder(at, held, now, cx))
+            .map(|(at, held)| self.folder(at, at + 1 == count, held, now, cx))
             .collect();
-        group(folders, cx)
+        v_flex()
+            .gap_3()
+            .children(
+                self.refused
+                    .as_ref()
+                    .map(|why| crate::ui::settings::repo::refused(why, cx)),
+            )
+            .child(group(folders, cx))
     }
 }
 
 impl Dialog for Unsorted {
+    /// Names the dialog, whatever `_cx` holds.
     fn title(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
         Some(words::UNSORTED.into())
     }

@@ -141,8 +141,12 @@ fn memory_rows() -> Vec<Row> {
         row(
             7,
             "ensemblr_delete_memory",
-            json!({"id": "0190a000-0000-7000-8000-000000000001", "place": "all"}),
-            &json!({"deleted": true, "id": "0190a000-0000-7000-8000-000000000001"}),
+            json!({"id": "0190a000-0000-7000-8000-000000000001", "place": "repository"}),
+            &json!({
+                "deleted": true,
+                "id": "0190a000-0000-7000-8000-000000000001",
+                "description": "Releases are cut from the main checkout",
+            }),
         ),
     ]
 }

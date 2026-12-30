@@ -214,7 +214,7 @@ settings-rows-labels-tool-call-collapse-description = Показывать вх�
 settings-rows-labels-permission-mode-description = Что агенты могут делать без вопросов, если проект не решает иначе.
 
 # The line under the shared memory setting's label.
-settings-rows-labels-shared-memory-description = Агенты всех харнессов пользуются одной памятью вместо памяти каждого харнесса.
+settings-rows-labels-shared-memory-description = Claude Code, Codex и Pi пользуются одной памятью во всём вашем Fleet. Если выключить её, каждый снова будет использовать свою.
 
 # The line under the hidden models setting's label.
 settings-rows-labels-hidden-models-description = Снимите отметку с моделей, которые вы никогда не выбираете.

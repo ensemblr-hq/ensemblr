@@ -1,6 +1,6 @@
 //! Settings › Memory's words (ADR 0318): the list, its rows and its dialogs.
 
-use ensemblr_core::memory::{DraftProblem, MemoryKind};
+use ensemblr_core::memory::DraftProblem;
 use ensemblr_lang::Msg;
 
 use crate::strings::{msg, tr, tr_with};
@@ -17,63 +17,46 @@ pub(crate) const ADD_TITLE: Msg = msg("memory-add-title");
 pub(crate) const EDIT_TITLE: Msg = msg("memory-edit-title");
 /// The Add and Edit dialogs' button.
 pub(crate) const SAVE: Msg = msg("memory-save");
-/// The name's label.
-pub(crate) const NAME: Msg = msg("memory-name");
-/// The type's label.
-pub(crate) const TYPE: Msg = msg("memory-type");
-/// The description's label.
-pub(crate) const DESCRIPTION: Msg = msg("memory-description");
-/// What the empty description field shows.
-pub(crate) const DESCRIPTION_HINT: Msg = msg("memory-description-hint");
-/// The text's label.
-pub(crate) const TEXT: Msg = msg("memory-text");
-/// What the empty text field shows.
-pub(crate) const TEXT_HINT: Msg = msg("memory-text-hint");
+/// The summary's label.
+pub(crate) const SUMMARY: Msg = msg("memory-summary");
+/// What the empty summary field shows.
+pub(crate) const SUMMARY_HINT: Msg = msg("memory-summary-hint");
+/// The details' label over a saved memory.
+pub(crate) const DETAILS: Msg = msg("memory-details");
+/// The details' label while adding, where they may stay empty.
+pub(crate) const DETAILS_OPTIONAL: Msg = msg("memory-details-optional");
+/// What the empty details field shows.
+pub(crate) const DETAILS_HINT: Msg = msg("memory-details-hint");
 /// The label of where a memory applies.
 pub(crate) const PLACE: Msg = msg("memory-place");
 /// The place that is every repository, and its group's title.
 pub(crate) const ALL: Msg = msg("memory-all");
+/// The place that is one repository, where its name isn't known.
+pub(crate) const THIS_REPOSITORY: Msg = msg("memory-this-repository");
+/// What a repository's page says while none is picked.
+pub(crate) const NO_REPOSITORY: Msg = msg("memory-no-repository");
 /// What a page says with nothing remembered there.
 pub(crate) const EMPTY: Msg = msg("memory-empty");
 /// What the list says before the daemon answers.
 pub(crate) const LOADING: Msg = msg("memory-loading");
-/// The row and dialog of what no repository page shows.
+/// The row and dialog of the folders no repository matched.
 pub(crate) const UNSORTED: Msg = msg("memory-unsorted");
-/// Why sorting them is optional.
+/// What they are and why sorting them is optional.
 pub(crate) const UNSORTED_LINE: Msg = msg("memory-unsorted-line");
-/// The name of a Project that is no longer here.
-pub(crate) const REMOVED_PROJECT: Msg = msg("memory-removed-project");
+/// What they are, while the switch is off.
+pub(crate) const UNSORTED_LINE_OFF: Msg = msg("memory-unsorted-line-off");
 /// Edits a memory.
 pub(crate) const EDIT: Msg = msg("memory-edit");
-/// Moves a memory, or a folder's.
+/// Moves a folder's memories.
 pub(crate) const MOVE: Msg = msg("memory-move");
 /// Deletes a memory.
 pub(crate) const DELETE: Msg = msg("memory-delete");
 /// The delete question's title.
 pub(crate) const DELETE_TITLE: Msg = msg("memory-delete-title");
-/// The Move dialog's button.
-pub(crate) const MOVE_BUTTON: Msg = msg("memory-move-button");
-/// What the Move dialog's picker shows before a choice.
-pub(crate) const CHOOSE: Msg = msg("memory-choose");
 
-/// A memory's type.
-pub(crate) fn kind(kind: MemoryKind) -> &'static str {
-    match kind {
-        MemoryKind::User => tr("memory-kind-user"),
-        MemoryKind::Feedback => tr("memory-kind-feedback"),
-        MemoryKind::Project => tr("memory-kind-project"),
-        MemoryKind::Reference => tr("memory-kind-reference"),
-    }
-}
-
-/// The Move dialog's title for `count` memories.
-pub(crate) fn move_title(count: usize) -> String {
-    tr_with("memory-move-title", &[("count", count.into())])
-}
-
-/// What a screen reader calls a row's menu, about the memory `name`.
-pub(crate) fn actions_for(name: &str) -> String {
-    tr_with("memory-actions-for", &[("name", name.into())])
+/// What a screen reader calls a row's menu, about the memory `summary`.
+pub(crate) fn actions_for(summary: &str) -> String {
+    tr_with("memory-actions-for", &[("name", summary.into())])
 }
 
 /// What a screen reader calls a folder's Move to…, about `folder`.
@@ -101,19 +84,10 @@ pub(crate) fn imported() -> &'static str {
     tr("memory-imported")
 }
 
-/// A row's tooltip: its type, then who saved it.
-pub(crate) fn row_line(kind: &str, by: &str) -> String {
-    tr_with(
-        "memory-row-line",
-        &[("kind", kind.into()), ("by", by.into())],
-    )
-}
-
 /// Why the daemon refused a draft.
 pub(crate) fn invalid(problem: DraftProblem) -> &'static str {
     match problem {
-        DraftProblem::Name => tr("memory-failure-name"),
-        DraftProblem::Description => tr("memory-failure-description"),
+        DraftProblem::Name | DraftProblem::Description => tr("memory-failure-description"),
         DraftProblem::Text => tr("memory-failure-text"),
     }
 }

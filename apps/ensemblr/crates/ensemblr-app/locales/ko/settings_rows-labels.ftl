@@ -214,7 +214,7 @@ settings-rows-labels-tool-call-collapse-description = 타임라인에 각 도구
 settings-rows-labels-permission-mode-description = 프로젝트에서 별도로 설정하지 않았을 때 에이전트가 먼저 묻지 않고 할 수 있는 작업 범위예요.
 
 # The line under the shared memory setting's label.
-settings-rows-labels-shared-memory-description = 모든 하네스의 에이전트가 하네스별 메모리 대신 하나의 메모리를 함께 써요.
+settings-rows-labels-shared-memory-description = Claude Code, Codex, Pi가 플릿 전체에서 하나의 메모리를 함께 써요. 끄면 각자 자신의 메모리를 다시 써요.
 
 # The line under the hidden models setting's label.
 settings-rows-labels-hidden-models-description = 사용하지 않는 모델은 선택을 해제하세요.

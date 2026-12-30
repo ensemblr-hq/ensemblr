@@ -331,7 +331,6 @@ impl SettingsPane {
             Self::General
                 | Self::Models
                 | Self::Harnesses
-                | Self::Memory
                 | Self::Environment
                 | Self::Git
                 | Self::Experimental

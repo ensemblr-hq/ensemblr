@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use super::{field, tab, unanswered_questionnaire};
 use crate::strings::control_calls::{self as words, Op};
+use crate::strings::memory as memory_words;
 
 /// The operation and the input and result objects it may name.
 #[derive(Clone, Copy)]
@@ -179,7 +180,8 @@ impl<'a> Facts<'a> {
                 field(self.input, "/query"),
                 count(self.result, "/issues", words::issues).as_deref(),
             ),
-            O::SaveMemory => field(self.input, "/description").map(excerpt),
+            O::SaveMemory => self.memory(field(self.input, "/description")),
+            O::DeleteMemory => self.memory(field(self.result, "/description")),
             O::RecallMemory => join(
                 field(self.input, "/query")
                     .map(str::to_owned)
@@ -326,6 +328,16 @@ impl<'a> Facts<'a> {
             .or_else(|| field(self.input, "/title"))
             .or_else(|| field(self.input, "/commentBody"));
         join(identifier, title)
+    }
+
+    /// Returns where a memory call wrote, from the place its input names, and
+    /// what about: its `summary`, when it has one.
+    fn memory(self, summary: Option<&str>) -> Option<String> {
+        let place = field(self.input, "/place").map(|place| match place {
+            "all" => memory_words::ALL.get(),
+            _ => memory_words::THIS_REPOSITORY.get(),
+        });
+        join(place, summary)
     }
 
     /// Returns the settings groups the input changed, without their values.

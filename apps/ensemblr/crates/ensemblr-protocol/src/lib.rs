@@ -136,8 +136,8 @@ pub use integrations::{
 pub use media::{BlockReason, Media, MediaProblem, MediaRequest};
 pub use memory::{
     DraftProblem, Memory, MemoryDraft, MemoryFailure, MemoryGroup, MemoryId, MemoryInfo,
-    MemoryKind, MemoryList, MemoryPlace, MemoryRequest, MemoryResponse, MemoryRow, MemoryUpdate,
-    SavedBy,
+    MemoryKind, MemoryList, MemoryPlace, MemoryRequest, MemoryResponse, MemoryRow, MemorySwitch,
+    MemoryUpdate, SavedBy,
 };
 pub use message::{ClientFrame, Outcome, RequestId, ServerFrame, Update};
 pub use moves::{

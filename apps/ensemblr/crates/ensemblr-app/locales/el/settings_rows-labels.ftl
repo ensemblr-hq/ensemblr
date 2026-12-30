@@ -214,7 +214,7 @@ settings-rows-labels-tool-call-collapse-description = Εμφάνιση της ε
 settings-rows-labels-permission-mode-description = Τι μπορούν να κάνουν οι πράκτορες χωρίς να ρωτήσουν, εκτός αν ένα έργο ορίζει κάτι άλλο.
 
 # The line under the shared memory setting's label.
-settings-rows-labels-shared-memory-description = Οι πράκτορες σε κάθε Harness μοιράζονται μία μνήμη, αντί για τη μνήμη του κάθε Harness.
+settings-rows-labels-shared-memory-description = Τα Claude Code, Codex και Pi μοιράζονται μία μνήμη σε όλο το Fleet σας. Όταν είναι ανενεργή, το καθένα χρησιμοποιεί ξανά τη δική του.
 
 # The line under the hidden models setting's label.
 settings-rows-labels-hidden-models-description = Αποεπιλέξτε τα μοντέλα που δεν διαλέγετε ποτέ.

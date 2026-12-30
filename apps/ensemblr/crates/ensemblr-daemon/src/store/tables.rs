@@ -65,6 +65,11 @@ const TABLES: &str = "
         source TEXT NOT NULL,
         hash TEXT NOT NULL,
         PRIMARY KEY (source, hash)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS memory_switch (
+        one INTEGER PRIMARY KEY CHECK (one = 1),
+        revision INTEGER NOT NULL,
+        shared INTEGER NOT NULL
     ) STRICT;";
 
 /// Makes the tables that are missing, and marks the process groups the last

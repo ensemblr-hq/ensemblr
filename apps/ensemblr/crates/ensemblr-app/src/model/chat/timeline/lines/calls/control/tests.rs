@@ -436,8 +436,9 @@ fn a_recall_shows_the_names_it_asked_for() {
 
 /// A memory tool's line says what was saved; a refused save reads as not saved.
 #[test]
-fn a_save_shows_its_description_and_a_refused_one_reads_as_not_saved() {
+fn a_save_shows_where_and_what_and_a_refused_one_reads_as_not_saved() {
     let input = serde_json::json!({
+        "place": "all",
         "name": "test-scope",
         "description": "Run only the changed crate's tests",
         "text": "Never the whole suite."
@@ -455,7 +456,21 @@ fn a_save_shows_its_description_and_a_refused_one_reads_as_not_saved() {
     for line in [new, updated, refused] {
         assert_eq!(
             line.target.as_deref(),
-            Some("Run only the changed crate's tests")
+            Some("All repositories · Run only the changed crate's tests")
         );
     }
+}
+
+#[test]
+fn a_delete_shows_where_and_what_it_deleted() {
+    let input = serde_json::json!({"id": "a", "place": "repository"});
+    let output = serde_json::json!({"deleted": true, "description": "Releases are cut from main"});
+
+    let deleted = answered("ensemblr_delete_memory", &input, &output);
+
+    assert_eq!(deleted.verb, "Deleted a memory");
+    assert_eq!(
+        deleted.target.as_deref(),
+        Some("This repository · Releases are cut from main")
+    );
 }

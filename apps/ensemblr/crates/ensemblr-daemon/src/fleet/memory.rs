@@ -64,9 +64,15 @@ pub(super) async fn answer(
     let _turn = shared.fleet.change.lock().await;
     members(shared, peer)?;
     match request {
-        FleetRequest::MemoryMarks { after } => {
+        FleetRequest::MemoryMarks { after, switch } => {
+            store::switch::adopt(shared, switch).await;
             let (marks, more) = store::marks(shared, after).map_err(failed)?;
-            Ok(FleetResponse::MemoryMarks { marks, more })
+            let switch = store::switch::current(shared).map_err(failed)?;
+            Ok(FleetResponse::MemoryMarks {
+                marks,
+                more,
+                switch,
+            })
         }
         FleetRequest::MemoryRows { want, give } => {
             if want.len() > ROWS || give.len() > ROWS || bytes(&give) > store::ROWS_MAX_BYTES {
@@ -194,27 +200,35 @@ pub(super) async fn exchange(shared: &Arc<Shared>, member: &FleetMember) -> Resu
     Ok(())
 }
 
-/// Loads the next remote `page` over `met` within `peer`'s remaining `batches` budget.
+/// Loads the next remote `page` over `met` within `peer`'s remaining `batches` budget,
+/// trading Shared memory switches with it.
 /// # Errors
-/// Returns invalid-page, membership, transport or budget failures.
+/// Returns invalid-page, membership, store, transport or budget failures.
 async fn next_page(
-    shared: &Shared,
+    shared: &Arc<Shared>,
     peer: MachineKey,
     met: &mut gossip::Met,
     batches: &mut u64,
     page: &mut Page,
 ) -> Result<(), String> {
-    let response = batch(
-        shared,
-        peer,
-        met,
-        batches,
-        FleetRequest::MemoryMarks { after: page.after },
-    )
-    .await?;
-    let FleetResponse::MemoryMarks { marks, more } = response else {
+    let request = FleetRequest::MemoryMarks {
+        after: page.after,
+        switch: store::switch::current(shared).map_err(|e| e.to_string())?,
+    };
+    let response = batch(shared, peer, met, batches, request).await?;
+    let FleetResponse::MemoryMarks {
+        marks,
+        more,
+        switch,
+    } = response
+    else {
         return Err("it answered memory marks with something else".to_owned());
     };
+    {
+        let _turn = shared.fleet.change.lock().await;
+        members(shared, peer).map_err(|e| e.to_string())?;
+        store::switch::adopt(shared, switch).await;
+    }
     page.set(marks, more)
 }
 
@@ -356,6 +370,8 @@ async fn transfer(
 mod tests {
     use super::*;
     use crate::fleet::tests::{Node, node_with, pair, quiet};
+    use ensemblr_core::config::patch::ConfigChange;
+    use ensemblr_core::config::spec::SettingId;
     use ensemblr_core::memory::{MemoryDraft, MemoryKind, MemoryPlace, SavedBy};
 
     /// Saves synthetic `text` on `node` in `place`, optionally replacing `old`.
@@ -386,6 +402,97 @@ mod tests {
         let key = b.shared().fleet.secret().unwrap().public();
         let member = a.shared().fleet.list().members[&key].clone();
         exchange(a.shared(), &member).await.unwrap();
+    }
+
+    /// Turns `node`'s Shared memory `on` or off, as Settings does.
+    async fn turn(node: &Node, on: bool) {
+        let change = ConfigChange {
+            id: SettingId::SharedMemory,
+            value: Some(on.into()),
+        };
+        crate::user_config::patch(node.shared(), vec![change])
+            .await
+            .unwrap();
+    }
+
+    /// Whether `node` has Shared memory on, and at which change of the Fleet's.
+    fn switched(node: &Node) -> (u64, bool) {
+        let switch = store::switch::current(node.shared()).unwrap();
+        assert_eq!(switch.on, store::on(node.shared()));
+        (switch.revision, switch.on)
+    }
+
+    /// The switch crosses with nothing remembered, whichever side dials.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_switch_follows_the_fleet_with_nothing_remembered() {
+        let a = node_with(|_| {}).await;
+        let b = node_with(|_| {}).await;
+        pair(&a, &b).await;
+        quiet(&[&a.daemon, &b.daemon]).await;
+        hush(&a);
+        hush(&b);
+
+        turn(&a, false).await;
+        assert_eq!(switched(&a), (1, false));
+        pass(&a, &b).await;
+        assert_eq!(switched(&b), (1, false));
+
+        turn(&b, true).await;
+        pass(&a, &b).await;
+        assert_eq!(switched(&a), (2, true));
+        assert_eq!(switched(&b), (2, true));
+    }
+
+    /// Two Machines that reached the same change apart end up off.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn switches_changed_apart_end_up_off() {
+        let a = node_with(|_| {}).await;
+        let b = node_with(|_| {}).await;
+        pair(&a, &b).await;
+        quiet(&[&a.daemon, &b.daemon]).await;
+        hush(&a);
+        hush(&b);
+        turn(&a, false).await;
+        assert_eq!(switched(&a), (1, false));
+        b.shared()
+            .state
+            .store()
+            .local(|sql| {
+                sql.execute("INSERT INTO memory_switch VALUES (1, 1, 1)", [])?;
+                Ok(())
+            })
+            .unwrap();
+
+        pass(&b, &a).await;
+
+        assert_eq!(switched(&a), (1, false));
+        assert_eq!(switched(&b), (1, false));
+    }
+
+    /// A switch taken from another member is told on and settles.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_received_switch_starts_no_loop() {
+        let a = node_with(|_| {}).await;
+        let b = node_with(|_| {}).await;
+        pair(&a, &b).await;
+        quiet(&[&a.daemon, &b.daemon]).await;
+
+        turn(&a, false).await;
+        quiet(&[&a.daemon, &b.daemon]).await;
+
+        assert_eq!(switched(&a), (1, false));
+        assert_eq!(switched(&b), (1, false));
+    }
+
+    /// A first page's request from a Machine that never turned the switch.
+    fn marks_request() -> FleetRequest {
+        FleetRequest::MemoryMarks {
+            after: None,
+            switch: ensemblr_protocol::MemorySwitch {
+                revision: 0,
+                on: true,
+            },
+        }
     }
 
     /// Every shared mark held by `node`, including permanent tombstones.
@@ -469,7 +576,7 @@ mod tests {
         pass(&a, &b).await;
         assert_eq!(marks(&b), Vec::new());
         assert_eq!(store::rows(b.shared(), &[id]).unwrap(), Vec::new());
-        let request = FleetRequest::MemoryMarks { after: None };
+        let request = marks_request();
         assert!(matches!(
             requests::handle(a.shared(), request.clone()).await,
             Err(Failure::Unsupported)
@@ -612,15 +719,9 @@ mod tests {
         assert_eq!(batches, 1);
         batches = 64;
         assert!(
-            batch(
-                a.shared(),
-                peer,
-                &mut met,
-                &mut batches,
-                FleetRequest::MemoryMarks { after: None }
-            )
-            .await
-            .is_err()
+            batch(a.shared(), peer, &mut met, &mut batches, marks_request())
+                .await
+                .is_err()
         );
         assert_eq!(batches, 64);
         a.daemon.shutdown().await;

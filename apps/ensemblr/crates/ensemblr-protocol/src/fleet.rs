@@ -22,6 +22,8 @@ use ensemblr_core::memory::{MemoryId, MemoryRow};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::memory::MemorySwitch;
+
 use crate::{KaneoAccountInfo, KaneoCredentialKind, SecretValue};
 
 /// What the tunnel socket's first line says it is, so a stray connection to
@@ -81,11 +83,14 @@ pub enum FleetRequest {
         items: Vec<FleetItem>,
     },
     /// The ids of the shared memories and tombstones the other side holds,
-    /// 5,000 a page in id order → `MemoryMarks`. Refused as `Exchange` is on
-    /// the daemon's own socket.
+    /// 5,000 a page in id order → `MemoryMarks`. Each side also says its
+    /// Shared memory switch and takes the other's when that one wins. Refused
+    /// as `Exchange` is on the daemon's own socket.
     MemoryMarks {
         /// The last id of the page before.
         after: Option<MemoryId>,
+        /// The caller's switch.
+        switch: MemorySwitch,
     },
     /// Memories both ways, at most 1 MiB of text each → `MemoryRows`.
     /// Refused as `MemoryMarks` is.
@@ -123,6 +128,8 @@ pub enum FleetResponse {
         marks: Vec<(MemoryId, bool)>,
         /// Whether another page follows.
         more: bool,
+        /// Its Shared memory switch.
+        switch: MemorySwitch,
     },
     /// The wanted rows.
     MemoryRows {

@@ -1,7 +1,7 @@
 ## Settings, Memory: what agents remember (ADR 0318).
 
 # Under the list’s title, or in place of an empty list, while the Shared memory switch is off.
-memory-off = 共有メモリがオフの間、エージェントはここを読み書きしません。
+memory-off = すでに実行中のチャットは、再起動するまで使い続けます。
 
 # Button that adds a memory.
 memory-add = 追加
@@ -15,23 +15,20 @@ memory-edit-title = メモリを編集
 # Button that saves the dialog.
 memory-save = 保存
 
-# Label of the field with a short name of the memory.
-memory-name = 名前
+# Label of the field with one line that says what to remember.
+memory-summary = 要約
 
-# Label of the picker of the kind of memory.
-memory-type = 種類
-
-# Label of the field with one line about the memory.
-memory-description = 説明
-
-# What the empty Description field shows.
-memory-description-hint = 何についての記憶かをエージェントに伝える1行
+# What the empty Summary field shows.
+memory-summary-hint = エージェントに何を覚えてもらいますか？
 
 # Label of the field with the memory’s full text.
-memory-text = 本文
+memory-details = 詳細
 
-# What the empty Text field shows.
-memory-text-hint = 必要なときにエージェントが読む詳しい内容
+# The same label while adding a memory, where the field may stay empty.
+memory-details-optional = 詳細（任意）
+
+# What the empty Details field shows.
+memory-details-hint = ほかにエージェントが知っておくべきことは？
 
 # Label of the picker of where a memory applies.
 memory-place = 適用先
@@ -39,11 +36,14 @@ memory-place = 適用先
 # A group title and a choice: memories that every repository gets.
 memory-all = すべてのリポジトリ
 
+# The choice and the timeline word for the repository at hand.
+memory-this-repository = このリポジトリ
+
+# On a repository’s page while no repository is picked.
+memory-no-repository = リポジトリが選択されていません。
+
 # Shown before the list arrives.
 memory-loading = 読み込み中…
-
-# Group title when the repository’s Project was removed.
-memory-removed-project = 削除されたプロジェクト
 
 # Menu item that opens the edit dialog.
 memory-edit = 編集
@@ -57,38 +57,11 @@ memory-delete = 削除
 # Title of the question before a memory is deleted.
 memory-delete-title = このメモリを削除しますか？
 
-# Button that moves the memories.
-memory-move-button = 移動
-
-# What a picker shows before a place is chosen.
-memory-choose = 選択…
-
-# A type of memory: about the user.
-memory-kind-user = あなたについて
-
-# A type of memory: how to work, from a correction.
-memory-kind-feedback = フィードバック
-
-# A type of memory: about the work in a repository.
-memory-kind-project = プロジェクト
-
-# A type of memory: where to look something up.
-memory-kind-reference = 参照先
-
-# The tooltip of a row’s date: $kind is the type, $by who saved it.
-memory-row-line = { $kind } · { $by }
-
-# What a screen reader calls a row’s menu button. $name is the memory’s name.
+# What a screen reader calls a row’s menu button. $name is the memory’s summary.
 memory-actions-for = { $name } の操作
-
-# Title of the Move dialog. $count is how many memories move.
-memory-move-title = { $count } 件のメモリを移動
 
 # Why a change failed.
 memory-failure-gone = このメモリは削除または移動されました。
-
-# Why a save failed.
-memory-failure-name = 名前は1行で255文字までです。
 
 # Why a save failed.
 memory-failure-description = 説明は1行で1000文字までです。
@@ -105,8 +78,11 @@ memory-empty = まだ何もありません。訂正したり、今後も守る�
 # Title of one row and its dialog: memories that no repository’s page shows.
 memory-unsorted = 未整理
 
-# Under the Unsorted title.
-memory-unsorted-line = エージェントは検索すれば見つけられるので、整理は任意です。
+# Under the Unsorted title: where these came from, and that sorting them is optional.
+memory-unsorted-line = どのリポジトリにも一致しない以前の Claude Code のフォルダから取り込んだものです。エージェントは検索すれば見つけられるので、ここに置いたままでかまいません。
+
+# The same line while the Shared memory switch is off.
+memory-unsorted-line-off = どのリポジトリにも一致しない以前の Claude Code のフォルダから取り込んだものです。
 
 # Button on the Unsorted row. $count is how many memories it holds.
 memory-count = { $count } 件のメモリ

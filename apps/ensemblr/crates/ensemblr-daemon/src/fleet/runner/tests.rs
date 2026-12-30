@@ -170,6 +170,10 @@ impl Peer {
         call.send(FleetResponse::MemoryMarks {
             marks: Vec::new(),
             more: false,
+            switch: ensemblr_protocol::MemorySwitch {
+                revision: 0,
+                on: true,
+            },
         })
         .await;
     }

@@ -3,7 +3,6 @@
 //! answered with [`crate::Response::Memory`], and pushed to its
 //! subscription as [`crate::Update::Memory`].
 
-use ensemblr_core::ProjectId;
 use serde::{Deserialize, Serialize};
 
 pub use ensemblr_core::memory::{
@@ -28,7 +27,8 @@ pub enum MemoryRequest {
         place: MemoryPlace,
         /// Its content.
         draft: MemoryDraft,
-        /// The memory it replaces, which lives in `place`.
+        /// The memory it replaces, wherever that one lives: `place` is where
+        /// it belongs from now on.
         replaces: Option<MemoryId>,
     },
     /// Move to…, of one memory or a group's shown ones → `Done`.
@@ -100,8 +100,20 @@ pub enum MemoryFailure {
 /// Every memory, without its text.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryList {
+    /// Whether this daemon's Shared memory switch is on.
+    pub on: bool,
     /// All repositories, then repositories, Projects and Unfiled folders.
     pub groups: Vec<MemoryGroup>,
+}
+
+/// The Shared memory switch as a Fleet holds it (ADR 0318): of two, the higher
+/// revision wins, and off wins a tie.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemorySwitch {
+    /// Counts the changes made to it.
+    pub revision: u64,
+    /// Whether it is on.
+    pub on: bool,
 }
 
 /// The memories of one place.
@@ -109,8 +121,6 @@ pub struct MemoryList {
 pub struct MemoryGroup {
     /// The place.
     pub place: MemoryPlace,
-    /// The Projects here with that `origin` or id.
-    pub projects: Vec<ProjectId>,
     /// Its memories.
     pub rows: Vec<MemoryInfo>,
 }

@@ -1,5 +1,5 @@
-//! What Settings › Memory shows of the daemon's list (ADR 0318): group
-//! titles, row lines and the places a memory can go.
+//! What Settings › Memory shows of the daemon's list (ADR 0318): the places a
+//! memory can go, folder names and row lines.
 
 use ensemblr_client::{MemoryGroup, MemoryInfo, MemoryList};
 use ensemblr_core::ProjectId;
@@ -8,6 +8,9 @@ use ensemblr_core::memory::{MemoryPlace, SavedBy};
 use crate::strings::memory as words;
 use crate::strings::settings_rows::ago;
 use crate::strings::setup::harness_name;
+
+/// The characters of a summary a new memory's name keeps.
+const NAME_CHARS: usize = 64;
 
 /// A place a memory can be saved in or moved to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,24 +51,21 @@ pub(crate) fn destinations(projects: &[(ProjectId, String, Option<String>)]) -> 
         })
 }
 
-/// The groups of `list` no repository page shows: Unfiled folders, and
-/// repositories with no Project here.
-pub(crate) fn unsorted(list: &MemoryList) -> Vec<&MemoryGroup> {
-    list.groups
-        .iter()
-        .filter(|group| group.place != MemoryPlace::All && group.projects.is_empty())
-        .collect()
-}
-
-/// The name of an Unsorted `group`: its folder, without the home folder it
-/// starts with, or its repository.
-pub(crate) fn title(group: &MemoryGroup) -> String {
-    match &group.place {
+/// What a picker calls `place` when it isn't one of the destinations.
+pub(crate) fn label(place: &MemoryPlace) -> String {
+    match place {
         MemoryPlace::All => words::ALL.get().to_owned(),
         MemoryPlace::Repository { origin } => origin.clone(),
-        MemoryPlace::Project { .. } => words::REMOVED_PROJECT.get().to_owned(),
+        MemoryPlace::Project { .. } => words::THIS_REPOSITORY.get().to_owned(),
         MemoryPlace::Unfiled { folder } => in_home(folder).to_owned(),
     }
+}
+
+/// The groups of `list` that are Unsorted: the folders no repository matched.
+pub(crate) fn unsorted(list: &MemoryList) -> impl Iterator<Item = &MemoryGroup> {
+    list.groups
+        .iter()
+        .filter(|group| matches!(group.place, MemoryPlace::Unfiled { .. }))
 }
 
 /// `folder` without the `-Users-<name>-` or `-home-<name>-` in front, as
@@ -80,6 +80,17 @@ fn in_home(folder: &str) -> &str {
         .unwrap_or(folder)
 }
 
+/// The name a new memory gets from its `summary`: its first
+/// [`NAME_CHARS`] characters, without control characters.
+pub(crate) fn name_from(summary: &str) -> String {
+    let name: String = summary
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(NAME_CHARS)
+        .collect();
+    name.trim().to_owned()
+}
+
 /// When `row` was saved, seen at `now` (ms), or that it was imported.
 pub(crate) fn saved(row: &MemoryInfo, now: u64) -> String {
     match &row.by {
@@ -90,15 +101,14 @@ pub(crate) fn saved(row: &MemoryInfo, now: u64) -> String {
     }
 }
 
-/// All a tooltip says of `row` at `now` (ms): its type, who saved it and when.
-pub(crate) fn line(row: &MemoryInfo, now: u64) -> String {
+/// All a tooltip says of `row` at `now` (ms): who saved it and when.
+pub(crate) fn saved_by(row: &MemoryInfo, now: u64) -> String {
     let when = saved(row, now);
-    let by = match &row.by {
+    match &row.by {
         SavedBy::Agent { harness, .. } => words::by(harness_name(*harness), &when),
         SavedBy::User { .. } => words::by(words::you(), &when),
         SavedBy::Imported => when,
-    };
-    words::row_line(words::kind(row.kind), &by)
+    }
 }
 
 #[cfg(test)]
@@ -107,7 +117,7 @@ mod tests {
     use ensemblr_core::memory::{MemoryKind, MemoryPlace, SavedBy};
     use ensemblr_core::{HarnessId, ProjectId};
 
-    use super::{destinations, line, saved, title, unsorted};
+    use super::{destinations, label, name_from, saved, saved_by, unsorted};
 
     /// The id that ends in `n`.
     fn id<T: std::str::FromStr<Err: std::fmt::Debug>>(n: &str) -> T {
@@ -123,11 +133,10 @@ mod tests {
         }
     }
 
-    /// A group of `place` with no rows, held by `projects`.
-    fn group(place: MemoryPlace, projects: Vec<ProjectId>) -> MemoryGroup {
+    /// A group of `place` with no rows.
+    fn group(place: MemoryPlace) -> MemoryGroup {
         MemoryGroup {
             place,
-            projects,
             rows: Vec::new(),
         }
     }
@@ -144,25 +153,23 @@ mod tests {
     }
 
     #[test]
-    fn a_row_names_its_type_who_saved_it_where_and_when() {
+    fn a_row_says_when_it_was_saved_and_by_whom() {
         let agent = row(SavedBy::Agent {
             harness: HarnessId::ClaudeCode,
             at: 0,
         });
 
-        assert_eq!(
-            line(&agent, 2 * 86_400_000),
-            "Feedback · Claude Code, 2 days ago"
-        );
+        assert_eq!(saved_by(&agent, 2 * 86_400_000), "Claude Code, 2 days ago");
         assert_eq!(saved(&agent, 2 * 86_400_000), "2 days ago");
-        assert_eq!(line(&row(SavedBy::Imported), 0), "Feedback · Imported");
+        assert_eq!(saved_by(&row(SavedBy::Imported), 0), "Imported");
     }
 
     #[test]
     fn an_unfiled_folder_is_named_without_the_home_folder() {
         let named = |folder: &str| {
-            let folder = folder.to_owned();
-            title(&group(MemoryPlace::Unfiled { folder }, Vec::new()))
+            label(&MemoryPlace::Unfiled {
+                folder: folder.to_owned(),
+            })
         };
 
         assert_eq!(named("-Users-robin-code-old-shop"), "code-old-shop");
@@ -172,24 +179,22 @@ mod tests {
     }
 
     #[test]
-    fn unsorted_is_what_no_repository_page_shows() {
-        let shop = repository("example.com/acme/shop");
-        let gone = repository("example.com/acme/gone");
+    fn unsorted_is_the_unfiled_folders_alone() {
         let folder = MemoryPlace::Unfiled {
             folder: "-Users-robin-code-old-shop".to_owned(),
         };
         let list = MemoryList {
+            on: true,
             groups: vec![
-                group(MemoryPlace::All, Vec::new()),
-                group(shop, vec![id("3")]),
-                group(gone.clone(), Vec::new()),
-                group(folder.clone(), Vec::new()),
+                group(MemoryPlace::All),
+                group(repository("example.com/acme/only-on-another-machine")),
+                group(folder.clone()),
             ],
         };
 
-        let places: Vec<_> = unsorted(&list).iter().map(|g| g.place.clone()).collect();
+        let places: Vec<_> = unsorted(&list).map(|g| g.place.clone()).collect();
 
-        assert_eq!(places, [gone, folder]);
+        assert_eq!(places, [folder]);
     }
 
     #[test]
@@ -216,5 +221,14 @@ mod tests {
                 MemoryPlace::Project { project: local },
             ]
         );
+    }
+
+    #[test]
+    fn a_new_memory_is_named_by_the_start_of_its_summary() {
+        assert_eq!(
+            name_from("  Where releases\tare cut "),
+            "Where releasesare cut"
+        );
+        assert_eq!(name_from(&"é".repeat(80)), "é".repeat(64));
     }
 }

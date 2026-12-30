@@ -1,7 +1,7 @@
 ## Settings, Memory: what agents remember (ADR 0318).
 
 # Under the list’s title, or in place of an empty list, while the Shared memory switch is off.
-memory-off = Οι πράκτορες δεν διαβάζουν ούτε αποθηκεύουν εδώ όσο η κοινή μνήμη είναι ανενεργή.
+memory-off = Οι συνομιλίες που εκτελούνται ήδη συνεχίζουν να τη χρησιμοποιούν μέχρι να επανεκκινηθούν.
 
 # Button that adds a memory.
 memory-add = Προσθήκη
@@ -15,23 +15,20 @@ memory-edit-title = Επεξεργασία μνήμης
 # Button that saves the dialog.
 memory-save = Αποθήκευση
 
-# Label of the field with a short name of the memory.
-memory-name = Όνομα
+# Label of the field with one line that says what to remember.
+memory-summary = Σύνοψη
 
-# Label of the picker of the kind of memory.
-memory-type = Τύπος
-
-# Label of the field with one line about the memory.
-memory-description = Περιγραφή
-
-# What the empty Description field shows.
-memory-description-hint = Μία γραμμή που λέει στους πράκτορες περί τίνος πρόκειται
+# What the empty Summary field shows.
+memory-summary-hint = Τι πρέπει να θυμούνται οι πράκτορες;
 
 # Label of the field with the memory’s full text.
-memory-text = Κείμενο
+memory-details = Λεπτομέρειες
 
-# What the empty Text field shows.
-memory-text-hint = Οι λεπτομέρειες που διαβάζουν οι πράκτορες όταν τις χρειάζονται
+# The same label while adding a memory, where the field may stay empty.
+memory-details-optional = Λεπτομέρειες (προαιρετικά)
+
+# What the empty Details field shows.
+memory-details-hint = Τι άλλο πρέπει να γνωρίζουν οι πράκτορες;
 
 # Label of the picker of where a memory applies.
 memory-place = Ισχύει για
@@ -39,11 +36,14 @@ memory-place = Ισχύει για
 # A group title and a choice: memories that every repository gets.
 memory-all = Όλα τα αποθετήρια
 
+# The choice and the timeline word for the repository at hand.
+memory-this-repository = Αυτό το αποθετήριο
+
+# On a repository’s page while no repository is picked.
+memory-no-repository = Δεν έχει επιλεγεί αποθετήριο.
+
 # Shown before the list arrives.
 memory-loading = Φόρτωση…
-
-# Group title when the repository’s Project was removed.
-memory-removed-project = Έργο που αφαιρέθηκε
 
 # Menu item that opens the edit dialog.
 memory-edit = Επεξεργασία
@@ -57,41 +57,11 @@ memory-delete = Διαγραφή
 # Title of the question before a memory is deleted.
 memory-delete-title = Διαγραφή αυτής της μνήμης;
 
-# Button that moves the memories.
-memory-move-button = Μετακίνηση
-
-# What a picker shows before a place is chosen.
-memory-choose = Επιλογή…
-
-# A type of memory: about the user.
-memory-kind-user = Για εσάς
-
-# A type of memory: how to work, from a correction.
-memory-kind-feedback = Παρατήρηση
-
-# A type of memory: about the work in a repository.
-memory-kind-project = Έργο
-
-# A type of memory: where to look something up.
-memory-kind-reference = Αναφορά
-
-# The tooltip of a row’s date: $kind is the type, $by who saved it.
-memory-row-line = { $kind } · { $by }
-
-# What a screen reader calls a row’s menu button. $name is the memory’s name.
+# What a screen reader calls a row’s menu button. $name is the memory’s summary.
 memory-actions-for = Ενέργειες για { $name }
-
-# Title of the Move dialog. $count is how many memories move.
-memory-move-title = { $count ->
-    [one] Μετακίνηση μνήμης
-   *[other] Μετακίνηση { $count } μνημών
-}
 
 # Why a change failed.
 memory-failure-gone = Αυτή η μνήμη διαγράφηκε ή μετακινήθηκε.
-
-# Why a save failed.
-memory-failure-name = Το όνομα είναι μία γραμμή έως 255 χαρακτήρες.
 
 # Why a save failed.
 memory-failure-description = Η περιγραφή είναι μία γραμμή έως 1.000 χαρακτήρες.
@@ -108,8 +78,11 @@ memory-empty = Τίποτα ακόμη. Οι πράκτορες αποθηκεύ
 # Title of one row and its dialog: memories that no repository’s page shows.
 memory-unsorted = Αταξινόμητες
 
-# Under the Unsorted title.
-memory-unsorted-line = Οι πράκτορες τις βρίσκουν όταν ψάχνουν, οπότε η ταξινόμηση είναι προαιρετική.
+# Under the Unsorted title: where these came from, and that sorting them is optional.
+memory-unsorted-line = Από παλιούς φακέλους του Claude Code που δεν ταιριάζουν με κανένα αποθετήριο. Οι πράκτορες τις βρίσκουν όταν ψάχνουν, οπότε μπορείτε να τις αφήσετε εδώ.
+
+# The same line while the Shared memory switch is off.
+memory-unsorted-line-off = Από παλιούς φακέλους του Claude Code που δεν ταιριάζουν με κανένα αποθετήριο.
 
 # Button on the Unsorted row. $count is how many memories it holds.
 memory-count = { $count ->

@@ -214,7 +214,7 @@ settings-rows-labels-tool-call-collapse-description = 各ツール呼び出し�
 settings-rows-labels-permission-mode-description = プロジェクトに指定がない限り、エージェントが確認なしで行える操作です。
 
 # The line under the shared memory setting's label.
-settings-rows-labels-shared-memory-description = すべてのハーネスのエージェントが、ハーネスごとのメモリの代わりに1つのメモリを共有します。
+settings-rows-labels-shared-memory-description = Claude Code、Codex、Pi がフリート全体で1つのメモリを共有します。オフにすると、それぞれが自分のメモリに戻ります。
 
 # The line under the hidden models setting's label.
 settings-rows-labels-hidden-models-description = 選ぶことのないモデルのチェックを外します。
