@@ -196,6 +196,12 @@ impl Fleet {
 /// member of a Fleet, every other member is exchanged with.
 pub(crate) fn share_soon(shared: &Arc<Shared>) {
     crate::integrations::feed::changed(shared);
+    tell_members(shared);
+}
+
+/// Has a member of a Fleet exchange with every other one soon; nothing for a
+/// Machine of none. Takes the daemon's `shared` state.
+pub(crate) fn tell_members(shared: &Arc<Shared>) {
     let Some(me) = items::me(shared) else {
         return;
     };

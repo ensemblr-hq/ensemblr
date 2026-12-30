@@ -48,6 +48,23 @@ const TABLES: &str = "
         started TEXT NOT NULL,
         run TEXT NOT NULL,
         PRIMARY KEY (grp, started)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS memories (
+        id TEXT PRIMARY KEY,
+        scope TEXT,
+        scope_id TEXT,
+        name TEXT,
+        kind TEXT,
+        description TEXT,
+        body TEXT,
+        saved_by TEXT,
+        saved_at INTEGER
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS memories_by_place ON memories (scope, scope_id, name);
+    CREATE TABLE IF NOT EXISTS memory_seen (
+        source TEXT NOT NULL,
+        hash TEXT NOT NULL,
+        PRIMARY KEY (source, hash)
     ) STRICT;";
 
 /// Makes the tables that are missing, and marks the process groups the last
