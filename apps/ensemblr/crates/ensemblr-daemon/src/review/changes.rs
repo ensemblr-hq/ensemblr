@@ -9,7 +9,8 @@
 //! A's too.
 //!
 //! Everything that reads git runs on the blocking pool, one job at a time
-//! per Workspace and four across the daemon. Each job opens its
+//! per Workspace, but for a count that keeps nothing ([`uncommitted`]), and
+//! four across the daemon. Each job opens its
 //! repository on its own thread: gix's `ThreadSafeRepository` is `Send`
 //! only with its `parallel` feature, which the workspace leaves off.
 
@@ -213,8 +214,28 @@ where
     T: Send + 'static,
     F: FnOnce(&Repository, &WorkspaceGit, &Caches) -> Result<T, Fault> + Send + 'static,
 {
+    let _turn = shared.review.changes.turn(workspace).acquire_owned().await;
+    out_of_turn(shared, workspace, git, job).await
+}
+
+/// Runs `job` as [`blocking_in`] does, with one of the daemon's slots but
+/// not in `workspace`'s turn: for a read that keeps nothing in the sources,
+/// which the turn puts in order (ADR 0274).
+///
+/// # Errors
+///
+/// What `job` refuses with, or the failure of a git read.
+async fn out_of_turn<T, F>(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    git: WorkspaceGit,
+    job: F,
+) -> Result<T, Failure>
+where
+    T: Send + 'static,
+    F: FnOnce(&Repository, &WorkspaceGit, &Caches) -> Result<T, Fault> + Send + 'static,
+{
     let changes = &shared.review.changes;
-    let _turn = changes.turn(workspace).acquire_owned().await;
     let _slot = Arc::clone(&changes.slots).acquire_owned().await;
     let caches = Arc::clone(&changes.caches);
     let ran = spawn_blocking(move || {
@@ -800,23 +821,51 @@ pub(crate) async fn conflicts(
     })
 }
 
-/// How many files have uncommitted changes: the Checks tab's git status.
+/// How many files of `workspace` have uncommitted changes, read through
+/// `shared`: the Checks tab's git status.
+///
+/// It diffs every one of them, on each change of the worktree, and keeps
+/// nothing. In the Workspace's turn, a file's diff opened meanwhile would
+/// wait for all of them.
+///
+/// # Errors
+///
+/// An unknown Workspace, or a worktree git can't read.
 pub(crate) async fn uncommitted(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
 ) -> Result<u32, Failure> {
-    Ok(count(
-        &source_files(shared, workspace, DiffSource::Uncommitted)
-            .await?
-            .files,
-    ))
+    let git = workspaces::git(shared, workspace)?;
+    out_of_turn(shared, workspace, git, |_, git, _| {
+        Ok(count(&Stats::uncommitted(git)?.changed()))
+    })
+    .await
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use ensemblr_core::RepoPath;
+    use tokio::time::timeout;
 
     use super::WholeFiles;
+    use crate::review::forge::fixture::World;
+
+    /// Only guards against a hang.
+    const PATIENCE: Duration = Duration::from_secs(60);
+
+    #[tokio::test]
+    async fn counting_uncommitted_files_holds_up_no_other_read_of_the_workspace() {
+        let world = World::new().await;
+        std::fs::write(world.worktree.join("new.txt"), "new\n").unwrap();
+        let turn = world.shared.review.changes.turn(world.workspace);
+        let _held = turn.acquire().await.unwrap();
+
+        let counted = timeout(PATIENCE, super::uncommitted(&world.shared, world.workspace)).await;
+
+        assert_eq!(counted.expect("it waited for the turn").unwrap(), 1);
+    }
 
     #[test]
     fn a_patch_is_cut_on_whole_files_and_names_the_ones_left_out() {
