@@ -306,7 +306,8 @@ impl TimelineView {
     }
 
     /// Scrolls the transcript on Page Up, Page Down and Home, the unmodified
-    /// keys of `event`, in `cx`, and closes a chip's menu open over it.
+    /// keys of `event`, in `cx`, and closes a chip's menu open over it. The
+    /// window is unused.
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<'_, Self>) {
         let keystroke = &event.keystroke;
         if keystroke.modifiers.modified() {
@@ -369,6 +370,7 @@ impl Render for TimelineView {
     /// The transcript in `cx`: its lines, the prompt rail, Jump to latest
     /// when the view has left the bottom, and a file chip's open menu. The
     /// probe's viewport comes before the rows, so the rail measures it first.
+    /// The window is unused. Returns the timeline's element.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.refresh(cx);
         self.keep_time(cx);
