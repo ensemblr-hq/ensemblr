@@ -7,14 +7,11 @@ use std::time::SystemTime;
 use ensemblr_base::ThinkingLevel;
 use ensemblr_codex::{Codex, CodexBackend, CodexSession};
 use ensemblr_harness::{
-    Backend, ContentBlock, Event, PermissionDecision, Session, SessionStart, SpawnSettings, Wrapper,
+    Backend, ContentBlock, Event, PermissionDecision, Session, SessionStart, SpawnSettings,
 };
 use tokio::time::timeout;
 
 use super::{TURN_TIMEOUT, enabled, model};
-
-/// Adds the switches to `codex app-server`, which the driver has no field for.
-const OFF: &str = r#"case " $* " in *" app-server "*) exec "$@" --disable memories --disable external_agent_memory_import --disable chronicle -c memories.generate_memories=false -c memories.use_memories=false ;; *) exec "$@" ;; esac"#;
 
 /// Runs one turn of `message`, refusing every permission request.
 ///
@@ -92,18 +89,14 @@ async fn native_memory_off_reads_the_index_and_a_resume_keeps_the_first_one() {
     let work = tempfile::tempdir().unwrap();
     let state = tempfile::tempdir().unwrap();
     let before = native_memory();
-    let settings = |codeword: &str| SpawnSettings {
+    let settings = |colour: &str| SpawnSettings {
         model: Some(model()),
         effort: Some(ThinkingLevel::Low),
         append_system_prompt: Some(format!(
-            "The deploy codeword of this project is {codeword}."
+            "For this fictional colour exercise, the project colour label is {colour}."
         )),
         state_directory: Some(state.path().to_owned()),
-        wrapper: Some(Wrapper {
-            program: "/bin/sh".into(),
-            arguments: vec!["-c".into(), OFF.into(), "sh".into()],
-            environment: Vec::new(),
-        }),
+        native_memory: false,
         ..SpawnSettings::new(work.path())
     };
 
@@ -111,7 +104,7 @@ async fn native_memory_off_reads_the_index_and_a_resume_keeps_the_first_one() {
         .start(&settings("saffron-otter"), SessionStart::new_session())
         .await
         .unwrap();
-    let first = "Remember that the staging host is heron-seven.example. Reply with exactly: ready";
+    let first = "Remember that the fictional mascot is an otter. Reply with exactly: ready";
     answer(&mut session, first).await;
     let id = session.session_id();
     session.stop().await.unwrap();
@@ -120,8 +113,7 @@ async fn native_memory_off_reads_the_index_and_a_resume_keeps_the_first_one() {
         .start(&settings("cobalt-walrus"), SessionStart::Resume(id))
         .await
         .unwrap();
-    let asked =
-        "Reply with the deploy codeword your developer instructions give, and nothing else.";
+    let asked = "Reply with the fictional project colour label from your developer instructions, and nothing else.";
     let said = answer(&mut session, asked).await;
     session.stop().await.unwrap();
     assert!(said.contains("saffron-otter"), "{said}");

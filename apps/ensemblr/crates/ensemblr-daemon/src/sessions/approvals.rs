@@ -101,6 +101,8 @@ pub(super) struct Gate {
     /// Code Session: its `<project>/memory/` files are written without
     /// asking (ADR 0198).
     claude_projects: Option<PathBuf>,
+    /// Resolved projects folder protected while native memory is disabled.
+    pub(super) memory_folder: Option<PathBuf>,
     /// Its tab was closed while a turn ran (phase 12's `close_tab`): it
     /// shows closed, and stops once the turn ends.
     pub(super) closing: bool,
@@ -182,12 +184,14 @@ fn take_expired(pending: &mut Vec<Pending>, now: Instant) -> Vec<Pending> {
 }
 
 impl Gate {
-    /// `session`'s allowances from the store, and nothing pending; the
-    /// gate's snapshot of it taken.
+    /// Loads `session`’s allowances from `shared` for `harness` in `worktree`.
+    /// Returns an empty pending gate, protecting native memory unless
+    /// this launch’s `native_memory` is enabled.
     pub(super) fn load(
         shared: &Arc<Shared>,
         session: SessionId,
         harness: HarnessId,
+        native_memory: bool,
         worktree: &Path,
     ) -> Self {
         if super::modes::publish_facts(shared, session, false).is_none() {
@@ -210,12 +214,12 @@ impl Gate {
             });
         let worktree = std::fs::canonicalize(worktree).unwrap_or_else(|_| worktree.to_owned());
         let root = root_worktree(shared, session);
-        // Resolved as a write's path is, so the two compare.
-        let claude_projects =
-            matches!(harness, HarnessId::ClaudeCode | HarnessId::Fake).then(|| {
-                let projects = shared.config.harness_homes.home.join(".claude/projects");
-                resolve(&projects, &worktree)
-            });
+        let claude_projects = (native_memory
+            && matches!(harness, HarnessId::ClaudeCode | HarnessId::Fake))
+        .then(|| {
+            let projects = shared.config.harness_homes.home.join(".claude/projects");
+            resolve(&projects, &worktree)
+        });
         Self {
             shared: Arc::clone(shared),
             id: session,
@@ -223,6 +227,12 @@ impl Gate {
             pending: Vec::new(),
             subagents: HashMap::new(),
             context: context_of(&worktree, root.as_deref()),
+            memory_folder: (!native_memory).then(|| {
+                resolve(
+                    &shared.config.harness_homes.home.join(".claude/projects"),
+                    &worktree,
+                )
+            }),
             claude_projects,
             worktree,
             root,
@@ -285,6 +295,7 @@ impl Gate {
             .is_some_and(|facts| facts.modes.afk)
     }
 
+    /// Returns the paths this launch may write without asking.
     fn place(&self) -> Place<'_> {
         Place {
             worktree: &self.worktree,
@@ -393,6 +404,7 @@ impl Actor {
         if let Some(refusal) = self
             .linked_write(&request.tool_name, &class)
             .or_else(|| self.other_worktree_write(&request.tool_name, &class))
+            .or_else(|| self.memory_write(&class))
         {
             return self.refuse(request, refusal, parent_call).await;
         }
@@ -444,6 +456,20 @@ impl Actor {
     /// Session's Harness spells them.
     fn controls(&self, tool: &str) -> bool {
         ensemblr_policy::Spelling::of(self.out.harness).controls(tool)
+    }
+
+    /// Refuses `class` when a resolved write bypasses shared memory.
+    pub(super) fn memory_write(&self, class: &ToolClass) -> Option<Refusal> {
+        let projects = self.gate.memory_folder.as_deref()?;
+        let ToolClass::Write { paths } = class else {
+            return None;
+        };
+        paths
+            .iter()
+            .any(|path| {
+                ensemblr_core::permission::in_claude_memory(path, &self.gate.worktree, projects)
+            })
+            .then(|| Refusal::harness_memory(ensemblr_policy::Spelling::of(self.out.harness)))
     }
 
     /// The refusal of a write whose resolved path lies under one of the

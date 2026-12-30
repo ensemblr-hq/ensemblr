@@ -431,3 +431,6 @@ chat-timeline-open-in-tab = Open in Tab
 chat-timeline-open-diff-in-tab = Open Diff in Tab
 chat-timeline-open-in-image-viewer = Open in Image Viewer
 chat-timeline-show-in-folder = Show in Folder
+
+chat-timeline-refused-harness-memory = `{ $tool }` tried to write native memory. Use shared memory instead.
+chat-timeline-rule-harness-memory = Shared memory

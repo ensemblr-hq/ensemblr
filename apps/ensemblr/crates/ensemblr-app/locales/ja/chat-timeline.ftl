@@ -409,3 +409,6 @@ chat-timeline-open-in-tab = タブで開く
 chat-timeline-open-diff-in-tab = 差分をタブで開く
 chat-timeline-open-in-image-viewer = 画像ビューアで開く
 chat-timeline-show-in-folder = フォルダで表示
+
+chat-timeline-refused-harness-memory = `{ $tool }` がネイティブメモリへの書き込みを試みました。共有メモリを使用してください。
+chat-timeline-rule-harness-memory = 共有メモリ

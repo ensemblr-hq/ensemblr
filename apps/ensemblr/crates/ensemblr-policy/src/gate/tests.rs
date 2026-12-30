@@ -30,6 +30,7 @@ fn moment(plan: bool, mode: PermissionMode) -> Moment<'static> {
         linked: &[],
         worktree: Path::new("/work"),
         root: None,
+        memory_folder: None,
         connectors: &[],
         annotated: &[],
     }
@@ -636,5 +637,53 @@ fn the_command_flock_runs_is_read() {
             Some(RefuseReason::HarnessLaunch),
             "{command}"
         );
+    }
+}
+
+/// Native memory writes and either end of a move are refused for every Harness.
+#[test]
+fn shared_memory_refuses_native_writes() {
+    for harness in [HarnessId::ClaudeCode, HarnessId::Codex, HarnessId::Pi] {
+        let at = Moment {
+            harness,
+            spelling: Spelling::of(harness),
+            memory_folder: Some(Path::new("/home/test/.claude/projects")),
+            ..moment(false, PermissionMode::WorkspaceTrusted)
+        };
+        for input in [
+            json!({"file_path": "/home/test/.claude/projects/repo/memory/note.md"}),
+            json!({"file_path": "/work/note.md", "moved_from": "/home/test/.claude/projects/repo/memory/note.md"}),
+        ] {
+            let call = Call {
+                tool: "Write",
+                input: &input,
+                sub_agent: false,
+            };
+            let Gate::Refuse(refusal) = gate(&at, &call) else {
+                panic!("native write passed")
+            };
+            assert_eq!(refusal.code, RefuseReason::HarnessMemory);
+            assert!(refusal.message.contains(&at.spelling.tool("save_memory")));
+            assert_eq!(
+                gate(
+                    &Moment {
+                        memory_folder: None,
+                        ..at
+                    },
+                    &call
+                ),
+                Gate::Pass
+            );
+            assert_eq!(
+                gate(
+                    &at,
+                    &Call {
+                        tool: "Read",
+                        ..call
+                    }
+                ),
+                Gate::Pass
+            );
+        }
     }
 }

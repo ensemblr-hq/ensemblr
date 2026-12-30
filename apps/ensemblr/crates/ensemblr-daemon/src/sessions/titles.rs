@@ -149,6 +149,7 @@ async fn ask_once(shared: &Shared, ask: &Ask, prompt: &str) -> Result<String, St
         .ok_or("its Harness doesn't run here")?;
     let folder = folder(shared).await?;
     let settings = SpawnSettings {
+        native_memory: !crate::memory::on(shared),
         model: ask.model.clone(),
         effort: ask.thinking,
         environment: super::harnesses::without_inherited_ensemblr(),
@@ -250,6 +251,7 @@ fn refusal(harness: HarnessId, folder: &Path, request: &PermissionRequest) -> St
         linked: &[],
         worktree: folder,
         root: None,
+        memory_folder: None,
         connectors: &[],
         annotated: &[],
     };

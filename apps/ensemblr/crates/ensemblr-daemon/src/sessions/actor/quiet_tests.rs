@@ -125,6 +125,7 @@ fn run_of(out: &Publisher, seq: u64) -> Spawn {
         resumable: false,
         can_branch: false,
         pi_wired: false,
+        native_memory: true,
     }
 }
 

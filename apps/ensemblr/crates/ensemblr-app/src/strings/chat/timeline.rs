@@ -411,7 +411,7 @@ pub(crate) fn recovery(recovery: Recovery) -> &'static str {
     }
 }
 
-/// A tool call the daemon refused without asking, and why.
+/// Describes the refused `tool` and its refusal `reason` as localized text.
 pub(crate) fn refused(tool: &str, reason: RefuseReason) -> String {
     match reason {
         RefuseReason::ReadOnly => {
@@ -434,6 +434,10 @@ pub(crate) fn refused(tool: &str, reason: RefuseReason) -> String {
         ),
         RefuseReason::HarnessLaunch => tr_with(
             "chat-timeline-refused-harness-launch",
+            &[("tool", tool.into())],
+        ),
+        RefuseReason::HarnessMemory => tr_with(
+            "chat-timeline-refused-harness-memory",
             &[("tool", tool.into())],
         ),
         RefuseReason::LinkedDirectory => tr_with(
@@ -468,7 +472,7 @@ pub(crate) fn refused(tool: &str, reason: RefuseReason) -> String {
     }
 }
 
-/// The rule that refused a tool, as the Details of its row name it.
+/// Returns the localized rule named by `reason` for the row’s Details.
 pub(crate) fn refused_rule(reason: RefuseReason) -> String {
     let rule = match reason {
         RefuseReason::ReadOnly => tr("chat-timeline-rule-read-only"),
@@ -478,6 +482,7 @@ pub(crate) fn refused_rule(reason: RefuseReason) -> String {
         RefuseReason::AfkHistory => tr("chat-timeline-rule-afk-history"),
         RefuseReason::ComputeQueue => tr("chat-timeline-rule-compute-queue"),
         RefuseReason::HarnessLaunch => tr("chat-timeline-rule-harness-launch"),
+        RefuseReason::HarnessMemory => tr("chat-timeline-rule-harness-memory"),
         RefuseReason::LinkedDirectory => tr("chat-timeline-rule-linked-directory"),
         RefuseReason::OtherWorktree => tr("chat-timeline-rule-other-worktree"),
         RefuseReason::NotPlanning => tr("chat-timeline-rule-not-planning"),

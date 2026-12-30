@@ -271,21 +271,34 @@ impl Opening {
     }
 
     /// Builds the requested thread opening from its settings, servers,
-    /// effective Codex configuration and optional gate hook.
+    /// effective Codex configuration and optional gate hook. `memory_features`
+    /// lists supported memory features to disable. Returns JSON parameters.
     fn params(
         &self,
         settings: &SpawnSettings,
         mcp_servers: serde_json::Map<String, Value>,
         effective: &Value,
         hooks: Option<&Value>,
+        memory_features: &[String],
     ) -> Value {
         match self {
-            Self::Thread(start) => {
-                config::thread_params(settings, *start, mcp_servers, effective, hooks)
-            }
-            Self::Fork { from, at, .. } => {
-                config::fork_params(settings, *from, at, mcp_servers, effective, hooks)
-            }
+            Self::Thread(start) => config::thread_params(
+                settings,
+                *start,
+                mcp_servers,
+                effective,
+                hooks,
+                memory_features,
+            ),
+            Self::Fork { from, at, .. } => config::fork_params(
+                settings,
+                *from,
+                at,
+                mcp_servers,
+                effective,
+                hooks,
+                memory_features,
+            ),
         }
     }
 }
@@ -353,7 +366,7 @@ impl From<SessionError> for Step {
 ///
 /// # Errors
 ///
-/// Why the gate or the process couldn't be set up.
+/// Why native-memory detection, the gate or the process couldn't be set up.
 async fn spawn(
     codex: &Codex,
     ledger: Option<Arc<dyn GroupLedger>>,
@@ -364,8 +377,28 @@ async fn spawn(
         program: codex.program().to_owned(),
         source,
     };
+    let memory_features = if settings.native_memory {
+        Vec::new()
+    } else {
+        codex.memory_features().await.map_err(|reason| {
+            StartError::Handshake(SessionError::Refused(format!(
+                "Couldn't disable Codex native memory: {reason}"
+            )))
+        })?
+    };
     let mut command = codex.command_through(settings.wrapper.as_ref());
     command.arg("app-server");
+    if !settings.native_memory {
+        for feature in &memory_features {
+            command.args(["--disable", feature]);
+        }
+        command.args([
+            "-c",
+            "memories.generate_memories=false",
+            "-c",
+            "memories.use_memories=false",
+        ]);
+    }
     if let Some(directory) = &settings.state_directory {
         command.args(state_arguments(directory).map_err(spawn_error)?);
     }
@@ -391,6 +424,7 @@ async fn spawn(
     let translator = Translator::new(settings.effort, config::sandbox_policy(settings));
     let mut session = CodexSession::attach(process, stdout, id, translator);
     session.gate = gate;
+    session.memory_features = memory_features;
     Ok(session)
 }
 
@@ -514,7 +548,10 @@ async fn list_skills(session: &mut CodexSession, settings: &SpawnSettings) {
 /// Opens a thread with the effective settings and MCP servers, then verifies
 /// the reported reviewer before the session can receive a prompt. Lists
 /// Skills after setting any extra root. Resumes and forks remember the
-/// last turn Codex returned.
+/// last turn Codex returned. `settings` supplies launch choices, `opening`
+/// selects the thread and `mcp_servers` supplies its servers; `session` carries
+/// the process and its detected memory features. Returns completion or a startup
+/// failure when a request fails or the reviewer is refused.
 async fn open_thread(
     session: &mut CodexSession,
     settings: &SpawnSettings,
@@ -526,7 +563,13 @@ async fn open_thread(
     let effective = user_config(session, settings).await?;
     let servers = config::layer_servers(config::ask_on_users_servers(&effective), mcp_servers);
     let hooks = session.gate.as_ref().map(Relay::thread_config);
-    let params = opening.params(settings, servers, &effective, hooks.as_ref());
+    let params = opening.params(
+        settings,
+        servers,
+        &effective,
+        hooks.as_ref(),
+        &session.memory_features,
+    );
     let answer = match session.call(opening.method(), params, THREAD_TIMEOUT).await {
         Ok(answer) => answer,
         Err(error) => return Err(thread_refused(opening.reopens(), error)),
@@ -640,6 +683,7 @@ pub struct CodexSession {
     default_model: Option<String>,
     /// The gate's hook, when the caller gates tool calls (ADR 0169).
     gate: Option<Relay>,
+    memory_features: Vec<String>,
 }
 
 impl CodexSession {
@@ -667,6 +711,7 @@ impl CodexSession {
             activity: Activity::new(),
             default_model: None,
             gate: None,
+            memory_features: Vec::new(),
         }
     }
 
