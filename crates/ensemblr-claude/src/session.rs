@@ -181,6 +181,8 @@ async fn start_session(
         .inspect_err(|error| tracing::debug!(%error, "couldn't detect Claude's version"))
         .ok();
     let support = activity::support(version);
+    let memory_settings = crate::memory::applied(settings);
+    let settings = &*memory_settings;
     let shell = ShellGate::of(settings, version);
     let settings = &*shell.applied(settings)?;
     let mut command = cli.command_through(settings.wrapper.as_ref());
@@ -195,6 +197,9 @@ async fn start_session(
         .process_group(0)
         .kill_on_drop(true);
     apply_environment(&mut command, &settings.environment);
+    if !settings.native_memory {
+        command.env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1");
+    }
     let spawn_error = |source| StartError::Spawn {
         program: cli.program().to_owned(),
         source,

@@ -1,22 +1,25 @@
 //! The shared memory in the daemon (ADR 0318): its rows, which every Harness
 //! and Machine reads, its switch, and the facts a launch asks for.
 //!
-//! A row never changes. An edit inserts a new one and buries the old in the
-//! same transaction, and a deleted row keeps nothing but its id, so a
-//! Fleet's exchange is a union in which a tombstone always wins.
+//! A row that can cross the Fleet never changes. An edit inserts a new one
+//! and buries the old in the same transaction, and a deleted row keeps nothing
+//! but its id, so a Fleet's exchange is a union in which a tombstone always
+//! wins.
 
 mod clean;
 pub(crate) mod feed;
+pub(crate) mod import;
 pub(crate) mod prompt;
 #[cfg(test)]
 mod tests;
 
 use std::sync::Arc;
+use std::time::Duration;
 
-use ensemblr_core::WorkspaceId;
 use ensemblr_core::memory::{
     DraftProblem, Memory, MemoryDraft, MemoryId, MemoryPlace, MemoryRow, SavedBy,
 };
+use ensemblr_core::{ProjectId, WorkspaceId};
 use rusqlite::{Connection, OptionalExtension as _, Row, params};
 use sha2::{Digest as _, Sha256};
 
@@ -28,6 +31,9 @@ const MARKS_PAGE: usize = 5_000;
 
 /// The text one batch of [`rows`] stops at.
 const ROWS_MAX_BYTES: usize = 1 << 20;
+
+/// The longest a Session's launch waits for the first import.
+const FIRST_IMPORT_WAIT: Duration = Duration::from_secs(10);
 
 /// The columns [`memory_of`] reads, in order.
 const COLUMNS: &str = "id, scope, scope_id, name, kind, description, body, saved_by";
@@ -75,10 +81,7 @@ impl From<StoreError> for Refused {
 }
 
 /// A memory an import found in a Harness's own files.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the importer comes with its own package")
-)]
+#[derive(Debug)]
 pub(crate) struct Found {
     /// The folder and file it is in.
     pub(crate) source: String,
@@ -98,13 +101,17 @@ pub(crate) fn on(shared: &Shared) -> bool {
 }
 
 /// The repository `workspace`'s memories belong to: its clone's `origin`, or
-/// its Project alone for a clone without one.
+/// its Project alone for a clone without one. What was filed under the Project
+/// of a clone that now has an `origin` moves there first.
 ///
 /// # Errors
 ///
 /// Why the clone can't be read, so it is never taken for one without an
 /// `origin`.
-pub(crate) fn place_of(shared: &Shared, workspace: WorkspaceId) -> Result<MemoryPlace, String> {
+pub(crate) fn place_of(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+) -> Result<MemoryPlace, String> {
     let (project, path) = {
         let records = shared.state.records();
         let project = records
@@ -118,21 +125,50 @@ pub(crate) fn place_of(shared: &Shared, workspace: WorkspaceId) -> Result<Memory
             .ok_or("its Project is gone")?;
         (project, entry.place.path.clone())
     };
-    Ok(match crate::projects::automation_origin_of(&path)? {
-        Some(origin) => MemoryPlace::Repository { origin },
-        None => MemoryPlace::Project { project },
-    })
+    let Some(origin) = crate::projects::automation_origin_of(&path)? else {
+        return Ok(MemoryPlace::Project { project });
+    };
+    if let Err(error) = follow_origin(shared, project, &origin) {
+        tracing::warn!(%error, "couldn't move the Project's memories to its repository");
+    }
+    Ok(MemoryPlace::Repository { origin })
 }
 
-/// Waits until a starting Session may read the memory, which is at once until
-/// the first import exists.
+/// Files what `project` kept while its clone had no `origin` under the
+/// repository `origin`, in one transaction.
 ///
-/// Takes the daemon's `shared` state.
-#[expect(
-    clippy::unused_async,
-    reason = "the importer makes it wait for its first run"
-)]
-pub(crate) async fn settled(_shared: &Shared) {}
+/// The rows keep their ids: a Project's rows never cross the Fleet, so no other
+/// Machine holds one that could differ.
+///
+/// # Errors
+///
+/// The store's.
+fn follow_origin(shared: &Arc<Shared>, project: ProjectId, origin: &str) -> Result<(), StoreError> {
+    let moved = shared.state.store().local(|sql| {
+        Ok(sql.execute(
+            "UPDATE memories SET scope = 'repository', scope_id = ?1
+             WHERE scope = 'project' AND scope_id = ?2",
+            params![origin, project.to_string()],
+        )?)
+    })?;
+    if moved > 0 {
+        changed(shared);
+    }
+    Ok(())
+}
+
+/// Waits until a starting Session may read the memory: until the first
+/// import ever has ended, and at most [`FIRST_IMPORT_WAIT`].
+///
+/// Takes the daemon's `shared` state. Returns at once while the memory is off,
+/// on a daemon that imports nothing, and once an import is stored.
+pub(crate) async fn settled(shared: &Shared) {
+    if !shared.config.import_memories || !on(shared) || imported(shared).unwrap_or(true) {
+        return;
+    }
+    let mut done = shared.memory_imported.subscribe();
+    let _waited = tokio::time::timeout(FIRST_IMPORT_WAIT, done.wait_for(|done| *done)).await;
+}
 
 /// Saves `draft` in `place` as `by`, burying what it `replaces` in the same
 /// transaction.
@@ -180,7 +216,7 @@ fn refusal(
     replaces: &Replaces,
 ) -> Result<Option<Refused>, StoreError> {
     for id in replaces.ids() {
-        if find(sql, *id)?.is_none_or(|found| found.place != memory.place) {
+        if find(sql, *id)?.is_none_or(|found| !may_replace(replaces, &found, &memory.place)) {
             return Ok(Some(Refused::NotHere(*id)));
         }
     }
@@ -190,6 +226,20 @@ fn refusal(
     let named = named(sql, &memory.place, &memory.draft.name)?;
     let unread = named.iter().any(|other| !ids.contains(&other.id));
     Ok(unread.then_some(Refused::InUse(named)))
+}
+
+/// Whether a save for `place` may bury `found`: one that lives there, or for
+/// an agent that saves for its repository an Unfiled one, which files it.
+fn may_replace(replaces: &Replaces, found: &Memory, place: &MemoryPlace) -> bool {
+    found.place == *place
+        || matches!(
+            (replaces, &found.place, place),
+            (
+                Replaces::Agent(_),
+                MemoryPlace::Unfiled { .. },
+                MemoryPlace::Repository { .. } | MemoryPlace::Project { .. }
+            )
+        )
 }
 
 /// The live memories of the places `within`, or of every place for `None`:
@@ -283,10 +333,6 @@ pub(crate) fn relocate(
 /// # Errors
 ///
 /// The store's.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the importer comes with its own package")
-)]
 pub(crate) fn import(shared: &Arc<Shared>, found: Vec<Found>) -> Result<usize, StoreError> {
     let found: Vec<Found> = found
         .into_iter()
@@ -315,10 +361,6 @@ pub(crate) fn import(shared: &Arc<Shared>, found: Vec<Found>) -> Result<usize, S
 /// # Errors
 ///
 /// The store's.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the importer comes with its own package")
-)]
 pub(crate) fn imported(shared: &Shared) -> Result<bool, StoreError> {
     shared.state.store().read(|sql| {
         Ok(sql.query_row(

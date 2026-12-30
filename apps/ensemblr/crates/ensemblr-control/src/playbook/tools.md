@@ -154,7 +154,7 @@ Changes a Linear issue (`issueId`): its `stateId`, `assigneeId`, `priority` (0 t
 Saves a note to the memory every agent reads, on every Harness and Machine: a `name` (`a-z`, `0-9`, `-` and `_`, at most 64), its `type` (`user`, `feedback`, `project` or `reference`), a one-line `description` (at most 200 characters), its `text` (at most 8 KB) and its `place`: `repository` for everything said about one codebase, `all` for what is true of the user or in every repository. Only a conversation the user opened saves for `all`. A name in use answers `saved: false` with the stored memories: read them, then save again with `replaces` naming the ids your text covers. Never a secret. Refused while planning.
 
 ## recallMemory
-Reads remembered notes of this repository and of all repositories: those named in `names` (at most 10) or those holding every word of `query`, at most `limit` (1 to 20, 10 when left out), each with its text. With neither, the current index: at most 200 entries without texts. Answers `{memories, more, note}`.
+Reads remembered notes of this repository and of all repositories: those named in `names` (at most 10) or those holding every word of `query`, at most `limit` (1 to 20, 10 when left out), each with its text. A search by `names` or `query` also reads the memories not yet sorted to a repository (`place` is `unsorted`, with their old `folder`): judge whether one fits. With neither, the current index, which leaves them out: at most 200 entries without texts. Answers `{memories, more, note}`.
 
 ## deleteMemory
 Deletes a memory that turned out wrong, by its `id` from `{tool:recall_memory}` and its `place` (`repository` or `all`, the one it lives in). Refused while planning.
@@ -206,6 +206,9 @@ The issue this Workspace was created from, on Linear, Kaneo, GitHub or GitLab: `
 
 ## listConciergeProjects
 `/invoke` only, for the Ensemblr Bridge's token. Every Project Ensemblr has, for Concierge's picker of the Projects a Task links: `{projects}`, each `{projectId, name}`, by name.
+
+## listSharedMemories
+`/invoke` only, for the Ensemblr Bridge's token. The Shared memory's all-repositories memories, newest first, for a starting Concierge Task's prompt: `{memories}`, each `{name, kind, description, text}`, at most 200, `text` null past 64 KB. Empty while Shared memory is off.
 
 ## kaneoListIssues
 Requires the owning `organization`. Searches that organization's issues by `query` and `teamId` (the numbering project id), using `accountId` when several accounts match: `{status, message, issues, omittedIssues}`, without descriptions. Check `status` first: `not-connected` means the user hasn't linked Kaneo, which is not an empty list. `refresh: true` reads past the cache. `{tool:kaneo_get_issue}` reads one issue whole; `{tool:kaneo_get_metadata}` has the ids of teams, states, users, projects and labels.

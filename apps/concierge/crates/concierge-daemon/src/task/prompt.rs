@@ -12,6 +12,8 @@ use concierge_core::{
     AccessLevel, ApprovalMode, Automation, Grant, Harness, Project, Run, RunCause, Task, Trigger,
     TriggerKind,
 };
+use ensemblr_base::memory::{BACKGROUND, Note, block};
+use ensemblr_bridge::ops::SharedMemory;
 
 /// What a Task's `claude` is told beyond the Task itself.
 #[derive(Debug, Clone, Copy, Default)]
@@ -34,6 +36,9 @@ pub(crate) struct Surroundings<'a> {
     pub(crate) ensemblr_reached: &'a [String],
     /// The names of the linked Ensemblr Projects no token reaches now.
     pub(crate) ensemblr_unreached: &'a [String],
+    /// What Ensemblr remembers for all repositories, as [`shared_block`]
+    /// wrote it (ADR 0318).
+    pub(crate) shared: Option<&'a str>,
 }
 
 /// Ensemblr's root, as a Task is told of it.
@@ -83,6 +88,7 @@ pub(crate) fn system_prompt(
     // How an answer draws a chart (ADR 0132), the same line Ensemblr gives.
     paragraphs.push(ensemblr_chart::INSTRUCTIONS.to_owned());
     paragraphs.push(values(task, project, scratch, surroundings));
+    paragraphs.extend(surroundings.shared.map(str::to_owned));
     // Claude Code loads the Memory itself, through `autoMemoryDirectory`.
     if task.harness() != Harness::ClaudeCode
         && let Some(memory) = surroundings.memory
@@ -90,6 +96,21 @@ pub(crate) fn system_prompt(
         paragraphs.push(memory_paragraph(memory));
     }
     paragraphs.join("\n\n")
+}
+
+/// Ensemblr's all-repositories `memories` as the block a Task reads, their
+/// texts included, or `None` for none of them.
+pub(crate) fn shared_block(memories: &[SharedMemory]) -> Option<String> {
+    let notes: Vec<Note<'_>> = memories
+        .iter()
+        .map(|memory| Note {
+            name: &memory.name,
+            kind: &memory.kind,
+            description: &memory.description,
+            text: memory.text.as_deref(),
+        })
+        .collect();
+    block(&[("All repositories in Ensemblr", &notes)])
 }
 
 /// What the Task is told about Concierge Skills, and how it makes one:
@@ -124,7 +145,7 @@ fn memory_paragraph(memory: Memory<'_>) -> String {
          relevance by) and `type:` (user, feedback, project or reference), and gets one line \
          in `MEMORY.md`: `- [Title](file.md) — one-line hook`. Update or remove a memory that \
          turns out wrong, and don't save what the Project's files or the conversation already \
-         show. `MEMORY.md` now:\n{index}",
+         show. {BACKGROUND} `MEMORY.md` now:\n{index}",
         memory.directory.display()
     )
 }

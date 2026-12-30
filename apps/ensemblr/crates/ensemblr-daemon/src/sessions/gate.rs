@@ -91,7 +91,22 @@ impl Actor {
         let place = (self.gate.worktree.as_path(), self.gate.root.as_deref());
         let planning = facts.as_ref().is_some_and(|facts| facts.modes.plan);
         let stopped = self.stop_hold.refuses(None);
-        match verdict(facts.as_deref(), place, request, mode, stopped) {
+        if let Some(refusal) = memory_on_disk(
+            self.gate.memory_folder.as_deref(),
+            &self.gate.worktree,
+            request,
+            Spelling::of(self.out.harness),
+        ) {
+            return Gate::Refuse(refusal);
+        }
+        match verdict_with_memory(
+            facts.as_deref(),
+            place,
+            request,
+            mode,
+            stopped,
+            self.gate.memory_folder.as_deref(),
+        ) {
             Gate::Pass if planning => {
                 scratch_on_disk(place, request).map_or(Gate::Pass, Gate::Refuse)
             }
@@ -245,13 +260,14 @@ fn recorded_tool(harness: HarnessId, request: &PermissionRequest) -> String {
 /// `worktree` (with the `root` worktree when that is a Child worktree). A
 /// Session the snapshot doesn't hold is refused: the gate couldn't judge it.
 /// An explicit `mode` overrides the snapshot's permission mode. `stopped` says
-/// the user's Stop holds.
-fn verdict(
+/// the user's Stop holds. `memory_folder` protects native memory files.
+fn verdict_with_memory(
     facts: Option<&Facts>,
     (worktree, root): (&Path, Option<&Path>),
     request: &PermissionRequest,
     mode: Option<PermissionMode>,
     stopped: bool,
+    memory_folder: Option<&Path>,
 ) -> Gate {
     let Some(facts) = facts else {
         return Gate::Refuse(Refusal::unreachable());
@@ -269,6 +285,7 @@ fn verdict(
         linked: &facts.linked,
         worktree,
         root,
+        memory_folder,
         connectors: &facts.connectors,
         annotated: &facts.annotated,
     };
@@ -278,6 +295,45 @@ fn verdict(
         sub_agent: request.agent_id.is_some(),
     };
     ensemblr_policy::gate_with_display_name(&moment, &call, request.display_name.as_deref())
+}
+
+/// Refuses a write in `request` whose resolved path reaches `projects`
+/// from `worktree`, naming the save tool in `spelling`.
+fn memory_on_disk(
+    projects: Option<&Path>,
+    worktree: &Path,
+    request: &PermissionRequest,
+    spelling: Spelling,
+) -> Option<Refusal> {
+    let projects = projects?;
+    let ToolKind::Write { path, from } = ensemblr_policy::kind(&request.tool_name, &request.input)
+    else {
+        return None;
+    };
+    [path, from]
+        .into_iter()
+        .flatten()
+        .any(|path| {
+            ensemblr_core::permission::in_claude_memory(
+                &super::approvals::resolve(Path::new(path), worktree),
+                worktree,
+                projects,
+            )
+        })
+        .then(|| Refusal::harness_memory(spelling))
+}
+
+/// Returns the verdict for test `request` using `facts`, `place`, `mode`
+/// and `stopped`, without shared memory enforcement.
+#[cfg(test)]
+fn verdict(
+    facts: Option<&Facts>,
+    place: (&Path, Option<&Path>),
+    request: &PermissionRequest,
+    mode: Option<PermissionMode>,
+    stopped: bool,
+) -> Gate {
+    verdict_with_memory(facts, place, request, mode, stopped, None)
 }
 
 /// The refusal of `request`, a write Plan Mode passed as a scratch file
@@ -313,8 +369,9 @@ mod tests {
     use ensemblr_policy::Gate;
     use serde_json::{Map, json};
 
-    use super::{recorded_tool, scratch_on_disk, verdict};
+    use super::{memory_on_disk, recorded_tool, scratch_on_disk, verdict};
     use crate::sessions::modes::Facts;
+    use ensemblr_policy::Spelling;
 
     fn write() -> PermissionRequest {
         write_to("a.rs")
@@ -531,5 +588,34 @@ mod tests {
         assert_eq!(refusal.code, RefuseReason::PlanMode);
         assert!(matches!(judged(".context/plans/p.md"), Gate::Refuse(_)));
         assert!(matches!(judged("src/lib.rs"), Gate::Refuse(_)));
+    }
+    /// Resolved native memory writes are caught through links and missing parents.
+    #[test]
+    fn native_memory_on_disk_resolves_links_and_missing_parents() {
+        let dir = tempfile::tempdir().unwrap();
+        let worktree = std::fs::canonicalize(dir.path()).unwrap();
+        let projects = worktree.join("projects");
+        let memory = projects.join("repo/memory");
+        std::fs::create_dir_all(&memory).unwrap();
+        std::os::unix::fs::symlink(&memory, worktree.join("linked")).unwrap();
+        std::os::unix::fs::symlink(memory.join("missing/parent"), worktree.join("dangling"))
+            .unwrap();
+        for path in ["linked/note.md", "dangling/note.md"] {
+            let request = write_to(path);
+            let refused =
+                memory_on_disk(Some(&projects), &worktree, &request, Spelling::Mcp).unwrap();
+            assert_eq!(refused.code, RefuseReason::HarnessMemory);
+            assert!(memory_on_disk(None, &worktree, &request, Spelling::Mcp).is_none());
+            let moved = PermissionRequest {
+                input: json!({"file_path": "note.md", "moved_from": path}),
+                ..write_to("note.md")
+            };
+            assert_eq!(
+                memory_on_disk(Some(&projects), &worktree, &moved, Spelling::Mcp)
+                    .unwrap()
+                    .code,
+                RefuseReason::HarnessMemory,
+            );
+        }
     }
 }

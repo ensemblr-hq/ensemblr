@@ -100,6 +100,7 @@ pub const PLAN_ALLOWED: &[&str] = &[
     "renewConciergeToken",
     "exchangeUpdates",
     "listConciergeProjects",
+    "listSharedMemories",
 ];
 
 /// What an op's arguments say, as far as the denials care.

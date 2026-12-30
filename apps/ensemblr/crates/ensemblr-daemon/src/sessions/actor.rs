@@ -154,7 +154,7 @@ pub(crate) enum Command {
 #[derive(Debug, Clone)]
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "each is one independent fact of the launch"
+    reason = "independent launch capabilities and memory snapshot"
 )]
 pub(crate) struct Spawn {
     /// The Session.
@@ -174,7 +174,7 @@ pub(crate) struct Spawn {
     /// This launch gave Pi Ensemblr's extension and tools file
     /// ([`crate::control::launch::pi_wired`]).
     pub(crate) pi_wired: bool,
-    /// The Harness was launched with its own memory on.
+    /// Whether this launch retains the Harness native memory.
     pub(crate) native_memory: bool,
 }
 
@@ -188,7 +188,13 @@ pub(crate) fn spawn(
     feed: Arc<SessionFeed>,
 ) -> mpsc::Sender<Command> {
     let (commands, received) = mpsc::channel(COMMANDS);
-    let gate = Gate::load(shared, spawn.id, spawn.harness, &spawn.worktree);
+    let gate = Gate::load(
+        shared,
+        spawn.id,
+        spawn.harness,
+        spawn.native_memory,
+        &spawn.worktree,
+    );
     feed.update_summary(&shared.live.hub, |summary| summary.problem = None);
     let state = feed.summary().state;
     let out = Publisher {

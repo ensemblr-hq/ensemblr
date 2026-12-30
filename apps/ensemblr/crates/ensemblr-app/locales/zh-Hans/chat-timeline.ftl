@@ -395,3 +395,6 @@ chat-timeline-open-in-tab = 在标签页中打开
 chat-timeline-open-diff-in-tab = 在标签页中打开差异
 chat-timeline-open-in-image-viewer = 在图像查看器中打开
 chat-timeline-show-in-folder = 在文件夹中显示
+
+chat-timeline-refused-harness-memory = `{ $tool }` 尝试写入原生记忆。请使用共享记忆。
+chat-timeline-rule-harness-memory = 共享记忆

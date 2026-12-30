@@ -53,7 +53,6 @@ fn save(shared: &Arc<Shared>, origin: &Origin, args: &SaveMemory) -> Reply {
         .map(|id| parsed(id))
         .collect::<Result<Vec<_>, _>>()?;
     let by = SavedBy::Agent {
-        machine: crate::environment::facts(shared).machine,
         harness,
         at: chrono::Utc::now().timestamp_millis(),
     };
@@ -90,14 +89,15 @@ fn delete(shared: &Arc<Shared>, origin: &Origin, args: &DeleteMemory) -> Reply {
 }
 
 /// `recall_memory`: of this repository and of all repositories, and of all
-/// repositories alone when the clone can't be read, which the note says.
-fn recall(shared: &Shared, origin: &Origin, args: &RecallMemory) -> Reply {
+/// repositories alone when the clone can't be read, which the note says. A
+/// search by name or words also reads the Unfiled memories.
+fn recall(shared: &Arc<Shared>, origin: &Origin, args: &RecallMemory) -> Reply {
     let here = place(shared, origin, MemoryScope::Repository);
     let note = match &here {
         Ok(_) => ensemblr_base::memory::BACKGROUND.to_owned(),
         Err(_) => format!(
-            "{} This clone couldn't be read, so only what is remembered for all repositories \
-             is here.",
+            "{} This clone couldn't be read, so what is remembered for this repository isn't \
+             here.",
             ensemblr_base::memory::BACKGROUND
         ),
     };
@@ -105,14 +105,19 @@ fn recall(shared: &Shared, origin: &Origin, args: &RecallMemory) -> Reply {
         .into_iter()
         .flatten()
         .collect();
-    let memories = memory::read(shared, Some(&within)).map_err(|error| {
+    let search = args.names.is_some() || args.query.is_some();
+    let mut memories = memory::read(shared, None).map_err(|error| {
         tracing::error!(%error, "couldn't read the memories");
         internal("the store failed")
     })?;
-    let (memories, more) = if args.names.is_none() && args.query.is_none() {
-        index(memories)
-    } else {
+    memories.retain(|memory| {
+        within.contains(&memory.place)
+            || (search && matches!(memory.place, MemoryPlace::Unfiled { .. }))
+    });
+    let (memories, more) = if search {
         matches(memories, args)
+    } else {
+        index(memories)
     };
     Ok(json!({"memories": memories, "more": more, "note": note}))
 }
@@ -173,12 +178,8 @@ fn matches(memories: Vec<Memory>, args: &RecallMemory) -> (Vec<Value>, usize) {
 /// `memory` as an agent reads it, with its `text` or without.
 fn entry(memory: &Memory, text: bool) -> Value {
     let (saved_by, saved_at) = match &memory.by {
-        SavedBy::Agent {
-            machine,
-            harness,
-            at,
-        } => (format!("{} on {machine}", harness.word()), Some(*at)),
-        SavedBy::User { machine, at } => (format!("the user on {machine}"), Some(*at)),
+        SavedBy::Agent { harness, at } => (harness.word().to_owned(), Some(*at)),
+        SavedBy::User { at } => ("the user".to_owned(), Some(*at)),
         SavedBy::Imported => ("an import".to_owned(), None),
     };
     let saved_at = saved_at
@@ -193,17 +194,21 @@ fn entry(memory: &Memory, text: bool) -> Value {
         "savedBy": saved_by,
         "savedAt": saved_at,
     });
+    if let MemoryPlace::Unfiled { folder } = &memory.place {
+        entry["folder"] = folder.clone().into();
+    }
     if text {
         entry["text"] = memory.draft.text.clone().into();
     }
     entry
 }
 
-/// The word an agent has for where `place` is: it reads no other place than
-/// these two.
+/// The word an agent has for where `place` is: `unsorted` for an Unfiled
+/// memory, which only a search reaches.
 const fn scope_word(place: &MemoryPlace) -> &'static str {
     match place {
         MemoryPlace::All => "all",
+        MemoryPlace::Unfiled { .. } => "unsorted",
         _ => "repository",
     }
 }
@@ -214,7 +219,11 @@ const fn scope_word(place: &MemoryPlace) -> &'static str {
 ///
 /// `conflict` with git's reason when the clone can't be read, so nothing is
 /// filed under its Project alone instead.
-fn place(shared: &Shared, origin: &Origin, scope: MemoryScope) -> Result<MemoryPlace, Envelope> {
+fn place(
+    shared: &Arc<Shared>,
+    origin: &Origin,
+    scope: MemoryScope,
+) -> Result<MemoryPlace, Envelope> {
     if scope == MemoryScope::All {
         return Ok(MemoryPlace::All);
     }

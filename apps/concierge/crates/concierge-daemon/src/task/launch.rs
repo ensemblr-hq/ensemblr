@@ -84,7 +84,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     let mut plan = connectors::for_launch(shared, task, working_directory(task, &places)?).await?;
     let link = crate::ensemblr::link_for(shared, &plan).await;
     let ensemblr_roots = crate::ensemblr::read_only_roots(shared, link.as_ref()).await;
-    let ensemblr_root = ensemblr_roots.first().cloned();
+    let remembered = prompt::shared_block(&crate::ensemblr::shared_memories(shared).await);
     let linked = crate::ensemblr::scope(task, project.as_ref(), plan.ensemblr)?;
     let own_read_only = read_only_here(task, project.as_ref(), &folders)?;
     let given = given(task, project.as_ref(), &folders);
@@ -105,12 +105,13 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         run: run.as_ref(),
         memory: told_memory(memory.as_deref(), index.as_deref()),
         read_only: &[],
-        ensemblr_root: ensemblr_root.as_deref().map(|path| EnsemblrRoot {
+        ensemblr_root: ensemblr_roots.first().map(|path| EnsemblrRoot {
             path,
             reads: &reads,
         }),
         ensemblr_reached: &reached,
         ensemblr_unreached: unreached,
+        shared: remembered.as_deref(),
     };
     let mut settings = settings(task, project.as_ref(), &places, surroundings, &folders)?;
     let mandatory_read_only: Vec<PathBuf> = ensemblr_roots
@@ -600,7 +601,7 @@ fn runs_sandboxed(
 /// inline: nothing else is layered over the user's own there.
 fn with_connectors(settings: SpawnSettings, plan: &Plan, memory: Option<&Path>) -> SpawnSettings {
     SpawnSettings {
-        settings: layered_settings(plan, memory).map(|settings| settings.to_string()),
+        settings: Some(layered_settings(plan, memory).to_string()),
         ..settings
     }
 }
@@ -609,19 +610,23 @@ fn with_connectors(settings: SpawnSettings, plan: &Plan, memory: Option<&Path>) 
 /// `plan` leaves out or asks first about, and the Project's `memory` as
 /// `autoMemoryDirectory`, so Claude Code's auto-memory is the Memory every
 /// Harness shares (ADR 0090). Flag settings outrank the user's and the
-/// Project's own; only a managed policy's choice wins over them.
-pub(crate) fn layered_settings(plan: &Plan, memory: Option<&Path>) -> Option<Value> {
-    let Some(memory) = memory else {
-        return plan.settings();
-    };
+/// Project's own; only a managed policy's choice wins over them. Without
+/// Project Memory, the returned settings disable Claude Code's auto-memory.
+pub(crate) fn layered_settings(plan: &Plan, memory: Option<&Path>) -> Value {
     let mut layered = plan.settings().unwrap_or_else(|| Value::Object(Map::new()));
+    let Some(memory) = memory else {
+        if let Some(object) = layered.as_object_mut() {
+            ensemblr_claude::turn_memory_off(object);
+        }
+        return layered;
+    };
     if let Some(object) = layered.as_object_mut() {
         object.insert(
             AUTO_MEMORY_DIRECTORY.to_owned(),
             Value::String(memory.to_string_lossy().into_owned()),
         );
     }
-    Some(layered)
+    layered
 }
 
 /// The Claude Code setting that says where its auto-memory is.

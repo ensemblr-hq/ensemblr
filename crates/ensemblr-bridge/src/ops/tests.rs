@@ -5,10 +5,11 @@ use serde_json::{Value, json};
 
 use super::{
     ACK_TIMEOUT_MS, APPROVE_SETTINGS, Ack, AnswerError, ApproveConciergeSettings, Approved,
-    CONCIERGE_LEASE_MS, ConciergeMessage, EnsemblrProject, LIST_PROJECTS, ListConciergeProjects,
-    MINT, MintConciergeToken, Minted, PROJECTS_MAX, Projects, RELEASE, RENEW,
-    ReleaseConciergeToken, Released, RenewConciergeToken, Renewed, SETTINGS_PERMIT_MS, Sender,
-    TAKE, TITLE_MAX, TakeConciergeMessages, Taken, answer, fit_title, invoke_body,
+    CONCIERGE_LEASE_MS, ConciergeMessage, EnsemblrProject, LIST_MEMORIES, LIST_PROJECTS,
+    ListConciergeProjects, ListSharedMemories, MINT, MintConciergeToken, Minted, PROJECTS_MAX,
+    Projects, RELEASE, RENEW, ReleaseConciergeToken, Released, RenewConciergeToken, Renewed,
+    SETTINGS_PERMIT_MS, Sender, SharedMemories, TAKE, TITLE_MAX, TakeConciergeMessages, Taken,
+    answer, fit_title, invoke_body,
 };
 
 const PROJECT: &str = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d71";
@@ -419,4 +420,18 @@ fn confirming_tasks_cross_the_wire() {
         },
         &json!({"messages": [], "confirmingTasks": ["t-1"]}),
     );
+}
+
+#[test]
+fn the_shared_memory_request_is_strict_and_its_answer_is_read_tolerantly() {
+    assert_eq!(LIST_MEMORIES, "listSharedMemories");
+    assert!(serde_json::from_value::<ListSharedMemories>(json!({ "all": true })).is_err());
+    let read: SharedMemories = serde_json::from_value(json!({
+        "memories": [{ "name": "tabs", "kind": "user", "description": "Tabs", "extra": 1 }],
+        "extra": 1
+    }))
+    .unwrap();
+    assert_eq!(read.memories[0].text, None);
+    let none: SharedMemories = serde_json::from_value(json!({})).unwrap();
+    assert_eq!(none.memories, []);
 }

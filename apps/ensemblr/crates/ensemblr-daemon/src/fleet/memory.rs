@@ -415,7 +415,7 @@ mod tests {
                 description: "Synthetic test memory".to_owned(),
                 text: text.to_owned(),
             },
-            store::Replaces::User(old),
+            &store::Replaces::User(old),
             SavedBy::Imported,
         )
         .unwrap()

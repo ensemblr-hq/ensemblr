@@ -156,15 +156,12 @@ pub enum DraftProblem {
     Text,
 }
 
-/// Who saved a memory, and when, in milliseconds since the epoch. A Machine
-/// is its name and not its key, so it still reads right after it has left.
+/// Who saved a memory, and when, in milliseconds since the epoch.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "by", rename_all = "snake_case")]
 pub enum SavedBy {
     /// An agent's Session.
     Agent {
-        /// The Machine it ran on.
-        machine: String,
         /// Its Harness.
         harness: HarnessId,
         /// When.
@@ -172,8 +169,6 @@ pub enum SavedBy {
     },
     /// The user, in Settings.
     User {
-        /// The Machine they were on.
-        machine: String,
         /// When.
         at: i64,
     },
@@ -222,7 +217,6 @@ mod tests {
     #[test]
     fn an_agents_limits_are_narrower_than_the_users() {
         let agent = SavedBy::Agent {
-            machine: "den".to_owned(),
             harness: HarnessId::Pi,
             at: 0,
         };

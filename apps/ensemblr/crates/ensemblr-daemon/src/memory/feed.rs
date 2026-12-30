@@ -61,7 +61,6 @@ pub(crate) fn answer(shared: &Arc<Shared>, request: MemoryRequest) -> Result<Res
             replaces,
         } => {
             let by = SavedBy::User {
-                machine: crate::environment::facts(shared).machine,
                 at: chrono::Utc::now().timestamp_millis(),
             };
             let saved = super::save(shared, place, draft, &Replaces::User(replaces), by)

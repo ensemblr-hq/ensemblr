@@ -75,6 +75,7 @@ async fn a_resume_sends_the_new_index_file_and_says_when_it_is_gone() {
         let settings = SpawnSettings {
             model: Some(model()),
             effort: Some(ThinkingLevel::Low),
+            native_memory: false,
             append_system_prompt: index,
             extensions: vec![request_log.clone()],
             environment: vec![(

@@ -138,6 +138,7 @@ impl Daemon {
             });
         }
         crate::fleet::start(&shared, server).await;
+        crate::memory::import::start(&shared);
         tracing::info!(socket = %socket.display(), "listening");
         Ok(Self {
             shared,

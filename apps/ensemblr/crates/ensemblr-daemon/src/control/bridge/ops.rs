@@ -3,18 +3,22 @@
 //! `listConciergeProjects` on the records, `mintConciergeToken` (scoped to
 //! the Projects a Task links that Ensemblr has) and `releaseConciergeToken`
 //! on the registry, and `takeConciergeMessages`, the long poll on the
-//! mailbox. The Bridge also renews short-lived Task tokens and grants
+//! mailbox, and `listSharedMemories` on the Shared memory (ADR 0318). The Bridge also renews short-lived Task tokens and grants
 //! one-use settings permits.
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use ensemblr_bridge::ops::{EnsemblrProject, LIVE_TOKENS_MAX, MintConciergeToken};
+use ensemblr_bridge::ops::{
+    EnsemblrProject, LIVE_TOKENS_MAX, MEMORIES_MAX, MEMORY_TEXTS_MAX, MintConciergeToken,
+    SharedMemories, SharedMemory,
+};
 use ensemblr_control::args::bridge::Args;
 use ensemblr_control::args::workspace;
 use ensemblr_control::registry::Refused;
 use ensemblr_control::{Code, Envelope, Op, OpArgs, Reply};
 use ensemblr_core::ProjectId;
+use ensemblr_core::memory::MemoryPlace;
 use serde_json::json;
 
 use super::take;
@@ -30,6 +34,7 @@ pub(crate) async fn run(shared: &Arc<Shared>, args: Args) -> Reply {
                 .map_err(|_| Envelope::new(Code::Internal, "Couldn't encode the update exchange."))
         }
         Args::ListConciergeProjects(_) => Ok(json!({ "projects": projects(shared) })),
+        Args::ListSharedMemories(_) => shared_memories(shared),
         Args::MintConciergeToken(args) => mint(shared, &args),
         Args::ReleaseConciergeToken(args) => {
             let released = server::registry(shared).release_concierge(&args.token);
@@ -85,6 +90,36 @@ fn projects(shared: &Shared) -> Vec<EnsemblrProject> {
             .cmp(&(other.name.to_lowercase(), &other.project_id))
     });
     projects
+}
+
+/// `listSharedMemories`: the all-repositories memories alone, newest first,
+/// within the Bridge's limits; none while Shared memory is off. Its answer is
+/// plain strings, so it always serializes.
+fn shared_memories(shared: &Shared) -> Reply {
+    let memories = if crate::memory::on(shared) {
+        crate::memory::read(shared, Some(&[MemoryPlace::All])).map_err(|error| {
+            tracing::error!(%error, "could not read the Shared memory for Concierge");
+            Envelope::new(Code::Internal, "Ensemblr could not read its Shared memory.")
+        })?
+    } else {
+        Vec::new()
+    };
+    let mut bytes = 0;
+    let memories = memories
+        .into_iter()
+        .take(MEMORIES_MAX)
+        .map(|memory| {
+            bytes += memory.draft.text.len();
+            SharedMemory {
+                kind: memory.draft.kind.as_str().to_owned(),
+                name: memory.draft.name,
+                description: memory.draft.description,
+                text: (bytes <= MEMORY_TEXTS_MAX).then_some(memory.draft.text),
+            }
+        })
+        .collect();
+    Ok(serde_json::to_value(SharedMemories { memories })
+        .unwrap_or_else(|_| json!({ "memories": [] })))
 }
 
 /// The Projects of `asked` Ensemblr has, in the order asked, no two the
@@ -162,4 +197,63 @@ fn expired_token() -> Envelope {
         Code::DeniedPermission,
         "That Concierge Task token is no longer live. Mint a fresh token before retrying.",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_bridge::ops::{MEMORIES_MAX, SharedMemories};
+    use ensemblr_core::HarnessId;
+    use ensemblr_core::config::UserConfig;
+    use ensemblr_core::memory::{MemoryDraft, MemoryKind, MemoryPlace, SavedBy};
+
+    use super::shared_memories;
+    use crate::control::ops::workspace::tests::open_harnessless;
+    use crate::memory::{Replaces, save};
+
+    #[tokio::test]
+    async fn concierge_gets_the_all_repositories_memories_alone_within_the_limits_while_on() {
+        let top = tempfile::tempdir().unwrap();
+        let shared = open_harnessless(top.path());
+        let text = "a note. ".repeat(1_024);
+        let add = |place: MemoryPlace, at: usize| {
+            let draft = MemoryDraft {
+                name: format!("note-{at}"),
+                kind: MemoryKind::Feedback,
+                description: "Keep answers short".to_owned(),
+                text: text.clone(),
+            };
+            let by = SavedBy::Agent {
+                harness: HarnessId::ClaudeCode,
+                at: i64::try_from(at).unwrap(),
+            };
+            save(&shared, place, draft, &Replaces::User(None), by).unwrap();
+        };
+        for at in 0..=MEMORIES_MAX {
+            add(MemoryPlace::All, at);
+        }
+        add(
+            MemoryPlace::Repository {
+                origin: "github.com/example/heron".to_owned(),
+            },
+            MEMORIES_MAX + 1,
+        );
+        let answered =
+            || serde_json::from_value::<SharedMemories>(shared_memories(&shared).unwrap()).unwrap();
+
+        assert_eq!(answered().memories, []);
+        let config = shared.state.user_config();
+        shared.state.set_user_config(UserConfig {
+            shared_memory: true,
+            ..config
+        });
+
+        let memories = answered().memories;
+        assert_eq!(memories.len(), MEMORIES_MAX);
+        assert_eq!(memories[0].name, format!("note-{MEMORIES_MAX}"));
+        assert_eq!(memories[0].kind, "feedback");
+        assert_eq!(memories[MEMORIES_MAX - 1].name, "note-1");
+        let with_text = memories.iter().take_while(|one| one.text.is_some()).count();
+        assert_eq!(with_text, 8);
+        assert!(memories[with_text..].iter().all(|one| one.text.is_none()));
+    }
 }
