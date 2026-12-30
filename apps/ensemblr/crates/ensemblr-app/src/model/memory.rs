@@ -124,7 +124,6 @@ mod tests {
     #[test]
     fn a_row_names_its_type_who_saved_it_where_and_when() {
         let agent = row(SavedBy::Agent {
-            machine: "studio-mac".to_owned(),
             harness: HarnessId::ClaudeCode,
             at: 0,
         });

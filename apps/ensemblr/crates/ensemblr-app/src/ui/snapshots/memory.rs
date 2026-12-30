@@ -235,10 +235,7 @@ fn groups(now: u64) -> Vec<MemoryGroup> {
                     2,
                     "Prefers short answers with the command first",
                     MemoryKind::User,
-                    SavedBy::User {
-                        machine: String::new(),
-                        at: ago(now, 9),
-                    },
+                    SavedBy::User { at: ago(now, 9) },
                 ),
             ],
         ),
@@ -327,7 +324,6 @@ fn ago(now: u64, days: u64) -> i64 {
 /// An agent of `harness`, `days` before `now`.
 fn agent(harness: HarnessId, now: u64, days: u64) -> SavedBy {
     SavedBy::Agent {
-        machine: String::new(),
         harness,
         at: ago(now, days),
     }
