@@ -5,7 +5,7 @@
 //! `TimelineView`, under it part C's composer or the card that takes its
 //! place.
 
-mod control_calls;
+pub(in crate::ui::snapshots) mod control_calls;
 mod failure_scenes;
 
 use ensemblr_client::{ContextUsage, SessionDetail, SessionState, SessionSummary, WorkspacesEvent};

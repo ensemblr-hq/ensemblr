@@ -188,7 +188,7 @@ The agent's answer streams into the timeline above the field. While it works you
 
 The Main window has a title band across the top and four regions below it: the sidebar, the centre, the right panel and the Dock.
 
-![The Main window: sidebar, chat tabs with a Session, the Composer and the Dock closed to its tabs](images/readme-main-window.png)
+![The Main window: sidebar, chat tabs with a Session, the Composer, the right panel on its Agents tab and the Dock closed to its tabs](images/readme-main-window.png)
 
 Press `F6` to move focus from one region to the next and `Shift+F6` to move back. `Escape` closes the nearest layer, such as a dialog or a menu. Short notices, such as a refused paste or a pull request joining the merge queue, appear at the top right of the window.
 

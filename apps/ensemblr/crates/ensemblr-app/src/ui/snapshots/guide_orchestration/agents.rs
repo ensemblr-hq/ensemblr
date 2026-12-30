@@ -41,7 +41,7 @@ pub(super) fn surfaces() -> Vec<Surface> {
 
 /// Folds into `app` each of its selected Workspace's Sessions as `change`
 /// leaves it.
-fn change_sessions(app: &mut AppState, change: impl Fn(&mut SessionSummary)) {
+pub(super) fn change_sessions(app: &mut AppState, change: impl Fn(&mut SessionSummary)) {
     let id = workspace_id(fixtures::SELECTED);
     let sessions = app
         .store()

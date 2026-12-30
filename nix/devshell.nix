@@ -32,6 +32,7 @@
   cargo-flamegraph,
   cmake,
   dbus,
+  oxipng,
   perf,
   pkg-config,
   fontconfig,
@@ -87,6 +88,8 @@ let
       # cargo-flamegraph's `flamegraph` (ADR 0108).
       cargo-flamegraph
       perf
+      # `just readme-image` compresses the README's picture with it.
+      oxipng
     ];
     buildInputs = [
       fontconfig

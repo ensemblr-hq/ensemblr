@@ -15,7 +15,7 @@ pub(super) fn scene(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyVie
 }
 
 /// One Ensemblr call with the result its Harness recorded.
-fn row(seq: u64, tool: &str, input: Value, output: &Value) -> Row {
+pub(in crate::ui::snapshots) fn row(seq: u64, tool: &str, input: Value, output: &Value) -> Row {
     let output: TimelineEntry = fixtures::entry(
         0,
         0,
