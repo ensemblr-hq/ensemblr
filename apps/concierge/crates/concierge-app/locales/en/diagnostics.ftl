@@ -1,4 +1,4 @@
-## Settings > Diagnostics: the daemon, Claude Code, Codex and Pi, this machine, storage and logs.
+## Settings > Diagnostics: the daemon, the agents, this machine, storage and logs.
 
 # Line under the pane's top, beside the Refresh button.
 diagnostics-intro = What Concierge, its Harnesses and this machine report right now.
@@ -73,7 +73,7 @@ diagnostics-section-machine = This machine
 diagnostics-section-environment = Environment
 
 # Line under the Environment title.
-diagnostics-environment-line = Claude Code, Codex and Pi run with your login shell's environment. Diagnostics shows only its PATH.
+diagnostics-environment-line = Every agent runs with your login shell's environment. Diagnostics shows only its PATH.
 
 # Row value when the daemon found no login shell PATH. PATH is the environment variable's name.
 diagnostics-path-none = The daemon's own: it found no login shell PATH.
@@ -187,7 +187,7 @@ diagnostics-word-off = Off
 # Reason: the version of Claude Code is too old. { $oldest } is the oldest supported version.
 diagnostics-too-old-claude = Older than { $oldest }, the oldest version Concierge supports. Update it with "claude update", or the way you installed it
 
-# Reason: the version of Codex or Pi is too old. { $oldest } is the oldest supported version.
+# Reason: the version of Codex, Pi or Muse Code is too old. { $oldest } is the oldest supported version.
 diagnostics-too-old-harness = Older than { $oldest }, the oldest version Concierge supports. Update it the way you installed it
 
 # Reason under "Not installed". { $program } is the program's name, such as codex.

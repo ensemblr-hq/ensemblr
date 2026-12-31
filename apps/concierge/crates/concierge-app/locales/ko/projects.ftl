@@ -77,7 +77,7 @@ projects-instructions-empty = 아직 지침이 없어요. 이 프로젝트에서
 # The Instructions section's heading.
 projects-instructions-heading = 지침
 # The line under the Instructions heading. Keep CLAUDE.md as it is.
-projects-instructions-line = Claude Code, Codex, Pi 모두 이 프로젝트의 모든 작업에서 이 지침을 따라요. 지침은 프로젝트의 CLAUDE.md 파일에 있어요.
+projects-instructions-line = 모든 에이전트가 이 프로젝트의 모든 작업에서 이 지침을 따라요. 지침은 프로젝트의 CLAUDE.md 파일에 있어요.
 # The button that opens the Instructions in the user's editor.
 projects-edit-in-editor = 편집기에서 편집
 # The Memory section's heading.
@@ -186,7 +186,7 @@ projects-summary = { $folders ->
 # What the Memory section says when nothing is remembered yet.
 projects-memory-empty = 아직 메모리가 없어요. 이 프로젝트의 작업에서 새로 알게 된 내용을 여기에 저장하고, 모든 에이전트가 읽을 수 있어요.
 # What the Memory section says under its title.
-projects-memory-line = 이 프로젝트의 작업에서 기억하는 내용이에요. 작업을 실행한 에이전트와 관계없이 Claude Code, Codex, Pi 모두 이 내용을 읽고 추가할 수 있어요.
+projects-memory-line = 이 프로젝트의 작업에서 기억하는 내용이에요. 작업을 실행한 에이전트와 관계없이 모든 에이전트가 이 내용을 읽고 추가할 수 있어요.
 # The question before deleting a Memory file. $name is the file's name.
 projects-memory-delete-question = 메모리에서 '{ $name }' 항목을 삭제할까요?
 # What deleting a Memory file takes with it.
