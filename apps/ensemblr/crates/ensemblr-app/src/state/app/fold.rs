@@ -75,6 +75,7 @@ impl AppState {
 
     /// Folds `feed` into `slot` and notifies the views through `cx`.
     /// Saves a newly adopted Environment id and refreshes the browser host after a connection.
+    /// An open Workspace closes when its Environment stays away ([`Self::watch_away`]).
     pub(crate) fn receive_from(&mut self, slot: Slot, feed: Feed, cx: &mut Context<'_, Self>) {
         if slot == Slot::Own {
             self.receive(feed, cx);
@@ -108,6 +109,7 @@ impl AppState {
             .filter(|_| connected);
         crate::state::trackers::settle(self, reconnected);
         self.sync_forge_environments(cx);
+        self.watch_away(cx);
         cx.notify();
     }
 

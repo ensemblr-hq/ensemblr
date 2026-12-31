@@ -149,6 +149,9 @@ pub(crate) struct AppState {
     pub(super) models: BTreeMap<WsKey, Entity<WorkspaceModel>>,
     /// Redraws the shell when the selected Workspace's detail changes.
     selected_model: Option<Subscription>,
+    /// The Environment of the selected Workspace while it is away, and the
+    /// wait that then closes the Workspace (`app/away`).
+    away: Option<(ensemblr_core::EnvironmentId, Task<()>)>,
     /// Every Workspace's chat tabs and drafts (phase 8).
     chat: ChatTabs,
     /// Weak references to Workspace tabs for command availability.
@@ -658,6 +661,7 @@ impl AppState {
             })
         });
         self.open(workspace, cx);
+        self.watch_away(cx);
         cx.notify();
     }
 
@@ -870,6 +874,7 @@ async fn subscribe(
 
 mod actions;
 mod arrival;
+mod away;
 mod chat;
 mod create;
 mod dock;

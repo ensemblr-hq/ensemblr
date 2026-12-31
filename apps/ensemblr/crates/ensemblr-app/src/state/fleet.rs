@@ -643,6 +643,31 @@ mod tests {
         });
     }
 
+    /// Its entry stays in the list, with no route and no pump to say it is gone.
+    #[gpui::test]
+    fn the_open_workspace_of_a_member_removed_from_the_fleet_closes(cx: &mut TestAppContext) {
+        use crate::model::workspaces::testing::{workspace, workspace_id};
+        let app = cx.new(|_| AppState::offline());
+        app.update(cx, |app, cx| {
+            app.take_fleet_view(view(&[member(1, "mac"), member(2, "studio")]), cx);
+            let studio = &mut app.environments.others[0];
+            studio.connection = Connection::Ready;
+            studio
+                .store
+                .workspaces
+                .insert(workspace_id(7), workspace(7, 1, "Fix"));
+            app.environments_changed();
+            app.select(workspace_id(7), cx);
+            app.take_fleet_view(view(&[member(1, "mac")]), cx);
+        });
+
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(10));
+        cx.run_until_parked();
+
+        assert_eq!(app.read_with(cx, |app, _| app.selected()), None);
+    }
+
     #[gpui::test]
     fn the_fleet_commands_act_only_on_what_was_picked(cx: &mut TestAppContext) {
         let app = cx.new(|_| AppState::offline());

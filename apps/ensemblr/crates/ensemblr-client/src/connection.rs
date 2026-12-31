@@ -7,11 +7,22 @@ use ensemblr_protocol::{
     ClientFrame, Failure, Outcome, PROTOCOL_VERSION, Request, RequestId, Response, ServerFrame,
     Update,
 };
-use ensemblr_socket::{CallError, Incoming, Protocol};
+use ensemblr_socket::{CallError, Incoming, Protocol, Pulse};
+use std::time::Duration;
 use tokio::time::timeout;
 
 use crate::dial::{Dial, DialError, Reader, Writer};
 use crate::error::ClientError;
+
+/// Asks a daemon on another Machine for a sign of life. The two waits
+/// together keep a Machine that fell asleep from counting as connected for
+/// more than 45 seconds (PS-527). `Status` is the smallest request every
+/// daemon of this protocol version answers.
+const PULSE: Pulse<Wire> = Pulse {
+    quiet: Duration::from_secs(15),
+    patience: Duration::from_secs(25),
+    ask: || Request::Status,
+};
 
 /// Ensemblr's protocol, as `ensemblr-socket` carries it.
 pub(crate) enum Wire {}
@@ -90,7 +101,8 @@ pub(crate) struct Connection {
 
 impl Connection {
     /// Dials `route` and runs the handshake, introducing this client as
-    /// `client`.
+    /// `client`. A connection to another Machine ends once its daemon stays
+    /// silent ([`PULSE`]).
     ///
     /// # Errors
     ///
@@ -110,10 +122,12 @@ impl Connection {
         .map_err(|_| {
             ClientError::Handshake("it didn't answer the handshake in time".to_owned())
         })??;
-        Ok(Self {
-            daemon,
-            socket: ensemblr_socket::Connection::start(reader, writer),
-        })
+        let socket = if route.can_go_silent() {
+            ensemblr_socket::Connection::start_watched(reader, writer, PULSE)
+        } else {
+            ensemblr_socket::Connection::start(reader, writer)
+        };
+        Ok(Self { daemon, socket })
     }
 
     /// The version of the daemon on the other end, as it said in its welcome.

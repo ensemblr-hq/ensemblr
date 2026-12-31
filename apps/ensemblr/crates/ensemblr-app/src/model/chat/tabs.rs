@@ -22,7 +22,7 @@ use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::message::Message;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::timeline::TurnFailure;
-use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_core::{Lifecycle, SessionId, WorkspaceId};
 use gpui::SharedString;
 
 use super::composer::appended;
@@ -275,7 +275,9 @@ impl ChatTabs {
     /// ([`Self::drop_untouched`]) whose Workspace `store` now holds an open
     /// root Session in, from whichever client, automation or agent started
     /// it. The first of them is open instead when the draft tab was. A
-    /// sub-agent alone leaves the draft tab, the one place to type.
+    /// sub-agent alone leaves the draft tab, the one place to type, and so
+    /// does an archived copy: `store` lists it in the live Workspace's place
+    /// while the Machine that holds that one is away.
     ///
     /// # Arguments
     ///
@@ -285,6 +287,11 @@ impl ChatTabs {
             .workspaces
             .iter()
             .filter(|(_, tabs)| tabs.auto.is_some())
+            .filter(|(workspace, _)| {
+                store
+                    .workspace(**workspace)
+                    .is_none_or(|held| held.lifecycle == Lifecycle::Live)
+            })
             .filter_map(|(&workspace, _)| {
                 let (first, _) = tree(store, self, workspace).into_iter().find(|(id, _)| {
                     store
