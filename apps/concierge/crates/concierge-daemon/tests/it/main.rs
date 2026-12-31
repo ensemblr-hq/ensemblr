@@ -41,6 +41,7 @@ mod local_commands;
 mod media;
 mod mentions;
 mod model_defaults;
+mod muse_folders;
 mod network;
 mod outputs;
 mod permissions;

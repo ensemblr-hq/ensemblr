@@ -740,11 +740,9 @@ fn reachable(
             .state_directory
             .clone()
             .filter(|_| task.harness() == Harness::Codex),
-        muse_config: std::env::var_os("XDG_CONFIG_HOME")
-            .map(|config| PathBuf::from(config).join("muse")),
+        muse_config: muse_folder(shared, "XDG_CONFIG_HOME"),
         muse_data: (task.harness() == Harness::Muse).then(|| shared.layout.muse_state(task.id())),
-        muse_user_data: std::env::var_os("XDG_DATA_HOME")
-            .map(|data| PathBuf::from(data).join("muse")),
+        muse_user_data: muse_folder(shared, "XDG_DATA_HOME"),
         pi_home: shared
             .pi
             .as_ref()
@@ -775,6 +773,23 @@ fn reachable(
         scratch,
         earlier: Vec::new(),
     }
+}
+
+/// Where the user's `muse` keeps what `variable` moves, an XDG base directory's
+/// name: the folder `muse` in it, or `None` when it isn't set to an absolute
+/// path. The value is the one Muse itself starts with, which `shared` knows
+/// from the login shell, or the daemon's own when no `muse` is installed.
+pub(crate) fn muse_folder(shared: &Shared, variable: &str) -> Option<PathBuf> {
+    shared
+        .muse
+        .as_ref()
+        .map_or_else(
+            || std::env::var_os(variable),
+            |backend| backend.muse().variable(variable),
+        )
+        .map(PathBuf::from)
+        .filter(|base| base.is_absolute())
+        .map(|base| base.join("muse"))
 }
 
 /// The directories no sandbox shows: the data and socket directories,
@@ -819,8 +834,9 @@ async fn other_projects(shared: &Shared, task: &Task) -> Result<Vec<PathBuf>, St
 }
 
 /// What `task`, in `project` if it is in one, reaches, as [`launch`]
-/// would give its sandbox, without making anything on disk. The error is
-/// a message for the user.
+/// would give its sandbox, without making anything on disk. What the Harness
+/// is told is left out, since it changes nothing the Task reaches. The error
+/// is a message for the user.
 pub(crate) async fn reachable_places(
     shared: &Shared,
     task: &Task,
@@ -841,7 +857,6 @@ pub(crate) async fn reachable_places(
         muse_state: Some(&muse_state),
         skills: Some(&skills),
     };
-    // What `claude` is told changes nothing it reaches.
     let settings = settings(task, project, &places, Surroundings::default(), &folders)?;
     let read_only = read_only_here(task, project, &folders)?;
     Ok(reachable(
@@ -938,7 +953,7 @@ pub(crate) fn is_plain_chat(task: &Task) -> bool {
 /// the terminal client runs as `terminal_client` and its Connectors are as
 /// `connectors` plans them, as [`launch`] would build it, or `None` when
 /// `task` isn't a plain Chat. It has no Run: only `Registry::create` takes
-/// a spare (ADR 0023).
+/// a spare (ADR 0023). It has no Folders to map either.
 pub(crate) fn plain_chat_settings(
     task: &Task,
     home: &Path,
@@ -962,7 +977,6 @@ pub(crate) fn plain_chat_settings(
         terminal_client,
         ..Surroundings::default()
     };
-    // A plain Chat has no Folders to map.
     settings(task, None, &places, surroundings, &FolderMap::default())
         .ok()
         .map(|settings| with_connectors(settings, connectors, None))
