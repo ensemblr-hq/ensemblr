@@ -626,17 +626,14 @@ impl Session for MuseSession {
             .any(|known| known.name == command))
         .then_some(command)
     }
-    /// Interrupts the current turn and discards queued messages, or ends a compaction for the user
-    /// while Muse finishes it.
+    /// Interrupts the current turn, or returns waiting messages with one Result when no turn
+    /// is running. Ends a compaction for the user while Muse finishes it.
     async fn interrupt(&mut self) -> Result<(), SessionError> {
-        if self.compact.is_some() {
+        let Some(turn) = self.turn.clone().filter(|_| self.compact.is_none()) else {
             self.stop_compact();
             return Ok(());
-        }
-        self.queued.clear();
-        let Some(turn) = self.turn.clone() else {
-            return Ok(());
         };
+        self.queued.clear();
         self.gate.turn_ended();
         self.translator.interrupt_sent();
         let result = self

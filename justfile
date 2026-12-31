@@ -355,6 +355,7 @@ test-live-pi:
 # Smoke-test ensemblr-muse against the installed, signed-in muse, then a
 # Sandboxed Muse Code Task through the daemon, with Contributor mode off.
 test-live-muse:
+    MUSE_CLI_TESTS=1 cargo nextest run -p ensemblr-muse -p ensemblr-sandbox --locked
     CONCIERGE_LIVE_MUSE=1 cargo nextest run -p ensemblr-muse --locked --test account --no-capture
     cargo build -p ensemblr-sandbox --locked --bin concierge-sandbox-init
     CONCIERGE_LIVE_MUSE=1 cargo nextest run -p concierge-daemon --locked --test it -E 'test(/^live_muse::/)' --no-capture

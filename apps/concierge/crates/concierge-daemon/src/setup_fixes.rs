@@ -1,6 +1,6 @@
 //! The fixes the daemon runs when the user asks from the Setup screen or
-//! Settings' Diagnostics (ADR 0199): installing Claude Code or Codex on
-//! macOS, and signing in to Codex. Claude Code's sign-in is
+//! Settings' Diagnostics (ADR 0199): installing Claude Code, Codex or Muse Code
+//! on macOS, and signing in to Codex or Muse Code. Claude Code's sign-in is
 //! `claude_setup`'s.
 //!
 //! An Install runs the vendor's own script, or its Homebrew cask when

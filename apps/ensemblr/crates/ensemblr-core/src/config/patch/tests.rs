@@ -134,7 +134,6 @@ fn good_values_of_each_kind_pass() {
             SettingId::ClaudeReadOnlyTools,
             json!(["mcp__linear__list_issues"]),
         ),
-        // The one non-MCP name the gate trusts (ADR 0170).
         (SettingId::ClaudeReadOnlyTools, json!(["Skill"])),
         (SettingId::PiReadOnlyTools, json!(["read", "grep"])),
         (SettingId::MuseReadOnlyTools, json!(["Skill"])),

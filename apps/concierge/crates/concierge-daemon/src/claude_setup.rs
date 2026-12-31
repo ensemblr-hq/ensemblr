@@ -4,9 +4,10 @@
 //! Setup screen and Settings' Diagnostics show.
 //!
 //! A daemon that started without `claude` looks for it again on each
-//! check, as [`ClaudeSearch`] says, and for Codex and Pi the same way. Once it finds one it restarts as soon as
-//! no Task is busy (ADR 0025), so the login shell's environment, the sandbox
-//! and the warm spare are set up with it the one way they are at any start.
+//! check, as [`ClaudeSearch`] says, and for Codex, Pi and Muse Code the same
+//! way. Once it finds one it restarts as soon as no Task is busy (ADR 0025),
+//! so the login shell's environment, the sandbox and the warm spare are set up
+//! with it the one way they are at any start.
 //!
 //! Signing in starts `claude auth login`, which opens the browser; Claude
 //! Code keeps what the sign-in gives it, and the daemon only waits for it to

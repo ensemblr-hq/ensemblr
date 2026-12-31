@@ -81,8 +81,9 @@ pub(crate) fn serve_arguments(
     arguments
 }
 
-/// Whether `value` of [`CONTRIBUTOR_VARIABLE`] turns the mode off.
-fn is_off(value: &OsStr) -> bool {
+/// Whether `value` of `MUSE_CONTRIBUTOR_MODE` turns the mode off.
+#[must_use]
+pub fn is_off(value: &OsStr) -> bool {
     value.to_str().is_some_and(|value| {
         ["0", "off", "false", "no"].contains(&value.trim().to_ascii_lowercase().as_str())
     })
