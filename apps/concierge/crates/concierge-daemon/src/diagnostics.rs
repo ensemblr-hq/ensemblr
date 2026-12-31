@@ -181,8 +181,8 @@ pub(crate) async fn check_pi(shared: &Shared) -> HarnessCheck {
     found(Harness::Pi, pi.program(), version, oldest, status)
 }
 
-/// The Harnesses that can run a Task now: installed and signed in, in
-/// [`Harness::ALL`] order. It asks each program, so a caller that only
+/// The Harnesses that can run a Task now: installed and signed in, and for
+/// Muse Code not older than its driver runs, in [`Harness::ALL`] order. It asks each program, so a caller that only
 /// needs to know where a Task starts calls it just then.
 pub(crate) async fn ready_harnesses(shared: &Shared) -> Vec<Harness> {
     let claude = async {
@@ -205,7 +205,12 @@ pub(crate) async fn ready_harnesses(shared: &Shared) -> Vec<Harness> {
     };
     let muse = async {
         match &shared.muse {
-            Some(backend) => matches!(backend.muse().signed_in().await, Ok(true)),
+            Some(backend) => {
+                let muse = backend.muse();
+                let (version, signed_in) = tokio::join!(muse.version(), muse.signed_in());
+                !version.is_ok_and(|version| version < ensemblr_muse::OLDEST_SUPPORTED)
+                    && matches!(signed_in, Ok(true))
+            }
             None => false,
         }
     };

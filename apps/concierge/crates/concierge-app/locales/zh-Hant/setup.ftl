@@ -6,6 +6,9 @@ setup-status-found = 已找到
 # Status on a harness card.
 setup-status-not-installed = 未安裝
 
+# Setup status: the program is there, but too old to run a Task.
+setup-status-too-old = 版本過舊
+
 # Status on a harness card.
 setup-status-not-signed-in = 未登入
 
@@ -20,6 +23,9 @@ setup-detail-checks-after-restart = Concierge 重新啟動後會檢查
 
 # Detail on a harness card. $version is a version number such as 2.1.296.
 setup-detail-version = 版本 { $version }
+
+# The version of a program too old to run a Task, and the oldest one that can.
+setup-detail-too-old = 版本 { $version }。Concierge 需要 { $oldest } 或更新版本。
 
 # Shown while an install runs. $harness is Claude Code, Codex or Muse Code.
 setup-fix-installing = 正在安裝 { $harness }…
@@ -42,11 +48,35 @@ setup-fix-install-failed = 安裝未完成。
 # Primary install button.
 setup-fix-install = 安裝
 
+# Primary install button when the program is there but too old.
+setup-fix-update = 更新
+
 # Second install button. It says only how it differs from the first.
 setup-fix-use-homebrew = 使用 Homebrew
 
+# Under Claude Code's install button: whose installer runs and where it comes from.
+setup-fix-says-install-claude-code = 執行 claude.ai 提供的 Anthropic 安裝程式
+
+# Under Codex's install button.
+setup-fix-says-install-codex = 執行 chatgpt.com 提供的 OpenAI 安裝程式
+
+# Under Muse Code's install button.
+setup-fix-says-install-muse = 執行 dev.meta.ai 提供的 Meta 安裝程式
+
+# Tooltip of the Homebrew button. $cask is the cask it installs.
+setup-fix-says-install-homebrew = 透過 Homebrew 執行 { $cask } cask
+
+# Under a sign-in button. $harness is Claude Code or Codex.
+setup-fix-says-sign-in-harness = 在瀏覽器中開啟 { $harness } 的登入頁面
+
+# Under Muse Code's sign-in button.
+setup-fix-says-sign-in-muse = 顯示一組代碼，需在 Meta 的頁面上輸入
+
 # Where no install button is offered. $harness is Claude Code, Codex or Muse Code.
 setup-fix-guide = { $harness } 有多種安裝方式。請依照指南完成安裝，Concierge 就會繼續設定。
+
+# The same when the program is there but too old. $harness is its name.
+setup-fix-guide-update = 請使用原本的安裝方式更新 { $harness }。指南列出了各種方式，更新後 Concierge 會繼續。
 
 # Button that opens the setup guide in the browser.
 setup-fix-open-guide = 開啟設定指南

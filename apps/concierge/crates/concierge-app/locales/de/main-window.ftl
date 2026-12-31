@@ -355,10 +355,10 @@ main-window-task-delete-question = „{ $title }“ löschen?
 # The Setup screen's title.
 main-window-setup-title = Concierge einrichten
 # The Setup screen's first paragraph.
-main-window-setup-intro = Concierge braucht einen Agenten, der auf diesem Computer installiert und angemeldet ist. Richten Sie unten einen ein.
+main-window-setup-intro = Concierge braucht einen Agenten, der hier installiert und angemeldet ist. Richten Sie unten einen ein.
 
 # The Setup screen, last line on Muse Code's card. "Defaults for new Tasks" is the name of a Settings section: write it as main-window-section-defaults does.
-main-window-setup-muse-training = Mit einem Abo darf Meta mit dem trainieren, was Sie senden. Ausschalten lässt sich das in den Einstellungen unter „Standards für neue Aufgaben“.
+main-window-setup-muse-training = Im Abo darf Meta mit Ihren Eingaben trainieren. Ausschalten lässt sich das in den Einstellungen unter „Standards für neue Aufgaben“.
 # What the Setup screen says while the daemon restarts to use a Harness it found. $harness is the Harness's name.
 main-window-setup-restarting = { $harness } gefunden. Concierge startet seinen Hintergrunddienst neu, um es zu nutzen…
 # The line beside the Pi documentation button.

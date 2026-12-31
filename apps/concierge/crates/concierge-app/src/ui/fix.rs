@@ -7,7 +7,6 @@
 //! command to copy.
 
 use concierge_client::claude::sign_in_command;
-use concierge_client::harness::{install_runs, sign_in_runs};
 use concierge_client::{InstallWay, SignInCode, SignInMethod};
 use concierge_core::Harness;
 use ensemblr_ui::parts::{Dense as _, code_chip, command_chip, muted, output_box};
@@ -64,13 +63,18 @@ pub(crate) fn fix_view(
         look,
     };
     match fix {
-        Fix::Install { ways, failure, .. } => fixer.install(ways, failure.as_ref(), cx),
+        Fix::Install {
+            ways,
+            update,
+            failure,
+            ..
+        } => fixer.install(ways, *update, failure.as_ref(), cx),
         Fix::Installing { way, lines, .. } => fixer.running(
             &tr_with(
                 "setup-fix-installing",
                 &[("harness", fixer.harness.to_string().into())],
             ),
-            install_runs(fixer.harness, *way),
+            &install_runs(fixer.harness, *way),
             lines,
             open,
             Stop::Install,
@@ -134,10 +138,16 @@ impl Fixer {
         }
     }
 
-    /// Install, and Homebrew's cask as a second choice, in one row with one
-    /// line under it that says what the main way runs; the setup guide where
-    /// nothing runs.
-    fn install(&self, ways: &[InstallWay], failure: Option<&Failure>, cx: &App) -> AnyElement {
+    /// Install, or Update for an `update`, and Homebrew's cask as a second
+    /// choice, in one row with one line under it that says what the main way
+    /// runs; the setup guide where nothing runs.
+    fn install(
+        &self,
+        ways: &[InstallWay],
+        update: bool,
+        failure: Option<&Failure>,
+        cx: &App,
+    ) -> AnyElement {
         let harness = self.harness;
         let app = self.app.clone();
         let mut column = v_flex().items_start().gap_3();
@@ -150,7 +160,7 @@ impl Fixer {
             ));
         }
         if ways.is_empty() {
-            return column.child(self.guide(cx)).into_any_element();
+            return column.child(self.guide(update, cx)).into_any_element();
         }
         let mut buttons = h_flex().flex_wrap().gap_2();
         for (index, way) in ways.iter().copied().enumerate() {
@@ -158,10 +168,10 @@ impl Fixer {
             let button = self
                 .button(
                     &format!("install-{index}"),
-                    if index == 0 {
-                        tr("setup-fix-install")
-                    } else {
-                        tr("setup-fix-use-homebrew")
+                    match (index, update) {
+                        (0, false) => tr("setup-fix-install"),
+                        (0, true) => tr("setup-fix-update"),
+                        _ => tr("setup-fix-use-homebrew"),
                     },
                     index == 0,
                 )
@@ -186,17 +196,20 @@ impl Fixer {
             .into_any_element()
     }
 
-    /// "Follow the guide": Linux, and a Mac the daemon can't install on.
-    fn guide(&self, cx: &App) -> AnyElement {
+    /// "Follow the guide", to install or, for an `update`, to update: Linux,
+    /// and a Mac the daemon can't install on.
+    fn guide(&self, update: bool, cx: &App) -> AnyElement {
         let guide = setup_guide(self.harness);
+        let harness = &[("harness", self.harness.to_string().into())];
         v_flex()
             .items_start()
             .gap_2()
             .child(div().text_body().child(muted(
-                tr_with(
-                    "setup-fix-guide",
-                    &[("harness", self.harness.to_string().into())],
-                ),
+                if update {
+                    tr_with("setup-fix-guide-update", harness)
+                } else {
+                    tr_with("setup-fix-guide", harness)
+                },
                 cx,
             )))
             .child(
@@ -261,7 +274,7 @@ impl Fixer {
     fn running(
         &self,
         waiting: &str,
-        runs: &'static str,
+        runs: &str,
         lines: &[String],
         open: bool,
         stop: Stop,
@@ -273,7 +286,7 @@ impl Fixer {
             .gap_3()
             .child(waiting_line(waiting, cx))
             .when(!runs.is_empty(), |column| {
-                column.child(div().text_small().child(muted(runs, cx)))
+                column.child(div().text_small().child(muted(runs.to_owned(), cx)))
             })
             .child(
                 h_flex()
@@ -296,9 +309,9 @@ impl Fixer {
             .into_any_element()
     }
 
-    /// A sign-in whose code is typed on its page: a spinner until `code` is
-    /// there, then the code to copy and Open page; Cancel under either. It
-    /// prints nothing, so it has no "Show details".
+    /// A sign-in whose code is typed on its page: a spinner over all of it,
+    /// alone until `code` is there, then with the code to copy and Open page;
+    /// Cancel under either. It prints nothing, so it has no "Show details".
     fn with_code(&self, code: Option<&SignInCode>, cx: &App) -> AnyElement {
         let column = v_flex().items_start().gap_3();
         let Some(SignInCode { code, url }) = code else {
@@ -311,9 +324,10 @@ impl Fixer {
         column
             .child(
                 v_flex()
+                    .w_full()
                     .items_start()
                     .gap_2()
-                    .child(div().text_body().child(tr("setup-fix-enter-code")))
+                    .child(waiting_line(tr("setup-fix-enter-code"), cx))
                     .child(code_chip(self.id("code"), code.clone(), cx)),
             )
             .child(
@@ -366,16 +380,55 @@ impl Fixer {
     }
 }
 
-/// A spinner and `waiting`, what a run waits for.
+/// A spinner and `waiting`, what a run waits for, which wraps beside it.
 fn waiting_line(waiting: &str, cx: &App) -> impl IntoElement + use<> {
     h_flex()
+        .w_full()
         .gap_2()
         .child(spinner(16., cx.theme().muted_foreground))
-        .child(div().text_body().child(waiting.to_owned()))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_body()
+                .child(waiting.to_owned()),
+        )
+}
+
+/// What an Install of `harness` by `way` runs and where it comes from, as the
+/// line under its buttons or Homebrew's tooltip (ADR 0199). Prose only: no
+/// command, flag or path. Pi has no Install, so it says nothing.
+fn install_runs(harness: Harness, way: InstallWay) -> String {
+    let cask = |cask: &str| tr_with("setup-fix-says-install-homebrew", &[("cask", cask.into())]);
+    match (harness, way) {
+        (Harness::ClaudeCode, InstallWay::Vendor) => {
+            tr("setup-fix-says-install-claude-code").to_owned()
+        }
+        (Harness::Codex, InstallWay::Vendor) => tr("setup-fix-says-install-codex").to_owned(),
+        (Harness::Muse, InstallWay::Vendor) => tr("setup-fix-says-install-muse").to_owned(),
+        (Harness::ClaudeCode, InstallWay::Homebrew) => cask("claude-code"),
+        (Harness::Codex, InstallWay::Homebrew) => cask("codex"),
+        (Harness::Muse, InstallWay::Homebrew) => cask("muse-code"),
+        (Harness::Pi, _) => String::new(),
+    }
+}
+
+/// What a Sign-in to `harness` does, as the line under its buttons. The
+/// command itself shows only where the user is to run it, in a command box.
+/// Pi has no Sign-in, so it says nothing.
+fn sign_in_runs(harness: Harness) -> String {
+    match harness {
+        Harness::ClaudeCode | Harness::Codex => tr_with(
+            "setup-fix-says-sign-in-harness",
+            &[("harness", harness.to_string().into())],
+        ),
+        Harness::Muse => tr("setup-fix-says-sign-in-muse").to_owned(),
+        Harness::Pi => String::new(),
+    }
 }
 
 /// A button and the line under it that names what runs.
-fn option(button: impl IntoElement, runs: &'static str, cx: &App) -> impl IntoElement {
+fn option(button: impl IntoElement, runs: String, cx: &App) -> impl IntoElement {
     v_flex()
         .items_start()
         .gap_1()

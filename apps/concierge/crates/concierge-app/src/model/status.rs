@@ -5,7 +5,7 @@ use concierge_client::{ClaudeCheck, ClaudeStatus, ClientError, HarnessCheck, Har
 use concierge_core::capitalised;
 
 use super::service::{ServiceStart, start_notice};
-use super::setup::setup;
+use super::setup::{can_run, setup};
 use super::skew::incompatible_notice;
 use crate::words::{msg, tr, tr_with};
 use ensemblr_lang::Msg;
@@ -397,9 +397,7 @@ fn claude_notices(check: &ClaudeCheck) -> Vec<Notice> {
 /// Harness ready, or one known missing, it says nothing.
 fn harness_notices(claude: Option<&ClaudeCheck>, harnesses: &[HarnessCheck]) -> Vec<Notice> {
     let ready = claude.is_some_and(|check| check.status == ClaudeStatus::Ready)
-        || harnesses
-            .iter()
-            .any(|check| check.status == HarnessStatus::Ready);
+        || harnesses.iter().any(can_run);
     if ready {
         return Vec::new();
     }

@@ -250,6 +250,23 @@ async fn muse_task(client: &Client) -> TaskInfo {
         .unwrap()
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_muse_too_old_to_run_isnt_what_a_new_task_starts_on() {
+    let harness = with_muse();
+    let program = harness.directory.path().join("muse-program");
+    let wrapper = fs::read_to_string(&program).unwrap();
+    fs::write(
+        &program,
+        wrapper.replace("exec ", "FAKE_MUSE_VERSION=1.4.0 exec "),
+    )
+    .unwrap();
+    let client = harness.client().await;
+
+    let task = muse_task(&client).await;
+
+    assert_eq!(task.harness, TaskHarness::ClaudeCode);
+}
+
 /// The frames of `method` the fake `muse` was told.
 fn muse_told(harness: &Harness, method: &str) -> Vec<serde_json::Value> {
     fs::read_to_string(harness.directory.path().join("muse-stdin"))

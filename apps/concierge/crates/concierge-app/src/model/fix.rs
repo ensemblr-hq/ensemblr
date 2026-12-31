@@ -22,6 +22,8 @@ pub(crate) const FAILURE_LINES: usize = 5;
 pub(crate) enum Stage {
     /// Not on this Machine.
     Missing,
+    /// Installed, and too old to run a Task.
+    TooOld,
     /// Installed, not signed in.
     LoggedOut,
     /// Signed in, or it didn't say: nothing to fix.
@@ -42,11 +44,14 @@ pub(crate) struct Failure {
 /// What a Harness offers now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Fix {
-    /// It isn't installed. `ways` are the installers the daemon can run,
-    /// the vendor's first; none means the user follows the setup guide.
+    /// It isn't installed, or it is too old. `ways` are the installers the
+    /// daemon can run, the vendor's first; none means the user follows the
+    /// setup guide.
     Install {
         harness: Harness,
         ways: Vec<InstallWay>,
+        /// Whether it is installed, and the installer updates it.
+        update: bool,
         /// Why the last Install didn't work.
         failure: Option<Failure>,
     },
@@ -97,7 +102,7 @@ pub(crate) fn fix(
     sign_in: Option<&SignInProgress>,
 ) -> Option<Fix> {
     match stage {
-        Stage::Missing => Some(match &fixes.install {
+        Stage::Missing | Stage::TooOld => Some(match &fixes.install {
             Some(InstallProgress::Running { way, lines }) => Fix::Installing {
                 harness,
                 way: *way,
@@ -106,6 +111,7 @@ pub(crate) fn fix(
             failed => Fix::Install {
                 harness,
                 ways: fixes.install_ways.clone(),
+                update: stage == Stage::TooOld,
                 failure: failed.as_ref().and_then(install_failure),
             },
         }),
@@ -197,6 +203,7 @@ mod tests {
             Some(Fix::Install {
                 harness: Harness::Codex,
                 ways: vec![InstallWay::Vendor, InstallWay::Homebrew],
+                update: false,
                 failure: None,
             })
         );

@@ -6,6 +6,9 @@ setup-status-found = 찾음
 # Status on a harness card.
 setup-status-not-installed = 설치 안 됨
 
+# Setup status: the program is there, but too old to run a Task.
+setup-status-too-old = 너무 오래됨
+
 # Status on a harness card.
 setup-status-not-signed-in = 로그인 안 됨
 
@@ -20,6 +23,9 @@ setup-detail-checks-after-restart = Concierge를 다시 시작한 후 확인해�
 
 # Detail on a harness card. $version is a version number such as 2.1.296.
 setup-detail-version = 버전 { $version }
+
+# The version of a program too old to run a Task, and the oldest one that can.
+setup-detail-too-old = { $version } 버전이에요. Concierge를 쓰려면 { $oldest } 버전 이상이 필요해요.
 
 # Shown while an install runs. $harness is Claude Code, Codex or Muse Code.
 setup-fix-installing = { $harness } 설치 중…
@@ -42,11 +48,35 @@ setup-fix-install-failed = 설치를 완료하지 못했어요.
 # Primary install button.
 setup-fix-install = 설치
 
+# Primary install button when the program is there but too old.
+setup-fix-update = 업데이트
+
 # Second install button. It says only how it differs from the first.
 setup-fix-use-homebrew = Homebrew 사용
 
+# Under Claude Code's install button: whose installer runs and where it comes from.
+setup-fix-says-install-claude-code = claude.ai의 Anthropic 설치 프로그램을 실행해요
+
+# Under Codex's install button.
+setup-fix-says-install-codex = chatgpt.com의 OpenAI 설치 프로그램을 실행해요
+
+# Under Muse Code's install button.
+setup-fix-says-install-muse = dev.meta.ai의 Meta 설치 프로그램을 실행해요
+
+# Tooltip of the Homebrew button. $cask is the cask it installs.
+setup-fix-says-install-homebrew = Homebrew의 { $cask } 캐스크를 실행해요
+
+# Under a sign-in button. $harness is Claude Code or Codex.
+setup-fix-says-sign-in-harness = 브라우저에서 { $harness } 로그인 페이지를 열어요
+
+# Under Muse Code's sign-in button.
+setup-fix-says-sign-in-muse = Meta 페이지에 입력할 코드를 보여 줘요
+
 # Where no install button is offered. $harness is Claude Code, Codex or Muse Code.
 setup-fix-guide = { $harness } 설치 방법은 여러 가지예요. 가이드에 따라 설치하면 Concierge에서 계속 진행할 수 있어요.
+
+# The same when the program is there but too old. $harness is its name.
+setup-fix-guide-update = { $harness } 업데이트는 설치할 때 쓴 방법으로 하세요. 방법은 가이드에 있고, 업데이트가 끝나면 Concierge가 계속 진행해요.
 
 # Button that opens the setup guide in the browser.
 setup-fix-open-guide = 설정 가이드 열기

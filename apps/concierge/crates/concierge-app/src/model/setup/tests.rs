@@ -236,6 +236,84 @@ fn a_muse_sign_in_shows_the_code_to_enter() {
     );
 }
 
+/// Returns a check of Muse Code in `status`, older than Concierge can run,
+/// on a Mac that installs it with Meta's installer or Homebrew.
+fn old_muse(status: HarnessStatus) -> HarnessCheck {
+    HarnessCheck {
+        version: Some("1.4.0".to_owned()),
+        oldest_supported: "1.5.5".to_owned(),
+        outdated: true,
+        fixes: Fixes {
+            install_ways: vec![InstallWay::Vendor, InstallWay::Homebrew],
+            install: None,
+        },
+        ..other(Harness::Muse, status)
+    }
+}
+
+#[test]
+fn a_muse_too_old_to_run_offers_the_update_whatever_its_sign_in_says() {
+    for status in [
+        HarnessStatus::Ready,
+        HarnessStatus::LoggedOut,
+        HarnessStatus::Unknown {
+            message: "muse serve didn't answer".to_owned(),
+        },
+    ] {
+        let harnesses = [old_muse(status)];
+
+        let screen = shown(&check(ClaudeStatus::Missing), &harnesses).unwrap();
+
+        let [.., muse] = screen.cards;
+        assert_eq!(muse.mark, Mark::Problem);
+        assert_eq!(muse.status, "Too old");
+        assert_eq!(
+            muse.detail.as_deref(),
+            Some("Version 1.4.0. Concierge needs 1.5.5 or later.")
+        );
+        assert_eq!(
+            muse.fix,
+            Some(Fix::Install {
+                harness: Harness::Muse,
+                ways: vec![InstallWay::Vendor, InstallWay::Homebrew],
+                update: true,
+                failure: None,
+            })
+        );
+        assert_eq!(fix_of(Harness::Muse, None, &harnesses), muse.fix);
+    }
+}
+
+#[test]
+fn a_muse_that_updates_waits_for_its_installer() {
+    let mut muse = old_muse(HarnessStatus::Ready);
+    muse.fixes.install = Some(InstallProgress::Running {
+        way: InstallWay::Vendor,
+        lines: Vec::new(),
+    });
+
+    let screen = shown(&check(ClaudeStatus::Missing), &[muse]).unwrap();
+
+    let [.., muse] = screen.cards;
+    assert_eq!(muse.mark, Mark::Waiting);
+    assert!(matches!(muse.fix, Some(Fix::Installing { .. })));
+}
+
+#[test]
+fn an_old_codex_still_opens_the_main_window() {
+    let mut codex = other(Harness::Codex, HarnessStatus::Ready);
+    codex.outdated = true;
+
+    assert_eq!(shown(&check(ClaudeStatus::Missing), &[codex]), None);
+}
+
+#[test]
+fn a_muse_too_old_to_run_doesnt_block_beside_a_ready_claude() {
+    let old = old_muse(HarnessStatus::Ready);
+
+    assert_eq!(shown(&check(ClaudeStatus::Ready), &[old]), None);
+}
+
 #[test]
 fn a_ready_muse_alone_opens_the_main_window() {
     let ready = other(Harness::Muse, HarnessStatus::Ready);

@@ -776,7 +776,7 @@ settings-defaults-contributor = Λειτουργία Contributor
 settings-defaults-contributor-line = Με συνδρομή Muse, η Meta μπορεί να εκπαιδεύει μοντέλα με τα prompt, τον κώδικα και τις απαντήσεις σας. Σε αντάλλαγμα έχετε μεγαλύτερο όριο.
 
 # Defaults pane, Contributor mode: the choice that follows Muse Code's own setting.
-settings-defaults-contributor-as-in-muse = Όπως έχει οριστεί στο Muse Code
+settings-defaults-contributor-as-in-muse = Όπως στο Muse Code
 
 # Under that choice in the menu. /settings is a command in Muse Code; keep it.
 settings-defaults-contributor-as-in-muse-line = Ακολουθεί τη ρύθμιση στο /settings του ίδιου του Muse.

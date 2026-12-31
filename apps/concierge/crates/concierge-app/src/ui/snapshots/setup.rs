@@ -2,7 +2,7 @@
 //! with the setup guides on Linux, every one with Sign in, an Install running
 //! with "Show details" shut and open, an Install that failed, Claude Code
 //! signed out after a sign-in failed, Claude Code and Codex waiting for the
-//! browser, Muse Code getting its code and showing it, and Claude Code or
+//! browser, Muse Code getting its code, showing it and too old to run, and Claude Code or
 //! Codex found while the daemon restarts to use it, some also in the smallest
 //! window and in one as narrow; and the Quick panel's line pointing to it.
 
@@ -48,6 +48,10 @@ enum Scene {
     MuseGettingCode,
     /// Muse Code shows the code to enter; the others are signed out.
     MuseSigningIn,
+    /// Muse Code is older than Concierge can run; the others are signed out.
+    MuseTooOld,
+    /// The same on Linux, which updates nothing.
+    MuseTooOldOnLinux,
     /// Found after the daemon started, which restarts to use it.
     Restarting,
     /// Claude Code isn't installed, and Codex is installed but signed out.
@@ -110,6 +114,18 @@ fn muse_check(scene: Scene) -> HarnessCheck {
     } else {
         HarnessStatus::Missing
     };
+    if matches!(scene, Scene::MuseTooOld | Scene::MuseTooOldOnLinux) {
+        return HarnessCheck {
+            version: Some("1.4.0".to_owned()),
+            outdated: true,
+            fixes: if scene == Scene::MuseTooOldOnLinux {
+                Fixes::default()
+            } else {
+                mac_ways(true)
+            },
+            ..other(Harness::Muse, "1.5.5", HarnessStatus::Ready, false)
+        };
+    }
     HarnessCheck {
         sign_in: signing_in.then(|| SignInProgress::Waiting {
             method: SignInMethod::DeviceCode,
@@ -135,7 +151,9 @@ fn check(scene: Scene) -> SetupCheck {
         | Scene::CodexSignedOut
         | Scene::CodexSigningIn
         | Scene::MuseGettingCode
-        | Scene::MuseSigningIn => codex(HarnessStatus::LoggedOut, false),
+        | Scene::MuseSigningIn
+        | Scene::MuseTooOld
+        | Scene::MuseTooOldOnLinux => codex(HarnessStatus::LoggedOut, false),
         Scene::CodexRestarting => codex(HarnessStatus::Missing, true),
         _ => codex(HarnessStatus::Missing, false),
     };
@@ -213,7 +231,9 @@ fn claude_check(scene: Scene) -> ClaudeCheck {
         Scene::SignedOut
         | Scene::CodexSigningIn
         | Scene::MuseGettingCode
-        | Scene::MuseSigningIn => found,
+        | Scene::MuseSigningIn
+        | Scene::MuseTooOld
+        | Scene::MuseTooOldOnLinux => found,
         Scene::SignInFailed => ClaudeCheck {
             sign_in: Some(SignInProgress::Failed {
                 method: SignInMethod::Subscription,
@@ -329,6 +349,8 @@ pub(super) fn render_the_setup_screen() {
             (Scene::CodexRestarting, "setup-codex-restarting"),
             (Scene::MuseGettingCode, "setup-muse-getting-code"),
             (Scene::MuseSigningIn, "setup-muse-signing-in"),
+            (Scene::MuseTooOld, "setup-muse-too-old"),
+            (Scene::MuseTooOldOnLinux, "setup-muse-too-old-linux"),
         ]
         .map(window),
         render,
@@ -345,6 +367,7 @@ pub(super) fn render_the_setup_screen() {
         &[
             (Scene::Missing, "setup-missing-narrow"),
             (Scene::MuseSigningIn, "setup-muse-signing-in-narrow"),
+            (Scene::MuseTooOld, "setup-muse-too-old-narrow"),
         ]
         .map(narrow),
         render,

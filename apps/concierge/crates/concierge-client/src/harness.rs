@@ -3,7 +3,7 @@
 //! they say it of `claude` (ADR 0040, ADR 0087, ADR 0089).
 
 use concierge_core::Harness;
-use concierge_protocol::{HarnessCheck, InstallWay};
+use concierge_protocol::HarnessCheck;
 
 use crate::claude::versioned;
 
@@ -38,39 +38,6 @@ pub const fn sign_in_step(harness: Harness) -> &'static str {
         Harness::Codex => "run codex login in a terminal",
         Harness::Pi => "add a provider in Pi, for example with /login in pi",
         Harness::Muse => "run muse login in a terminal",
-    }
-}
-
-/// What an Install runs and where it comes from, as the line under its
-/// buttons (ADR 0199): "Runs Anthropic's installer from claude.ai". For
-/// Homebrew, the tooltip of its button instead. Prose only: no command, flag
-/// or path.
-/// Pi has no Install, so it says nothing.
-#[must_use]
-pub const fn install_runs(harness: Harness, way: InstallWay) -> &'static str {
-    match (harness, way) {
-        (Harness::ClaudeCode, InstallWay::Vendor) => "Runs Anthropic's installer from claude.ai",
-        (Harness::Codex, InstallWay::Vendor) => "Runs OpenAI's installer from chatgpt.com",
-        (Harness::ClaudeCode, InstallWay::Homebrew) => {
-            "Installs the claude-code cask with Homebrew"
-        }
-        (Harness::Codex, InstallWay::Homebrew) => "Installs the codex cask with Homebrew",
-        (Harness::Muse, InstallWay::Vendor) => "Runs Meta's installer from dev.meta.ai",
-        (Harness::Muse, InstallWay::Homebrew) => "Installs the muse-code cask with Homebrew",
-        (Harness::Pi, _) => "",
-    }
-}
-
-/// What a Sign-in does, as the line under its buttons: "Opens Codex's
-/// sign-in in your browser". The command itself shows only where the user is
-/// to run it, in a command box.
-#[must_use]
-pub const fn sign_in_runs(harness: Harness) -> &'static str {
-    match harness {
-        Harness::ClaudeCode => "Opens Claude Code's sign-in in your browser",
-        Harness::Codex => "Opens Codex's sign-in in your browser",
-        Harness::Muse => "Shows a code to type on Meta's sign-in page",
-        Harness::Pi => "",
     }
 }
 

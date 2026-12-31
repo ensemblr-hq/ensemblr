@@ -156,7 +156,7 @@ pub(crate) async fn harness_for_new_task(
 pub(crate) async fn default_harness(shared: &Shared) -> Result<Harness, Failure> {
     let stored = stored_harness(&shared.store).await?;
     let installed = shared.installed_harnesses();
-    let ready = crate::diagnostics::ready_harnesses(shared).await;
+    let ready = Box::pin(crate::diagnostics::ready_harnesses(shared)).await;
     Ok(pick_harness(stored, &installed, &ready))
 }
 
