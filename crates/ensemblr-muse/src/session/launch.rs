@@ -443,8 +443,10 @@ async fn proof_folder(data_home: &Path) -> Result<PathBuf, StartError> {
     Ok(folder)
 }
 
-/// The folder `TBH_USER_SKILLS_HOME` names, when the session brings skills of
-/// its own: they are linked beside the user's.
+/// The folder `TBH_USER_SKILLS_HOME` names: the user's own skills folder, which
+/// Muse would look for in the private data folder, or, when the session brings
+/// skills of its own, one that links them beside the user's. `None` leaves the
+/// variable alone, when nothing says where the user's folder is.
 ///
 /// Takes the user's `muse`, the settings and the private data folder.
 ///
@@ -456,11 +458,15 @@ async fn skills_home(
     settings: &SpawnSettings,
     data_home: &Path,
 ) -> Result<Option<PathBuf>, StartError> {
-    if settings.skills.is_empty() {
-        return Ok(None);
-    }
     let theirs = |name: &str| config::variable(settings, name, muse.variable(name));
-    let user = crate::skills::user_skills_directory(theirs("XDG_DATA_HOME"), theirs("HOME"));
+    let user = muse
+        .variable("TBH_USER_SKILLS_HOME")
+        .map(PathBuf::from)
+        .filter(|folder| folder.is_absolute())
+        .or_else(|| crate::skills::user_skills_directory(theirs("XDG_DATA_HOME"), theirs("HOME")));
+    if settings.skills.is_empty() {
+        return Ok(user);
+    }
     let roots = settings.skill_roots();
     let factory = ensemblr_harness::factory_files(&settings.skills);
     let data = data_home.to_owned();

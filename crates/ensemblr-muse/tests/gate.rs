@@ -475,6 +475,39 @@ async fn shell_escalation_fields_are_shown_before_approval() {
     assert!(!rig.made("ran"));
 }
 
+/// The names of the skills a session under `settings` offers.
+async fn skills_offered(rig: &Rig, settings: &SpawnSettings) -> Vec<String> {
+    let mut session = rig.start(settings, SessionStart::new_session()).await;
+    let options = session.options().clone();
+    session.stop().await.expect("the process ends");
+    options
+        .commands
+        .into_iter()
+        .map(|command| command.name)
+        .collect()
+}
+
+#[tokio::test]
+async fn the_users_skill_is_offered_with_and_without_ours() {
+    let Some(rig) = Rig::new() else { return };
+    for (folder, name) in [("data/muse/skills", "theirs"), ("plugin/skills", "ours")] {
+        rig.scratch.write(
+            &format!("{folder}/{name}/SKILL.md"),
+            &format!("---\nname: {name}\ndescription: d\n---\nDo it.\n"),
+        );
+    }
+    let alone = rig.settings();
+    let mut both = rig.settings();
+    both.skills = vec![rig.scratch.path("plugin")];
+
+    let offered = skills_offered(&rig, &alone).await;
+    assert!(offered.iter().any(|name| name == "theirs"), "{offered:?}");
+    assert!(!offered.iter().any(|name| name == "ours"), "{offered:?}");
+    let offered = skills_offered(&rig, &both).await;
+    assert!(offered.iter().any(|name| name == "theirs"), "{offered:?}");
+    assert!(offered.iter().any(|name| name == "ours"), "{offered:?}");
+}
+
 #[tokio::test]
 async fn a_forked_session_runs_an_approved_command() {
     let Some(rig) = Rig::new() else { return };
