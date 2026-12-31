@@ -178,7 +178,6 @@ impl Fixer {
                 .on_click(move |_, _, cx| {
                     app.update(cx, |app, cx| app.install_harness(harness, way, cx));
                 });
-            // A second way's button says how it differs; its tooltip the rest.
             buttons = buttons.child(if index == 0 {
                 button.into_any_element()
             } else {

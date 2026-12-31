@@ -312,11 +312,12 @@ fn where_read(project: &ensemblr_bridge::ops::EnsemblrProject) -> Option<String>
 }
 
 /// What `level` lets a Task on `harness` in `mode` reach, as the sentences of
-/// its Access level line. At Sandboxed only Codex and Pi keep a shell tool,
-/// whose every command the user is asked about unless `mode` is Never ask,
-/// which refuses it (ADR 0087): told that running commands isn't part of the
-/// level, some models skip the commands they were asked to run. Only a
-/// provider that searches on its own servers gives a search there.
+/// its Access level line. At Sandboxed only Codex, Pi and Muse Code keep a
+/// shell tool, whose every command the user is asked about unless `mode` is
+/// Never ask, which refuses it (ADR 0087, ADR 0324): told that running
+/// commands isn't part of the level, some models skip the commands they were
+/// asked to run. Only a provider that searches on its own servers gives a
+/// search there.
 fn reach(level: AccessLevel, mode: ApprovalMode, harness: Harness) -> String {
     match level {
         AccessLevel::Sandboxed => {

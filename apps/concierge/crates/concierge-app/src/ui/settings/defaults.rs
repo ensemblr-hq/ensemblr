@@ -1,8 +1,8 @@
-//! The "Defaults for new Tasks" pane of Settings: the Access level,
-//! Approval mode, Grants, Harness, model and thinking level a new Task
-//! starts with, whether switching a Task's level or mode makes it the
-//! default (ADR 0040), and Muse Code's Contributor mode where it's installed. Each change saves at once; one that widens what
-//! every new Task can do asks first.
+//! The "Defaults for new Tasks" pane of Settings: the Access level, Approval
+//! mode, Grants, Harness, model and thinking level a new Task starts with,
+//! whether switching a Task's level or mode makes it the default (ADR 0040),
+//! and Muse Code's Contributor mode where it's installed. Each change saves at
+//! once; one that widens what every new Task can do asks first.
 
 use concierge_client::NewTaskDefaults;
 use concierge_core::Harness;

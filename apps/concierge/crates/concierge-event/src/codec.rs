@@ -312,8 +312,9 @@ pub struct StoredTask {
     /// could be set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thinking_level: Option<String>,
-    /// The Harness's word, `codex`, `pi` or `muse`. Absent from a Task on Claude Code, and
-    /// from every Task recorded before Tasks could run on another Harness.
+    /// The Harness's word, `codex`, `pi` or `muse`. Absent from a Task on
+    /// Claude Code, and from every Task recorded before Tasks could run on
+    /// another Harness.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub harness: Option<String>,
     /// The Ensemblr Projects it linked itself. Absent from a Task with

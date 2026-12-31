@@ -112,9 +112,10 @@ async fn turn(
 }
 
 /// Both writes are one command, allowed only as it was asked for, so the turn
-/// can't pass without having tried the second. The command writes to the Scratch, which is allowed, and to a file outside
-/// it, so that the sandbox, not the approval, keeps that one out. That file is
-/// there to remove only if the sandbox let it through.
+/// can't pass without having tried the second. The command writes to the
+/// Scratch, which is allowed, and to a file outside it, so that the sandbox,
+/// not the approval, keeps that one out. That file is there to remove only if
+/// the sandbox let it through.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sandboxed_muse_task_reaches_its_model_asks_first_and_stays_in_its_sandbox() {
     let Some(muse) = muse().await else {

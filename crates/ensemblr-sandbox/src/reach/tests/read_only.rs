@@ -242,8 +242,11 @@ fn full_access_keeps_codexs_pis_and_muses_homes_writable_inside_a_read_only_home
         };
         assert_eq!(home.shown(&reach, state), Show::Write, "{harness}");
         assert_eq!(home.shown(&reach, "notes.txt"), Show::Read, "{harness}");
-        // Not another harness's.
-        assert_eq!(home.shown(&reach, ".claude"), Show::Read, "{harness}");
+        assert_eq!(
+            home.shown(&reach, ".claude"),
+            Show::Read,
+            "another harness's, for {harness}"
+        );
     }
 }
 
