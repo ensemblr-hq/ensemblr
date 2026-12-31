@@ -43,6 +43,10 @@ ensemblr-pi.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 
+# The keychain's escape test reads an item of its own in-process, as Muse does.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+security-framework.workspace = true
+
 # Runs inside the sandbox: bridges 127.0.0.1:<port> in the sandbox's empty
 # network namespace to the daemon's proxy, then runs claude with Unix
 # sockets blocked.

@@ -41,7 +41,9 @@ pub(super) async fn answer(registry: Arc<Registry>, request: Request) -> Result<
         | Request::StarModel(_)
         | Request::Diagnostics
         | Request::NetworkSettings
-        | Request::SetNetworkSettings { .. }) => return answer_settings(&registry, settings).await,
+        | Request::SetNetworkSettings { .. }) => {
+            return Box::pin(answer_settings(&registry, settings)).await;
+        }
         storage @ (Request::Storage | Request::TaskStorage { .. } | Request::TrashFiles { .. }) => {
             return answer_storage(&registry, storage).await;
         }

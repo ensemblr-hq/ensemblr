@@ -5,7 +5,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::Path;
 
 use ensemblr_base::SessionId;
-use ensemblr_harness::{ContributorMode, SessionError, SpawnSettings, StartError, Wrapper};
+use ensemblr_harness::{ContributorMode, SessionError, SpawnSettings, StartError};
 use serde_json::{Value, json};
 use tokio::process::Command;
 
@@ -174,29 +174,6 @@ fn an_opt_out_this_process_inherited_wins_over_the_login_shells_opt_in() {
         contributor_mode(&settings(), &muse, None),
         ContributorMode::Off
     );
-}
-
-#[test]
-fn only_a_wrapped_muse_leaves_the_other_harnesses_rules_alone() {
-    let kill = |settings: &SpawnSettings| {
-        let mut command = Command::new("muse");
-        environment(&mut command, settings, Path::new("/private"), None);
-        variables(&command)
-            .get("MUSE_EXPERIMENTAL_FOREIGN_PERSONAL_CONTEXT_KILL")
-            .cloned()
-            .flatten()
-    };
-    let wrapped = SpawnSettings {
-        wrapper: Some(Wrapper {
-            program: "/usr/bin/sandbox".into(),
-            arguments: Vec::new(),
-            environment: Vec::new(),
-        }),
-        ..settings()
-    };
-
-    assert_eq!(kill(&settings()), None);
-    assert_eq!(kill(&wrapped).as_deref(), Some("on"));
 }
 
 #[test]

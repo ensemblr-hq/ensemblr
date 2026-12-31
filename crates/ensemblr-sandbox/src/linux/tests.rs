@@ -523,33 +523,3 @@ fn a_muse_task_at_full_access_gets_an_empty_folder_over_the_other_tasks_data() {
     );
     assert!(empty < bound, "{arguments:?}");
 }
-
-#[test]
-fn a_muse_tasks_project_hooks_are_hidden_over_the_protected_folder() {
-    let (_root, home) = world();
-    let hooks = home.join("work/.muse/hooks.json");
-    fs::create_dir_all(home.join("work/.muse")).unwrap();
-    fs::write(&hooks, "{}").unwrap();
-    let places = Places {
-        harness: Harness::Muse,
-        project: Some(home.join("work")),
-        folders: Vec::new(),
-        read_only: Vec::new(),
-        ..places(&home)
-    };
-    let reach = Reach::new(AccessLevel::Sandboxed, &places, &Config::default()).unwrap();
-
-    let mounts = mounts(&reach, false);
-
-    let protected = mounts.iter().position(|mount| {
-        *mount
-            == Mount::Bind {
-                path: home.join("work/.muse"),
-                writable: false,
-            }
-    });
-    let blank = mounts
-        .iter()
-        .position(|mount| *mount == Mount::Blank(hooks.clone()));
-    assert!(protected.is_some() && protected < blank, "{mounts:?}");
-}

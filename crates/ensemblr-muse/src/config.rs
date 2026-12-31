@@ -132,10 +132,6 @@ fn is_the_callers((name, value): &(OsString, Option<OsString>)) -> bool {
 /// ([`is_the_callers`]), then the ones the gate and the private data folder
 /// depend on, so that no other value replaces them.
 ///
-/// Muse looks in the user's `~/.claude` and `~/.codex` for rules, and refuses to
-/// start a session when it may not. A sandbox hides both, so in one Muse is told
-/// not to look.
-///
 /// Takes the `command`, the session's `settings`, the private `data_home` and,
 /// when the session has skills of its own, the merged `skills_home`.
 pub(crate) fn environment(
@@ -169,9 +165,6 @@ pub(crate) fn environment(
     }
     if !settings.native_memory {
         command.env("MUSE_EXPERIMENTAL_MEMORY", "off");
-    }
-    if settings.wrapper.is_some() {
-        command.env("MUSE_EXPERIMENTAL_FOREIGN_PERSONAL_CONTEXT_KILL", "on");
     }
     if let Some(skills_home) = skills_home {
         command.env("TBH_USER_SKILLS_HOME", skills_home);

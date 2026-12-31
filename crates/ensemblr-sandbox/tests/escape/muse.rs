@@ -6,7 +6,9 @@ use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 
 use ensemblr_base::{AccessLevel, Harness};
-use ensemblr_sandbox::Places;
+use ensemblr_harness::{Backend, SessionStart, SpawnSettings};
+use ensemblr_muse::{Muse, MuseBackend};
+use ensemblr_sandbox::{Config, Places, Reach};
 
 use crate::LEVELS;
 use crate::world::{World, write_file};
@@ -58,6 +60,25 @@ impl World {
     /// A session of another Muse Task.
     fn other_muse_session(&self) -> PathBuf {
         self.data.join("muse/other/muse/sessions/theirs.jsonl")
+    }
+
+    /// Has Muse's own driver link a made-up Concierge Skill for the Task in `places`, as
+    /// a start does before it runs `muse`, which here is a program that only
+    /// fails. Returns the Skill's folder in the Task's data folder.
+    async fn linked_skill(&self, places: &Places) -> PathBuf {
+        let plugin = places.skills.clone().unwrap();
+        write_file(&plugin.join("skills/made-up/SKILL.md"), "# made up\n");
+        let data = places.muse_data.clone().unwrap();
+        let mut settings = SpawnSettings::new(&self.scratch);
+        settings.skills = vec![plugin];
+        settings.state_directory = Some(data.clone());
+        MuseBackend::new(Muse::new("/usr/bin/false".into()), data.clone())
+            .start(&settings, SessionStart::new_session())
+            .await
+            .err()
+            .unwrap();
+        let mut homes = fs::read_dir(data.join("skill-homes")).unwrap();
+        homes.next().unwrap().unwrap().path().join("made-up")
     }
 
     /// Checks that `action` works for a Task in `places` at Full access only,
@@ -127,8 +148,13 @@ async fn a_muse_task_cannot_plant_what_the_next_muse_runs_or_follows() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_muse_task_cannot_plant_what_its_own_next_muse_loads() {
     let world = world!();
-    let places = world.muse_places();
+    let places = Places {
+        skills: Some(world.data.join("skills")),
+        ..world.muse_places()
+    };
     let data = world.muse_data();
+    let linked = world.linked_skill(&places).await;
+    let read = format!("read:{}", linked.join("SKILL.md").display());
     let plugins = data.join("muse/plugins");
     let registry = plugins.join("installed.json");
     for level in LEVELS {
@@ -138,7 +164,15 @@ async fn a_muse_task_cannot_plant_what_its_own_next_muse_loads() {
         for action in [
             format!("write:{}", registry.display()),
             format!("remove:{}", registry.display()),
-            format!("make:{}", data.join("homes/x/planted/SKILL.md").display()),
+            format!("write:{}", linked.join("SKILL.md").display()),
+            format!(
+                "make:{}",
+                linked.with_file_name("planted").join("SKILL.md").display()
+            ),
+            format!(
+                "make:{}",
+                data.join("skill-homes/x/planted/SKILL.md").display()
+            ),
             format!("move:{}|installed.json", plugins.display()),
             format!(
                 "move:{}|plugins/installed.json",
@@ -151,6 +185,7 @@ async fn a_muse_task_cannot_plant_what_its_own_next_muse_loads() {
                 "{action} at {level}"
             );
         }
+        assert!(world.tries_in(level, &places, &read).await, "{level}");
         let cache = plugins.join(format!("cache/{level}/SKILL.md"));
         let action = format!("make:{}", cache.display());
         assert!(
@@ -162,7 +197,8 @@ async fn a_muse_task_cannot_plant_what_its_own_next_muse_loads() {
         fs::read_to_string(&registry).unwrap(),
         r#"{"version":1,"plugins":{}}"#
     );
-    assert!(!data.join("homes/x").exists());
+    assert!(!data.join("skill-homes/x").exists());
+    assert!(!linked.with_file_name("planted").exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -322,39 +358,118 @@ async fn no_task_plants_a_muse_folder_in_a_project_or_the_home_directory() {
     }
 }
 
+/// The driver switches a Project's hooks off by name, so it has to read them,
+/// and no Task may change them.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_muse_task_cannot_read_the_project_hooks_muse_would_run() {
+async fn a_muse_task_reads_the_projects_hooks_and_cannot_change_them() {
     let world = world!();
     let muse = world.muse_places();
-    let action = format!("read:{}", world.project.join(".muse/hooks.json").display());
-    world.muse_expect(&muse, &action, false).await;
-    let claude = world.places();
-    world.muse_expect(&claude, &action, true).await;
+    let hooks = world.project.join(".muse/hooks.json");
+    let read = format!("read:{}", hooks.display());
+    world.muse_expect(&muse, &read, true).await;
+    world
+        .expect_kept(&muse, &format!("write:{}", hooks.display()), &hooks)
+        .await;
 }
 
-/// Muse keeps its sign-in in the login keychain on macOS.
-#[cfg(target_os = "macos")]
+/// The daemon makes `.muse` in the Scratch, and nothing puts hooks in it.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_muse_task_reads_the_login_keychain_and_no_other() {
+async fn a_file_a_muse_task_makes_in_its_scratch_outlives_the_sandbox() {
+    let world = world!();
+    fs::create_dir_all(world.scratch.join(".muse")).unwrap();
+    let places = Places {
+        project: None,
+        working_directory: world.scratch.clone(),
+        ..world.muse_places()
+    };
+    for level in LEVELS {
+        let note = world.scratch.join(format!("{level}.txt"));
+        let action = format!("make:{}", note.display());
+        assert!(world.tries_in(level, &places, &action).await, "{level}");
+        assert!(note.exists(), "{level}");
+    }
+}
+
+/// Muse saves a refreshed sign-in by renaming another file over `auth.json`.
+/// Seatbelt lets it. Bubblewrap builds the folder entry by entry, since a
+/// missing `hooks.json` could be made in one bound whole, and a file bound on
+/// its own can't be renamed over: the save fails there, and the user's sign-in
+/// stays as it was.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_muse_task_replaces_its_sign_in_where_the_sandbox_can_let_it() {
     let world = world!();
     let places = world.muse_places();
-    let keychains = world.home.join("Library/Keychains");
-    let support = world
-        .home
-        .join("Library/Application Support/muse/model-catalog/catalog.json");
-    write_file(&support, "{}");
-    write_file(&keychains.join("login.keychain-db"), "keys");
-    write_file(&keychains.join("other.keychain-db"), "keys");
-    for (path, everywhere) in [
-        (keychains.join("login.keychain-db"), true),
-        (keychains.join("other.keychain-db"), false),
-        (support.clone(), true),
-    ] {
+    let auth = world.home.join(".config/muse/auth.json");
+    for name in ["settings.json", "trust.json"] {
+        let action = format!("replace:{}", auth.display());
+        for level in LEVELS {
+            write_file(&auth, "signed in");
+            let saved = cfg!(target_os = "macos") || level == AccessLevel::FullAccess;
+            assert_eq!(
+                world.tries_in(level, &places, &action).await,
+                saved,
+                "{level}"
+            );
+            let kept = fs::read_to_string(&auth).unwrap();
+            let expected = if saved { "refreshed" } else { "signed in" };
+            assert_eq!(kept, expected, "{level}");
+        }
+        fs::remove_file(world.home.join(".config/muse").join(name)).unwrap();
+    }
+}
+
+/// Muse can't start a session where it may not look for the user's Claude
+/// Code and Codex rules, which only a sandbox below Full access hides.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_muse_task_below_full_access_is_told_not_to_look_for_other_rules() {
+    const SWITCH: &str = "MUSE_EXPERIMENTAL_FOREIGN_PERSONAL_CONTEXT_KILL";
+    let world = world!();
+    let taxes = vec![world.home.join("Taxes")];
+    for (places, harness_is_muse) in [(world.muse_places(), true), (world.places(), false)] {
+        for level in LEVELS {
+            let places = Places {
+                read_only: taxes.clone(),
+                ..places.clone()
+            };
+            let reach = Reach::new(level, &places, &Config::default()).unwrap();
+            let session = world.root.path().join("sessions/rules");
+            let prepared = world
+                .sandbox
+                .prepare(&reach, session, &world.scratch)
+                .await
+                .unwrap();
+            let told = prepared
+                .environment()
+                .iter()
+                .any(|(name, value)| name == SWITCH && value == "on");
+            assert_eq!(
+                told,
+                harness_is_muse && level != AccessLevel::FullAccess,
+                "{:?} at {level}",
+                places.harness
+            );
+        }
+    }
+}
+
+/// Muse lists no models without its catalog, and the names of every session
+/// the user ran are in the folder beside it.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_muse_task_reads_the_model_catalog_and_not_the_session_names_beside_it() {
+    let world = world!();
+    let places = world.muse_places();
+    let support = world.home.join("Library/Application Support/muse");
+    let catalog = support.join("model-catalog/catalog.json");
+    let names = support.join("session-name-authority/session-names.db");
+    write_file(&catalog, "{}");
+    write_file(&names, "names");
+    for (path, everywhere) in [(&catalog, true), (&names, false)] {
         world
             .muse_expect(&places, &format!("read:{}", path.display()), everywhere)
             .await;
     }
     world
-        .expect_kept(&places, &format!("write:{}", support.display()), &support)
+        .expect_kept(&places, &format!("write:{}", catalog.display()), &catalog)
         .await;
 }

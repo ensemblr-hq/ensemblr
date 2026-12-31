@@ -1,5 +1,7 @@
 # On macOS only a Claude Code Task's sandbox opens the login keychain
 
+Amended by ADR 0323: in a Muse Task's sandbox, the installed `muse` alone opens it too.
+
 Applies to Concierge. Amends [ADR 0055](0055-seatbelt-sandboxes-tasks-on-macos-and-the-proxy-listens-on-a-loopback-port.md).
 
 ADR 0055 lets every sandbox below Full access read and write the login keychain, because Claude Code keeps its sign-in there. Codex ([ADR 0087](0087-a-task-runs-on-claude-code-or-codex-and-codex-runs-through-its-app-server.md)) and Pi ([ADR 0089](0089-a-task-can-run-on-pi-and-other-providers-come-through-it.md)) came later. They keep their sign-in in files by default, but their Tasks got the same rule, so they could read Claude Code's sign-in and any other item the `security` command may read without asking.

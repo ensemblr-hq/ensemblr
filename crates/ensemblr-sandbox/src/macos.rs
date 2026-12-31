@@ -36,6 +36,12 @@
 //! access rules let the `security` command read, that sandbox can read
 //! (ADR 0055). Codex and Pi keep their sign-in in files, so their sandboxes
 //! don't open the keychain's file at all (ADR 0296).
+//!
+//! Muse keeps its login there too and reads it itself, so in a Muse Task's
+//! sandbox the same rules hold for the installed `muse` alone, by the path of
+//! the running program (ADR 0323). `security`, a copy of it and everything
+//! else Muse starts are refused the file. Rules that shut out Apple's own
+//! programs instead let a re-signed copy of `security` in.
 
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
@@ -442,10 +448,24 @@ pub(crate) fn profile(
     );
     allow(&mut profile, "file-read*", "literal", init);
     deny(&mut profile, "file-write*", "literal", init)?;
-    let login = matches!(reach.harness(), Harness::ClaudeCode | Harness::Muse)
-        .then(|| keychain(&mut profile, reach.home()));
     reached.extend([settings, servers, temporary, init.to_owned()]);
-    reached.extend(login);
+    match (reach.harness(), reach.keychain_program()) {
+        (Harness::ClaudeCode, _) => {
+            profile.push_str(&keychain(reach.home()));
+            reached.push(login_keychain(reach.home()));
+        }
+        (Harness::Muse, Some(muse)) => {
+            only_for(&mut profile, muse, &keychain(reach.home()))?;
+            deny(&mut profile, "file-write*", "literal", muse)?;
+            reached.extend([login_keychain(reach.home()), muse.to_owned()]);
+        }
+        (Harness::Muse, None) => {
+            tracing::warn!(
+                "the installed muse couldn't be found, so its sandbox keeps the keychain closed and Muse won't find its login"
+            );
+        }
+        (Harness::Codex | Harness::Pi, _) => {}
+    }
     decided.extend(reached.iter().cloned());
     for path in reach.protected() {
         deny(&mut profile, "file-write*", "subpath", path)?;
@@ -465,20 +485,45 @@ pub(crate) fn profile(
     Ok(profile)
 }
 
-/// The rules that let `security` read and save items in the login keychain
-/// under `home`: for its file, the copies `security` writes beside it, how
-/// those are named ([`COPY_NAME`]), and the lock files there. Only a Claude
-/// Code Task's profile and a Muse Task's get them, since only those two keep
-/// their sign-in there (ADR 0296). Returns the file's path.
-fn keychain(profile: &mut String, home: &Path) -> PathBuf {
+/// The login keychain's file under `home`.
+fn login_keychain(home: &Path) -> PathBuf {
+    home.join(KEYCHAINS).join(LOGIN_KEYCHAIN)
+}
+
+/// Writes `rules` to `profile` so that they hold only for a process that runs
+/// the file at `program`, a path without links. What it starts doesn't
+/// inherit them, and a script never matches: its process runs an interpreter.
+///
+/// # Errors
+///
+/// [`SandboxError::Unnamed`] when `program` can't be named in the profile.
+fn only_for(profile: &mut String, program: &Path, rules: &str) -> Result<(), SandboxError> {
+    let path = program.to_str().ok_or_else(|| SandboxError::Unnamed {
+        path: program.to_owned(),
+    })?;
+    let _ = writeln!(
+        profile,
+        "(with-filter (process-path {})\n{rules})",
+        quote(path)
+    );
+    Ok(())
+}
+
+/// Returns the rules that let a program read and save items in the login
+/// keychain under `home`: for its file, the copies written beside it, how
+/// those are named ([`COPY_NAME`]), and the lock files there. A Claude Code
+/// Task's whole sandbox gets them, since Claude Code runs `security`, and in
+/// a Muse Task's only `muse` ([`only_for`]): the other two Harnesses keep no
+/// sign-in there (ADR 0296, ADR 0323).
+fn keychain(home: &Path) -> String {
+    let mut rules = String::new();
     let keychains = home.join(KEYCHAINS);
-    let login = keychains.join(LOGIN_KEYCHAIN);
-    allow(profile, "file-read*", "literal", &keychains);
+    allow(&mut rules, "file-read*", "literal", &keychains);
     if let Some(text) = keychains.to_str().filter(|text| !text.contains('"')) {
         let directory = regex_escape(text);
         let name = regex_escape(LOGIN_KEYCHAIN);
         let _ = writeln!(
-            profile,
+            rules,
             "(allow sysctl-read (sysctl-name \"{COPY_NAME}\"))\n\
              (allow file-read* (regex #\"^{directory}/\\.fl[0-9A-F]+$\"))\n\
              (allow file-read* file-write* (regex #\"^{directory}/{name}{COPY_SUFFIX}$\"))"
@@ -489,7 +534,7 @@ fn keychain(profile: &mut String, home: &Path) -> PathBuf {
             "this keychain's directory can't go in a Seatbelt profile; the Harness won't find its login"
         );
     }
-    login
+    rules
 }
 
 /// `text` with every character a regular expression gives a meaning to

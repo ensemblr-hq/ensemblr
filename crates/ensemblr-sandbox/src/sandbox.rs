@@ -9,7 +9,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use ensemblr_base::AccessLevel;
+use ensemblr_base::{AccessLevel, Harness};
 use serde_json::{Value, json};
 use tokio::fs::DirBuilder;
 use tokio::process::Command;
@@ -69,6 +69,11 @@ const ENVIRONMENT: [(&str, &str); 4] = [
     ("NODE_USE_ENV_PROXY", "1"),
     ("DISABLE_AUTOUPDATER", "1"),
 ];
+
+/// Tells Muse not to look for the user's Claude Code and Codex rules. The
+/// sandbox hides both folders below Full access, and Muse refuses to start a
+/// session when it may not look there. Muse doesn't document the variable.
+const MUSE_OWN_RULES_ONLY: (&str, &str) = ("MUSE_EXPERIMENTAL_FOREIGN_PERSONAL_CONTEXT_KILL", "on");
 
 /// What a sandbox is prepared in: the daemon's private directory for it,
 /// and where its proxy listens.
@@ -275,7 +280,11 @@ impl Sandbox {
     ///
     /// A Full access `reach`, which only keeps read-only Folders from the
     /// Task (ADR 0093), starts no proxy and sets none of its variables; the
-    /// sandbox shows the session directory where it is.
+    /// sandbox shows the session directory and the whole file system where
+    /// they are. Below it, a Muse Task also gets [`MUSE_OWN_RULES_ONLY`].
+    ///
+    /// The Claude Code settings and the platform's entry are built on a
+    /// blocking thread, since both walk the file system.
     ///
     /// # Errors
     ///
@@ -315,7 +324,6 @@ impl Sandbox {
         let endpoint = proxy.as_ref().map(|proxy| proxy.endpoint().clone());
         let directory = working_directory.to_owned();
         let extra = extra_settings.clone();
-        // Both walk the file system.
         let (settings, entry) = tokio::task::spawn_blocking(move || {
             let settings = rules::merged(rules::claude_settings(&owned), &extra).to_string();
             let entry = match &endpoint {
@@ -351,26 +359,7 @@ impl Sandbox {
                 .map_err(failed)?;
             directories.push(path);
         }
-        let proxied = entry.proxy.iter().flat_map(|proxy| {
-            let url = OsString::from(format!("http://{proxy}"));
-            PROXY_VARIABLES
-                .iter()
-                .map(move |name| (OsString::from(name), url.clone()))
-                .chain(
-                    ENVIRONMENT
-                        .iter()
-                        .map(|(name, value)| (OsString::from(name), OsString::from(value))),
-                )
-        });
-        let environment = proxied
-            .chain(
-                entry
-                    .environment
-                    .into_iter()
-                    .map(|(name, value)| (OsString::from(name), value)),
-            )
-            .collect();
-        // At Full access the sandbox shows the whole file system where it is.
+        let environment = variables(reach, entry.proxy.as_deref(), entry.environment);
         let inside = |name: &str| {
             if full {
                 session.join(name)
@@ -389,6 +378,34 @@ impl Sandbox {
             session,
         })
     }
+}
+
+/// The variables a process in the sandbox of `reach` gets: with a `proxy`, its
+/// `host:port`, those that lead every tool to it and [`ENVIRONMENT`]; for a
+/// Muse Task below Full access [`MUSE_OWN_RULES_ONLY`]; then the `platform`'s
+/// own.
+fn variables(
+    reach: &Reach,
+    proxy: Option<&str>,
+    platform: Vec<(&'static str, OsString)>,
+) -> Vec<(OsString, OsString)> {
+    let proxied = proxy.into_iter().flat_map(|proxy| {
+        let url = OsString::from(format!("http://{proxy}"));
+        PROXY_VARIABLES
+            .iter()
+            .map(move |name| (*name, url.clone()))
+            .chain(ENVIRONMENT.map(|(name, value)| (name, OsString::from(value))))
+    });
+    let hides_rules = reach.harness() == Harness::Muse && reach.level() != AccessLevel::FullAccess;
+    let own_rules = hides_rules.then(|| {
+        let (name, value) = MUSE_OWN_RULES_ONLY;
+        (name, OsString::from(value))
+    });
+    proxied
+        .chain(own_rules)
+        .chain(platform)
+        .map(|(name, value)| (OsString::from(name), value))
+        .collect()
 }
 
 /// What a refused host is told, after its name: where the user lets a Task
