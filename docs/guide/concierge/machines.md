@@ -10,7 +10,7 @@ A **Machine** is one computer running Concierge. A **Sync server** is a server y
 - Every Project, Task, Automation and Skill lives in exactly one Account, or on **This Machine only**. A thing on This Machine only stays on that computer and never reaches a Sync server.
 - The Sync server stores what your Machines encrypted. Whoever runs it can't read your Tasks. It can see email addresses, Machine names, which events belong to the same Task, who shares a Task with whom, and how big and how often things are.
 - A Folder is a path on the Machine that attached it. Another Machine of the Account maps it to a path of its own, or runs without it.
-- Each turn of a Task runs on the Machine that sends it, with that Machine's own install of Claude Code, Codex or Pi. A Machine without the Harness can read the Task but not send in it.
+- Each turn of a Task runs on the Machine that sends it, with that Machine's own install of Claude Code, Codex, Pi or Muse Code. A Machine without the Harness can read the Task but not send in it.
 
 Sync is optional. Without an Account, everything stays on This Machine only.
 
@@ -215,7 +215,7 @@ To invite someone:
 
 What to expect:
 
-- Each Collaborator's message runs on their own Machine, with their own install of Claude Code, Codex or Pi and its sign-in. A Collaborator picks their own Access level for the turns they send.
+- Each Collaborator's message runs on their own Machine, with their own install of Claude Code, Codex, Pi or Muse Code and its sign-in. A Collaborator picks their own Access level for the turns they send.
 - A Task in a Project can't be shared. The button is off and says to move the Task out of its Project first.
 - The panel lists everyone with a **Key fingerprint**, the starter's included, marked **Started the Task**. Compare each fingerprint with that person outside Concierge. If it doesn't match, a key may have been swapped: share nothing until it does. A warning appears when someone's key changed after they were invited, or after you joined.
 - While someone in another Account types, the line above the Composer says so.

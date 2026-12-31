@@ -1,6 +1,6 @@
 # What agents remember
 
-With **Shared memory** on, every agent reads and writes one memory, whichever Harness it runs on and whichever computer it runs on. A correction you give Claude Code is there for Codex and Pi the next time.
+With **Shared memory** on, every agent reads and writes one memory, whichever Harness it runs on and whichever computer it runs on. A correction you give Claude Code is there for Codex, Pi and Muse Code the next time.
 
 ## What gets saved
 

@@ -48,7 +48,7 @@ The first question starts a new Chat. It uses the Harness and settings you chose
 
 Before you ask the first question, the box can show two buttons:
 
-- A button naming the Harness. Each click moves to the next installed Harness, such as Claude Code or Codex. It disappears once the Chat exists, because a Task's Harness can change only until its first message.
+- A button naming the Harness. Each click moves to the next installed Harness, such as Claude Code, Codex or Muse Code. It disappears once the Chat exists, because a Task's Harness can change only until its first message.
 - An Account button, when your Accounts offer a choice. Its tooltip names the Account the next click moves to. It also disappears once the Chat exists.
 
 ![The Quick panel with a Claude Code button and an Account button beside the box](images/quick-panel-buttons.png)

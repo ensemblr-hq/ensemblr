@@ -152,6 +152,7 @@ matter:
 | `just test-live-claude` | `ensemblr-claude`'s smoke test against the installed, logged-in `claude`. Uses the real API on your account; CI never runs it. |
 | `just test-live-codex` | `ensemblr-codex`'s smoke test against the installed, signed-in `codex`. Uses your ChatGPT account; CI never runs it. |
 | `just test-live-pi` | `ensemblr-pi`'s smoke test against the installed `pi` with a provider set up, a real `pi` inside a Pi Task's sandbox, and a Sandboxed Pi Task through the daemon. Uses that provider's account; CI never runs it. |
+| `just test-live-muse` | `ensemblr-muse`'s smoke test against the installed, signed-in `muse`: the version, the sign-in, the models and one gated start. Sends no prompt; CI never runs it. |
 | `just test-live-dictation` | Linux: `ensemblr-dictation`'s smoke test. Downloads the speech model, records five seconds from the microphone and prints the transcript; CI never runs it. |
 | `just test-live-clipboard` | Linux: prints the files on the desktop's clipboard, read from the compositor and from the X server, as the composer's Ctrl+V reads them. Copy files in a file manager first; CI never runs it. |
 | `just clippy` | Clippy on all targets, warnings are errors; again for `ensemblr-app` with its `bench` feature. |
@@ -172,6 +173,7 @@ matter:
 | `just ensemblr-test-live-claude` | Ensemblr's daemon against the installed, logged-in `claude`: a Session answers, resumes after a restart, asks in Approval required, is refused in Read only, and branches. Uses the real API on your account; CI never runs it. |
 | `just ensemblr-test-live-codex` | The same against the installed, signed-in `codex`. Uses your ChatGPT account; CI never runs it. |
 | `just ensemblr-test-live-pi` | The same against the installed `pi`, without the branch; `ENSEMBLR_LIVE_PI_MODEL` names the `<provider>/<id>`. Uses that provider's account; CI never runs it. |
+| `just ensemblr-test-live-muse` | Ensemblr's daemon against the installed, signed-in `muse`: answers, resumes, asks, refuses, branches, submits a plan and stops, with Contributor mode off. Sends six prompts on your Meta plan, on `muse-ember-1.1` unless `ENSEMBLR_LIVE_MUSE_MODEL` names another; CI never runs it. |
 | `just ensemblr-test-live-gh` | Ensemblr's daemon against the real, signed-in `gh`: pushes a branch to `ENSEMBLR_LIVE_GH_REPO` (a scratch `owner/name` you own), opens a pull request, reads it and its checks, squash-merges it, fast-forwards the local base and deletes the branch. CI never runs it. |
 | `just ensemblr-test-live-glab` | GitLab review against signed-in glab and ENSEMBLR_LIVE_GLAB_REPO (host/path, default gitlab.com): clone, push, create, preview, squash-merge, fast-forward and remove the test branch. Uses the real account; CI never runs it. |
 | `just bench` | ADR 0108's 50-agent scenario against a release build of Ensemblr's daemon, on the fake Harness, in a temporary root under `/var/tmp`, and `ensemblr-app` built with `--features bench` in a real window here: cold start, frame time, input latency, Workspace switch, and the app's CPU and RSS. Writes `target/bench/report.json` and `report.md`; exits 1 naming every missed budget. The runs that count are made on MacFlurry (`ssh macflurry`), at a pushed commit, and each is kept in `docs/plan/ensemblr/bench/` (ADR 0322). Needs a quiet machine and a window nothing covers; CI never runs it. |
@@ -275,6 +277,7 @@ crates/                    shared ensemblr-* crates, Apache-2.0:
   ensemblr-claude/         drives the user's `claude` CLI over stream-json (ADR 0001)
   ensemblr-codex/          drives the user's `codex app-server`, as a Claude Code-shaped session (ADR 0087)
   ensemblr-pi/             drives the user's `pi --mode rpc`, as a Claude Code-shaped session (ADR 0089)
+  ensemblr-muse/           drives the user's `muse serve` over MSP and holds its two-hook gate (ADR 0323)
   ensemblr-sandbox/        OS sandbox per Access level, its proxy and init (ADR 0004, 0016-0018, 0055)
   ensemblr-dictation/      dictation: PipeWire or Core Audio capture, the models' download, transcribe.cpp (ADR 0027, 0142, 0289)
   ensemblr-ui/             the look both apps share: theme and fonts, icons, window frame and blur, Claude's Markdown, small parts (ADR 0102, 0104)
@@ -367,9 +370,14 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
   (ADR 0088).
 - Only `ensemblr-pi` reads Pi's RPC messages; it turns them into
   `ensemblr-harness`'s `Event`s (ADR 0089). Mistral, Gemini, local models and
-  every other provider come through Pi; never add a Harness for one.
-- Never read, store or proxy Claude, Codex or Pi credentials (ADR 0001, 0087,
-  0089).
+  every other provider come through Pi; never add a Harness for one. Muse Code
+  is the one exception: a program whose plan no other Harness can reach, with
+  ADR 0110's whole list (ADR 0323).
+- Only `ensemblr-muse` reads MSP, Muse's protocol, and both of Muse's hooks
+  live there. A Muse process starts only after the driver has proven both
+  hooks, and every Muse process gets a private `XDG_DATA_HOME` (ADR 0323).
+- Never read, store or proxy Claude, Codex, Pi or Muse credentials (ADR 0001,
+  0087, 0089, 0323).
 - The UIs read Task history from the daemon's store, never from Claude Code's
   JSONL transcripts (ADR 0007).
 - `concierge-core` stays pure: no I/O, no async runtime, no platform `cfg`.
@@ -392,7 +400,7 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
 - Every agent tool call, on every Harness, goes through `ensemblr_policy::gate`
   in the daemon (ADR 0121): Plan Mode, Read only, AFK and the compute queue
   have no other enforcer, and it also refuses a Harness CLI (`codex exec`,
-  `claude -p`, `pi -p`) launched from an agent's shell: agents start other
+  `claude -p`, `pi -p`, `muse exec`, `muse serve`, `muse acp`) launched from an agent's shell: agents start other
   agents only as Ensemblr Sessions (ADR 0235). Never turn on a Harness's
   own plan mode, and never answer a tool call without asking the gate.
 - Every start of an Ensemblr automation, a pickup's single creation included, asks `permit` in the daemon's `automation` module, and nothing else allows one. An earlier check of the approval or of the repository's Automations Machine may only skip a start (ADR 0275, 0276, 0316).

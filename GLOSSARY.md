@@ -63,15 +63,15 @@ A file named in a message with "@", picked from what the Task can reach: its Fol
 _Avoid_: Reference, Tag, Link
 
 **Harness**:
-The agent program a Task's turns run on: Claude Code, Codex or Pi. Pi brings every other model provider, such as Mistral, Gemini or a local model. A new Task starts on the one set in Settings, and the user can switch it until the first message. After that it never changes, because one program can't resume another's session. Each turn runs on the sending Machine's own install of it, so a Machine without it can read the Task but not send in it.
+The agent program a Task's turns run on: Claude Code, Codex, Pi or Muse Code. Pi brings every other model provider, such as Mistral, Gemini or a local model. A new Task starts on the one set in Settings, and the user can switch it until the first message. After that it never changes, because one program can't resume another's session. Each turn runs on the sending Machine's own install of it, so a Machine without it can read the Task but not send in it.
 _Avoid_: Backend, Runtime, Provider
 
 **Model**:
-The model a Task runs on, one its Harness offers. A new Claude Code Task starts on the model set in Settings, or on Claude Code's default when none is set, a Codex Task on Codex's default, and a Pi Task on Pi's default unless that is one of Anthropic's, until the user picks another for it. A Pi Task never offers Anthropic's models.
+The model a Task runs on, one its Harness offers. A new Claude Code Task starts on the model set in Settings, or on Claude Code's default when none is set, a Codex Task on Codex's default, a Muse Code Task on Muse's default, and a Pi Task on Pi's default unless that is one of Anthropic's, until the user picks another for it. A Pi Task never offers Anthropic's models.
 _Avoid_: Engine, LLM
 
 **Thinking level**:
-How long the model thinks before it answers in a Task, from Low to Max. It is Claude Code's effort, passed as `--effort`, Codex's reasoning effort, sent with each turn, or Pi's thinking level. A new Claude Code Task starts at the default thinking level from Settings, or at Claude Code's default when none is set, and a Codex or Pi Task at its Harness's default. A model that doesn't offer the level gets the closest one it does.
+How long the model thinks before it answers in a Task, from Low to Max. It is Claude Code's effort, passed as `--effort`, Codex's reasoning effort, sent with each turn, Pi's thinking level, or Muse's reasoning effort. A new Claude Code Task starts at the default thinking level from Settings, or at Claude Code's default when none is set, and a Codex or Pi Task at its Harness's default. A model that doesn't offer the level gets the closest one it does.
 _Avoid_: Effort, Reasoning budget
 
 **Context window**:
@@ -277,7 +277,7 @@ The full window with the Task sidebar. A Task popped out of the Quick panel move
 _Avoid_: Full window, App window, Task window
 
 **Setup screen**:
-What the Main window shows in place of the sidebar and the open Task while no Harness is ready. It checks Claude Code and Codex, helps fix what's missing, points to Pi's documentation, and moves on by itself once one Harness is ready (ADR 0200).
+What the Main window shows in place of the sidebar and the open Task while no Harness is ready. It checks Claude Code, Codex and Muse Code, helps fix what's missing, points to Pi's documentation, and moves on by itself once one Harness is ready (ADR 0200).
 _Avoid_: Welcome screen, Onboarding, First-run wizard
 
 **Share picker**:

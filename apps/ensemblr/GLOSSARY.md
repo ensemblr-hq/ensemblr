@@ -79,7 +79,7 @@ _Avoid_: Protected, Kept, Pinned
 ### Agents
 
 **Harness**:
-As in the root glossary: the agent CLI the daemon drives. In Ensemblr that is Claude Code, Codex or Pi, all equals (ADR 0110).
+As in the root glossary: the agent CLI the daemon drives. In Ensemblr that is Claude Code, Codex, Pi or Muse Code, all equals (ADR 0110, 0323).
 _Avoid_: Agent runtime, Runtime, Provider
 
 **Shared memory**:
@@ -111,7 +111,7 @@ A title and text an agent records about its Session with `set_summary`. The daem
 _Avoid_: Chat summary, Recap
 
 **Text generation model**:
-The model the daemon asks for a Session's title, apart from the Session's own model. Unset, it is a small model a ready Harness offers: Claude Code's Haiku, then Codex's smallest, then a small Pi model (ADR 0147).
+The model the daemon asks for a Session's title, apart from the Session's own model. Unset, it is a small model a ready Harness offers: Claude Code's Haiku, then Codex's smallest, then a small Pi model (ADR 0147). On a computer with only Muse Code it is Muse's Ember model.
 _Avoid_: Title model, Summary model
 
 **Session branch**:
@@ -168,7 +168,7 @@ A directory outside the Workspace that one chat may read.
 _Avoid_: Mount, Grant
 
 **Connector**:
-An MCP server a Session's Harness loads: from the repository's `.mcp.json`, the user's own Claude Code or Codex settings, a plugin or claude.ai. Each has one setting for the Session alone: Allowed, Ask first or Off (ADR 0145). Unlike Concierge's, an Off Connector still starts; Ensemblr refuses its tools. Ask first asks the user before each call, in every Permission mode. On Codex the settings can't change, because Codex runs some tools without asking Ensemblr.
+An MCP server a Session's Harness loads: from the repository's `.mcp.json`, the user's own Claude Code, Codex or Muse settings, a plugin or claude.ai. Each has one setting for the Session alone: Allowed, Ask first or Off (ADR 0145). Unlike Concierge's, an Off Connector still starts; Ensemblr refuses its tools. Ask first asks the user before each call, in every Permission mode. On Codex the settings can't change, because Codex runs some tools without asking Ensemblr.
 _Avoid_: MCP server (in the UI), Integration, Plugin, Tool
 
 **Failure detail**:

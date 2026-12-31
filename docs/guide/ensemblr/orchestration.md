@@ -70,7 +70,7 @@ A Session that works in a Child worktree shows a fork mark and the worktree's na
 
 ## What agents can drive
 
-Agents control Ensemblr through the control layer: a set of tools the app gives each Session. All three Harnesses get the same tools. Pi holds each tool by its plain name, and Claude Code and Codex hold it with the prefix `mcp__ensemblr__`. The full list, with every argument, is the generated [control tools reference](../../../apps/ensemblr/docs/control-tools.md).
+Agents control Ensemblr through the control layer: a set of tools the app gives each Session. Every Harness gets the same tools. Pi holds each tool by its plain name, and Claude Code, Codex and Muse Code hold it with the prefix `mcp__ensemblr__`. The full list, with every argument, is the generated [control tools reference](../../../apps/ensemblr/docs/control-tools.md).
 
 By area, an agent can:
 
@@ -115,7 +115,7 @@ Settings → Harnesses → Claude Code → Sub-agents has two choices. **As Ense
 
 ![The Claude Code tab of Settings, Harnesses, with the Sub-agents choice set to As Ensemblr Chat tabs](images/orchestration-harness-sub-agents.png)
 
-An agent can't start another agent from its shell. Commands such as `codex exec`, `claude -p` and `pi -p` are refused in every mode, so every agent runs as a Session you can see, steer and stop.
+An agent can't start another agent from its shell. Commands such as `codex exec`, `claude -p`, `pi -p` and `muse exec` are refused in every mode, so every agent runs as a Session you can see, steer and stop.
 
 ## Child worktrees and Merge back
 

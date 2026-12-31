@@ -4,7 +4,7 @@ Ensemblr runs coding agents side by side, each in its own git worktree, and help
 
 ## What Ensemblr is
 
-Ensemblr is a desktop app for macOS and Linux. It drives the agent programs you already use, called Harnesses: Claude Code, Codex and Pi. Ensemblr does not hold their credentials. Each Harness keeps its own sign-in.
+Ensemblr is a desktop app for macOS and Linux. It drives the agent programs you already use, called Harnesses: Claude Code, Codex, Pi and Muse Code. Ensemblr does not hold their credentials. Each Harness keeps its own sign-in.
 
 The work is organized in four levels:
 
@@ -17,7 +17,7 @@ A background process, the daemon, owns all the work: Projects, Workspaces, git, 
 
 What Ensemblr does:
 
-- Runs Claude Code, Codex and Pi Sessions in any number of Workspaces at once, with a model and thinking level per Session.
+- Runs Claude Code, Codex, Pi and Muse Code Sessions in any number of Workspaces at once, with a model and thinking level per Session.
 - Shows every Workspace on a **Board** with five columns: Backlog, In progress, In review, Done and Canceled.
 - Puts Sessions in **Plan Mode**, **AFK** or a stricter **Permission mode**, and checks every tool call an agent makes against the mode it is in.
 - Lets one agent orchestrate others: an Orchestrator starts sub-agents in their own chat tabs, or in child worktrees it merges back when they finish.
@@ -144,22 +144,22 @@ The wizard has five steps, and the progress line, **Step 1 of 3** and so on, cou
 | Step | Title | What it does |
 | --- | --- | --- |
 | Welcome | **Welcome to Ensemblr** | Asks how you want to start: **Open a Project**, **Clone a Project** or **Quick start**. You can also pick none of them and decide later. |
-| Harness | **Choose an agent** | Lists Claude Code, Codex and Pi with their state. One installed and signed in is enough to continue. |
+| Harness | **Choose an agent** | Lists Claude Code, Codex, Pi and Muse Code with their state. One installed and signed in is enough to continue. |
 | Forge | **Connect a forge** | Checks git, then `gh` and the GitHub sign-in, or `glab` and the GitLab sign-in. One forge is enough. |
 | Trackers | **Trackers** | Optional. Connects Linear or Kaneo, so Workspaces can link to issues and agents can work on them. |
 | Ready | **Ready to start** | Shows what is set up, with a tally such as **3 of 3 ready**, and performs the start you picked. |
 
-![The Choose an agent step with Codex ready and Claude Code and Pi not installed](images/readme-wizard-harness.png)
+![The Choose an agent step with Codex ready and Claude Code, Pi and Muse Code not installed](images/readme-wizard-harness.png)
 
 On the Harness and forge steps, a check that fails comes with a fix:
 
-- **Install** (macOS only) runs the program's own installer after you click. It never asks for an administrator password. Claude Code also offers **Use Homebrew**. Where there is no button, the wizard shows an install command to copy, or the vendor's page.
+- **Install** (macOS only) runs the program's own installer after you click. It never asks for an administrator password. Claude Code, Codex and Muse Code also offer **Use Homebrew**. Where there is no button, the wizard shows an install command to copy, or the vendor's page.
 - **Sign in** or **Sign in again** starts the program's own sign-in and waits for you to finish it in the browser.
 - **Copy**, **Open guide**, **Open settings** and **Open file** hand you a command or a page to use yourself.
 
-Claude Code also offers **Use a Console account** for an Anthropic Console sign-in instead of a subscription.
+Claude Code also offers **Use a Console account** for an Anthropic Console sign-in instead of a subscription. Muse Code signs in with a code instead of opening a browser: the wizard shows it, with **Open page** for Meta's page.
 
-![The Choose an agent step with Install buttons for Claude Code and Codex and an install command for Pi](images/readme-wizard-fixes.png)
+![The Choose an agent step with Install buttons for Claude Code, Codex and Muse Code and an install command for Pi](images/readme-wizard-fixes.png)
 
 ![The Connect a forge step with git, both CLIs and both sign-ins ready](images/readme-wizard-forge.png)
 

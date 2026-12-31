@@ -100,7 +100,7 @@ A Folder that this Machine hasn't mapped shows **Not on this Machine**, with **A
 
 ## Instructions
 
-Instructions are standing guidance that every Task of a Project follows, on every agent: Claude Code, Codex and Pi. They are the Project's `CLAUDE.md`.
+Instructions are standing guidance that every Task of a Project follows, on every agent: Claude Code, Codex, Pi and Muse Code. They are the Project's `CLAUDE.md`.
 
 Open the Project's **Instructions** tab (or **Instructions** in its sidebar menu) to read them. Click **Edit in editor** to change them in your own editor. A long file shows only its start; **Edit in editor** opens all of it.
 
@@ -132,7 +132,7 @@ Manage them in **Settings**, under **Skills**:
 
 - **New Skill** opens an editor for the whole `SKILL.md`. The `name:` in the front matter names the Skill, and `description:` says when an agent should use it.
 - Each Skill has an on and off switch (new Tasks get the ones that are on), **Edit**, **Delete…** and **Move to Account…**. Deleting stops new Tasks from getting it on every Machine of your Account and can't be undone.
-- **Each agent's own skills** lists what Claude Code, Codex and Pi keep themselves, with the folders they look in. Concierge only lists them; add or remove them in the agent.
+- **Each agent's own skills** lists what Claude Code, Codex, Pi and Muse Code keep themselves, with the folders they look in. Concierge only lists them; add or remove them in the agent.
 
 A file in a Task can become a Skill: right-click a `SKILL.md` and choose **Add to Skills…**. Below Full access, a Task leaves new Skills in its Scratch for you to add this way.
 
