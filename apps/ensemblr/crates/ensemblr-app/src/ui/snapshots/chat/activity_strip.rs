@@ -49,6 +49,12 @@ const CODEX: SessionCapabilities = SessionCapabilities {
     interrupt_spares_background: true,
 };
 
+/// What a Muse Code Session offers: Codex's, without a token budget.
+const MUSE: SessionCapabilities = SessionCapabilities {
+    goal_budget: false,
+    ..CODEX
+};
+
 /// This part's scenes.
 pub(super) fn scenes() -> Vec<Scene> {
     vec![
@@ -71,6 +77,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("activity-popover-goal-codex", popover_goal_codex),
         scene("activity-popover-goal-none", popover_goal_none),
         scene("activity-editor-codex", editor_codex),
+        scene("activity-editor-muse", editor_muse),
         scene("activity-editor-empty", editor_empty),
         scene("activity-subagent-tab", subagent_tab),
         scene("activity-over-approval", over_approval),
@@ -475,6 +482,21 @@ fn editor_codex(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         window,
         cx,
     )
+}
+
+/// Returns the editor over Muse Code's goal, in `chrome` and `window`
+/// through `cx`: the objective alone, since Muse takes no budget.
+fn editor_muse(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let activity = goal_only(GoalStatus::Active, false);
+    let activity = SessionActivity {
+        capabilities: MUSE,
+        goal: activity.goal.map(|goal| GoalView {
+            token_budget: None,
+            ..goal
+        }),
+        ..activity
+    };
+    opened(activity, ActivityPopover::GoalEditor, chrome, window, cx)
 }
 
 /// Set Goal… from no activity: the strip appears for the empty editor.

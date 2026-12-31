@@ -131,7 +131,7 @@ pub(super) fn usual() -> Vec<Set> {
 }
 
 /// Returns the setup checks: Claude Code ready and signed in, Codex signed
-/// out, Pi missing, `gh` signed out, each with the role the daemon gives it
+/// out, Pi and Muse Code missing, `gh` signed out, each with the role the daemon gives it
 /// once Claude Code is ready.
 fn setup_report() -> ensemblr_core::setup::SetupReport {
     use crate::model::onboarding::testing;
@@ -172,7 +172,7 @@ fn models_of(harness: HarnessId, provider: &str, names: &[(&str, &str)]) -> Vec<
         .collect()
 }
 
-/// A small catalogue: three providers.
+/// A small catalogue: four Harnesses, a provider each.
 fn catalogue() -> Catalogue {
     Catalogue::of(small_models())
 }
@@ -200,6 +200,11 @@ fn small_models() -> Vec<ModelEntry> {
             ("mistral-large", "Mistral Large"),
             ("codestral", "Codestral"),
         ],
+    ));
+    models.extend(models_of(
+        HarnessId::Muse,
+        "meta",
+        &[("muse/spark", "Muse Spark"), ("muse/ember", "Muse Ember")],
     ));
     models
 }
