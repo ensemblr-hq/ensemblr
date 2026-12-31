@@ -88,12 +88,14 @@ impl Catalogue {
     }
 }
 
-/// Where a provider's group goes: Claude Code's, then Codex's, then Pi's.
+/// Where a provider's group goes: Claude Code's, then Codex's, then Muse
+/// Code's, then Pi's.
 fn rank(provider: &str) -> u8 {
     match provider {
         ANTHROPIC => 0,
         OPENAI => 1,
-        _ => 2,
+        META => 2,
+        _ => 3,
     }
 }
 
@@ -102,6 +104,9 @@ pub const ANTHROPIC: &str = "anthropic";
 
 /// The provider of Codex's models.
 pub const OPENAI: &str = "openai";
+
+/// The provider of Muse Code's models.
+pub const META: &str = "meta";
 
 #[cfg(test)]
 mod tests {

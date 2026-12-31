@@ -24,7 +24,7 @@ use ensemblr_core::setup::{
 };
 use ensemblr_daemon::{Config, Daemon};
 
-use crate::support::setup::{CODEX_APP_SERVER, name_harness_programs, program};
+use crate::support::setup::{CODEX_APP_SERVER, fake_muse, name_harness_programs, program};
 
 /// A `gh` that logs each call's arguments to `log` beside it, prints its
 /// version, and is signed in when `signed-in` is there beside it.
@@ -190,6 +190,45 @@ fn fake_codex(bin: &Path, signed_in: bool) -> PathBuf {
     )
 }
 
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the Muse driver (packages D1 and D2)"]
+/// Checks what setup says of a `muse` that is too old, signed out or ready.
+async fn muse_reads_as_too_old_signed_out_or_ready() {
+    let too_old = CheckState::Failed(CheckProblem::Harness {
+        problem: HarnessProblem::TooOld {
+            needed: "1.5.5".to_owned(),
+        },
+    });
+    let signed_out = CheckState::Failed(CheckProblem::Harness {
+        problem: HarnessProblem::NotSignedIn,
+    });
+    for (version, signed_in, state) in [
+        ("1.5.1", true, Some(too_old)),
+        ("1.5.5", false, Some(signed_out)),
+        ("1.5.5", true, None),
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        let bin = directory.path().join("bin");
+        fake_muse(&bin, version, signed_in);
+        let nothing = bin.join("nothing");
+        let gh = fake_gh(&bin);
+        let daemon = daemon(directory.path(), [&nothing, &nothing, &nothing], gh, true).await;
+        let client = Client::connect(daemon.socket(), "setup test")
+            .await
+            .unwrap();
+        let mut subscription = client.subscribe_setup().await.unwrap();
+
+        let report = until(&mut subscription, &HARNESSES).await;
+
+        let muse = check(&report, HARNESSES[3]);
+        match state {
+            Some(state) => assert_eq!(muse.state, state, "{version} {signed_in}"),
+            None => assert!(muse.state.passes(), "{muse:?}"),
+        }
+        daemon.shutdown().await;
+    }
+}
+
 /// A `claude` that reads its version and isn't signed in.
 fn signed_out_claude(bin: &Path) -> PathBuf {
     program(
@@ -226,16 +265,7 @@ async fn only_codex_installed_reads_ready() {
     let codex = check(&report, HARNESSES[1]);
     assert!(codex.state.passes(), "{codex:?}");
     assert_eq!(codex.role, Role::OneOf);
-    let muse = check(&report, HARNESSES[3]);
-    assert_eq!(muse.role, Role::Optional);
-    assert_eq!(
-        muse.state,
-        CheckState::Failed(CheckProblem::Harness {
-            problem: HarnessProblem::NotInstalled
-        })
-    );
-    assert_eq!(muse.fixes, [] as [Fix; 0]);
-    for other in [HARNESSES[0], HARNESSES[2]] {
+    for other in [HARNESSES[0], HARNESSES[2], HARNESSES[3]] {
         let other = check(&report, other);
         assert_eq!(other.role, Role::Optional, "{other:?}");
         assert_eq!(

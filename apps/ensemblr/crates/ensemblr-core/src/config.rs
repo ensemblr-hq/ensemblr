@@ -215,6 +215,8 @@ pub struct RepoLayer {
     pub codex_executable_path: Option<PathBuf>,
     /// `piExecutablePath`.
     pub pi_executable_path: Option<PathBuf>,
+    /// `museExecutablePath`.
+    pub muse_executable_path: Option<PathBuf>,
     /// `archiveAfterMerge` (phase 10).
     pub archive_after_merge: Option<bool>,
     /// `updateBaseAfterMerge` (phase 10).

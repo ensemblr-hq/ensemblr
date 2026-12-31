@@ -130,7 +130,9 @@ fn harness_problem_word(problem: &HarnessProblem) -> &'static str {
     match problem {
         HarnessProblem::NotInstalled => tr("setup-word-not-installed"),
         HarnessProblem::NotExecutable { .. } => tr("setup-word-harness-not-executable"),
-        HarnessProblem::VersionUnreadable => tr("setup-word-harness-version-unreadable"),
+        HarnessProblem::VersionUnreadable | HarnessProblem::TooOld { .. } => {
+            tr("setup-word-harness-version-unreadable")
+        }
         HarnessProblem::NotSignedIn => tr("setup-word-not-signed-in"),
         HarnessProblem::NoModels => tr("setup-word-harness-no-models"),
         HarnessProblem::ProbeTimedOut => tr("setup-word-timed-out"),
@@ -315,7 +317,7 @@ fn harness_problem(problem: &HarnessProblem) -> String {
             "setup-harness-problem-not-executable",
             &[("path", path.display().to_string().into())],
         ),
-        HarnessProblem::VersionUnreadable => {
+        HarnessProblem::VersionUnreadable | HarnessProblem::TooOld { .. } => {
             tr("setup-harness-problem-version-unreadable").to_owned()
         }
         HarnessProblem::NotSignedIn => tr("setup-harness-problem-not-signed-in").to_owned(),

@@ -499,6 +499,13 @@ fn enabled_harnesses() -> Vec<(HarnessId, Option<String>)> {
     if enabled("ENSEMBLR_LIVE_PI") {
         harnesses.push((HarnessId::Pi, Some(crate::support::live::pi_model())));
     }
+    if enabled("ENSEMBLR_LIVE_MUSE") {
+        let id = std::env::var("ENSEMBLR_LIVE_MUSE_MODEL").ok();
+        harnesses.push((
+            HarnessId::Muse,
+            id.and_then(|id| model(HarnessId::Muse, id)),
+        ));
+    }
     harnesses
 }
 
@@ -551,6 +558,7 @@ async fn one_memory_serves_every_enabled_harness() {
         ("the staging host", "heron-seven.example"),
         ("the release captain", "quillfeather"),
         ("the metrics port", "47213"),
+        ("the on-call channel", "lantern-grove"),
     ];
     let facts = &facts[..harnesses.len()];
     let fixture = Fixture::new();

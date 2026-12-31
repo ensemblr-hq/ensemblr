@@ -2,6 +2,7 @@
 //! config.json's override or on the login shell's `PATH`, its version read
 //! and its sign-in checked, each failure a [`Readiness`] code (ADR 0115).
 //! Pi has no sign-in; whether it offers a model is the catalogue's to say.
+//! A Muse Code older than its driver runs safely is `TooOld`, never `Ready`.
 
 use std::io::ErrorKind;
 use std::os::unix::fs::PermissionsExt;
@@ -12,6 +13,7 @@ use ensemblr_codex::Codex;
 use ensemblr_core::HarnessId;
 use ensemblr_core::config::{RepoLayer, RuleMatch, UserConfig};
 use ensemblr_harness::{CliError, CliVersion, LoginStatus};
+use ensemblr_muse::Muse;
 use ensemblr_pi::Pi;
 use ensemblr_protocol::{Readiness, VersionFit};
 
@@ -24,6 +26,8 @@ pub(super) enum Program {
     Codex(Codex),
     /// `pi`.
     Pi(Pi),
+    /// `muse`.
+    Muse(Muse),
 }
 
 impl Program {
@@ -33,6 +37,7 @@ impl Program {
             Self::Claude(cli) => cli.program(),
             Self::Codex(codex) => codex.program(),
             Self::Pi(pi) => pi.program(),
+            Self::Muse(muse) => muse.program(),
         }
     }
 }
@@ -62,7 +67,8 @@ pub(super) fn program_override(config: &UserConfig, harness: HarnessId) -> Optio
         HarnessId::ClaudeCode => layer.claude_executable_path.clone(),
         HarnessId::Codex => layer.codex_executable_path.clone(),
         HarnessId::Pi => layer.pi_executable_path.clone(),
-        HarnessId::Muse | HarnessId::Fake => None,
+        HarnessId::Muse => layer.muse_executable_path.clone(),
+        HarnessId::Fake => None,
     };
     config
         .repository_rules
@@ -89,6 +95,13 @@ pub(super) async fn probe(harness: HarnessId, at: Option<PathBuf>) -> Probed {
             return Probed::not(readiness, Some(program));
         }
     };
+    if let (Program::Muse(_), true) = (&program, version < ensemblr_muse::OLDEST_SUPPORTED) {
+        let readiness = Readiness::TooOld {
+            version: version.to_string(),
+            needed: ensemblr_muse::OLDEST_SUPPORTED.to_string(),
+        };
+        return Probed::not(readiness, Some(program));
+    }
     if let Err(readiness) = signed_in(&program).await {
         return Probed::not(readiness, Some(program));
     }
@@ -103,9 +116,6 @@ pub(super) async fn probe(harness: HarnessId, at: Option<PathBuf>) -> Probed {
 
 /// The program at `at`, or on the login shell's `PATH`.
 async fn find(harness: HarnessId, at: Option<PathBuf>) -> Result<Program, Probed> {
-    if harness == HarnessId::Muse {
-        return Err(Probed::not(Readiness::NotInstalled, None));
-    }
     let Some(at) = at else {
         return locate(harness).await;
     };
@@ -114,28 +124,28 @@ async fn find(harness: HarnessId, at: Option<PathBuf>) -> Result<Program, Probed
             Err(Probed::not(Readiness::NotInstalled, None))
         }
         Ok(metadata) if metadata.is_file() && metadata.permissions().mode() & 0o111 != 0 => {
-            at_path(harness, at)
+            Ok(at_path(harness, at))
         }
         _ => Err(Probed::not(Readiness::NotExecutable { path: at }, None)),
     }
 }
 
-/// Returns the program at `at` for `harness`, or missing for the Muse stub.
-fn at_path(harness: HarnessId, at: PathBuf) -> Result<Program, Probed> {
-    Ok(match harness {
-        HarnessId::Muse => return Err(Probed::not(Readiness::NotInstalled, None)),
+/// The program at `at` for `harness`.
+fn at_path(harness: HarnessId, at: PathBuf) -> Program {
+    match harness {
+        HarnessId::Muse => Program::Muse(Muse::new(at)),
         HarnessId::Codex => Program::Codex(Codex::at(at)),
         HarnessId::Pi => Program::Pi(Pi::at(at)),
         HarnessId::ClaudeCode | HarnessId::Fake => Program::Claude(Cli::at(at)),
-    })
+    }
 }
 
-/// Locates `harness` on PATH, returning missing for Muse.
+/// Locates `harness` on PATH.
 async fn locate(harness: HarnessId) -> Result<Program, Probed> {
     let located = match harness {
         HarnessId::Codex => Codex::locate().await.map(Program::Codex),
         HarnessId::Pi => Pi::locate().await.map(Program::Pi),
-        HarnessId::Muse => return Err(Probed::not(Readiness::NotInstalled, None)),
+        HarnessId::Muse => Muse::locate().await.map(Program::Muse),
         HarnessId::ClaudeCode | HarnessId::Fake => Cli::locate().await.map(Program::Claude),
     };
     located.map_err(|error| {
@@ -144,11 +154,13 @@ async fn locate(harness: HarnessId) -> Result<Program, Probed> {
     })
 }
 
+/// The version `program` says it is, or why it couldn't be read.
 async fn version(program: &Program) -> Result<CliVersion, CliError> {
     match program {
         Program::Claude(cli) => cli.check_version().await,
         Program::Codex(codex) => codex.check_version().await,
         Program::Pi(pi) => pi.check_version().await,
+        Program::Muse(muse) => muse.version().await,
     }
 }
 
@@ -159,6 +171,7 @@ fn fit(program: &Program, version: CliVersion) -> VersionFit {
         Program::Claude(_) => ensemblr_claude::TESTED_VERSIONS,
         Program::Codex(_) => ensemblr_codex::TESTED_VERSIONS,
         Program::Pi(_) => ensemblr_pi::TESTED_VERSIONS,
+        Program::Muse(_) => ensemblr_muse::TESTED_VERSIONS,
     };
     if version < *tested.start() {
         VersionFit::Older
@@ -177,6 +190,13 @@ async fn signed_in(program: &Program) -> Result<(), Readiness> {
         Program::Claude(cli) => cli.login_status().await,
         Program::Codex(codex) => codex.login_status().await,
         Program::Pi(_) => return Ok(()),
+        Program::Muse(muse) => muse.signed_in().await.map(|signed_in| {
+            if signed_in {
+                LoginStatus::LoggedIn
+            } else {
+                LoginStatus::LoggedOut
+            }
+        }),
     };
     match status {
         Ok(LoginStatus::LoggedIn) => Ok(()),
@@ -234,17 +254,6 @@ mod tests {
         };
         let script = format!("case \"$1\" in --version) echo '{version}' ;; auth) {auth} ;; esac");
         program(directory, "claude", &script, true)
-    }
-
-    #[tokio::test]
-    async fn muse_stays_missing_even_with_an_executable_override() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = program(directory.path(), "muse", "exit 91", true);
-        for at in [None, Some(path)] {
-            let found = probe(HarnessId::Muse, at).await;
-            assert_eq!(found.readiness, Readiness::NotInstalled);
-            assert!(found.program.is_none());
-        }
     }
 
     #[tokio::test]

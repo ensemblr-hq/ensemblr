@@ -1,7 +1,8 @@
 //! The fixes a check offers, by Harness and platform, and a Harness's
 //! readiness as a check (phase 15 §1.4). The commands and pages are each
 //! vendor's own, as their install pages give them in October 2026: Claude
-//! Code's setup page (`code.claude.com/docs/en/setup`, Concierge's), Codex's
+//! Code's setup page (`code.claude.com/docs/en/setup`, Concierge's), Muse Code's
+//! install script, Codex's
 //! CLI page and its install script, Pi's site and its install script. The
 //! live recipes keep them honest.
 
@@ -44,6 +45,14 @@ const PI: Vendor = Vendor {
     install: "curl -fsSL https://pi.dev/install.sh | sh",
     page: "https://pi.dev",
     sign_in: None,
+};
+
+/// Muse Code's install script, documentation and sign-in (checked in
+/// December 2026).
+const MUSE: Vendor = Vendor {
+    install: "curl -fsSL https://dev.meta.ai/install.sh | bash",
+    page: "https://dev.meta.ai/docs/muse-code",
+    sign_in: Some("muse login"),
 };
 
 /// Pi's documentation, which covers its providers.
@@ -135,12 +144,15 @@ pub(super) fn gh_sign_in() -> Vec<Fix> {
     }]
 }
 
+/// What `harness`'s vendor publishes to install and sign in, or `None` for
+/// the fake.
 const fn vendor(harness: HarnessId) -> Option<&'static Vendor> {
     match harness {
         HarnessId::ClaudeCode => Some(&CLAUDE),
         HarnessId::Codex => Some(&CODEX),
         HarnessId::Pi => Some(&PI),
-        HarnessId::Muse | HarnessId::Fake => None,
+        HarnessId::Muse => Some(&MUSE),
+        HarnessId::Fake => None,
     }
 }
 
@@ -191,16 +203,31 @@ pub(super) fn harness(harness: HarnessId, info: Option<&HarnessInfo>, offer: Off
         Readiness::NoModels => failed(
             HarnessProblem::NoModels,
             vec![Fix::OpenUrl {
-                url: PI_PROVIDERS.to_owned(),
+                url: match vendor {
+                    Some(vendor) if harness != HarnessId::Pi => vendor.page,
+                    _ => PI_PROVIDERS,
+                }
+                .to_owned(),
             }],
         ),
+        Readiness::TooOld { version, needed } => Outcome {
+            facts: std::iter::once(Fact::Version(version.clone()))
+                .chain(program.clone())
+                .collect(),
+            ..failed(
+                HarnessProblem::TooOld {
+                    needed: needed.clone(),
+                },
+                install(),
+            )
+        },
         Readiness::ProbeTimedOut => failed(HarnessProblem::ProbeTimedOut, Vec::new()),
         Readiness::ModelsUnreadable => failed(HarnessProblem::ModelsUnreadable, Vec::new()),
     }
 }
 
 /// A Harness's install fixes: on macOS the Install the daemon runs, for
-/// Claude Code and Codex; the command to copy and the page; and picking
+/// Claude Code, Codex and Muse Code; the command to copy and the page; and picking
 /// the program by hand.
 fn install_fixes(harness: HarnessId, vendor: Option<&Vendor>, offer: Offer) -> Vec<Fix> {
     let Some(vendor) = vendor else {
@@ -242,12 +269,13 @@ fn install_plan(harness: HarnessId) -> Option<(&'static InstallPlan, &'static st
     match harness {
         HarnessId::ClaudeCode => Some((&ensemblr_claude::INSTALL_PLAN, "Anthropic's installer")),
         HarnessId::Codex => Some((&ensemblr_codex::INSTALL_PLAN, "OpenAI's installer")),
-        HarnessId::Pi | HarnessId::Muse | HarnessId::Fake => None,
+        HarnessId::Muse => Some((&ensemblr_muse::INSTALL_PLAN, "Meta's installer")),
+        HarnessId::Pi | HarnessId::Fake => None,
     }
 }
 
 /// The fix for a Harness that isn't signed in: the Sign-in the daemon runs
-/// for Claude Code and Codex, or Pi's provider documentation.
+/// for Claude Code, Codex and Muse Code, or Pi's provider documentation.
 fn sign_in(harness: HarnessId, vendor: Option<&Vendor>) -> Vec<Fix> {
     let Some(command) = vendor.and_then(|vendor| vendor.sign_in) else {
         return vec![Fix::OpenUrl {
@@ -413,6 +441,51 @@ mod tests {
         );
 
         assert!(matches!(&outcome.fixes[0], Fix::Copy { .. }));
+    }
+
+    #[test]
+    fn muse_code_is_offered_its_own_sign_in_install_and_page() {
+        let checked = |readiness| {
+            harness(
+                HarnessId::Muse,
+                Some(&info(HarnessId::Muse, readiness)),
+                Offer::default(),
+            )
+        };
+
+        let signed_out = checked(Readiness::NotSignedIn);
+        let too_old = checked(Readiness::TooOld {
+            version: "1.5.1".to_owned(),
+            needed: "1.5.5".to_owned(),
+        });
+        let no_models = checked(Readiness::NoModels);
+
+        assert!(matches!(
+            &signed_out.fixes[..],
+            [Fix::SignIn { ways, copy, .. }]
+                if copy == "muse login" && ways[0].way == Way::Vendor
+        ));
+        assert_eq!(
+            too_old.state,
+            CheckState::Failed(CheckProblem::Harness {
+                problem: HarnessProblem::TooOld {
+                    needed: "1.5.5".to_owned()
+                }
+            })
+        );
+        assert!(too_old.facts.contains(&Fact::Version("1.5.1".to_owned())));
+        assert!(
+            too_old
+                .fixes
+                .iter()
+                .any(|fix| matches!(fix, Fix::OpenUrl { url } if url.contains("dev.meta.ai")))
+        );
+        assert_eq!(
+            no_models.fixes,
+            [Fix::OpenUrl {
+                url: "https://dev.meta.ai/docs/muse-code".to_owned()
+            }]
+        );
     }
 
     #[test]

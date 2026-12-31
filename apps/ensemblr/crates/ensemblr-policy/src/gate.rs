@@ -701,7 +701,8 @@ fn trusted(moment: &Moment<'_>, name: &str) -> bool {
             (listed && (mcp || name == "Skill")) || (mcp && annotated)
         }
         HarnessId::Pi => listed && !NEVER_TRUSTED.contains(&name),
-        HarnessId::Muse | HarnessId::Codex => false,
+        HarnessId::Muse => listed && (name.starts_with("mcp__") || name == "Skill"),
+        HarnessId::Codex => false,
     }
 }
 

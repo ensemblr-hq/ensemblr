@@ -75,7 +75,7 @@ const INTERPRETERS: &[&str] = &[
 /// Tools whose `--version` or `-V`, alone, is a read.
 const VERSIONED: &[&str] = &[
     "cargo", "rustc", "node", "npm", "pnpm", "bun", "deno", "python3", "go", "nix", "just", "gh",
-    "glab", "git", "rg", "fd", "jq", "claude", "codex", "pi",
+    "glab", "git", "rg", "fd", "jq", "claude", "codex", "pi", "muse",
 ];
 
 /// Commands that only read, whatever their arguments.

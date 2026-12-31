@@ -107,7 +107,7 @@ pub(crate) const fn harness(info: &HarnessInfo) -> Phrase {
         Readiness::Unprobed => return Phrase::Checking,
         Readiness::NotInstalled => Problem::NotInstalled,
         Readiness::NotExecutable { .. } => Problem::NotExecutable,
-        Readiness::VersionUnreadable => Problem::VersionUnreadable,
+        Readiness::VersionUnreadable | Readiness::TooOld { .. } => Problem::VersionUnreadable,
         Readiness::NotSignedIn => Problem::NotSignedIn,
         Readiness::NoModels => Problem::NoModels,
         Readiness::ProbeTimedOut => Problem::TimedOut,

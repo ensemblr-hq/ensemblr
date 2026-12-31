@@ -546,7 +546,8 @@ pub(crate) mod harnesses {
             Readiness::Ready {
                 fit: VersionFit::Older,
                 ..
-            } => crate::strings::setup::UNTESTED.into(),
+            }
+            | Readiness::TooOld { .. } => crate::strings::setup::UNTESTED.into(),
             Readiness::Ready { .. } => tr("settings-rows-harnesses-readiness-ready"),
             Readiness::Unprobed => tr("settings-rows-harnesses-readiness-checking"),
             Readiness::NotInstalled => tr("settings-rows-harnesses-readiness-not-installed"),

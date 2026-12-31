@@ -9,6 +9,7 @@ use ensemblr_codex::CodexBackend;
 use ensemblr_core::HarnessId;
 use ensemblr_core::config::UserConfig;
 use ensemblr_harness::SpawnSettings;
+use ensemblr_muse::MuseBackend;
 use ensemblr_pi::PiBackend;
 use ensemblr_protocol::Readiness;
 use tokio::time::timeout;
@@ -18,6 +19,7 @@ use super::{
     CATALOGUE_TIMEOUT, Found, Harnesses, PI_DIRECTORY, READINESS_TIMEOUT, can_run, catalogue,
     commands, home, model_list_failure, without_inherited_ensemblr,
 };
+use crate::sessions::contributor_mode;
 use crate::sessions::harness::HarnessBackend;
 use crate::shared::Shared;
 use crate::state::lock;
@@ -112,7 +114,8 @@ impl Harnesses {
     /// The backend that runs `program`, its process groups on the ledger of the
     /// daemon in `shared` (ADR 0203). Claude Code's context meter reads against the
     /// window it compacts at (ADR 0176); `home` is where Pi looks for its own folder.
-    /// Returns `None` when Pi's extension can't be written.
+    /// Returns `None` when Pi's extension or Muse Code's data folder can't be
+    /// written.
     async fn backend_for(
         &self,
         shared: &Arc<Shared>,
@@ -129,6 +132,18 @@ impl Harnesses {
             Program::Codex(codex) => Some(HarnessBackend::Codex(
                 CodexBackend::new(codex.clone()).with_ledger(ledger),
             )),
+            Program::Muse(muse) => {
+                let data = shared.config.harness_homes.muse.clone();
+                match ensemblr_host::files::private_directory(&data) {
+                    Ok(()) => Some(HarnessBackend::Muse(
+                        MuseBackend::new(muse.clone(), data).with_ledger(ledger),
+                    )),
+                    Err(error) => {
+                        tracing::warn!(harness = HarnessId::Muse.word(), %error, "couldn't make Muse Code's data folder");
+                        None
+                    }
+                }
+            }
             Program::Pi(pi) => {
                 let directory = shared.config.places.data_dir.join(PI_DIRECTORY);
                 match ensemblr_pi::install_extension(&directory).await {
@@ -157,6 +172,7 @@ impl Harnesses {
         home: &Path,
     ) {
         let settings = SpawnSettings {
+            contributor_mode: contributor_mode(shared),
             environment: without_inherited_ensemblr(),
             ..SpawnSettings::new(home)
         };

@@ -81,6 +81,16 @@ fn with_only_pi_a_small_pi_model_is_the_default() {
 }
 
 #[test]
+fn with_only_muse_code_its_small_model_is_the_default() {
+    let muse = vec![
+        entry("muse/muse-spark-1.3", HarnessId::Muse, "meta", "Muse Spark"),
+        entry("muse/muse-ember-1.0", HarnessId::Muse, "meta", "Muse Ember"),
+    ];
+
+    assert_eq!(picked(muse).as_deref(), Some("muse/muse-ember-1.0"));
+}
+
+#[test]
 fn no_small_model_anywhere_means_no_default() {
     let big = vec![
         entry("opus", HarnessId::ClaudeCode, "anthropic", "Opus"),

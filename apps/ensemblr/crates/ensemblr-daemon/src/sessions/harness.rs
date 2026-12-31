@@ -7,6 +7,7 @@ use ensemblr_codex::CodexBackend;
 use ensemblr_core::HarnessId;
 use ensemblr_fake_harness::FakeBackend;
 use ensemblr_harness::{Backend, BranchPoint, Session, SessionStart, SpawnSettings, StartError};
+use ensemblr_muse::MuseBackend;
 use ensemblr_pi::PiBackend;
 
 /// Starts sessions on one Harness.
@@ -18,6 +19,8 @@ pub(crate) enum HarnessBackend {
     Codex(CodexBackend),
     /// The user's `pi --mode rpc`.
     Pi(PiBackend),
+    /// The user's `muse serve`.
+    Muse(MuseBackend),
     /// The fake, under `ENSEMBLR_FAKE_HARNESS=1` only.
     Fake(FakeBackend),
 }
@@ -29,6 +32,7 @@ impl HarnessBackend {
             Self::ClaudeCode(_) => HarnessId::ClaudeCode,
             Self::Codex(_) => HarnessId::Codex,
             Self::Pi(_) => HarnessId::Pi,
+            Self::Muse(_) => HarnessId::Muse,
             Self::Fake(_) => HarnessId::Fake,
         }
     }
@@ -47,6 +51,7 @@ impl HarnessBackend {
             Self::ClaudeCode(backend) => boxed(backend.start(settings, start)).await,
             Self::Codex(backend) => boxed(backend.start(settings, start)).await,
             Self::Pi(backend) => boxed(backend.start(settings, start)).await,
+            Self::Muse(backend) => boxed(backend.start(settings, start)).await,
             Self::Fake(backend) => boxed(backend.start(settings, start)).await,
         }
     }
@@ -69,27 +74,29 @@ impl HarnessBackend {
             Self::ClaudeCode(backend) => boxed(backend.branch(settings, from, at, new)).await,
             Self::Codex(backend) => boxed(backend.branch(settings, from, at, new)).await,
             Self::Pi(backend) => boxed(backend.branch(settings, from, at, new)).await,
+            Self::Muse(backend) => boxed(backend.branch(settings, from, at, new)).await,
             Self::Fake(backend) => boxed(backend.branch(settings, from, at, new)).await,
         }
     }
 
     /// Whether it can branch a session, so the app offers Branch: Claude
-    /// Code forks with `--fork-session`, Codex with `thread/fork`; Pi
-    /// can't yet (phase 6 Q6).
+    /// Code forks with `--fork-session`, Codex with `thread/fork`, Muse Code
+    /// with `session/fork`; Pi can't yet (phase 6 Q6).
     pub(crate) fn can_branch(&self) -> bool {
         match self {
-            Self::ClaudeCode(_) | Self::Codex(_) => true,
+            Self::ClaudeCode(_) | Self::Codex(_) | Self::Muse(_) => true,
             Self::Pi(_) => false,
             Self::Fake(backend) => backend.config().branches,
         }
     }
 
-    /// Whether it picks its sessions' ids itself (Codex): the daemon
+    /// Whether it picks its sessions' ids itself (Codex, and Muse Code for a
+    /// branch or a version 4 id): the daemon
     /// records the id `Session::session_id` reports before the first
     /// message (Concierge ADR 0087).
     pub(crate) fn picks_id(&self) -> bool {
         match self {
-            Self::Codex(_) => true,
+            Self::Codex(_) | Self::Muse(_) => true,
             Self::ClaudeCode(_) | Self::Pi(_) => false,
             Self::Fake(backend) => backend.config().picks_id,
         }
@@ -103,6 +110,7 @@ impl HarnessBackend {
             Self::ClaudeCode(_) => ensemblr_claude::session_not_found(error),
             Self::Codex(_) => ensemblr_codex::thread_not_found(error),
             Self::Pi(_) => ensemblr_pi::session_not_found(error),
+            Self::Muse(_) => ensemblr_muse::session_not_found(error),
             Self::Fake(_) => ensemblr_fake_harness::session_not_found(error),
         }
     }
