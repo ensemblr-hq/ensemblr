@@ -1,7 +1,9 @@
 //! Installing Muse Code on macOS: the vendor's own script, or the `muse-code`
 //! cask.
 
-use ensemblr_harness::{ChildRun, InstallContext, InstallError, InstallPlan, InstallWay, LineSink};
+use ensemblr_harness::{
+    ChildRun, InstallContext, InstallError, InstallPlan, InstallWay, LineSink, start_install,
+};
 
 /// What differs for Muse: `curl -fsSL https://dev.meta.ai/install.sh | bash`,
 /// or `brew install --cask muse-code`.
@@ -12,19 +14,56 @@ pub const INSTALL_PLAN: InstallPlan = InstallPlan {
     cask: "muse-code",
 };
 
-/// Refuses installation by `way` in `context`, without calling `on_line`.
+/// Starts Muse's Install the way `way` says, in `context`, and returns the
+/// run, which ends when the installer does. `on_line` hears what it prints.
 ///
 /// # Errors
 ///
-/// [`InstallError::Start`] until Muse support is built.
+/// [`InstallError::NoHomebrew`] for [`InstallWay::Homebrew`] without a
+/// `brew` in `context`; [`InstallError::Start`] when the program can't start.
 pub fn install(
     way: InstallWay,
     context: &InstallContext,
     on_line: Option<LineSink>,
 ) -> Result<ChildRun, InstallError> {
-    let _ = (way, context, on_line);
-    Err(InstallError::Start(std::io::Error::new(
-        std::io::ErrorKind::Unsupported,
-        "Muse Code support isn't built yet",
-    )))
+    start_install(&INSTALL_PLAN, way, context, on_line)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use ensemblr_harness::{InstallContext, InstallWay};
+
+    use super::{INSTALL_PLAN, install};
+
+    #[test]
+    fn the_two_ways_are_the_ones_meta_documents() {
+        assert_eq!(
+            INSTALL_PLAN.command_line(InstallWay::Script),
+            "curl -fsSL https://dev.meta.ai/install.sh | bash"
+        );
+        assert_eq!(
+            INSTALL_PLAN.command_line(InstallWay::Homebrew),
+            "brew install --cask muse-code"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_cask_way_runs_brew_install_cask_muse_code() {
+        let directory = tempfile::tempdir().unwrap();
+        let brew = directory.path().join("brew");
+        fs::write(&brew, "#!/bin/sh\necho \"$@\"\n").unwrap();
+        fs::set_permissions(&brew, fs::Permissions::from_mode(0o755)).unwrap();
+        let context = InstallContext::new(directory.path(), "/usr/bin:/bin").with_brew(brew);
+
+        let ended = install(InstallWay::Homebrew, &context, None)
+            .unwrap()
+            .end()
+            .await;
+
+        assert!(ended.succeeded(), "{ended:?}");
+        assert_eq!(ended.lines, ["install --cask muse-code"]);
+    }
 }

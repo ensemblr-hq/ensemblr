@@ -1,1 +1,494 @@
-//! An executable script that plays `muse serve` in tests.
+//! A local executable speaking MSP for Session tests without an account.
+
+use super::*;
+use ensemblr_harness::Lines;
+use std::process::Stdio;
+use tokio::process::Command;
+
+/// The fake protocol peer: echoes correlated params and plays complete turns.
+const SCRIPT: &str = r#"
+import json,sys,time
+
+def emit(message):
+    """Writes the supplied message as one JSON-RPC line; returns nothing."""
+    print(json.dumps(dict(jsonrpc='2.0', **message)),flush=True)
+
+pending=None
+goal=None
+child_pages=0
+for line in sys.stdin:
+    q=json.loads(line)
+    assert q['jsonrpc']=='2.0'
+    method=q.get('method')
+    if not method: continue
+    p=q.get('params',{})
+    if method=='silent': continue
+    if method=='die': sys.exit(0)
+    result=p
+    if method=='turn/start':
+        sid=p['sessionId']; turn=p['commandId']
+        if p['input'][0]['text']=='late': time.sleep(0.05)
+        if p['input'][0]['text']=='refuse':
+            time.sleep(0.05)
+            emit({'id':q['id'],'error':{'code':-32030,'message':'No turn accepted','data':{'kind':'commandRejected'}}})
+            continue
+        emit({'method':'turn/started','params':{'sessionId':sid,'turnId':turn,'commandId':turn}})
+        emit({'id':q['id'],'result':{'commandId':turn,'status':'accepted','turnId':turn}})
+        text=p['input'][0]['text']
+        if text=='first':
+            pending=(sid,turn,text)
+            continue
+        emit({'method':'item/completed','params':{'sessionId':sid,'turnId':turn,'item':{'itemId':turn+'-answer','kind':'agentMessage','status':'completed','text':text}}})
+        emit({'method':'turn/completed','params':{'sessionId':sid,'turnId':turn,'terminal':'completed'}})
+        continue
+    if method=='finish':
+        sid,turn,text=pending
+        emit({'method':'turn/completed','params':{'sessionId':sid,'turnId':turn,'terminal':'completed'}})
+    if method=='mcpServer/readInventory':
+        result={'servers':[{'name':'notes','state':'connected','tools':['read']}]}
+    if method=='goal/set': goal={'objective':p['objective'],'status':'active'}
+    if method=='goal/pause': goal['status']='paused'
+    if method=='goal/clear': goal=None
+    if method=='child-start':
+        sid=p['sessionId']
+        emit({'method':'item/completed','params':{'sessionId':sid,'item':{'itemId':'spawn','kind':'toolCall','tool':'subagent_spawn','status':'completed','args':{},'visibleOutput':'{"subagent_id":"child"}'}}})
+        emit({'method':'item/started','params':{'sessionId':sid,'item':{'itemId':'task-child','kind':'subagent','subagentId':'child','childSessionId':'child-session','status':'inProgress'}}})
+    if method=='turn/steer':
+        sid,turn,text=pending
+        emit({'method':'turn/completed','params':{'sessionId':sid,'turnId':turn,'terminal':'completed'}})
+        emit({'id':q['id'],'error':{'code':-32030,'message':'already_terminal'}})
+        continue
+    if method=='child-done':
+        emit({'method':'item/updated','params':{'sessionId':p['sessionId'],'item':{'itemId':'task-child','kind':'subagent','subagentId':'child','childSessionId':'child-session','status':'completed'}}})
+        emit({'method':'item/completed','params':{'sessionId':p['sessionId'],'item':{'itemId':'child-result','kind':'subagentResult','subagentId':'child','resultStatus':'completed','text':'Done'}}})
+    if method=='subagent/stop': assert p['subagentId']=='child'
+    if method=='task/stop' and p['taskId']=='task-child': sys.exit(7)
+    if method=='view/page':
+        if p.get('direction')=='backward':
+            result={'events':([] if goal is None else [{'method':'session/goalChanged','params':{'sessionId':p['sessionId'],'goal':goal}}]),'nextCursor':None}
+        else:
+            if child_pages: assert p.get('cursor')=='v18:child-session:10'
+            child_pages+=1
+            result={'events':([] if child_pages>1 else [{'method':'item/completed','params':{'viewCursor':'v18:child-session:10','item':{'itemId':'child-text','kind':'agentMessage','status':'completed','text':'Child finished'}}}]),'nextCursor':None}
+    if method=='session/fork':
+        result={'session':{'sessionId':'00000000-0000-7000-8000-000000000022'}}
+    if method=='session/resume':
+        emit({'method':'turn/started','params':{'sessionId':p['sessionId'],'turnId':'old','viewCursor':'v18:'+p['sessionId']+':9'}})
+        emit({'method':'turn/started','params':{'sessionId':p['sessionId'],'turnId':'fresh','viewCursor':'v18:'+p['sessionId']+':11'}})
+        result={'session':{'sessionId':p['sessionId']},'viewCursor':'v18:'+p['sessionId']+':10'}
+    emit({'id':q['id'],'result':result})
+"#;
+
+/// Spawns the fake executable and returns its attached process and unread stdout.
+pub(crate) async fn process() -> (HarnessProcess, Lines<tokio::process::ChildStdout>) {
+    let child = Command::new("python3")
+        .args(["-u", "-c", SCRIPT])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0)
+        .spawn()
+        .expect("spawn fake Muse");
+    let (process, stdout, _) = HarnessProcess::attach(child, "fake Muse", None)
+        .await
+        .expect("attach fake pipes");
+    (process, Lines::new(stdout))
+}
+
+/// Attaches a fake executable using F's launch result, bypassing only D2's refusing stub.
+async fn fake() -> MuseSession {
+    let (process, stdout) = process().await;
+    let launched = launch::Launched {
+        stdin: process.line_sender().unwrap(),
+        process,
+        stdout,
+        gate: Gate::default(),
+        next_id: 1,
+        unread: Vec::new(),
+        user_data_home: None,
+    };
+    MuseSession::launched(launched, &SpawnSettings::new("/work/notes"), fresh_id())
+}
+
+#[tokio::test]
+async fn detached_replies_correlate_without_polling_the_session() {
+    let mut session = fake().await;
+    let first = session
+        .request("first", json!({"value":1}), REQUEST_TIMEOUT)
+        .unwrap();
+    let second = session
+        .request("second", json!({"value":2}), REQUEST_TIMEOUT)
+        .unwrap();
+    let (second, first) = tokio::join!(second, first);
+    assert_eq!(first.unwrap()["value"], 1);
+    assert_eq!(second.unwrap()["value"], 2);
+    let inventory = session.request_mcp_status().unwrap().await.unwrap();
+    assert_eq!(inventory[0].name, "notes");
+    assert_eq!(inventory[0].tools[0].name, "read");
+    session.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn queued_messages_form_one_following_turn_with_one_result_each() {
+    let mut session = fake().await;
+    session.send_user_message("first").await.unwrap();
+    session.send_user_message("second").await.unwrap();
+    session.send_user_message("third").await.unwrap();
+    session
+        .call("finish", json!({}), REQUEST_TIMEOUT)
+        .await
+        .unwrap();
+    let mut results = 0;
+    while results < 2 {
+        let event = tokio::time::timeout(Duration::from_secs(5), session.next_event())
+            .await
+            .unwrap()
+            .unwrap();
+        if matches!(event, Event::Result(_)) {
+            results += 1;
+        }
+    }
+    assert_eq!(session.queued, Vec::<String>::new());
+    session.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn resume_suppresses_pre_cursor_frames_even_when_they_precede_the_reply() {
+    let mut session = fake().await;
+    session
+        .open_session(
+            &SpawnSettings::new("/work/notes"),
+            "session/resume",
+            json!({"sessionId":session.id.to_string()}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(session.turn.as_deref(), Some("fresh"));
+    assert_eq!(session.translator.turn_id(), Some("fresh"));
+    session.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn timeouts_forget_requests_and_process_death_wakes_detached_waiters() {
+    let mut session = fake().await;
+    assert!(matches!(
+        session
+            .call("silent", json!({}), Duration::from_millis(20))
+            .await,
+        Err(SessionError::Timeout(_))
+    ));
+    assert!(
+        ensemblr_harness::lock(&session.waiting)
+            .as_ref()
+            .unwrap()
+            .is_empty()
+    );
+    let pending = session
+        .request("silent", json!({}), REQUEST_TIMEOUT)
+        .unwrap();
+    assert!(matches!(
+        session.call("die", json!({}), REQUEST_TIMEOUT).await,
+        Err(SessionError::Exited)
+    ));
+    assert!(matches!(pending.await, Err(SessionError::Exited)));
+    session.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn goals_reject_budgets_before_writing_and_steer_refuses_an_ended_turn() {
+    let mut session = fake().await;
+    assert!(matches!(
+        session
+            .change_goal(ensemblr_harness::GoalChange::Set {
+                objective: "Tidy notes".into(),
+                token_budget: Some(100)
+            })
+            .await,
+        Err(SessionError::Refused(_))
+    ));
+    assert!(matches!(
+        session.steer("blue").await,
+        Err(SessionError::Refused(_))
+    ));
+    assert_eq!(session.next_id, 1);
+    session.stop().await.unwrap();
+}
+#[tokio::test]
+async fn v4_start_ids_are_replaced_and_forks_keep_the_server_id() {
+    let mut session = fake().await;
+    let id = new_id(SessionStart::new_session().session_id());
+    assert_eq!(id.uuid().get_version_num(), 7);
+    session
+        .open_session(
+            &SpawnSettings::new("/work/notes"),
+            "session/start",
+            json!({"sessionId":id.to_string()}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(session.session_id(), id);
+    session
+        .open_session(
+            &SpawnSettings::new("/work/notes"),
+            "session/fork",
+            json!({"sessionId":id.to_string(),"cutPoint":{"lastTurnId":"turn"}}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        session.session_id().to_string(),
+        "00000000-0000-7000-8000-000000000022"
+    );
+    session.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn death_mid_turn_emits_exactly_one_result() {
+    let mut session = fake().await;
+    session.send_user_message("first").await.unwrap();
+    assert!(
+        session
+            .call("die", json!({}), REQUEST_TIMEOUT)
+            .await
+            .is_err()
+    );
+    let mut results = 0;
+    while let Some(event) = session.next_event().await {
+        if matches!(event, Event::Result(_)) {
+            results += 1;
+        }
+    }
+    assert_eq!(results, 1);
+    session.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn resumed_paused_goal_is_recovered_without_history_replay_and_set_replaces_it() {
+    let mut session = fake().await;
+    session
+        .change_goal(ensemblr_harness::GoalChange::Set {
+            objective: "First goal".into(),
+            token_budget: None,
+        })
+        .await
+        .unwrap();
+    session
+        .change_goal(ensemblr_harness::GoalChange::Pause)
+        .await
+        .unwrap();
+    session
+        .open_session(
+            &SpawnSettings::new("/work/notes"),
+            "session/resume",
+            json!({"sessionId":session.id.to_string()}),
+        )
+        .await
+        .unwrap();
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(5), session.next_event())
+            .await
+            .unwrap()
+            .unwrap();
+        if let Event::Goal(goal) = event {
+            assert_eq!(goal.unwrap().status, ensemblr_harness::GoalStatus::Paused);
+            break;
+        }
+        assert!(!matches!(event, Event::User(_)));
+    }
+    session
+        .change_goal(ensemblr_harness::GoalChange::Set {
+            objective: "Replacement".into(),
+            token_budget: None,
+        })
+        .await
+        .unwrap();
+    let page = session
+        .call(
+            "view/page",
+            json!({"sessionId":session.id.to_string(),"direction":"backward","limit":1000}),
+            REQUEST_TIMEOUT,
+        )
+        .await
+        .unwrap();
+    assert_eq!(page["events"][0]["params"]["goal"]["status"], "active");
+    session.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn child_pages_keep_the_head_cursor_stop_by_task_id_and_end_once() {
+    let mut session = fake().await;
+    session
+        .call(
+            "child-start",
+            json!({"sessionId":session.id.to_string()}),
+            REQUEST_TIMEOUT,
+        )
+        .await
+        .unwrap();
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(5), session.next_event())
+            .await
+            .unwrap()
+            .unwrap();
+        if matches!(
+            event,
+            Event::Background(ensemblr_harness::Background::Started(_))
+        ) {
+            break;
+        }
+    }
+    session.stop_background("task-child").await.unwrap();
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(5), session.next_event())
+            .await
+            .unwrap()
+            .unwrap();
+        if matches!(event, Event::Assistant(_)) {
+            break;
+        }
+    }
+    session
+        .call(
+            "child-done",
+            json!({"sessionId":session.id.to_string()}),
+            REQUEST_TIMEOUT,
+        )
+        .await
+        .unwrap();
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(5), session.next_event())
+            .await
+            .unwrap()
+            .unwrap();
+        if matches!(
+            event,
+            Event::Background(ensemblr_harness::Background::Ended(_))
+        ) {
+            break;
+        }
+    }
+    assert_eq!(session.children.deadline(), None);
+    session.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn cancelling_a_queued_turn_poll_keeps_its_refusal_and_allows_the_next_turn() {
+    let mut session = fake().await;
+    session.send_user_message("first").await.unwrap();
+    session.send_user_message("refuse").await.unwrap();
+    session
+        .call("finish", json!({}), REQUEST_TIMEOUT)
+        .await
+        .unwrap();
+    loop {
+        if matches!(session.next_event().await, Some(Event::Result(_))) {
+            break;
+        }
+    }
+    assert!(
+        tokio::time::timeout(Duration::from_millis(10), session.next_event())
+            .await
+            .is_err()
+    );
+    assert!(session.turn_reply.is_some());
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(5), session.next_event())
+            .await
+            .unwrap()
+            .unwrap();
+        if matches!(event, Event::Result(_)) {
+            break;
+        }
+    }
+    session.send_user_message("next").await.unwrap();
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(5), session.next_event())
+            .await
+            .unwrap()
+            .unwrap();
+        if matches!(event, Event::Result(_)) {
+            break;
+        }
+    }
+    session.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn resumed_session_without_a_historical_goal_emits_no_goal() {
+    let mut session = fake().await;
+    session
+        .open_session(
+            &SpawnSettings::new("/work/notes"),
+            "session/resume",
+            json!({"sessionId":session.id.to_string()}),
+        )
+        .await
+        .unwrap();
+    loop {
+        match tokio::time::timeout(Duration::from_millis(100), session.next_event()).await {
+            Err(_) => break,
+            Ok(event) => assert!(!matches!(event, Some(Event::Goal(_)))),
+        }
+    }
+    assert!(!session.goal_scanning);
+    assert!(session.goal_reply.is_none());
+    session.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_turn_accepted_after_timeout_still_has_exactly_one_result() {
+    let mut session = fake().await;
+    tokio::time::pause();
+    let mut sending = Box::pin(session.send_user_message("late"));
+    tokio::select! { biased; result = &mut sending => panic!("unexpected early result: {result:?}"), () = tokio::task::yield_now() => {} }
+    tokio::time::advance(Duration::from_secs(31)).await;
+    assert!(matches!(sending.await, Err(SessionError::Timeout(_))));
+    tokio::time::resume();
+    let mut results = 0;
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(5), session.next_event())
+            .await
+            .unwrap()
+            .unwrap();
+        if matches!(event, Event::Result(_)) {
+            results += 1;
+            break;
+        }
+    }
+    session.stop().await.unwrap();
+    while let Some(event) = session.next_event().await {
+        if matches!(event, Event::Result(_)) {
+            results += 1;
+        }
+    }
+    assert_eq!(results, 1);
+}
+
+#[test]
+fn structured_missing_session_is_recognised() {
+    let error = StartError::Handshake(SessionError::Refused(
+        json!({"message":"session example was not found","data":{"kind":"sessionNotFound"}})
+            .to_string(),
+    ));
+    assert!(session_not_found(&error));
+    assert!(!session_not_found(&not_built()));
+}
+
+#[tokio::test]
+async fn rejected_steer_after_completion_does_not_make_a_second_result() {
+    let mut session = fake().await;
+    session.send_user_message("first").await.unwrap();
+    assert!(matches!(
+        session.steer("too late").await,
+        Err(SessionError::Refused(_))
+    ));
+    session.stop().await.unwrap();
+    let mut results = 0;
+    while let Some(event) = session.next_event().await {
+        assert!(!matches!(event, Event::Failure(_)));
+        if matches!(event, Event::Result(_)) {
+            results += 1;
+        }
+    }
+    assert_eq!(results, 1);
+}
