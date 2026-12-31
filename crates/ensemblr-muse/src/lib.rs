@@ -13,25 +13,41 @@
 //! - [`session_files`] and [`restored_file`] name the files a Session moves
 //!   between Machines with.
 
-#![expect(
-    dead_code,
-    clippy::unused_async,
-    clippy::unused_async_trait_impl,
-    clippy::unused_self,
-    reason = "the skeleton's signatures are final; their bodies are filled in next"
-)]
-
 mod config;
 #[cfg(test)]
 mod fake_muse;
 mod files;
+#[expect(
+    dead_code,
+    clippy::unused_self,
+    reason = "D2's stubs: their signatures are final and their bodies come next"
+)]
 mod gate;
 mod install;
 mod muse;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the session and the launch call it, and are next")
+)]
 mod options;
+#[expect(
+    dead_code,
+    clippy::unused_async,
+    clippy::unused_async_trait_impl,
+    reason = "stubs: their signatures are final and their bodies come next"
+)]
 mod session;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the session and the launch call it, and are next")
+)]
 mod skills;
+#[expect(dead_code, reason = "a stub until the translator lands")]
 mod translate;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the session and the launch call it, and are next")
+)]
 mod wire;
 
 pub use files::{restored_file, session_files};
