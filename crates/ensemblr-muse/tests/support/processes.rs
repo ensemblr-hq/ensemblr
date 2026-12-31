@@ -6,7 +6,6 @@
 //!
 //! It needs only `std`, so another crate's tests can include it with
 //! `#[path]`.
-#![allow(dead_code, reason = "each test binary uses its own part")]
 
 use std::process::Command;
 

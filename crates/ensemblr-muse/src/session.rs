@@ -33,6 +33,14 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// Deadline for opening a session and its MCP servers.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// Returns what `reply` answers, and never returns while none is awaited.
+async fn answered<F: Future + Unpin>(reply: Option<&mut F>) -> F::Output {
+    match reply {
+        Some(reply) => reply.await,
+        None => std::future::pending().await,
+    }
+}
+
 /// Generates a `UUIDv7` Session id for commands and new sessions.
 fn fresh_id() -> SessionId {
     SessionId::from_uuid(uuid::Uuid::now_v7())
@@ -282,9 +290,9 @@ impl MuseSession {
     ) -> Result<(), StartError> {
         self.gate.project_hooks = std::mem::take(&mut self.gate.project_hooks)
             .expecting_own_server(
-                params["config"]["mcpServers"]
-                    .get(crate::config::OWN_SERVER)
-                    .is_some(),
+                params
+                    .pointer("/config/mcpServers")
+                    .is_some_and(|servers| servers.get(crate::config::OWN_SERVER).is_some()),
             );
         self.opening = true;
         let result = self
@@ -428,7 +436,8 @@ impl MuseSession {
         let params = frame.get("params").cloned().unwrap_or(Value::Null);
         if method == "hook/request" {
             let result = self.gate.wire_request(&params);
-            return self.send_line(crate::wire::reply(&frame["id"], result));
+            let id = frame.get("id").unwrap_or(&Value::Null);
+            return self.send_line(crate::wire::reply(id, result));
         }
         if self.opening {
             self.deferred.push(frame);
@@ -466,15 +475,24 @@ impl MuseSession {
             self.goal_reply = None;
             self.goal_pages = 8;
         }
-        self.compact_item(method, &params["item"]);
-        self.child_scope(&params["item"]);
+        let item = params.get("item").unwrap_or(&Value::Null);
+        self.child_scope(item);
         self.translate_notification(method, &params);
-        self.finish_compact();
+        self.compact_item(method, item);
         if method == "turn/completed" {
             self.gate.turn_ended();
             self.turn = None;
         }
         Ok(())
+    }
+
+    /// Processes every frame that has arrived, logging one that can't be answered.
+    fn receive_waiting(&mut self) {
+        while let Ok(frame) = self.incoming.try_recv() {
+            if let Err(error) = self.receive(frame) {
+                tracing::warn!(%error, "Muse event delivery failed");
+            }
+        }
     }
 
     /// Writes serialized `line` to the launch-provided stdin, returning a closed-pipe error.
@@ -505,13 +523,12 @@ impl Session for MuseSession {
         self.id
     }
     /// Returns the next event, polling children only while work is running.
+    ///
+    /// A start Muse never confirmed retires the session before the process is stopped, so a
+    /// cancelled poll can't let a late frame revive it. The owner's own stop then ends the process.
     async fn next_event(&mut self) -> Option<Event> {
         loop {
-            while let Ok(frame) = self.incoming.try_recv() {
-                if let Err(error) = self.receive(frame) {
-                    tracing::warn!(%error, "Muse event delivery failed");
-                }
-            }
+            self.receive_waiting();
             if self.incoming.is_closed() && self.incoming.is_empty() {
                 self.retire("Muse stdout closed");
             }
@@ -522,22 +539,7 @@ impl Session for MuseSession {
             if self.ended {
                 return None;
             }
-            if self.turn.is_none()
-                && self.turn_reply.is_none()
-                && self.compact.is_none()
-                && let Some(mut text) = self.queued.pop_front()
-            {
-                if is_compact(&text) {
-                    self.begin_queued_compact(&text);
-                } else {
-                    while self.queued.front().is_some_and(|next| !is_compact(next)) {
-                        text.push('\n');
-                        if let Some(next) = self.queued.pop_front() {
-                            text.push_str(&next);
-                        }
-                    }
-                    self.begin_queued_turn(&text);
-                }
+            if self.begin_queued() {
                 continue;
             }
             self.request_goal_page();
@@ -548,34 +550,16 @@ impl Session for MuseSession {
             };
             tokio::select! {
                 biased;
-                goal = async { match self.goal_reply.as_mut() { Some(reply) => reply.await, None => std::future::pending().await } } => {
+                goal = answered(self.goal_reply.as_mut()) => {
                     self.goal_reply = None;
-                    let queued = self.incoming.len();
-                    for _ in 0..queued {
-                        if let Ok(frame) = self.incoming.try_recv() && let Err(error) = self.receive(frame) { tracing::warn!(%error,"Muse goal ordering failed"); }
-                    }
+                    self.receive_waiting();
                     self.finish_goal_page(goal);
                 }
-                answer = async { match self.compact.as_mut().and_then(|compact| compact.reply.as_mut()) { Some(reply) => reply.await, None => std::future::pending().await } } => {
-                    if let Some(compact) = &mut self.compact { compact.reply = None; }
-                    match answer {
-                        Ok(_) => { if let Some(compact) = &mut self.compact { compact.accepted = true; } self.start_deadline = None; self.finish_compact(); }
-                        Err(SessionError::Refused(error)) => self.reject_compact(error),
-                        Err(SessionError::Timeout(_)) => self.compact_timed_out(),
-                        Err(error) => self.retire(&error.to_string()),
-                    }
+                answer = answered(self.compact.as_mut().and_then(|compact| compact.reply.as_mut())) => {
+                    self.compact_answered(answer);
                 }
-                answer = async { match self.turn_reply.as_mut() { Some(reply) => reply.await, None => std::future::pending().await } } => {
-                    self.turn_reply = None;
-                    let command = self.turn_command.take();
-                    if let (Ok(reply), Some(command)) = (&answer, &command) { self.accepted_turn(command, reply); }
-                    if matches!(answer, Err(SessionError::Timeout(_))) && command.as_ref() == self.turn.as_ref() && self.translator.turn_id().is_none() {
-                        self.start_deadline = Some(tokio::time::Instant::now() + Duration::from_secs(1));
-                    }
-                    if let Err(SessionError::Refused(error)) = answer && let Some(command) = command {
-                        self.ready.extend(self.translator.turn_rejected(&command, &error));
-                        if self.turn.as_ref() == Some(&command) { self.turn = None; }
-                    }
+                answer = answered(self.turn_reply.as_mut()) => {
+                    self.turn_answered(answer);
                 }
                 frame = self.incoming.recv() => {
                     if let Some(frame) = frame {
@@ -585,11 +569,11 @@ impl Session for MuseSession {
                     }
                 }
                 () = ensemblr_harness::wait_until(self.start_deadline) => {
-                    if let Err(error) = self.process.terminate().await { tracing::warn!(%error,"Muse did not stop after an unconfirmed start"); }
                     self.retire("Muse did not confirm the command before its deadline");
+                    if let Err(error) = self.process.terminate().await { tracing::warn!(%error,"Muse did not stop after an unconfirmed start"); }
                 }
                 event = self.gate.next_event() => return Some(event),
-                page = async { match self.page_reply.as_mut() { Some(reply) => reply.await, None => std::future::pending().await } } => {
+                page = answered(self.page_reply.as_mut()) => {
                     self.page_reply = None;
                     self.finish_page(&page.0, page.1);
                 }
@@ -608,7 +592,7 @@ impl Session for MuseSession {
             self.queued.push_back(text.to_owned());
             Ok(())
         } else if is_compact(text) {
-            self.start_compact(text).await
+            self.begin_compact(text)
         } else {
             self.start_turn(text).await
         }
@@ -642,11 +626,11 @@ impl Session for MuseSession {
             .any(|known| known.name == command))
         .then_some(command)
     }
-    /// Interrupts the current turn and discards queued messages.
+    /// Interrupts the current turn and discards queued messages, or ends a compaction for the user
+    /// while Muse finishes it.
     async fn interrupt(&mut self) -> Result<(), SessionError> {
         if self.compact.is_some() {
-            self.process.terminate().await?;
-            self.retire("Manual compaction was stopped");
+            self.stop_compact();
             return Ok(());
         }
         self.queued.clear();
@@ -791,5 +775,4 @@ impl Drop for MuseSession {
 }
 
 #[cfg(test)]
-#[path = "fake_muse.rs"]
 mod tests;

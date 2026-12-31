@@ -243,7 +243,7 @@ impl Translator {
 /// A finished compaction: the boundary, or why there is none.
 fn compacted(item: &Value, session: &str, out: &mut Vec<Event>) {
     let text = item
-        .get("failureReason")
+        .get("reason")
         .and_then(Value::as_str)
         .map(str::to_owned);
     out.push(match string(item, "outcome") {

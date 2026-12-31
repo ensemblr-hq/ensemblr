@@ -7,6 +7,7 @@ use ensemblr_harness::{
 use serde_json::json;
 
 use super::{MuseSession, REQUEST_TIMEOUT};
+use crate::wire::with;
 
 impl MuseSession {
     /// Applies goal `change`, rejecting unsupported budgets before writing.
@@ -22,7 +23,7 @@ impl MuseSession {
                 ));
             }
             GoalChange::Set { objective, .. } => {
-                params["objective"] = json!(objective);
+                params = with(params, "objective", objective.as_str());
                 "goal/set"
             }
             GoalChange::Pause => "goal/pause",
@@ -69,7 +70,7 @@ impl MuseSession {
                 .find(|&at| text.is_char_boundary(at))
                 .unwrap_or(text.len());
             Ok(BackgroundOutput {
-                text: text[start..].to_owned(),
+                text: text.get(start..).unwrap_or_default().to_owned(),
                 total_bytes: answer
                     .get("totalBytes")
                     .and_then(serde_json::Value::as_u64)
@@ -95,7 +96,7 @@ impl MuseSession {
         let mut params =
             json!({"sessionId":self.id.to_string(),"direction":"backward","limit":1000});
         if let Some(cursor) = &self.goal_cursor {
-            params["cursor"] = json!(cursor);
+            params = with(params, "cursor", cursor.as_str());
         }
         self.goal_pages += 1;
         match self.request("view/page", params, std::time::Duration::from_secs(5)) {

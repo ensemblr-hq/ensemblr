@@ -62,6 +62,14 @@ pub(crate) fn initialize_params(capabilities: &[&str]) -> Value {
     })
 }
 
+/// Returns `params`, an object, with `name` set to `value`.
+pub(crate) fn with(mut params: Value, name: &str, value: impl Into<Value>) -> Value {
+    if let Some(fields) = params.as_object_mut() {
+        fields.insert(name.to_owned(), value.into());
+    }
+    params
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};

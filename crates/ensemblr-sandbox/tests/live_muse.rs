@@ -22,8 +22,10 @@
     reason = "a broken fixture fails the test"
 )]
 
+#[expect(dead_code, reason = "each test binary uses its own part")]
 #[path = "../../ensemblr-muse/tests/support/fake_model.rs"]
 mod fake_model;
+#[expect(dead_code, reason = "each test binary uses its own part")]
 #[path = "../../ensemblr-muse/tests/support/scratch.rs"]
 mod scratch;
 mod support;

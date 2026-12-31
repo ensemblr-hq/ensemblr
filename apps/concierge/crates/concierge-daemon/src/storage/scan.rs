@@ -185,8 +185,7 @@ fn task(
     }
     items.extend(claude_items(known, layout, shared));
     items.extend(codex_items(known, layout, inventory));
-    items.extend(pi_item(known, &inventory.pi_home));
-    items.extend(muse_item(known, layout));
+    items.extend(folder_item(known, layout, &inventory.pi_home));
     for item in items.iter().filter(|item| item.removable) {
         let roots = match item.kind {
             StorageItemKind::Output { .. } => {
@@ -340,26 +339,20 @@ fn codex_items(known: &Known, layout: &Layout, inventory: &Inventory) -> Vec<Sto
         .collect()
 }
 
-/// `known`'s Pi session directory, for a Pi Task, when it is there
-/// (ADR 0089). `pi_home` is where Pi keeps its sessions. Returns it.
-fn pi_item(known: &Known, pi_home: &Path) -> Option<StorageItem> {
-    if known.task.harness() != Harness::Pi {
-        return None;
-    }
-    let deleted = known.deleted.is_some();
-    let path = ensemblr_pi::session_directory(pi_home, known.task.session());
-    harness_item(path, StorageItemKind::Pi, deleted)
-}
-
-/// `known`'s Muse Code data folder, for a Muse Task, when it is there.
-/// `layout` places it. Returns it.
-fn muse_item(known: &Known, layout: &Layout) -> Option<StorageItem> {
-    if known.task.harness() != Harness::Muse {
-        return None;
-    }
-    let deleted = known.deleted.is_some();
-    let path = layout.muse_state(known.task.id());
-    harness_item(path, StorageItemKind::Muse, deleted)
+/// `known`'s one folder of a Harness that keeps its Task's files together,
+/// when it is there: a Pi Task's sessions under `pi_home` (ADR 0089), or the
+/// data folder `layout` gives a Muse Task. Returns it.
+fn folder_item(known: &Known, layout: &Layout, pi_home: &Path) -> Option<StorageItem> {
+    let task = &known.task;
+    let (path, kind) = match task.harness() {
+        Harness::Pi => (
+            ensemblr_pi::session_directory(pi_home, task.session()),
+            StorageItemKind::Pi,
+        ),
+        Harness::Muse => (layout.muse_state(task.id()), StorageItemKind::Muse),
+        Harness::ClaudeCode | Harness::Codex => return None,
+    };
+    harness_item(path, kind, known.deleted.is_some())
 }
 
 /// What is at `path` of a Task's files of one Harness, of `kind`, when it is

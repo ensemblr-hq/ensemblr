@@ -4,7 +4,6 @@
 //!
 //! It needs only `std`, `serde_json` and `tempfile`, so another crate's tests
 //! can include it with `#[path]`.
-#![allow(dead_code, reason = "each test binary uses its own part")]
 
 use std::ffi::{OsStr, OsString};
 use std::fs;

@@ -1,5 +1,7 @@
 //! The repository's own hooks, listed and switched off.
 
+use std::path::PathBuf;
+
 use serde_json::Value;
 
 /// The kind `hook/list` gives a plugin's hook, which has no switch.
@@ -10,12 +12,13 @@ const PLUGIN: &str = "plugin";
 const NOT_THE_REPOSITORYS: [&str; 3] = ["user", "managed", PLUGIN];
 
 /// What a start settled for the check after its session starts: the
-/// repository's hooks it switched off, by their keys, and whether it added our
-/// MCP server.
+/// repository's hooks it switched off, by their keys, whether it added our MCP
+/// server, and the folder Muse keeps this process's plugins in.
 #[derive(Debug, Default)]
 pub(crate) struct ProjectHooks {
     switched_off: Vec<String>,
     own_server: bool,
+    plugins: PathBuf,
 }
 
 /// The kind and key of each hook in a `hook/list` result.
@@ -68,6 +71,7 @@ impl ProjectHooks {
         Ok(Self {
             switched_off: repository_keys(listed)?,
             own_server: false,
+            plugins: PathBuf::new(),
         })
     }
 
@@ -77,6 +81,14 @@ impl ProjectHooks {
     pub(crate) fn expecting_own_server(mut self, added: bool) -> Self {
         self.own_server = added;
         self
+    }
+
+    /// These hooks, for a process whose own plugins are in `folder`, which a refusal names.
+    pub(crate) fn beside_plugins_in(self, folder: PathBuf) -> Self {
+        Self {
+            plugins: folder,
+            ..self
+        }
     }
 
     /// Whether the start added our MCP server.
@@ -103,8 +115,10 @@ impl ProjectHooks {
     pub(crate) fn check(&self, listed: &Value) -> Result<(), String> {
         if let Some((_, key)) = rows(listed)?.iter().find(|(kind, _)| *kind == PLUGIN) {
             return Err(format!(
-                "A plugin in Muse Code's private data folder has a hook that would run beside \
-                 Ensemblr's checks: {key}. Remove the plugin and start the Session again."
+                "A plugin in Muse Code's private data folder, {}, has a hook that would run \
+                 beside Ensemblr's checks: {key}. Remove the plugin from that folder and start \
+                 the Session again.",
+                self.plugins.display()
             ));
         }
         match repository_keys(listed)?
@@ -178,11 +192,15 @@ mod tests {
 
     #[test]
     fn a_plugins_hook_is_refused_and_the_users_own_isnt() {
-        let hooks = ProjectHooks::default();
+        let hooks = ProjectHooks::default().beside_plugins_in("/private/muse".into());
 
         let refusal = hooks.check(&listed(&[row("plugin", "p:pre")]));
 
-        assert!(refusal.is_err_and(|reason| reason.contains("plugin") && reason.contains("p:pre")));
+        assert!(refusal.is_err_and(|reason| {
+            ["plugin", "p:pre", "/private/muse"]
+                .iter()
+                .all(|part| reason.contains(part))
+        }));
         assert_eq!(
             hooks.check(&listed(&[row("user", "u"), row("managed", "m")])),
             Ok(())

@@ -116,9 +116,10 @@ impl MuseSession {
     /// Updates child deadlines from the translator's known running children.
     pub(super) fn sync_children(&mut self) {
         let children = self.translator.children();
-        for child in children.iter().filter(|child| {
-            child.result_ready && (!self.children.enabled || child.session_id.is_empty())
-        }) {
+        for child in children
+            .iter()
+            .filter(|child| child.result_ready && !self.children.enabled)
+        {
             self.ready
                 .extend(self.translator.child_ended(&child.subagent_id));
         }
@@ -232,19 +233,17 @@ impl MuseSession {
             }
             return;
         }
-        if child.result_ready {
-            if reply
-                .get("nextCursor")
-                .is_some_and(|cursor| !cursor.is_null())
-            {
-                if let Some(poll) = self.children.polls.get_mut(&child.subagent_id) {
-                    poll.due = Instant::now();
-                }
-            } else {
-                self.ready
-                    .extend(self.translator.child_ended(&child.subagent_id));
-                self.children.drained(&child.subagent_id);
+        if reply
+            .get("nextCursor")
+            .is_some_and(|cursor| !cursor.is_null())
+        {
+            if let Some(poll) = self.children.polls.get_mut(&child.subagent_id) {
+                poll.due = Instant::now();
             }
+        } else {
+            self.ready
+                .extend(self.translator.child_ended(&child.subagent_id));
+            self.children.drained(&child.subagent_id);
         }
     }
 }
@@ -334,20 +333,7 @@ mod completion_tests {
     }
     #[tokio::test]
     async fn final_drain_follows_cursors_and_read_errors_keep_their_retry_deadlines() {
-        let (process, stdout) = super::super::tests::process().await;
-        let launched = super::super::launch::Launched {
-            stdin: process.line_sender().unwrap(),
-            process,
-            stdout,
-            gate: crate::gate::Gate::default(),
-            next_id: 1,
-            unread: Vec::new(),
-        };
-        let mut session = MuseSession::launched(
-            launched,
-            &ensemblr_harness::SpawnSettings::new("/work/notes"),
-            super::super::fresh_id(),
-        );
+        let mut session = super::super::tests::fake().await;
         session.children = Children::new(true);
         session.translator.notification("item/completed", &json!({"item":{"itemId":"spawn", "kind":"toolCall", "tool":"subagent_spawn", "args":"{}", "visibleOutput":r#"{"subagent_id":"a"}"#}}));
         session.translator.notification("item/updated", &json!({"item":{"itemId":"task", "kind":"subagent", "subagentId":"a", "childSessionId":"s", "controlStatus":"running"}}));
@@ -389,20 +375,7 @@ mod completion_tests {
     #[tokio::test]
     async fn a_ready_child_without_a_session_expires_without_a_page_request() {
         for enabled in [true, false] {
-            let (process, stdout) = super::super::tests::process().await;
-            let launched = super::super::launch::Launched {
-                stdin: process.line_sender().unwrap(),
-                process,
-                stdout,
-                gate: crate::gate::Gate::default(),
-                next_id: 1,
-                unread: Vec::new(),
-            };
-            let mut session = MuseSession::launched(
-                launched,
-                &ensemblr_harness::SpawnSettings::new("/work/notes"),
-                super::super::fresh_id(),
-            );
+            let mut session = super::super::tests::fake().await;
             session.children = Children::new(enabled);
             session.translator.notification(
                 "item/completed",

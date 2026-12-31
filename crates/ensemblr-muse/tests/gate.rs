@@ -21,6 +21,7 @@ use ensemblr_muse::{Muse, MuseBackend, MuseSession};
 use serde_json::json;
 use tokio::time::{Instant, timeout};
 
+#[expect(dead_code, reason = "each test binary uses its own part")]
 #[path = "support/fake_model.rs"]
 mod fake_model;
 #[path = "support/processes.rs"]
@@ -330,7 +331,9 @@ async fn a_plugin_hook_that_changes_nothing_refuses_the_start_too() {
 
     let refusal = started.expect_err("a plugin's hook refuses the start");
     let refusal = format!("{refusal:?}");
+    let folder = rig.scratch.private_data().join("muse");
     assert!(refusal.contains("plugin"), "{refusal}");
+    assert!(refusal.contains(&*folder.to_string_lossy()), "{refusal}");
 }
 
 #[tokio::test]

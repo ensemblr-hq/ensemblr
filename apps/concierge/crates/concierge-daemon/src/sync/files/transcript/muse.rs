@@ -87,6 +87,36 @@ fn inspect_all(
     Ok(found)
 }
 
+/// Returns [`inspect_all`]'s answer for `task`'s files below `data` and what is
+/// `held` of them, read off the async runtime.
+async fn inspected(
+    data: &Path,
+    task: &Task,
+    held: Option<&Held>,
+) -> Result<Vec<(String, PathBuf, Inspected)>, FilesError> {
+    let (from, task, held) = (data.to_owned(), task.clone(), held.cloned());
+    disk::blocking(move || inspect_all(&from, &task, held.as_ref()))
+        .await?
+        .map_err(|error| FilesError::disk("read", data, error))
+}
+
+/// Whether `log` names a part that is `stale`: the server lacks it.
+fn lacks_any(log: &SessionParts, stale: &HashSet<BlobHash>) -> bool {
+    log.parts
+        .iter()
+        .any(|part| part.seal.is_some_and(|seal| stale.contains(&seal.name)))
+}
+
+/// The bytes to send of a file `inspected` now, of which the server `had` so
+/// many: from its start when they no longer match, or `None` when it has them
+/// all or no line is complete.
+fn unsent(had: Option<u64>, inspected: &Inspected) -> Option<(u64, u64)> {
+    let from = had.filter(|_| inspected.prefix_matches);
+    let empty =
+        inspected.complete == 0 && (inspected.length > 0 || had.is_none_or(|bytes| bytes == 0));
+    (from != Some(inspected.complete) && !empty).then_some((from.unwrap_or(0), inspected.complete))
+}
+
 /// Sends `task`'s new session bytes from `shared` to `server`, resending
 /// files whose parts are named in `stale`. Returns true when uploads finish
 /// or oversized lines stay local, and false when a required upload must wait.
@@ -107,21 +137,12 @@ pub(super) async fn upload(
         .store
         .read(move |reader| reader.session_parts(id))
         .await?;
-    let lacking = log.as_ref().is_some_and(|log| {
-        log.parts
-            .iter()
-            .any(|part| part.seal.is_some_and(|seal| stale.contains(&seal.name)))
-    });
+    let lacking = log.as_ref().is_some_and(|log| lacks_any(log, stale));
     let log_hashes = log.map(|log| hashes_of(&log.parts)).unwrap_or_default();
     let held = read_held(shared, id)
         .await?
         .filter(|held| !lacking && held.session == session && held.parts == log_hashes);
-    let found = {
-        let (from, task, held) = (data.clone(), task.clone(), held.clone());
-        disk::blocking(move || inspect_all(&from, &task, held.as_ref()))
-            .await?
-            .map_err(|error| FilesError::disk("read", &data, error))?
-    };
+    let found = inspected(&data, task, held.as_ref()).await?;
     let first = held.as_ref().map_or(0, |held| held.parts.len());
     let mut now = Held {
         session,
@@ -130,14 +151,10 @@ pub(super) async fn upload(
     let mut sent: Vec<BlobRef> = Vec::new();
     for (name, path, inspected) in found {
         let had = now.files.get(&name).map(|file| file.bytes);
-        let from = had.filter(|_| inspected.prefix_matches).unwrap_or(0);
-        if had == Some(inspected.complete) && inspected.prefix_matches {
+        let Some(range) = unsent(had, &inspected) else {
             continue;
-        }
-        if inspected.complete == 0 && (inspected.length > 0 || had.is_none_or(|bytes| bytes == 0)) {
-            continue;
-        }
-        match send_file(shared, server, (&name, &path), (from, inspected.complete)).await? {
+        };
+        match send_file(shared, server, (&name, &path), range).await? {
             Parts::Done(parts) => sent.extend(parts),
             Parts::TooLarge => {
                 tracing::warn!(task = %id, "a line of the transcript is too large for the Sync server, so it stays here");
@@ -254,6 +271,37 @@ fn frame(source: &Path, range: (u64, u64), mut header: Vec<u8>, framed: &Path) -
     Ok(())
 }
 
+/// Moves each of the `rebuilt` files, by its name in `task`'s session, to its
+/// place below `data`. Returns what this Machine then holds of them. Blocks.
+///
+/// # Errors
+///
+/// A [`FilesError`] when a file can't be read or placed.
+fn install(
+    data: &Path,
+    task: &Task,
+    rebuilt: BTreeMap<String, PathBuf>,
+) -> Result<BTreeMap<String, HeldFile>, FilesError> {
+    let mut written = BTreeMap::new();
+    for (name, rebuilt) in rebuilt {
+        let path = restored_file(data, task.session(), Path::new(&name)).ok_or_else(broken_part)?;
+        let relative = path.strip_prefix(data).map_err(|_| broken_part())?;
+        let inspected = inspect(&rebuilt, None)
+            .map_err(|error| FilesError::disk("read", &rebuilt, error))?
+            .ok_or_else(broken_part)?;
+        disk::place_inside(data, relative)?;
+        disk::install_staged(&rebuilt, data, relative)?;
+        written.insert(
+            name,
+            HeldFile {
+                bytes: inspected.complete,
+                hash: inspected.whole.to_string(),
+            },
+        );
+    }
+    Ok(written)
+}
+
 /// Fetches `log` for `task` from `server` into `shared`'s local data folder.
 /// Returns success with all files installed where Muse Code resumes them
 /// and Held updated, or without writes when the files already hold the log.
@@ -278,12 +326,7 @@ pub(super) async fn prepare(
     let held = read_held(shared, id)
         .await?
         .filter(|held| held.session == session);
-    let found = {
-        let (from, task, held) = (data.clone(), task.clone(), held.clone());
-        disk::blocking(move || inspect_all(&from, &task, held.as_ref()))
-            .await?
-            .map_err(|error| FilesError::disk("read", &data, error))?
-    };
+    let found = inspected(&data, task, held.as_ref()).await?;
     let intact = held.as_ref().is_some_and(|held| {
         held.files.keys().all(|name| {
             found
@@ -321,28 +364,7 @@ pub(super) async fn prepare(
         .await??;
     }
     let task = task.clone();
-    let written = disk::blocking(move || {
-        let mut written = BTreeMap::new();
-        for (name, rebuilt) in rebuilt {
-            let path =
-                restored_file(&data, task.session(), Path::new(&name)).ok_or_else(broken_part)?;
-            let relative = path.strip_prefix(&data).map_err(|_| broken_part())?;
-            let inspected = inspect(&rebuilt, None)
-                .map_err(|error| FilesError::disk("read", &rebuilt, error))?
-                .ok_or_else(broken_part)?;
-            disk::place_inside(&data, relative)?;
-            disk::install_staged(&rebuilt, &data, relative)?;
-            written.insert(
-                name,
-                HeldFile {
-                    bytes: inspected.complete,
-                    hash: inspected.whole.to_string(),
-                },
-            );
-        }
-        Ok::<_, FilesError>(written)
-    })
-    .await??;
+    let written = disk::blocking(move || install(&data, &task, rebuilt)).await??;
     files.extend(written);
     let saved = serde_json::to_string(&Held {
         session,
@@ -372,11 +394,11 @@ fn put_back(
     pending: &mut BTreeMap<String, PathBuf>,
 ) -> Result<(), FilesError> {
     let bytes = fs::read(download).map_err(|error| FilesError::disk("read", download, error))?;
-    let end = bytes
-        .iter()
-        .position(|byte| *byte == b'\n')
-        .ok_or_else(broken_part)?;
-    let header: Header = serde_json::from_slice(&bytes[..end]).map_err(|_| broken_part())?;
+    let mut parts = bytes.splitn(2, |byte| *byte == b'\n');
+    let (Some(header), Some(part)) = (parts.next(), parts.next()) else {
+        return Err(broken_part());
+    };
+    let header: Header = serde_json::from_slice(header).map_err(|_| broken_part())?;
     let path =
         restored_file(data, task.session(), Path::new(&header.file)).ok_or_else(broken_part)?;
     let disk_error = |error| FilesError::disk("replay", &path, error);
@@ -402,7 +424,7 @@ fn put_back(
     file.set_len(header.at).map_err(disk_error)?;
     file.seek(io::SeekFrom::Start(header.at))
         .map_err(disk_error)?;
-    file.write_all(&bytes[end + 1..]).map_err(disk_error)
+    file.write_all(part).map_err(disk_error)
 }
 
 #[cfg(test)]
