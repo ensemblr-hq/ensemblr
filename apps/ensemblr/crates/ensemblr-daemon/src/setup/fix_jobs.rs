@@ -13,6 +13,7 @@ use std::time::Duration;
 use ensemblr_base::ClaudeSignInFailure;
 use ensemblr_claude::{Cli, SignInEnd, SignInMethod, sign_in_end};
 use ensemblr_codex::Codex;
+use ensemblr_muse::Muse;
 use ensemblr_core::HarnessId;
 use ensemblr_core::setup::{FixKind, Program, RunState, Way};
 use ensemblr_harness::{
@@ -80,6 +81,9 @@ impl Ended {
     }
 }
 
+/// What a sign-in by code hands its code and page to.
+pub(super) type CodeSink = Arc<dyn Fn(String, String) + Send + Sync>;
+
 /// One Install or Sign-in the daemon can run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Job {
@@ -99,6 +103,8 @@ pub(super) enum Job {
     ClaudeSignIn(SignInMethod),
     /// `codex login`.
     CodexSignIn,
+    /// Muse Code's device-code sign-in, over MSP.
+    MuseSignIn,
 }
 
 impl Job {
@@ -121,7 +127,9 @@ impl Job {
             (FixKind::Install, Program::Gh, Way::Vendor) if installs_here => Some(Self::GhArchive),
             (
                 FixKind::Install,
-                Program::Harness(harness @ (HarnessId::ClaudeCode | HarnessId::Codex)),
+                Program::Harness(
+                    harness @ (HarnessId::ClaudeCode | HarnessId::Codex | HarnessId::Muse),
+                ),
                 Way::Vendor | Way::Homebrew,
             ) if installs_here => {
                 let how = if way == Way::Homebrew {
@@ -141,12 +149,15 @@ impl Job {
             (FixKind::SignIn, Program::Harness(HarnessId::Codex), Way::Vendor) => {
                 Some(Self::CodexSignIn)
             }
+            (FixKind::SignIn, Program::Harness(HarnessId::Muse), Way::Vendor) => {
+                Some(Self::MuseSignIn)
+            }
             _ => None,
         }
     }
 
     /// Where a run of it starts: a Sign-in that opens a browser says so at
-    /// once; `gh`'s waits for its code.
+    /// once; `gh`'s and Muse Code's wait for their code.
     pub(super) const fn first_state(self) -> RunState {
         match self {
             Self::ClaudeSignIn(_) | Self::CodexSignIn => RunState::WaitingForBrowser,
@@ -155,11 +166,12 @@ impl Job {
     }
 
     /// Runs it until it ends or `stop` fires. `sink` hears what the program
-    /// prints.
+    /// prints, and `code` the one-time code to approve, when the job has one.
     pub(super) async fn run(
         self,
         shared: &Arc<Shared>,
         sink: LineSink,
+        code: CodeSink,
         mut stop: oneshot::Receiver<()>,
     ) -> Ended {
         match self {
@@ -173,6 +185,7 @@ impl Job {
             Self::GhSignIn => gh_sign_in(shared, sink, stop).await,
             Self::ClaudeSignIn(method) => claude_sign_in(shared, method, sink, &mut stop).await,
             Self::CodexSignIn => codex_sign_in(shared, sink, &mut stop).await,
+            Self::MuseSignIn => muse_sign_in(shared, code, &mut stop).await,
         }
     }
 }
@@ -383,7 +396,11 @@ async fn harness_install(
     }
     let started = match harness {
         HarnessId::ClaudeCode => ensemblr_claude::install(way, &context, Some(sink)),
-        _ => ensemblr_codex::install(way, &context, Some(sink)),
+        HarnessId::Codex => ensemblr_codex::install(way, &context, Some(sink)),
+        HarnessId::Muse => ensemblr_muse::install(way, &context, Some(sink)),
+        HarnessId::Pi | HarnessId::Fake => {
+            return Ended::failed("Ensemblr doesn't install this one.");
+        }
     };
     match started {
         Ok(run) => outcome(wait(run, &mut stop).await, "The installer"),
@@ -495,6 +512,33 @@ async fn codex_sign_in(
     match codex.sign_in_for(shared.config.installs.sign_in_limit, Some(sink)) {
         Ok(run) => outcome(wait(run, stop).await, "Codex sign-in"),
         Err(error) => Ended::failed(format!("Couldn't start Codex: {error}")),
+    }
+}
+
+/// Signs Muse Code in by device code: `code` gets the code and the page to
+/// approve it on. Ends when the program says it is signed in, fails, or
+/// `stop` fires.
+async fn muse_sign_in(
+    shared: &Arc<Shared>,
+    code: CodeSink,
+    stop: &mut oneshot::Receiver<()>,
+) -> Ended {
+    let muse = match harness_program(shared, HarnessId::Muse) {
+        Some(program) => Muse::new(program),
+        None => match Muse::locate().await {
+            Ok(muse) => muse,
+            Err(error) => return Ended::failed(format!("Muse Code isn't installed: {error}")),
+        },
+    };
+    let signing_in = muse.sign_in(shared.config.installs.sign_in_limit, move |found| {
+        code(found.code, found.url);
+    });
+    tokio::select! {
+        _ = stop => Ended::Stopped,
+        signed_in = signing_in => match signed_in {
+            Ok(()) => Ended::Done,
+            Err(error) => Ended::failed(format!("Muse Code sign-in failed: {error}")),
+        },
     }
 }
 

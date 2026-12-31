@@ -54,6 +54,7 @@ impl Env {
                 home: homes.join("home"),
                 codex: homes.join("codex"),
                 pi: homes.join("pi"),
+                muse: homes.join("muse"),
             },
             ..fixture.config()
         };

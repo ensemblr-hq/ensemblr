@@ -282,6 +282,7 @@ fn every_key_the_config_schema_declares_loads_without_a_diagnostic() {
     assert!(defaults.permission_mode.is_some() && defaults.environment_variables.is_some());
     assert!(defaults.claude_executable_path.is_some());
     assert!(defaults.codex_executable_path.is_some() && defaults.pi_executable_path.is_some());
+    assert!(defaults.muse_executable_path.is_some());
     assert_eq!(config.repository_rules.len(), 1);
     assert_eq!(config.follow_up, FollowUp::Steer);
     assert_eq!(config.default_model.as_deref(), Some("x"));
@@ -610,6 +611,7 @@ fn every_key_the_config_model_knows_is_declared_by_its_schema() {
         claude_executable_path,
         codex_executable_path,
         pi_executable_path,
+        muse_executable_path,
         archive_after_merge,
         update_base_after_merge,
         set_upstream_on_push,

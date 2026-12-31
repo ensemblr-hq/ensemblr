@@ -13,12 +13,13 @@ use crate::diagnostics::{DiagnosticCode, child, is_variable_name};
 use crate::permission::PermissionMode;
 
 /// The `repositorySettings` keys this module reads.
-pub(super) const LAYER_KEYS: [&str; 5] = [
+pub(super) const LAYER_KEYS: [&str; 6] = [
     "security",
     "environmentVariables",
     "claudeExecutablePath",
     "codexExecutablePath",
     "piExecutablePath",
+    "museExecutablePath",
 ];
 
 impl Reader {
@@ -80,6 +81,7 @@ impl Reader {
             "environmentVariables" => layer.environment_variables = self.environment(path, value),
             "claudeExecutablePath" => layer.claude_executable_path = self.executable(path, value),
             "codexExecutablePath" => layer.codex_executable_path = self.executable(path, value),
+            "museExecutablePath" => layer.muse_executable_path = self.executable(path, value),
             _ => layer.pi_executable_path = self.executable(path, value),
         }
     }
@@ -131,7 +133,8 @@ mod tests {
                     "environmentVariables": { "RUST_LOG": "debug" },
                     "claudeExecutablePath": "/opt/claude",
                     "codexExecutablePath": "codex",
-                    "piExecutablePath": "/usr/bin/pi"
+                    "piExecutablePath": "/usr/bin/pi",
+                    "museExecutablePath": "/usr/bin/muse"
                 }
             }"#,
         )
@@ -161,6 +164,7 @@ mod tests {
                 claude_executable_path: Some(PathBuf::from("/opt/claude")),
                 codex_executable_path: Some(PathBuf::from("codex")),
                 pi_executable_path: Some(PathBuf::from("/usr/bin/pi")),
+                muse_executable_path: Some(PathBuf::from("/usr/bin/muse")),
                 ..RepoLayer::default()
             }
         );

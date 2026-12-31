@@ -193,8 +193,7 @@ fn wire(
         .extend(stage::plugins(shared, caller.harness));
     let mut tools_file = None;
     match caller.harness {
-        HarnessId::Muse => {}
-        HarnessId::ClaudeCode | HarnessId::Fake => {
+        HarnessId::ClaudeCode | HarnessId::Muse | HarnessId::Fake => {
             settings.mcp_configs.push(claude_config(&endpoint.url));
         }
         HarnessId::Codex => settings.mcp_configs.push(codex_config(&endpoint.url)),
@@ -253,7 +252,8 @@ fn variables(url: &str, token: Token, lineage: &Lineage) -> Vec<(OsString, Optio
 }
 
 /// Claude Code's `--mcp-config`: the variable's name in the header, never
-/// its value, and a day-long timeout for the blocking ops.
+/// its value, and a day-long timeout for the blocking ops. Muse Code takes
+/// the same shape, which its driver translates.
 pub(crate) fn claude_config(url: &str) -> String {
     json!({"mcpServers": {SERVER: {
         "type": "http",
@@ -313,7 +313,10 @@ pub(crate) fn terminal(
 /// `sessions/open.rs` and `sessions/branch.rs` call it between the
 /// Harness's start and the actor's.
 pub(crate) async fn ready(session: &mut dyn Session, harness: HarnessId) {
-    if !matches!(harness, HarnessId::ClaudeCode | HarnessId::Codex) {
+    if !matches!(
+        harness,
+        HarnessId::ClaudeCode | HarnessId::Codex | HarnessId::Muse
+    ) {
         return;
     }
     let asked = || session.request_mcp_status().ok();

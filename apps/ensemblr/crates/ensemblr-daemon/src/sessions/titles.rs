@@ -152,6 +152,7 @@ async fn ask_once(shared: &Shared, ask: &Ask, prompt: &str) -> Result<String, St
         native_memory: !crate::memory::on(shared).map_err(|failure| failure.to_string())?,
         model: ask.model.clone(),
         effort: ask.thinking,
+        contributor_mode: super::contributor_mode(shared),
         environment: super::harnesses::without_inherited_ensemblr(),
         gate_tool_calls: true,
         gate_fails_closed: true,

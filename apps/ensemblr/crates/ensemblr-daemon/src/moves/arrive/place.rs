@@ -11,7 +11,7 @@ use ensemblr_core::session::HarnessId;
 
 use crate::config::Homes;
 
-/// Where Codex and Pi keep their sessions, below their homes.
+/// Where Codex, Pi and Muse Code keep their sessions, below their homes.
 const SESSIONS: &str = "sessions";
 
 /// What the name of a file being written starts with, until it is renamed.
@@ -32,6 +32,7 @@ const TEMPORARY: &str = ".ensemblr-move.";
 ///   the rollout of that thread that is here, else its date directory from
 ///   the thread's id.
 /// - Pi: relative to the Session's directory.
+/// - Muse Code: relative to `sessions/`, as its driver accepts it.
 ///
 /// Only this conversation's files are accepted: a Claude entry may also hold
 /// earlier conversations from the same worktree.
@@ -59,7 +60,11 @@ pub(super) fn destination(
             let directory = ensemblr_pi::session_directory(&homes.pi, id);
             Some((directory.join(relative), homes.pi.join(SESSIONS)))
         }
-        HarnessId::Muse | HarnessId::Fake => None,
+        HarnessId::Muse => {
+            let dest = ensemblr_muse::restored_file(&homes.muse, id, Path::new(relative))?;
+            Some((dest, homes.muse.join(SESSIONS)))
+        }
+        HarnessId::Fake => None,
     }
 }
 
@@ -200,6 +205,7 @@ mod tests {
             home: directory.path().join("home"),
             codex: directory.path().join("codex"),
             pi: directory.path().join("pi"),
+            muse: directory.path().join("muse"),
         };
         let id = ensemblr_base::SessionId::from_uuid(uuid::Uuid::now_v7());
         let worktree = directory.path().join("worktree");

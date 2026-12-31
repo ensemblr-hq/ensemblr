@@ -1,7 +1,8 @@
 //! The files of a Session's transcript on this Machine, for a Move to carry:
 //! Claude Code's entry is named after the worktree's path, Codex finds a
-//! rollout by its thread wherever its date directory is, and Pi keeps a
-//! directory for each session.
+//! rollout by its thread wherever its date directory is, Pi keeps a
+//! directory for each session, and Muse Code a `session.jsonl` for the
+//! session and for each of its subagents.
 
 use std::io;
 use std::path::Path;
@@ -15,7 +16,8 @@ pub(crate) use crate::config::Homes;
 /// The files of `harness`'s conversation `id` for a turn in `worktree` that
 /// a Move carries, looked for in `homes`, each named relative to the Harness's
 /// own place for it, `/`-separated: Claude Code's `<id>.jsonl` and the `<id>/`
-/// folder beside it, Codex's rollout and all of Pi's session directory. The
+/// folder beside it, Codex's rollout, all of Pi's session directory and Muse Code's
+/// `session.jsonl` files. The
 /// fake keeps none, and a Session whose Harness never wrote a file sends none.
 /// Links, sockets and pipes are left out. Blocks.
 ///
@@ -48,7 +50,14 @@ pub(super) fn files_of(
             Ok(file_of(&path, &name)?.into_iter().collect())
         }
         HarnessId::Pi => Ok(walk(&ensemblr_pi::session_directory(&homes.pi, id), "")?.files),
-        HarnessId::Muse | HarnessId::Fake => Ok(Vec::new()),
+        HarnessId::Muse => {
+            let mut found = Vec::new();
+            for (relative, path) in ensemblr_muse::session_files(&homes.muse, id)? {
+                found.extend(file_of(&path, &relative.to_string_lossy())?);
+            }
+            Ok(found)
+        }
+        HarnessId::Fake => Ok(Vec::new()),
     }
 }
 
@@ -68,6 +77,7 @@ mod tests {
     fn homes(top: &Path) -> Homes {
         Homes {
             home: top.join("home"),
+            muse: top.join("muse"),
             codex: top.join("codex"),
             pi: top.join("pi"),
         }

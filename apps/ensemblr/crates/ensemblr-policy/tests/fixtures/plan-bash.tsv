@@ -474,6 +474,7 @@ allow	python3 --version	just: python3's version
 allow	rustc -V	just: rustc -V
 allow	claude --version	just: claude's version
 allow	codex --version	just: codex's version
+allow	muse --version	just: muse's version
 allow	pi --version	just: pi's version
 deny	just	just: the default recipe runs
 deny	just build	just: a recipe runs

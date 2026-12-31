@@ -120,6 +120,7 @@ pub(crate) fn settings(
         model: launch.model,
         effort: launch.thinking,
         thinking_text: true,
+        contributor_mode: super::contributor_mode(shared),
         environment,
         setting_sources: setting_sources(workspace),
         additional_directories: launch.linked,
