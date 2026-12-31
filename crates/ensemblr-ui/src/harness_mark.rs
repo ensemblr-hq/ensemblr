@@ -1,9 +1,9 @@
 //! The marks of the programs a chat runs on, which both apps draw the
 //! same way: Claude's and Codex's from Lobe Icons
-//! (`assets/icons/LICENSE-LOBE-ICONS`), each in its brand's colour; Pi's,
-//! the black-and-white mark pi.dev uses, in the text colour around it;
-//! Muse's original M loop, also in text colour; and the test agent's
-//! neutral flask, never another program's mark.
+//! (`assets/icons/LICENSE-LOBE-ICONS`), each in its brand's colour; Muse
+//! Code's, Meta's symbol from the same set, and Pi's, the black-and-white
+//! mark pi.dev uses, both in the text colour around them; and the test
+//! agent's neutral flask, never another program's mark.
 
 use gpui::{Hsla, Styled as _, rgb};
 use gpui_component::Icon;
@@ -23,7 +23,7 @@ pub enum Mark {
     Codex,
     /// Pi.
     Pi,
-    /// Muse Code, drawn in the surrounding text colour.
+    /// Muse Code: Meta's symbol, drawn in the surrounding text colour.
     Muse,
     /// A scripted test agent.
     Test,
