@@ -85,7 +85,7 @@ mod tests {
     use super::turn;
 
     /// The kind read from a turn error `error`.
-    fn kind(error: serde_json::Value) -> FailureKind {
+    fn kind(error: &serde_json::Value) -> FailureKind {
         turn(&json!({"error": error})).kind
     }
 
@@ -130,7 +130,7 @@ mod tests {
             ),
         ];
         for (error, expected) in cases {
-            assert_eq!(kind(error.clone()), expected, "{error}");
+            assert_eq!(kind(&error), expected, "{error}");
         }
     }
 }

@@ -205,8 +205,8 @@ mod tests {
     use super::canonical;
 
     /// The mapping of `tool` called with `input` in `/work/notes-app`.
-    fn mapped(tool: &str, input: Value) -> (String, Value) {
-        canonical(tool, &input, Path::new("/work/notes-app"))
+    fn mapped(tool: &str, input: &Value) -> (String, Value) {
+        canonical(tool, input, Path::new("/work/notes-app"))
     }
 
     #[test]
@@ -263,7 +263,7 @@ mod tests {
             ),
         ];
         for (tool, input, name, expected) in cases {
-            assert_eq!(mapped(tool, input), (name.to_owned(), expected), "{tool}");
+            assert_eq!(mapped(tool, &input), (name.to_owned(), expected), "{tool}");
         }
     }
 }

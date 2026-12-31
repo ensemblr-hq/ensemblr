@@ -115,9 +115,15 @@ impl Replayed {
             .collect()
     }
 
-    /// Every finished answer text.
+    /// Every finished answer text, leaving out the user's replayed messages.
     fn texts(&self) -> Vec<&str> {
-        self.blocks()
+        self.events
+            .iter()
+            .filter_map(|event| match event {
+                Event::Assistant(message) => Some(&message.message.content),
+                _ => None,
+            })
+            .flatten()
             .filter_map(|block| match block {
                 ContentBlock::Text { text, .. } => Some(text.as_str()),
                 _ => None,
@@ -350,7 +356,7 @@ fn a_forked_session_replays_with_the_source_turn_as_its_branch_point() {
 fn a_goal_is_followed_and_its_own_turns_are_not_replayed() {
     let run = replay("goal");
     run.check("goal", 2);
-    assert!(run.replays().is_empty());
+    assert_eq!(run.replays(), [""; 0]);
     let goals: Vec<_> = run
         .events
         .iter()
@@ -376,7 +382,7 @@ fn a_goal_is_followed_and_its_own_turns_are_not_replayed() {
 fn an_interrupt_we_asked_for_is_no_failure() {
     let run = replay("interrupt");
     run.check("interrupt", 2);
-    assert!(run.failures().is_empty());
+    assert_eq!(run.failures(), [] as [FailureKind; 0]);
     assert!(run.results()[0].is_error);
     assert!(!run.results()[1].is_error);
     assert_eq!(run.replays(), ["SCRIPTED wait", "SCRIPTED go on"]);
@@ -395,7 +401,7 @@ fn mcp_tools_keep_their_names() {
 fn a_session_without_turns_says_nothing_of_them() {
     let run = replay("models-mcp");
     run.check("models-mcp", 0);
-    assert!(run.events.is_empty());
+    assert_eq!(run.events, [] as [Event; 0]);
 }
 
 #[test]
@@ -504,15 +510,15 @@ fn a_subagent_starts_once_and_ends_once_after_its_last_read() {
     assert!(children[0].result_ready);
     let item = json!({"itemId": "child-1", "kind": "agentMessage", "text": "Done."});
     assert_eq!(run.translator.child_item("subagent-1", &item).len(), 1);
-    assert!(run.translator.child_item("subagent-1", &item).is_empty());
+    assert_eq!(run.translator.child_item("subagent-1", &item).len(), 0);
     let ended = run.translator.child_ended("subagent-1");
     assert!(matches!(
         ended.as_slice(),
         [Event::Background(Background::Ended(task))]
             if task.outcome == BackgroundOutcome::Completed
     ));
-    assert!(run.translator.child_ended("subagent-1").is_empty());
-    assert!(run.translator.children().is_empty());
+    assert_eq!(run.translator.child_ended("subagent-1").len(), 0);
+    assert_eq!(run.translator.children().len(), 0);
     let starts = run
         .events
         .iter()
