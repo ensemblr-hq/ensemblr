@@ -5235,4 +5235,4 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Mark.** Meta's symbol from Lobe Icons, in the text colour rather than blue: at 16 px it is as recognisable, and blue put a second blue beside Codex's.
 - **Setup line shortened** to "Turn it off in Settings, …", so no word stands alone on a line. The longer form of the design did.
 - **How to undo:** each is one change in the driver, the settings spec or the catalogues; nothing is stored beyond the new setting.
-- **ADR:** 0323.
+- **ADR:** 0324.

@@ -1,5 +1,5 @@
 //! The login keychain, which a Claude Code Task's sandbox opens and a Muse
-//! Task's opens to `muse` alone (ADR 0055, ADR 0296, ADR 0323). Every keychain here is one the test makes in its
+//! Task's opens to `muse` alone (ADR 0055, ADR 0296, ADR 0324). Every keychain here is one the test makes in its
 //! own home directory, holding made-up items.
 
 use std::env;

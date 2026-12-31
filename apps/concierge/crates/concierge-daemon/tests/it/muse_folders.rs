@@ -1,7 +1,7 @@
 //! Where the user's `muse` keeps its login and its skills when their login
 //! shell moved them and the daemon, started by launchd or systemd, has other
 //! paths: every Task's reach and the Skills list go by the login shell's
-//! (ADR 0323).
+//! (ADR 0324).
 #![expect(clippy::unwrap_used, reason = "a broken fixture fails the test")]
 
 use std::env;

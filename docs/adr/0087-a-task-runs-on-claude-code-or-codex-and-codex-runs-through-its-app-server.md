@@ -1,6 +1,6 @@
 # A Task runs on Claude Code or Codex, and Codex runs through its app-server
 
-Amended by ADR 0323: Muse Code is a Harness too, and the JSON-RPC lines and the hook relay live in `ensemblr-harness`.
+Amended by ADR 0324: Muse Code is a Harness too, and the JSON-RPC lines and the hook relay live in `ensemblr-harness`.
 
 Amended by [ADR 0269](0269-the-updater-holds-the-one-gate-for-new-work-and-a-harness-session-is-one-object.md).
 

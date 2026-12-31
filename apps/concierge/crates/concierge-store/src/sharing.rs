@@ -222,7 +222,7 @@ fn known(transaction: &Transaction<'_>, task: Uuid) -> Result<bool, StoreError> 
 }
 
 /// Whether `task` is a Codex or Muse Code Task here. Only those two pick a
-/// session for a Task after it is created (ADR 0087, ADR 0323).
+/// session for a Task after it is created (ADR 0087, ADR 0324).
 fn picks_its_session(transaction: &Transaction<'_>, task: Uuid) -> Result<bool, StoreError> {
     Ok(transaction
         .prepare_cached(

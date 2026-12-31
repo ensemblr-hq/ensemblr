@@ -277,7 +277,7 @@ crates/                    shared ensemblr-* crates, Apache-2.0:
   ensemblr-claude/         drives the user's `claude` CLI over stream-json (ADR 0001)
   ensemblr-codex/          drives the user's `codex app-server`, as a Claude Code-shaped session (ADR 0087)
   ensemblr-pi/             drives the user's `pi --mode rpc`, as a Claude Code-shaped session (ADR 0089)
-  ensemblr-muse/           drives the user's `muse serve` over MSP and holds its two-hook gate (ADR 0323)
+  ensemblr-muse/           drives the user's `muse serve` over MSP and holds its two-hook gate (ADR 0324)
   ensemblr-sandbox/        OS sandbox per Access level, its proxy and init (ADR 0004, 0016-0018, 0055)
   ensemblr-dictation/      dictation: PipeWire or Core Audio capture, the models' download, transcribe.cpp (ADR 0027, 0142, 0289)
   ensemblr-ui/             the look both apps share: theme and fonts, icons, window frame and blur, Claude's Markdown, small parts (ADR 0102, 0104)
@@ -372,13 +372,13 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
   `ensemblr-harness`'s `Event`s (ADR 0089). Mistral, Gemini, local models and
   every other provider come through Pi; never add a Harness for one. Muse Code
   is the one exception: a program whose plan no other Harness can reach, with
-  ADR 0110's whole list (ADR 0323).
+  ADR 0110's whole list (ADR 0324).
 - Only `ensemblr-muse` reads MSP, Muse's protocol, and both of Muse's hooks
   live there. No Muse Session takes a message until its process has proven
   both hooks; the account and model probes never send a turn. Every Muse
-  process gets a private `XDG_DATA_HOME` (ADR 0323).
+  process gets a private `XDG_DATA_HOME` (ADR 0324).
 - Never read, store or proxy Claude, Codex, Pi or Muse credentials (ADR 0001,
-  0087, 0089, 0323).
+  0087, 0089, 0324).
 - The UIs read Task history from the daemon's store, never from Claude Code's
   JSONL transcripts (ADR 0007).
 - `concierge-core` stays pure: no I/O, no async runtime, no platform `cfg`.

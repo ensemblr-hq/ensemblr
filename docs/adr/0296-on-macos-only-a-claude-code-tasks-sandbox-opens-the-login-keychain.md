@@ -1,6 +1,6 @@
 # On macOS only a Claude Code Task's sandbox opens the login keychain
 
-Amended by ADR 0323: in a Muse Task's sandbox, the installed `muse` alone opens it too.
+Amended by ADR 0324: in a Muse Task's sandbox, the installed `muse` alone opens it too.
 
 Applies to Concierge. Amends [ADR 0055](0055-seatbelt-sandboxes-tasks-on-macos-and-the-proxy-listens-on-a-loopback-port.md).
 

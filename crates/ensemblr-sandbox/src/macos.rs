@@ -39,7 +39,7 @@
 //!
 //! Muse keeps its login there too and reads it itself, so in a Muse Task's
 //! sandbox the same rules hold for the installed `muse` alone, by the path of
-//! the running program (ADR 0323). `security`, a copy of it and everything
+//! the running program (ADR 0324). `security`, a copy of it and everything
 //! else Muse starts are refused the file. Rules that shut out Apple's own
 //! programs instead let a re-signed copy of `security` in.
 
@@ -514,7 +514,7 @@ fn only_for(profile: &mut String, program: &Path, rules: &str) -> Result<(), San
 /// those are named ([`COPY_NAME`]), and the lock files there. A Claude Code
 /// Task's whole sandbox gets them, since Claude Code runs `security`, and in
 /// a Muse Task's only `muse` ([`only_for`]): the other two Harnesses keep no
-/// sign-in there (ADR 0296, ADR 0323).
+/// sign-in there (ADR 0296, ADR 0324).
 fn keychain(home: &Path) -> String {
     let mut rules = String::new();
     let keychains = home.join(KEYCHAINS);

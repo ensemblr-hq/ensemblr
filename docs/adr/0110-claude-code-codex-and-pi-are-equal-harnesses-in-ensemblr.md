@@ -1,6 +1,6 @@
 # Claude Code, Codex and Pi are equal Harnesses in Ensemblr
 
-Amended by ADR 0323: Muse Code is the fourth equal Harness.
+Amended by ADR 0324: Muse Code is the fourth equal Harness.
 
 Partly superseded by ADR 0141. Ensemblr has no Terminal agents any more: a dock terminal is a shell, a script or a setup run. The rest of this ADR stands. The text below is kept as the record of the earlier decision.
 

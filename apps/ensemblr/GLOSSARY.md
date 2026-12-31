@@ -79,7 +79,7 @@ _Avoid_: Protected, Kept, Pinned
 ### Agents
 
 **Harness**:
-As in the root glossary: the agent CLI the daemon drives. In Ensemblr that is Claude Code, Codex, Pi or Muse Code, all equals (ADR 0110, 0323).
+As in the root glossary: the agent CLI the daemon drives. In Ensemblr that is Claude Code, Codex, Pi or Muse Code, all equals (ADR 0110, 0324).
 _Avoid_: Agent runtime, Runtime, Provider
 
 **Shared memory**:

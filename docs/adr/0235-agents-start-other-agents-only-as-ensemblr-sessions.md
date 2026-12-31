@@ -1,6 +1,6 @@
 # Agents start other agents only as Ensemblr Sessions
 
-Amended by ADR 0323: `muse exec`, `muse serve`, `muse acp` and `muse attach` are refused too.
+Amended by ADR 0324: `muse exec`, `muse serve`, `muse acp` and `muse attach` are refused too.
 
 Amends ADR 0121.
 

@@ -1,6 +1,6 @@
 # The Task decides about a tool call before the Harness runs it
 
-Amended by ADR 0323: a Muse Task's calls arrive as permission requests, and one whose hooks can't be checked doesn't start.
+Amended by ADR 0324: a Muse Task's calls arrive as permission requests, and one whose hooks can't be checked doesn't start.
 
 Applies to Concierge. Amends [ADR 0014](0014-claude-is-told-its-scratch-and-outputs-come-from-file-tools-and-a-scan.md), [ADR 0056](0056-connectors-decide-which-mcp-servers-a-task-gets-whatever-its-access-level.md), [ADR 0169](0169-codex-commands-reach-the-gate-through-its-pretooluse-hook.md) and [ADR 0224](0224-codex-mcp-hooks-refuse-unvouched-calls.md).
 

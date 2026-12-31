@@ -1,5 +1,5 @@
 //! Drives the user's own `muse` through `muse serve`, so a Session can run on
-//! Muse Code as well as on the other Harnesses (ADR 0323).
+//! Muse Code as well as on the other Harnesses (ADR 0324).
 //!
 //! This crate is the only code that reads MSP: a [`MuseSession`] implements
 //! [`ensemblr_harness::Session`] and turns Muse's items and turns into the

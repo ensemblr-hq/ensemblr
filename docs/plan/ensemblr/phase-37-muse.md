@@ -2,7 +2,7 @@
 
 - Linear: [PS-526](https://linear.app/soldunov-dev/issue/PS-526)
 - Depends on: [phase 12](phase-12-control-layer.md), [phase 19](phase-19-environments-and-the-fleet.md), [phase 20](phase-20-install-and-sign-in.md), [phase 36](phase-36-shared-memory.md)
-- ADRs: 0323, which amends 0087, 0089, 0110, 0121, 0235 and 0299
+- ADRs: 0324, which amends 0087, 0089, 0110, 0121, 0235 and 0299
 - Crates: `ensemblr-muse` (new), `ensemblr-harness`, `ensemblr-codex`, `ensemblr-base`, `ensemblr-ui`, `ensemblr-sandbox`, all of Ensemblr's and Concierge's own except the Sync server's
 - Protocol: version 106, Concierge's 58. `EVENT_FORMAT` and both stores' `user_version`: unchanged.
 
@@ -25,7 +25,7 @@ Built in both apps. Proven with Muse 1.5.5 and a local fake model on macOS and L
 
 Open:
 
-- a refreshed sign-in inside Concierge's sandbox: on Linux Muse can't save one there (ADR 0323), and a real refresh is untested on both platforms;
+- a refreshed sign-in inside Concierge's sandbox: on Linux Muse can't save one there (ADR 0324), and a real refresh is untested on both platforms;
 - reasoning text on a larger model, and a real quota error;
 - `just check`, both signoffs and `just bench`.
 
@@ -40,7 +40,7 @@ Open:
 
 ## Known limits
 
-ADR 0323 lists them under Consequences. In short: the gate rests on undocumented switches; a dead daemon can let a waiting call run; a goal takes no token budget; a used-up plan may be known only by its words; on Linux a Concierge Task below Full access can't save a refreshed sign-in.
+ADR 0324 lists them under Consequences. In short: the gate rests on undocumented switches; a dead daemon can let a waiting call run; a goal takes no token budget; a used-up plan may be known only by its words; on Linux a Concierge Task below Full access can't save a refreshed sign-in.
 
 ## Out of scope
 

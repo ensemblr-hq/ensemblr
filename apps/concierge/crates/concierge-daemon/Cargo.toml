@@ -32,7 +32,7 @@ ensemblr-crypto.workspace = true
 ensemblr-harness.workspace = true
 # Runs Pi Tasks through the user's `pi --mode rpc` (ADR 0089).
 ensemblr-pi.workspace = true
-# Runs Muse Code through the user's `muse serve` (ADR 0323).
+# Runs Muse Code through the user's `muse serve` (ADR 0324).
 ensemblr-muse.workspace = true
 # How the pictures an answer names are read and fetched, shared with
 # Ensemblr's daemon (ADR 0132).

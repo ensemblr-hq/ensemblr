@@ -379,7 +379,7 @@ impl Config {
         }
     }
 
-    /// This configuration running Muse Code Tasks on `muse` (ADR 0323).
+    /// This configuration running Muse Code Tasks on `muse` (ADR 0324).
     #[must_use]
     pub fn with_muse(self, muse: Muse) -> Self {
         Self {

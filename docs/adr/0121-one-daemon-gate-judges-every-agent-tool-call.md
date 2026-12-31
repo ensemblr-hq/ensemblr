@@ -1,6 +1,6 @@
 # One daemon gate judges every agent tool call
 
-Amended by ADR 0323: Muse Code asks the gate through two hooks, and a call runs only when both agree.
+Amended by ADR 0324: Muse Code asks the gate through two hooks, and a call runs only when both agree.
 
 > Amended by ADR 0197: rebases, pulls and merges leave AFK's deny list, and a push with `--force-with-lease` passes, so AFK can resolve a conflict with the base on its own. Amended by ADR 0198: a write into Claude Code's memory folder asks no one, AFK on or off. Amended by ADR 0309: Claude Code no longer has an ask rule for `Bash`; its hook answers `ask` for a call it passes, and a skill's injected commands ask the gate through `PreSkillShellCommand`. Amended by ADR 0321: a plan from Claude Code is taken only when the gate has just passed the root's own call.
 

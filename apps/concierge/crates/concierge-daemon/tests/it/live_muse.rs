@@ -1,5 +1,5 @@
 //! A Muse Code Task run end to end against the `muse` the user has installed
-//! and signed in to (ADR 0323): a daemon on a temporary data directory starts
+//! and signed in to (ADR 0324): a daemon on a temporary data directory starts
 //! the real `muse serve` inside the sandbox, at Sandboxed, and runs one turn
 //! that reaches Meta's API through the sandbox's proxy, asks before a shell
 //! command and stays at its Access level.
