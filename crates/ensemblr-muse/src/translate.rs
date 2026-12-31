@@ -158,6 +158,43 @@ impl Translator {
         self.interrupting = true;
     }
 
+    /// Settles manual compaction of `text` with `success` and optional `error`,
+    /// replaying the kept command at the previous branch point without ending a model turn.
+    pub(crate) fn manual_compacted(
+        &mut self,
+        text: &str,
+        success: bool,
+        error: Option<String>,
+    ) -> Vec<Event> {
+        let mut out = Vec::new();
+        self.flush(&mut out);
+        out.push(self.kept_replay(text));
+        out.push(build::result(&self.session, build::Ending {
+            completed: success,
+            error,
+            text: None,
+            duration_ms: 0,
+            model: &self.model,
+            window: self.window,
+        }));
+        out
+    }
+
+    /// Settles refused queued manual `text` with `error`, without changing model turns.
+    pub(crate) fn manual_refused(&mut self, text: &str, error: String) -> Vec<Event> {
+        vec![
+            build::untaken_replay(&self.session, text),
+            build::result(&self.session, build::Ending {
+                completed: false,
+                error: Some(error),
+                text: None,
+                duration_ms: 0,
+                model: &self.model,
+                window: self.window,
+            }),
+        ]
+    }
+
     /// Forgets the unaccepted steer `command` without ending any turn or emitting a result.
     pub(crate) fn forget_sent(&mut self, command: &str) {
         self.sent.retain(|sent| sent.command != command);

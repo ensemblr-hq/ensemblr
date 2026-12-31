@@ -152,12 +152,16 @@ impl Translator {
             return;
         };
         let sent = self.sent.remove(at);
-        let mut event = build::replay(&self.session, &sent.text);
+        out.push(self.kept_replay(&sent.text));
+    }
+
+    /// Replays kept `text` with the current previous model turn as its branch point.
+    pub(super) fn kept_replay(&self, text: &str) -> Event {
+        let mut event = build::replay(&self.session, text);
         if let (Event::User(user), Some(turn)) = (&mut event, &self.previous_turn) {
-            user.extra
-                .insert(BRANCH_POINT.to_owned(), json!(turn.clone()));
+            user.extra.insert(BRANCH_POINT.to_owned(), json!(turn));
         }
-        out.push(event);
+        event
     }
 
     /// A finished thought, if it says anything.

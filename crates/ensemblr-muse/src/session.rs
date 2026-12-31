@@ -1,6 +1,7 @@
 //! The Muse backend and running Session.
 
 mod activity;
+mod compact;
 pub(crate) mod launch;
 mod mcp;
 mod pipes;
@@ -21,6 +22,8 @@ use ensemblr_harness::{
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
+
+use compact::{ManualCompact, is_compact};
 
 use crate::{gate::Gate, muse::Muse, translate::Translator};
 
@@ -206,7 +209,9 @@ pub struct MuseSession {
     child_results: HashSet<String>,
     closed_children: HashSet<String>,
     page_reply: Option<PageReply>,
-    queued: Vec<String>,
+    queued: VecDeque<String>,
+    compact: Option<ManualCompact>,
+    compacted: HashSet<String>,
     ended: bool,
     goal_scanning: bool,
     goal_cursor: Option<String>,
@@ -253,7 +258,9 @@ impl MuseSession {
             child_results: HashSet::new(),
             closed_children: HashSet::new(),
             page_reply: None,
-            queued: Vec::new(),
+            queued: VecDeque::new(),
+            compact: None,
+            compacted: HashSet::new(),
             ended: false,
             goal_scanning: false,
             goal_cursor: None,
@@ -470,8 +477,10 @@ impl MuseSession {
             self.goal_reply = None;
             self.goal_pages = 8;
         }
+        self.compact_item(method, &params["item"]);
         self.child_scope(&params["item"]);
         self.translate_notification(method, &params);
+        self.finish_compact();
         if method == "turn/completed" {
             self.gate.turn_ended();
             self.turn = None;
@@ -555,9 +564,16 @@ impl Session for MuseSession {
             if self.ended {
                 return None;
             }
-            if self.turn.is_none() && self.turn_reply.is_none() && !self.queued.is_empty() {
-                let text = std::mem::take(&mut self.queued).join("\n");
-                self.begin_queued_turn(&text);
+            if self.turn.is_none() && self.turn_reply.is_none() && self.compact.is_none() && let Some(mut text) = self.queued.pop_front() {
+                if is_compact(&text) {
+                    self.begin_queued_compact(&text);
+                } else {
+                    while self.queued.front().is_some_and(|next| !is_compact(next)) {
+                        text.push('\n');
+                        if let Some(next) = self.queued.pop_front() { text.push_str(&next); }
+                    }
+                    self.begin_queued_turn(&text);
+                }
                 continue;
             }
             self.request_goal_page();
@@ -576,6 +592,13 @@ impl Session for MuseSession {
                     }
                     self.finish_goal_page(goal);
                 }
+                answer = async { match self.compact.as_mut().and_then(|compact| compact.reply.as_mut()) { Some(reply) => reply.await, None => std::future::pending().await } } => {
+                    if let Some(compact) = &mut self.compact { compact.reply = None; }
+                    match answer {
+                        Ok(_) => { if let Some(compact) = &mut self.compact { compact.accepted = true; } self.finish_compact(); }
+                        Err(error) => self.reject_compact(error.to_string()),
+                    }
+                }
                 answer = async { match self.turn_reply.as_mut() { Some(reply) => reply.await, None => std::future::pending().await } } => {
                     self.turn_reply = None;
                     let command = self.turn_command.take();
@@ -590,6 +613,7 @@ impl Session for MuseSession {
                         if let Err(error) = self.receive(frame) { tracing::warn!(%error,"Muse event delivery failed"); }
                     } else {
                         self.ended = true;
+                        self.fail_compact("Muse stdout closed");
                         for text in std::mem::take(&mut self.queued) { self.ready.push_back(ensemblr_harness::build::untaken_replay(&self.id.to_string(), &text)); }
                         self.ready.extend(self.translator.exited("Muse stdout closed"));
                         self.ready.extend(self.gate.closed());
@@ -611,25 +635,20 @@ impl Session for MuseSession {
         if self.ended {
             return Err(SessionError::Exited);
         }
-        if text.trim() == "/compact" {
-            return self
-                .call(
-                    "session/compact",
-                    json!({"sessionId":self.id.to_string()}),
-                    OPEN_TIMEOUT,
-                )
-                .await
-                .map(|_| ());
-        }
-        if self.turn.is_some() {
-            self.queued.push(text.to_owned());
+        if self.turn.is_some() || self.compact.is_some() || !self.queued.is_empty() {
+            self.queued.push_back(text.to_owned());
             Ok(())
+        } else if is_compact(text) {
+            self.start_compact(text).await
         } else {
             self.start_turn(text).await
         }
     }
     /// Steers `text` into the current turn, refusing when the turn has ended.
     async fn steer(&mut self, text: &str) -> Result<(), SessionError> {
+        if is_compact(text) {
+            return Err(SessionError::Refused("Manual compaction must wait for the current turn".into()));
+        }
         let turn = self
             .turn
             .clone()
