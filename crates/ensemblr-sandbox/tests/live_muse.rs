@@ -80,6 +80,7 @@ fn places(home: PathBuf, root: &Path, muse: &Path, project: Option<PathBuf>) -> 
         codex_state: None,
         pi_home: None,
         muse_config: None,
+        muse_user_data: None,
         muse_data: Some(data),
         pi_session: None,
         pi_extension: None,

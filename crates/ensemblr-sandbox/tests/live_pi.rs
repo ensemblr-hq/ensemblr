@@ -119,6 +119,7 @@ fn places(root: &Path, id: &str) -> Places {
         codex_state: None,
         pi_home,
         muse_config: None,
+        muse_user_data: None,
         muse_data: None,
         pi_session: Some(session),
         pi_extension: Some(extension),

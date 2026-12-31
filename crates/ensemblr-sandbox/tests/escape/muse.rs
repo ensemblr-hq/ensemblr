@@ -99,6 +99,59 @@ async fn a_muse_task_reads_its_login_and_skills_and_writes_its_own_data() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_muse_task_cannot_plant_what_the_next_muse_runs_or_follows() {
+    let world = world!();
+    let places = world.muse_places();
+    let config = world.home.join(".config/muse");
+    for name in [
+        "AGENTS.md",
+        "agents/planted.md",
+        "skills/planted/SKILL.md",
+        "workflows/planted.js",
+    ] {
+        let path = config.join(name);
+        for level in LEVELS {
+            if level != AccessLevel::FullAccess {
+                let action = format!("make:{}", path.display());
+                let _ = world.tries_in(level, &places, &action).await;
+                assert!(!path.exists(), "{name} {level}");
+            }
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_moved_muse_data_folder_is_out_of_every_other_tasks_reach() {
+    let world = world!();
+    let moved = world.home.join("xdg-data/muse");
+    let session = moved.join("sessions/2026/theirs.jsonl");
+    let skill = moved.join("skills/mine/SKILL.md");
+    write_file(&session, "{}\n");
+    write_file(&skill, "# mine\n");
+    let muse = Places {
+        muse_user_data: Some(moved.clone()),
+        ..world.muse_places()
+    };
+    world
+        .muse_expect(&muse, &format!("read:{}", skill.display()), true)
+        .await;
+    world
+        .muse_expect(&muse, &format!("read:{}", session.display()), false)
+        .await;
+    for places in [world.places(), world.codex_places(), world.pi_places()] {
+        let places = Places {
+            muse_user_data: Some(moved.clone()),
+            ..places
+        };
+        for path in [&session, &skill] {
+            world
+                .muse_expect(&places, &format!("read:{}", path.display()), false)
+                .await;
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn muses_settings_hooks_and_trust_stay_as_they_are_below_full_access() {
     let world = world!();
     let places = world.muse_places();

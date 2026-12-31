@@ -47,6 +47,7 @@ fn harness_homes(places: &Places) -> (Vec<PathBuf>, Vec<PathBuf>) {
         &places.codex_home,
         &places.pi_home,
         &places.muse_config,
+        &places.muse_user_data,
     ]
     .into_iter()
     .filter_map(|value| moved(&places.home, value.as_deref()))

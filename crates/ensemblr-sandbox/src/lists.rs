@@ -282,9 +282,19 @@ pub(crate) const MUSE_DATA: &str = ".local/share/muse";
 pub(crate) const MUSE_SKILLS: &str = "skills";
 
 /// Entries of Muse's configuration folder that decide what the next Muse,
-/// outside the sandbox, runs or trusts: its settings, hooks and Project
-/// trust. The rest stays writable, so a refreshed sign-in isn't lost.
-pub(crate) const MUSE_CONFIGURATION: &[&str] = &["settings.json", "hooks.json", "trust.json"];
+/// outside the sandbox, runs, follows or trusts: its settings (which name MCP
+/// servers), hooks, Project trust, the user's instructions, skills, agents
+/// and saved workflows, which are scripts. The rest stays writable, so a
+/// refreshed sign-in isn't lost.
+pub(crate) const MUSE_CONFIGURATION: &[&str] = &[
+    "AGENTS.md",
+    "agents",
+    "hooks.json",
+    "settings.json",
+    "skills",
+    "trust.json",
+    "workflows",
+];
 
 /// What [`PROJECT_CONFIGURATION`] is for Muse: the directory it reads a
 /// project's settings and hooks from. Protected for a Task on any harness.

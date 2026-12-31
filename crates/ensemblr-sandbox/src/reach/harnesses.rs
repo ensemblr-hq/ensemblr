@@ -148,8 +148,8 @@ impl Builder {
     }
 
     /// Hides the homes of the Harnesses the Task doesn't run on, wherever
-    /// `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `PI_CODING_AGENT_DIR` or
-    /// `XDG_CONFIG_HOME` put them, since each holds a sign-in. The Task's own home is left as it was,
+    /// `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `PI_CODING_AGENT_DIR`,
+    /// `XDG_CONFIG_HOME` or `XDG_DATA_HOME` put them, since each holds a sign-in. The Task's own home is left as it was,
     /// also where another Harness shares it or has a directory around it.
     /// Call it after the Task's own Harness's state.
     pub(super) fn hide_other_homes(&mut self, places: &Places) {
@@ -169,6 +169,10 @@ impl Builder {
             (
                 Harness::Muse,
                 self.hidden_home(places.muse_config.as_deref(), MUSE_CONFIG),
+            ),
+            (
+                Harness::Muse,
+                self.hidden_home(places.muse_user_data.as_deref(), MUSE_DATA),
             ),
         ];
         let own = match places.harness {
@@ -236,8 +240,8 @@ impl Builder {
 
     /// Muse's configuration folder is writable, so a refreshed sign-in is
     /// kept, but for what configures the next Muse ([`MUSE_CONFIGURATION`]).
-    /// Of the user's data folder a Muse Task reads only their skills: its own
-    /// sessions are in [`Places::muse_data`]. On macOS it also reads Muse's
+    /// Of the user's data folder, moved or not, a Muse Task reads only their
+    /// skills: its own sessions are in [`Places::muse_data`]. On macOS it also reads Muse's
     /// folder in `Library/Application Support`, which lists no models without
     /// it. Claude Code's state is out of reach, at Home access too.
     ///
@@ -245,7 +249,9 @@ impl Builder {
     pub(super) fn muse_state(&mut self, places: &Places) {
         self.relative(CLAUDE_STATE, Show::Omit);
         self.relative(MUSE_SUPPORT, Show::Read);
-        self.muse_skills(&self.home.join(MUSE_DATA).join(MUSE_SKILLS), places);
+        let data = self.hidden_home(places.muse_user_data.as_deref(), MUSE_DATA);
+        self.show(&data, Show::Omit);
+        self.muse_skills(&data.join(MUSE_SKILLS), places);
         let config = self.muse_config(places);
         if self.home_leads_into_hidden(&config, MUSE_CONFIG, places) {
             return;

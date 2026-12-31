@@ -205,6 +205,69 @@ fn a_moved_configuration_folder_is_shown_to_muse_in_place_of_the_default() {
 }
 
 #[test]
+fn a_muse_task_cannot_write_what_the_next_muse_runs_or_follows() {
+    let home = muse_fixture();
+    for name in [
+        "AGENTS.md",
+        "agents",
+        "hooks.json",
+        "settings.json",
+        "skills",
+        "trust.json",
+        "workflows",
+    ] {
+        let path = format!(".config/muse/{name}");
+        for level in BELOW_FULL {
+            let missing = reach(level, &home.muse_places());
+            assert_ne!(home.shown(&missing, &path), Show::Write, "{path} {level}");
+        }
+    }
+    fs::create_dir_all(home.home.join(".config/muse/skills/mine")).unwrap();
+    for level in BELOW_FULL {
+        let present = reach(level, &home.muse_places());
+        let skill = ".config/muse/skills/mine";
+        assert_eq!(home.shown(&present, skill), Show::Read, "{level}");
+    }
+}
+
+#[test]
+fn a_moved_data_folder_of_the_users_is_hidden_but_for_its_skills() {
+    let home = muse_fixture();
+    let moved = home.home.join("xdg-data/muse");
+    for file in ["skills/mine/SKILL.md", "sessions/2026/theirs.jsonl"] {
+        let path = moved.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "").unwrap();
+    }
+    for level in BELOW_FULL {
+        for harness in Harness::ALL {
+            let places = Places {
+                harness,
+                muse_user_data: Some(moved.clone()),
+                ..home.muse_places()
+            };
+            let reach = reach(level, &places);
+            let at = format!("{harness:?} {level}");
+            assert_eq!(
+                home.shown(&reach, "xdg-data/muse/sessions/2026/theirs.jsonl"),
+                Show::Omit,
+                "{at}"
+            );
+            let skills = if harness == Harness::Muse {
+                Show::Read
+            } else {
+                Show::Omit
+            };
+            assert_eq!(
+                home.shown(&reach, "xdg-data/muse/skills/mine/SKILL.md"),
+                skills,
+                "{at}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_muse_task_never_sees_the_project_hooks_it_would_run() {
     let home = muse_fixture();
     for level in BELOW_FULL {

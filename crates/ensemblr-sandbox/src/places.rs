@@ -62,6 +62,13 @@ pub struct Places {
     /// relative path, or one that holds the home directory, or one at or
     /// below startup or secret places other than Muse's own, is ignored.
     pub muse_config: Option<PathBuf>,
+    /// Muse's data folder of the user's own when they moved it from
+    /// `~/.local/share/muse`: `$XDG_DATA_HOME/muse`, where their login shell
+    /// sets the variable. `None` means `~/.local/share/muse`. A Muse Task's
+    /// sandbox reads its `skills` and nothing else of it; every other Task's
+    /// hides it. A relative path, or one that holds the home directory, is
+    /// ignored.
+    pub muse_user_data: Option<PathBuf>,
     /// The directory of the Task's own where a Muse Task keeps its data and
     /// sessions: `<daemon data>/muse/<task id>`, which the daemon hands Muse
     /// as `XDG_DATA_HOME` and makes first, at every level, since a missing

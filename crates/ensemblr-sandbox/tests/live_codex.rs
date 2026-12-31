@@ -77,6 +77,7 @@ async fn codex_app_server_lists_its_models_inside_a_sandboxed_codex_task() {
         codex_state: Some(state.clone()),
         pi_home: None,
         muse_config: None,
+        muse_user_data: None,
         muse_data: None,
         pi_session: None,
         pi_extension: None,

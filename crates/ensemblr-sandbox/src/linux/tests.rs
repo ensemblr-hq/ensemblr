@@ -33,6 +33,7 @@ fn places(home: &Path) -> Places {
         codex_state: None,
         pi_home: None,
         muse_config: None,
+        muse_user_data: None,
         muse_data: None,
         pi_session: None,
         pi_extension: None,
