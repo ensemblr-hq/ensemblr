@@ -5,7 +5,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::Path;
 
 use ensemblr_base::SessionId;
-use ensemblr_harness::{ContributorMode, SessionError, SpawnSettings, StartError, Wrapper};
+use ensemblr_harness::{ContributorMode, SessionError, SpawnSettings, StartError};
 use serde_json::{Value, json};
 use tokio::process::Command;
 
@@ -146,29 +146,6 @@ fn the_callers_environment_cannot_undo_the_gates() {
     assert_eq!(set("TBH_USER_SKILLS_HOME").as_deref(), Some("/skills"));
     assert_eq!(set("ENSEMBLR_AGENT").as_deref(), Some("muse@/s"));
     assert_eq!(variables.get("MUSE_SESSIONS_DIR"), Some(&None));
-}
-
-#[test]
-fn only_a_wrapped_muse_leaves_the_other_harnesses_rules_alone() {
-    let kill = |settings: &SpawnSettings| {
-        let mut command = Command::new("muse");
-        environment(&mut command, settings, Path::new("/private"), None);
-        variables(&command)
-            .get("MUSE_EXPERIMENTAL_FOREIGN_PERSONAL_CONTEXT_KILL")
-            .cloned()
-            .flatten()
-    };
-    let wrapped = SpawnSettings {
-        wrapper: Some(Wrapper {
-            program: "/usr/bin/sandbox".into(),
-            arguments: Vec::new(),
-            environment: Vec::new(),
-        }),
-        ..settings()
-    };
-
-    assert_eq!(kill(&settings()), None);
-    assert_eq!(kill(&wrapped).as_deref(), Some("on"));
 }
 
 #[test]

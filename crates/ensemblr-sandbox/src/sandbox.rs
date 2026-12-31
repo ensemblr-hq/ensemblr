@@ -9,7 +9,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use ensemblr_base::AccessLevel;
+use ensemblr_base::{AccessLevel, Harness};
 use serde_json::{Value, json};
 use tokio::fs::DirBuilder;
 use tokio::process::Command;
@@ -69,6 +69,11 @@ const ENVIRONMENT: [(&str, &str); 4] = [
     ("NODE_USE_ENV_PROXY", "1"),
     ("DISABLE_AUTOUPDATER", "1"),
 ];
+
+/// Tells Muse not to look for the user's Claude Code and Codex rules. The
+/// sandbox hides both folders below Full access, and Muse refuses to start a
+/// session when it may not look there. Muse doesn't document the variable.
+const MUSE_OWN_RULES_ONLY: (&str, &str) = ("MUSE_EXPERIMENTAL_FOREIGN_PERSONAL_CONTEXT_KILL", "on");
 
 /// What a sandbox is prepared in: the daemon's private directory for it,
 /// and where its proxy listens.
@@ -275,7 +280,11 @@ impl Sandbox {
     ///
     /// A Full access `reach`, which only keeps read-only Folders from the
     /// Task (ADR 0093), starts no proxy and sets none of its variables; the
-    /// sandbox shows the session directory where it is.
+    /// sandbox shows the session directory and the whole file system where
+    /// they are. Below it, a Muse Task also gets [`MUSE_OWN_RULES_ONLY`].
+    ///
+    /// The Claude Code settings and the platform's entry are built on a
+    /// blocking thread, since both walk the file system.
     ///
     /// # Errors
     ///
@@ -315,7 +324,6 @@ impl Sandbox {
         let endpoint = proxy.as_ref().map(|proxy| proxy.endpoint().clone());
         let directory = working_directory.to_owned();
         let extra = extra_settings.clone();
-        // Both walk the file system.
         let (settings, entry) = tokio::task::spawn_blocking(move || {
             let settings = rules::merged(rules::claude_settings(&owned), &extra).to_string();
             let entry = match &endpoint {
@@ -362,7 +370,12 @@ impl Sandbox {
                         .map(|(name, value)| (OsString::from(name), OsString::from(value))),
                 )
         });
+        let own_rules = (!full && reach.harness() == Harness::Muse).then(|| {
+            let (name, value) = MUSE_OWN_RULES_ONLY;
+            (OsString::from(name), OsString::from(value))
+        });
         let environment = proxied
+            .chain(own_rules)
             .chain(
                 entry
                     .environment
@@ -370,7 +383,6 @@ impl Sandbox {
                     .map(|(name, value)| (OsString::from(name), value)),
             )
             .collect();
-        // At Full access the sandbox shows the whole file system where it is.
         let inside = |name: &str| {
             if full {
                 session.join(name)

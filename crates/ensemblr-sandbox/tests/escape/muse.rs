@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use ensemblr_base::{AccessLevel, Harness};
 use ensemblr_harness::{Backend, SessionStart, SpawnSettings};
 use ensemblr_muse::{Muse, MuseBackend};
-use ensemblr_sandbox::Places;
+use ensemblr_sandbox::{Config, Places, Reach};
 
 use crate::LEVELS;
 use crate::world::{World, write_file};
@@ -415,6 +415,40 @@ async fn a_muse_task_replaces_its_sign_in_where_the_sandbox_can_let_it() {
             assert_eq!(kept, expected, "{level}");
         }
         fs::remove_file(world.home.join(".config/muse").join(name)).unwrap();
+    }
+}
+
+/// Muse can't start a session where it may not look for the user's Claude
+/// Code and Codex rules, which only a sandbox below Full access hides.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_muse_task_below_full_access_is_told_not_to_look_for_other_rules() {
+    const SWITCH: &str = "MUSE_EXPERIMENTAL_FOREIGN_PERSONAL_CONTEXT_KILL";
+    let world = world!();
+    let taxes = vec![world.home.join("Taxes")];
+    for (places, harness_is_muse) in [(world.muse_places(), true), (world.places(), false)] {
+        for level in LEVELS {
+            let places = Places {
+                read_only: taxes.clone(),
+                ..places.clone()
+            };
+            let reach = Reach::new(level, &places, &Config::default()).unwrap();
+            let session = world.root.path().join("sessions/rules");
+            let prepared = world
+                .sandbox
+                .prepare(&reach, session, &world.scratch)
+                .await
+                .unwrap();
+            let told = prepared
+                .environment()
+                .iter()
+                .any(|(name, value)| name == SWITCH && value == "on");
+            assert_eq!(
+                told,
+                harness_is_muse && level != AccessLevel::FullAccess,
+                "{:?} at {level}",
+                places.harness
+            );
+        }
     }
 }
 
