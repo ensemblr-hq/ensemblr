@@ -142,14 +142,14 @@ async fn contributor_mode_follows_muse_code_until_the_user_turns_it_off() {
     })
     .unwrap();
 
-    let untouched = crate::sessions::contributor_mode(&shared);
+    let untouched = crate::sessions::contributor_mode(&shared, None);
     std::fs::write(
         &file,
         r#"{"app": {"providers": {"museContributorMode": "off"}}}"#,
     )
     .unwrap();
     super::reload(&shared);
-    let turned_off = crate::sessions::contributor_mode(&shared);
+    let turned_off = crate::sessions::contributor_mode(&shared, None);
 
     assert_eq!(untouched, ContributorMode::AsInMuse);
     assert_eq!(turned_off, ContributorMode::Off);
