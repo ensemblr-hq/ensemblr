@@ -539,3 +539,44 @@ async fn permission_uses_d1_canonical_input_but_wire_requires_the_original_argum
         json!({"answer":"continue"})
     );
 }
+
+#[tokio::test]
+async fn bash_sandbox_override_keys_are_refused_before_permission_and_never_execute() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut gate = gate(dir.path(), true);
+    let marker = dir.path().join("must-not-exist");
+    for input in [
+        json!({"command":"true", "sandbox_permissions":"require_escalated"}),
+        json!({"command":"true", "sandbox_permissions":null}),
+        json!({"command":"true", "unix_socket_paths":[]}),
+        json!({"command":"true", "unix_socket_paths":null}),
+    ] {
+        let mut child = Command::new("/bin/sh")
+            .arg("-c")
+            .arg(format!("{} && touch \"$1\"", gate.command()))
+            .arg("ensemblr-gate-safety")
+            .arg(&marker)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let raw = json!({"session_id":ROOT, "turn_id":TURN, "tool_use_id":"override-example",
+            "hook_event_name":"PreToolUse", "tool_name":"bash", "tool_input":input});
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(raw.to_string().as_bytes())
+            .await
+            .unwrap();
+        assert!(!exit_pumping(&mut gate, child).await);
+        assert!(!marker.exists());
+        let answer = gate.wire_request(&wire("bash", &input));
+        assert_eq!(answer["answer"], "deny");
+        let reason = answer["reason"].as_str().unwrap();
+        assert!(reason.contains("sandbox_permissions"));
+        assert!(reason.contains("unix_socket_paths"));
+    }
+}

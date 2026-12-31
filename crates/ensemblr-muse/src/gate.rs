@@ -288,9 +288,18 @@ impl Gate {
         })
     }
 
-    /// Returns a native-tool refusal for `call` when its feature is disabled.
+    /// Refuses unsupported Bash overrides in `call`, or native tools whose feature is disabled.
     fn refusal(&self, call: &Call) -> Option<&'static str> {
-        if !self.native_subagents && matches!(call.tool.as_str(), "subagent_spawn" | "workflow") {
+        if call.tool == "bash"
+            && (call.input.get("sandbox_permissions").is_some()
+                || call.input.get("unix_socket_paths").is_some())
+        {
+            Some(
+                "Bash inputs with sandbox_permissions or unix_socket_paths are not supported in this Session.",
+            )
+        } else if !self.native_subagents
+            && matches!(call.tool.as_str(), "subagent_spawn" | "workflow")
+        {
             Some("Sub-agents are off in this Session.")
         } else if !self.native_memory
             && matches!(
