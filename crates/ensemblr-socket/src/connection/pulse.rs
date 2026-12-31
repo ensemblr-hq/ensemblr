@@ -22,7 +22,8 @@ pub struct Pulse<P: Protocol> {
     pub quiet: Duration,
     /// How long the daemon then has to send something, whatever it is. What
     /// was queued before the question has to go out first, so this counts
-    /// from the last byte written up to the end of the question.
+    /// from the last byte written up to the end of the question. Written
+    /// means taken by the stream, whose buffers may still hold it.
     pub patience: Duration,
     /// The request that asks. Its answer goes to nobody.
     pub ask: fn() -> P::Request,

@@ -384,8 +384,8 @@ async fn requests_after_the_question_buy_a_silent_daemon_no_time() {
 /// A client keeps a connection that ended until it has a new one, which a
 /// Machine that sleeps on puts off.
 #[tokio::test(start_paused = true)]
-async fn a_connection_that_ended_writes_nothing_more() {
-    let (dropped, writer_gone) = tokio::sync::oneshot::channel();
+async fn the_writer_is_gone_before_a_caller_hears_that_the_connection_ended() {
+    let (dropped, mut writer_gone) = tokio::sync::oneshot::channel();
     let (client, _daemon) = duplex(64);
     let (reader, _) = split(client);
     let connection = Connection::<Echo>::start_watched(reader, Stalled(Some(dropped)), PULSE);
@@ -395,6 +395,6 @@ async fn a_connection_that_ended_writes_nothing_more() {
         Err(CallError::Disconnected)
     );
 
-    assert!(timeout(crate::PATIENCE, writer_gone).await.is_ok());
+    assert_eq!(writer_gone.try_recv(), Ok(()));
     assert!(connection.is_closed());
 }

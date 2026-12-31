@@ -168,7 +168,7 @@ pub struct Connection<P: Protocol> {
     reader: JoinHandle<()>,
     /// Aborted with the reader: a write a peer never reads would otherwise
     /// keep the stream and every queued frame.
-    writer: JoinHandle<()>,
+    writer: AbortHandle,
     /// Turns true once the reader has seen the connection end.
     gone: watch::Receiver<bool>,
 }
@@ -234,14 +234,14 @@ impl<P: Protocol> Connection<P> {
         ));
         let (ended, gone) = watch::channel(false);
         Self {
+            writer: writer.abort_handle(),
             reader: tokio::spawn(route(
                 reader,
                 Arc::clone(&routes),
                 outgoing.clone(),
-                writer.abort_handle(),
+                writer,
                 ended,
             )),
-            writer,
             outgoing,
             routes,
             gone,
@@ -529,7 +529,8 @@ async fn receive<P: Protocol>(
 }
 
 /// Writes queued frames, one whole frame at a time, until every sender is
-/// gone or the socket fails. Says when a question went out.
+/// gone or the socket fails. Says when a question went out. A request that
+/// can't be framed fails alone, since nothing of it went out.
 async fn write<P: Protocol, W: AsyncWrite + Unpin>(
     mut writer: Paced<W>,
     mut queued: mpsc::UnboundedReceiver<(u64, P::ClientFrame)>,
@@ -538,7 +539,6 @@ async fn write<P: Protocol, W: AsyncWrite + Unpin>(
     while let Some((id, frame)) = queued.recv().await {
         match write_message(&mut writer, &frame).await {
             Ok(()) => writer.question.sent(id),
-            // Nothing of it went out, so only this request fails.
             Err(error @ (FrameError::BadLength { .. } | FrameError::Unwritable(_))) => {
                 tracing::warn!(%error, id, "a request couldn't be framed; failing it");
                 let mut routes = lock(&routes);
@@ -558,13 +558,13 @@ async fn write<P: Protocol, W: AsyncWrite + Unpin>(
 
 /// Reads `reader` into `routes`, sending overflow withdrawals through `outgoing`.
 /// Retires only the named route on Ended and signals `ended` when the connection closes.
-/// It ends `writer` first: whoever waited was told the connection dropped, so
-/// nothing still queued may leave after that.
+/// It ends `writer` before that: a caller that hears the connection dropped
+/// may ask again elsewhere, so nothing still queued may leave afterwards.
 async fn route<P: Protocol, R: AsyncRead + Unpin>(
     mut reader: R,
     routes: Arc<Mutex<Routes<P>>>,
     outgoing: Outgoing<P>,
-    writer: AbortHandle,
+    writer: JoinHandle<()>,
     ended: watch::Sender<bool>,
 ) {
     loop {
@@ -586,7 +586,6 @@ async fn route<P: Protocol, R: AsyncRead + Unpin>(
                 Incoming::Response { id, outcome } => {
                     let waiting = lock(&routes).responses.remove(&id);
                     if let Some(waiting) = waiting {
-                        // The caller may have given up on it.
                         let _gone = waiting.send(outcome);
                     }
                 }
@@ -602,8 +601,9 @@ async fn route<P: Protocol, R: AsyncRead + Unpin>(
             }
         }
     }
-    close(&routes);
     writer.abort();
+    let _ended = writer.await;
+    close(&routes);
     ended.send_replace(true);
 }
 
