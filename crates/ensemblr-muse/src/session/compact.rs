@@ -101,7 +101,8 @@ impl MuseSession {
         }
     }
 
-    /// Ends the pending command for the user, with the messages behind it returned as untaken.
+    /// Ends the pending command for the user and returns waiting messages as untaken,
+    /// even when the command has already settled.
     /// Muse can't cancel a compaction, so the next message still waits until it is done.
     pub(super) fn stop_compact(&mut self) {
         let text = self

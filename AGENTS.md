@@ -152,7 +152,7 @@ matter:
 | `just test-live-claude` | `ensemblr-claude`'s smoke test against the installed, logged-in `claude`. Uses the real API on your account; CI never runs it. |
 | `just test-live-codex` | `ensemblr-codex`'s smoke test against the installed, signed-in `codex`. Uses your ChatGPT account; CI never runs it. |
 | `just test-live-pi` | `ensemblr-pi`'s smoke test against the installed `pi` with a provider set up, a real `pi` inside a Pi Task's sandbox, and a Sandboxed Pi Task through the daemon. Uses that provider's account; CI never runs it. |
-| `just test-live-muse` | `ensemblr-muse`'s smoke test against the installed, signed-in `muse`: the version, the sign-in, the models and one gated start; then a Sandboxed Muse Code Task through Concierge's daemon, with Contributor mode off. Sends one prompt on your Meta plan; CI never runs it. |
+| `just test-live-muse` | `ensemblr-muse`'s smoke test against the installed, signed-in `muse`: the version, the sign-in, the models and one gated start; the real-CLI gate and sandbox tests with a local fake model, then a Sandboxed Muse Code Task through Concierge's daemon, with Contributor mode off. Sends one prompt on your Meta plan; CI never runs it. |
 | `just test-live-dictation` | Linux: `ensemblr-dictation`'s smoke test. Downloads the speech model, records five seconds from the microphone and prints the transcript; CI never runs it. |
 | `just test-live-clipboard` | Linux: prints the files on the desktop's clipboard, read from the compositor and from the X server, as the composer's Ctrl+V reads them. Copy files in a file manager first; CI never runs it. |
 | `just clippy` | Clippy on all targets, warnings are errors; again for `ensemblr-app` with its `bench` feature. |

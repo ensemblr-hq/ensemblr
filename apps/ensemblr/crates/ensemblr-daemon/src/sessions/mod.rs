@@ -108,9 +108,7 @@ pub(crate) fn contributor_mode(
     let opted_out = layers.is_some_and(|layers| {
         launch::plain_variable_layers(layers)
             .filter_map(|variables| variables.get("MUSE_CONTRIBUTOR_MODE"))
-            .any(|value| {
-                ["0", "off", "false", "no"].contains(&value.trim().to_ascii_lowercase().as_str())
-            })
+            .any(|value| ensemblr_muse::is_off(value.as_ref()))
     });
     let as_in_muse = crate::user_config::resolved(shared)
         .into_iter()

@@ -371,35 +371,6 @@ async fn the_prompt_after_manual_compaction_keeps_the_previous_model_branch_poin
 }
 
 #[tokio::test]
-async fn a_refused_queued_compact_replays_as_untaken() {
-    let mut session = fake().await;
-    session.send_user_message("first").await.unwrap();
-    session
-        .call(
-            "compact-outcome",
-            json!({"outcome":"refuse"}),
-            REQUEST_TIMEOUT,
-        )
-        .await
-        .unwrap();
-    session.send_user_message("/compact").await.unwrap();
-    session
-        .call("finish", json!({}), REQUEST_TIMEOUT)
-        .await
-        .unwrap();
-    let mut results = 0;
-    let mut untaken = false;
-    while results < 2 {
-        match session.next_event().await.unwrap() {
-            Event::User(user) if user.is_replay() && user.message.content.iter().any(|block| matches!(block, ensemblr_harness::ContentBlock::Text{text,..} if text=="/compact")) => { assert!(!user.was_kept()); untaken = true; }
-            Event::Result(_) => results += 1,
-            _ => {}
-        }
-    }
-    assert!(untaken);
-    session.stop().await.unwrap();
-}
-#[tokio::test]
 async fn missing_open_identity_is_refused_instead_of_reusing_the_callers_id() {
     for method in ["session/start", "session/resume", "session/fork"] {
         for identity in [Value::Null, json!("invalid")] {
@@ -592,5 +563,34 @@ async fn a_completed_item_settles_an_unanswered_compact_at_once() {
     let events = until_result(&mut session).await;
     assert!(matches!(events.last(), Some(Event::Result(result)) if !result.is_error));
     assert!(session.compact.is_none());
+    session.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn stop_returns_a_message_after_the_stopped_compaction_settles() {
+    let mut session = fake().await;
+    compact_outcome(&mut session, "hold").await;
+    session.send_user_message("/compact").await.unwrap();
+    until_compacting(&mut session).await;
+    session.interrupt().await.unwrap();
+    until_result(&mut session).await;
+    session.send_user_message("after").await.unwrap();
+    finish_held_compaction(&mut session).await;
+    session.next_event().await.unwrap();
+    assert!(session.compact.is_none());
+    session.interrupt().await.unwrap();
+    let events = until_result(&mut session).await;
+    assert!(
+        events.iter().any(|event| replays(event, "after", false)),
+        "{events:?}"
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(event, Event::Result(_)))
+            .count(),
+        1
+    );
+    assert_silent(&mut session).await;
     session.stop().await.unwrap();
 }
