@@ -303,8 +303,8 @@ impl Chip<'_> {
     /// The chip is quiet as the line it sits in: a fill only under the pointer,
     /// and a warning edge only when neither copy of the Folder is on this
     /// Machine. It only names such a Folder: the warning above the composer says
-    /// what is wrong and offers Map…. The mode button's own padding spaces its
-    /// glyph from the name.
+    /// what is wrong and offers Map…. No gap precedes the name: the mode button
+    /// centres its glyph, and the room around it spaces the two.
     fn render(&self, model: &Entity<TaskModel>, cx: &App) -> AnyElement {
         let [pill, forget, detach_id, mode_id] = self.owner.ids();
         let id = (pill, self.index);
@@ -334,7 +334,8 @@ impl Chip<'_> {
             }))
             .rounded_full()
             .when(missing, |chip| {
-                chip.border_1().border_color(cx.theme().warning.opacity(0.5))
+                chip.border_1()
+                    .border_color(cx.theme().warning.opacity(0.5))
             })
             .hover(|chip| chip.bg(Fill::Quiet.color(cx)))
             .text_small()
