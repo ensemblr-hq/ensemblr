@@ -2,9 +2,12 @@
 
 use serde_json::Value;
 
+/// The kind `hook/list` gives a plugin's hook, which has no switch.
+const PLUGIN: &str = "plugin";
+
 /// The kinds `hook/list` gives hooks a repository can't write. Another kind,
 /// one a newer Muse adds included, is treated as the repository's.
-const NOT_THE_REPOSITORYS: [&str; 3] = ["user", "managed", "plugin"];
+const NOT_THE_REPOSITORYS: [&str; 3] = ["user", "managed", PLUGIN];
 
 /// What a start settled for the check after its session starts: the
 /// repository's hooks it switched off, by their keys, and whether it added our
@@ -15,6 +18,28 @@ pub(crate) struct ProjectHooks {
     own_server: bool,
 }
 
+/// The kind and key of each hook in a `hook/list` result.
+///
+/// Takes the result and returns the pairs.
+///
+/// # Errors
+///
+/// What is wrong with a list that can't be read, to show the user.
+fn rows(listed: &Value) -> Result<Vec<(&str, &str)>, String> {
+    let unreadable = || "Muse didn't list its hooks in a form that can be checked.".to_owned();
+    let rows = listed
+        .get("hooks")
+        .and_then(Value::as_array)
+        .ok_or_else(unreadable)?;
+    rows.iter()
+        .map(|row| {
+            let kind = row.get("handlerKind").and_then(Value::as_str);
+            let key = row.get("key").and_then(Value::as_str);
+            kind.zip(key).ok_or_else(unreadable)
+        })
+        .collect()
+}
+
 /// The keys of the hooks in a `hook/list` result that may be the repository's.
 ///
 /// Takes the result and returns the keys.
@@ -23,23 +48,11 @@ pub(crate) struct ProjectHooks {
 ///
 /// What is wrong with a list that can't be read, to show the user.
 fn repository_keys(listed: &Value) -> Result<Vec<String>, String> {
-    let unreadable = || "Muse didn't list its hooks in a form that can be checked.".to_owned();
-    let rows = listed
-        .get("hooks")
-        .and_then(Value::as_array)
-        .ok_or_else(unreadable)?;
-    let mut keys = Vec::new();
-    for row in rows {
-        let kind = row.get("handlerKind").and_then(Value::as_str);
-        let key = row.get("key").and_then(Value::as_str);
-        let (Some(kind), Some(key)) = (kind, key) else {
-            return Err(unreadable());
-        };
-        if !NOT_THE_REPOSITORYS.contains(&kind) {
-            keys.push(key.to_owned());
-        }
-    }
-    Ok(keys)
+    Ok(rows(listed)?
+        .into_iter()
+        .filter(|(kind, _)| !NOT_THE_REPOSITORYS.contains(kind))
+        .map(|(_, key)| key.to_owned())
+        .collect())
 }
 
 impl ProjectHooks {
@@ -85,9 +98,15 @@ impl ProjectHooks {
     ///
     /// # Errors
     ///
-    /// Why the session mustn't run: a repository hook that isn't switched off,
-    /// or a list that can't be read.
+    /// Why the session mustn't run: a plugin's hook, which would run unasked, a
+    /// repository hook that isn't switched off, or a list that can't be read.
     pub(crate) fn check(&self, listed: &Value) -> Result<(), String> {
+        if let Some((_, key)) = rows(listed)?.iter().find(|(kind, _)| *kind == PLUGIN) {
+            return Err(format!(
+                "A plugin in Muse Code's private data folder has a hook that would run beside \
+                 Ensemblr's checks: {key}. Remove the plugin and start the Session again."
+            ));
+        }
         match repository_keys(listed)?
             .into_iter()
             .find(|key| !self.switched_off.contains(key))
@@ -155,6 +174,19 @@ mod tests {
                 "{kind}"
             );
         }
+    }
+
+    #[test]
+    fn a_plugins_hook_is_refused_and_the_users_own_isnt() {
+        let hooks = ProjectHooks::default();
+
+        let refusal = hooks.check(&listed(&[row("plugin", "p:pre")]));
+
+        assert!(refusal.is_err_and(|reason| reason.contains("plugin") && reason.contains("p:pre")));
+        assert_eq!(
+            hooks.check(&listed(&[row("user", "u"), row("managed", "m")])),
+            Ok(())
+        );
     }
 
     #[test]

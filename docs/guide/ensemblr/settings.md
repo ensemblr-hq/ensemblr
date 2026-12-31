@@ -166,7 +166,7 @@ The pane has one tab each for **Claude Code**, **Codex**, **Pi** and **Muse Code
 
 When a Harness isn't installed or signed in, its tab offers the fixes described in [Setup checks and their fixes](#setup-checks-and-their-fixes). Once it is signed in, the tab offers **Sign in again**. Claude Code's tab also shows the account. Pi has neither, and Muse Code shows no account.
 
-**Contributor mode** is Meta's. On a Muse subscription, Meta may train its models on your prompts, code and answers, and you get more usage in return. **As set in Muse Code** follows the setting in Muse's own `/settings`. **Off** means Meta doesn't train on what Ensemblr's Sessions send, from the next time a Session starts. It changes nothing for `muse` in a terminal, and Ensemblr never turns Contributor mode on.
+**Contributor mode** is Meta's. On a Muse subscription, Meta may train its models on your prompts, code and answers, and you get more usage in return. **As set in Muse Code** follows the setting in Muse's own `/settings`. **Off** means Meta doesn't train on what Ensemblr's Sessions send, from the next time a Session starts. It changes nothing for `muse` in a terminal, and Ensemblr never turns Contributor mode on. If you opted out with `MUSE_CONTRIBUTOR_MODE=0` in your shell profile, that holds here too. A repository's settings can't turn the mode on.
 
 ![The Harnesses pane on the Claude Code tab, Ready, with Sign in again, the Executable row, the sub-agent choice and Read-only tools](images/settings-harnesses.png)
 

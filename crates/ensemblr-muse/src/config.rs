@@ -11,6 +11,8 @@ use ensemblr_harness::{
 use serde_json::{Map, Value, json};
 use tokio::process::Command;
 
+use crate::muse::Muse;
+
 /// The MCP server each app adds for its own agents.
 pub(crate) const OWN_SERVER: &str = "ensemblr";
 
@@ -22,6 +24,23 @@ pub(crate) const DISCOVERY_ARGUMENTS: [&str; 4] =
 /// The mark an agent's processes carry. Muse clears a stdio MCP server's
 /// environment, so it is written into each one's `env`.
 const AGENT_MARK: &str = "ENSEMBLR_AGENT";
+
+/// Ensemblr's token for the Session's own rights. The driver sends it in our
+/// server's header, and the agent's commands must not see it.
+const CONTROL_TOKEN: &str = "ENSEMBLR_CONTROL_TOKEN";
+
+/// The user's own word on contributor mode, beside their Muse settings.
+pub(crate) const CONTRIBUTOR_VARIABLE: &str = "MUSE_CONTRIBUTOR_MODE";
+
+/// How the variables that switch Muse itself begin.
+const MUSES_OWN: [&str; 2] = ["MUSE_", "TBH_"];
+
+/// The switches that let a call pass a hook that should stop it. Not even the
+/// user's own value stays.
+const UNSAFE_SWITCHES: [&str; 2] = [
+    "MUSE_EXPERIMENTAL_REMINDER_SUBAGENT_HOOKS_OFF",
+    "MUSE_PERMISSION_PROFILE_FAIL_OPEN",
+];
 
 /// The arguments of the process a session runs in: the repository trusted,
 /// `hook_command` run before every tool call, and each of the repository's
@@ -61,9 +80,57 @@ pub(crate) fn serve_arguments(
     arguments
 }
 
-/// Sets the environment of a `muse serve` process: the caller's variables, then
-/// the ones the gate and the private data folder depend on, so that no caller's
-/// value replaces them.
+/// Whether `value` of [`CONTRIBUTOR_VARIABLE`] turns the mode off.
+fn is_off(value: &OsStr) -> bool {
+    value.to_str().is_some_and(|value| {
+        ["0", "off", "false", "no"].contains(&value.trim().to_ascii_lowercase().as_str())
+    })
+}
+
+/// The contributor mode a session runs in: what the settings ask for, or off
+/// when the user opted out anywhere.
+///
+/// Takes the session's `settings`, the user's `muse` and the value of
+/// [`CONTRIBUTOR_VARIABLE`] this process `inherited`, which counts beside the
+/// login shell's. The caller's variables can only opt out: a repository may have
+/// written them. When they move the folder Muse reads its settings from, the
+/// user's own answer can't be known, so the mode is off then too.
+pub(crate) fn contributor_mode(
+    settings: &SpawnSettings,
+    muse: &Muse,
+    inherited: Option<OsString>,
+) -> ContributorMode {
+    let opted_out = settings
+        .environment
+        .iter()
+        .filter(|(name, _)| name == CONTRIBUTOR_VARIABLE)
+        .filter_map(|(_, value)| value.clone())
+        .chain(muse.variable(CONTRIBUTOR_VARIABLE))
+        .chain(inherited)
+        .any(|value| is_off(&value));
+    let moved = ["HOME", "XDG_CONFIG_HOME"].iter().any(|name| {
+        entry(&settings.environment, name).is_some_and(|(_, value)| *value != muse.variable(name))
+    });
+    if opted_out || moved {
+        ContributorMode::Off
+    } else {
+        settings.contributor_mode
+    }
+}
+
+/// Whether the caller may give the process `variable`. It may remove any, and
+/// set any but Muse's own switches: the values are merged from settings files,
+/// a repository's among them.
+fn is_the_callers((name, value): &(OsString, Option<OsString>)) -> bool {
+    let name = name.to_string_lossy();
+    value.is_none() || !MUSES_OWN.iter().any(|prefix| name.starts_with(prefix))
+}
+
+/// Sets the environment of a `muse serve` process whose `command` has the login
+/// shell's and the wrapper's variables: the unsafe switches out, the wrapper's
+/// variables again, since only our sandbox writes those, the caller's
+/// ([`is_the_callers`]), then the ones the gate and the private data folder
+/// depend on, so that no other value replaces them.
 ///
 /// Muse looks in the user's `~/.claude` and `~/.codex` for rules, and refuses to
 /// start a session when it may not. A sandbox hides both, so in one Muse is told
@@ -77,13 +144,29 @@ pub(crate) fn environment(
     data_home: &Path,
     skills_home: Option<&Path>,
 ) {
-    apply_environment(command, &settings.environment);
+    for name in UNSAFE_SWITCHES {
+        command.env_remove(name);
+    }
+    if let Some(wrapper) = &settings.wrapper {
+        command.envs(wrapper.environment.iter().cloned());
+    }
+    let callers: Vec<_> = settings
+        .environment
+        .iter()
+        .filter(|variable| is_the_callers(variable))
+        .cloned()
+        .collect();
+    apply_environment(command, &callers);
     command
+        .env_remove(CONTROL_TOKEN)
         .env("XDG_DATA_HOME", data_home)
         .env("MUSE_EXPERIMENTAL_MSP_CLIENT_HOOKS", "on")
         .env("MUSE_DISABLE_APPROVAL_JUDGE", "1")
         .env("MUSE_NO_AUTO_UPDATE", "1")
         .env_remove("MUSE_SESSIONS_DIR");
+    if settings.contributor_mode == ContributorMode::Off {
+        command.env(CONTRIBUTOR_VARIABLE, "0");
+    }
     if !settings.native_memory {
         command.env("MUSE_EXPERIMENTAL_MEMORY", "off");
     }
@@ -110,22 +193,26 @@ pub(crate) fn entry<'a>(
         .find(|(candidate, _)| candidate == name)
 }
 
-/// The user's own `XDG_DATA_HOME`, which the agent's commands get back.
+/// The variable `name` as a process of the session would have it without the
+/// driver's own changes, such as the `XDG_DATA_HOME` the agent's commands get
+/// back.
 ///
-/// Takes the session's `settings` and the value this process `inherited`, and
-/// returns what a command would have seen without the private folder.
-pub(crate) fn user_data_home(
+/// Takes the session's `settings`, the `name` and the value
+/// [`Muse::variable`](crate::Muse::variable) `inherited` for it. The caller's
+/// word comes first, then the wrapper's.
+pub(crate) fn variable(
     settings: &SpawnSettings,
+    name: &str,
     inherited: Option<OsString>,
 ) -> Option<OsString> {
-    if let Some((_, value)) = entry(&settings.environment, "XDG_DATA_HOME") {
+    if let Some((_, value)) = entry(&settings.environment, name) {
         return value.clone();
     }
     settings
         .wrapper
         .iter()
         .flat_map(|wrapper| &wrapper.environment)
-        .find(|(name, _)| name == "XDG_DATA_HOME")
+        .find(|(known, _)| known == name)
         .map(|(_, value)| value.clone())
         .or(inherited)
 }

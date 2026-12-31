@@ -13,11 +13,11 @@ A Session in Ensemblr and a Task in Concierge can run on Muse Code, with everyth
 ## What each part does
 
 - **The driver.** `ensemblr-muse` runs `muse serve` and turns MSP into the shared events.
-- **The gate.** Codex's relay holds each call; a second hook, answered by the daemon over MSP, lets through only what the relay allowed. Repository hooks are switched off. A start that can't prove both hooks on a throwaway session fails.
+- **The gate.** Codex's relay holds each call; a second hook, answered by the daemon over MSP, lets through only what the relay allowed. Repository hooks are switched off. A start that can't prove both hooks on a throwaway session fails, and so does one with a plugin's hook.
 - **The shared pieces.** The JSON-RPC lines and the hook relay moved from `ensemblr-codex` to `ensemblr-harness`.
 - **Ensemblr.** Readiness, catalogue, setup, policy, Moves, delegation and titles know the word `muse`. Settings → Harnesses has a Muse Code tab, the wizard a fourth card.
 - **Concierge.** A data folder per Task, the sandbox's reach, Sync, storage, a third Setup card and the CLI. Storage counts the shared Muse model data once and keeps it when a Task is deleted. Shared diagnostics omit pending sign-in codes and pages.
-- **Contributor mode.** Both apps say that Meta may train on the content, and can turn it off for their own Sessions and Tasks.
+- **Contributor mode.** Both apps say that Meta may train on the content, and can turn it off for their own Sessions and Tasks. No settings layer can turn it on.
 
 ## Where it stands
 
@@ -32,7 +32,7 @@ Open:
 ## Test strategy
 
 - The driver: one test per recorded fixture, and a scripted `muse` for starts, deaths and timeouts.
-- The gate: the real CLI against a local fake model, with a file that must not exist after a refusal. Killed shell, rewriting hook, a hooks file added between two starts, a child's call. Set `MUSE_CLI_TESTS=1`.
+- The gate: the real CLI against a local fake model, with a file that must not exist after a refusal. Killed shell, rewriting hook, a plugin's hook, a hooks file added between two starts, a child's call, a working folder reached through a link. Set `MUSE_CLI_TESTS=1`.
 - Both daemons: a fake `muse` through setup, a Session or Task, resume, a Move or Sync, and the policy tables.
 - The sandbox: escape tests for Muse's login and data, another Task's folder and a planted `.muse`.
 - The apps: the catalogue test in eleven languages, and scenes at the smallest window.

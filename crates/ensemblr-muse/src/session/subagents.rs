@@ -342,7 +342,6 @@ mod completion_tests {
             gate: crate::gate::Gate::default(),
             next_id: 1,
             unread: Vec::new(),
-            user_data_home: None,
         };
         let mut session = MuseSession::launched(
             launched,
@@ -398,7 +397,6 @@ mod completion_tests {
                 gate: crate::gate::Gate::default(),
                 next_id: 1,
                 unread: Vec::new(),
-                user_data_home: None,
             };
             let mut session = MuseSession::launched(
                 launched,

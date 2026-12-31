@@ -215,6 +215,11 @@ fn a_long_input_says_how_much_more_and_output_cuts_on_a_boundary() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(input_text("Bash", &json!({"command": long})).ends_with("… 3 more lines"));
+    let chosen = json!({"command": long, "shell": "/bin/zsh", "login": true, "description": "d"});
+    assert!(
+        input_text("Bash", &chosen)
+            .starts_with("{\"login\":true,\"shell\":\"/bin/zsh\"}\nline 1\n")
+    );
     assert_eq!(cut("abc", 8), ("abc", false));
     assert_eq!(cut("aé", 2), ("a", true));
 }

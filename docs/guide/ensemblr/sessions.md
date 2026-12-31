@@ -469,6 +469,7 @@ A Muse Code Session also refuses to start when Ensemblr can't prove that every t
 
 - Muse Code is older than 1.5.5. Update it.
 - **Muse Code didn't run Ensemblr's tool-call checks on a test command.** A Muse release changed, or a plugin's hook rewrites commands. Update Ensemblr, or use another agent for now.
+- **A plugin in Muse Code's private data folder has a hook that would run beside Ensemblr's checks.** Your own Muse plugins aren't in that folder, so something the agent ran installed this one. Remove it, then **Retry**.
 - **A hook of this repository would run beside Ensemblr's checks.** Start the Session again. If it keeps happening, remove the hook from `.muse/hooks.json`.
 - **An MCP server of your own or of this repository has the name Ensemblr's tools use.** Rename that server, called `ensemblr` or something close to it, in Muse's settings or the repository's `.mcp.json`, then **Retry**.
 

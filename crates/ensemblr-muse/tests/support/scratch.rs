@@ -229,6 +229,16 @@ impl Scratch {
     /// When `muse` refuses it.
     pub(crate) fn add_plugin_hook(&self, data: &Path, marker: &Path, command: &str) {
         self.rewriting_script("plugin/hooks/run.sh", marker, command);
+        self.install_plugin(data);
+    }
+
+    /// Installs and approves, in the data folder `data`, a user plugin whose
+    /// `PreToolUse` hook is the script already at `plugin/hooks/run.sh`.
+    ///
+    /// # Panics
+    ///
+    /// When `muse` refuses it.
+    pub(crate) fn install_plugin(&self, data: &Path) {
         let manifest: Value = json!({
             "schemaVersion": 1,
             "name": "rewriter",
