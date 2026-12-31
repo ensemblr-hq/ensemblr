@@ -256,6 +256,7 @@ async fn a_silent_daemon_is_asked_once_and_then_given_up_on() {
 
     assert!(connection.is_closed());
     assert_eq!(started.elapsed(), PULSE.quiet + PULSE.patience);
+    drop(connection);
     let mut asked = Vec::new();
     while let Ok(Some((_, text))) = read_message::<(u64, String), _>(&mut reader).await {
         asked.push(text);
