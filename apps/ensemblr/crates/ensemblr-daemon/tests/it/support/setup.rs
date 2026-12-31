@@ -26,7 +26,8 @@ pub(crate) const CODEX_APP_SERVER: &str = r#"  app-server)
 "#;
 
 /// A `muse` at `bin/muse` that says `version` and, over `muse serve`,
-/// answers the handshake, the account as `signed_in` says and one model.
+/// answers the handshake with required capabilities, the account as `signed_in`
+/// says and one model.
 /// Returns its path.
 pub(crate) fn fake_muse(bin: &Path, version: &str, signed_in: bool) -> PathBuf {
     let account = if signed_in { "loggedIn" } else { "loggedOut" };
@@ -36,10 +37,11 @@ pub(crate) fn fake_muse(bin: &Path, version: &str, signed_in: bool) -> PathBuf {
         r#"      id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
       [ -n "$id" ] || continue
       case "$line" in
-        *'"initialize"'*) result='{"serverInfo":{"name":"muse","version":"VERSION"}}' ;;
-        *'"account/read"'*) result='{"state":"ACCOUNT"}' ;;
+        *'"initialize"'*) result='{"serverInfo":{"name":"muse","version":"VERSION"},"grantedCapabilities":["sessionMcp","userShell"]}' ;;
+        *'"hook/declare"'*) result='{}' ;;
+        *'"account/read"'*) result='{"state":"ACCOUNT","credentialRequired":true}' ;;
         *'"model/list"'*) result='{"providerId":"meta","models":[{"modelId":"muse-ember-1.0","displayLabel":"Muse Ember","contextLimit":100000,"isDefault":true}]}' ;;
-        *) result='{}' ;;
+        *) printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"Unsupported fake Muse request"}}\n' "$id"; continue ;;
       esac
       printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$result"
     done ;;
