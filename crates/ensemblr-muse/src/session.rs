@@ -206,7 +206,6 @@ pub struct MuseSession {
     turn: Option<String>,
     turn_reply: Option<Reply>,
     turn_command: Option<String>,
-    child_results: HashSet<String>,
     closed_children: HashSet<String>,
     page_reply: Option<PageReply>,
     queued: VecDeque<String>,
@@ -255,7 +254,6 @@ impl MuseSession {
             turn: None,
             turn_reply: None,
             turn_command: None,
-            child_results: HashSet::new(),
             closed_children: HashSet::new(),
             page_reply: None,
             queued: VecDeque::new(),
@@ -467,11 +465,6 @@ impl MuseSession {
             }
         }
 
-        if params.pointer("/item/kind").and_then(Value::as_str) == Some("subagentResult")
-            && let Some(id) = params.pointer("/item/subagentId").and_then(Value::as_str)
-        {
-            self.child_results.insert(id.to_owned());
-        }
         if method == "session/goalChanged" {
             self.goal_scanning = false;
             self.goal_reply = None;

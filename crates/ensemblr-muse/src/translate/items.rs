@@ -61,9 +61,14 @@ impl Translator {
             }
             "reasoning" => self.thought(item, None, out),
             "toolCall" => self.call_completed(item, None, out),
-            "compaction" => compacted(item, &self.session, out),
+            "compaction" => {
+                if !matches!(string(item, "outcome"), "failed" | "cancelled" | "noop") {
+                    self.used = item.get("tokensAfter").and_then(Value::as_u64);
+                }
+                compacted(item, &self.session, out);
+            }
             "subagent" => self.subagent(item, out),
-            "subagentResult" => self.subagent_result(item),
+            "subagentResult" => self.subagent_result(item, out),
             "backgroundTerminalCompletion" => self.background_completion(item, out),
             "hookRun" | "skillRead" | "reminderChild" | "toolCallArguments" => {}
             _ => out.push(Event::Unknown(item.clone())),
@@ -247,14 +252,16 @@ fn compacted(item: &Value, session: &str, out: &mut Vec<Event>) {
         _ => {
             let mut extra = Map::new();
             extra.insert("session_id".to_owned(), json!(session));
+            let mut metadata = Map::new();
             for (key, field) in [
                 ("tokensBefore", "pre_tokens"),
                 ("tokensAfter", "post_tokens"),
             ] {
                 if let Some(tokens) = item.get(key) {
-                    extra.insert(field.to_owned(), tokens.clone());
+                    metadata.insert(field.to_owned(), tokens.clone());
                 }
             }
+            extra.insert("compact_metadata".to_owned(), Value::Object(metadata));
             Event::System(SystemMessage {
                 subtype: "compact_boundary".to_owned(),
                 extra,

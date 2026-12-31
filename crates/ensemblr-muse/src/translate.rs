@@ -53,19 +53,6 @@ struct Open {
     parent: Option<String>,
 }
 
-/// The token counts of the turn's requests so far.
-#[derive(Debug, Default, Clone, Copy)]
-struct Tokens {
-    /// Input tokens, summed.
-    input: u64,
-    /// Output tokens, summed.
-    output: u64,
-    /// Input tokens read from the cache, summed.
-    cache_read: u64,
-    /// Input tokens written to the cache, summed.
-    cache_write: u64,
-}
-
 /// Muse's protocol state for one session, and what it says as events.
 #[derive(Debug)]
 pub(crate) struct Translator {
@@ -95,8 +82,6 @@ pub(crate) struct Translator {
     used: Option<u64>,
     /// The model's context window, as Muse said.
     window: Option<u64>,
-    /// The turn's token counts.
-    tokens: Tokens,
     /// The last answer, held for the token count that follows it.
     held: Option<AssistantMessage>,
     /// The turn's last answer text.
@@ -127,7 +112,6 @@ impl Translator {
             completed: HashSet::new(),
             used: None,
             window: None,
-            tokens: Tokens::default(),
             held: None,
             final_text: None,
             work: work::Work::default(),
@@ -158,6 +142,11 @@ impl Translator {
         self.interrupting = true;
     }
 
+    /// Reverts the local interrupt marker after Muse refuses the interrupt request.
+    pub(crate) const fn interrupt_refused(&mut self) {
+        self.interrupting = false;
+    }
+
     /// Settles manual compaction of `text` with `success` and optional `error`,
     /// replaying the kept command at the previous branch point without ending a model turn.
     pub(crate) fn manual_compacted(
@@ -169,14 +158,17 @@ impl Translator {
         let mut out = Vec::new();
         self.flush(&mut out);
         out.push(self.kept_replay(text));
-        out.push(build::result(&self.session, build::Ending {
-            completed: success,
-            error,
-            text: None,
-            duration_ms: 0,
-            model: &self.model,
-            window: self.window,
-        }));
+        out.push(build::result(
+            &self.session,
+            build::Ending {
+                completed: success,
+                error,
+                text: None,
+                duration_ms: 0,
+                model: &self.model,
+                window: self.window,
+            },
+        ));
         out
     }
 
@@ -184,14 +176,17 @@ impl Translator {
     pub(crate) fn manual_refused(&mut self, text: &str, error: String) -> Vec<Event> {
         vec![
             build::untaken_replay(&self.session, text),
-            build::result(&self.session, build::Ending {
-                completed: false,
-                error: Some(error),
-                text: None,
-                duration_ms: 0,
-                model: &self.model,
-                window: self.window,
-            }),
+            build::result(
+                &self.session,
+                build::Ending {
+                    completed: false,
+                    error: Some(error),
+                    text: None,
+                    duration_ms: 0,
+                    model: &self.model,
+                    window: self.window,
+                },
+            ),
         ]
     }
 
@@ -333,7 +328,8 @@ impl Translator {
                     model.clone_into(&mut self.model);
                 }
             }
-            "session/started"
+            "userInput/request"
+            | "session/started"
             | "session/closed"
             | "session/statusChanged"
             | "session/branchChanged"
@@ -359,7 +355,6 @@ impl Translator {
                 .map(str::to_owned),
         });
         self.final_text = None;
-        self.tokens = Tokens::default();
         out.push(events::init(&self.session, &self.model));
     }
 

@@ -14,7 +14,7 @@ use super::{Translator, events, items, string};
 pub(crate) struct Child {
     /// Muse's `subagentId`.
     pub subagent_id: String,
-    /// The session holding the child's transcript.
+    /// The child's transcript session, or empty for a ready child with no readable session.
     pub session_id: String,
     /// Whether it finished and waits for one last read.
     pub result_ready: bool,
@@ -37,6 +37,8 @@ struct Subagent {
     reported: bool,
     /// Whether its result is ready.
     ready: bool,
+    /// Whether the final transcript read has settled.
+    drained: bool,
     /// Whether its end was reported.
     ended: bool,
     /// The item's own status, once it is terminal.
@@ -105,7 +107,9 @@ impl Work {
             .iter()
             .find(|(_, spawn)| *spawn == call)
             .map(|(id, _)| id.clone());
-        if let Some(subagent) = id.and_then(|id| self.subagents.get_mut(&id)) {
+        if let Some(subagent) = id.and_then(|id| self.subagents.get_mut(&id))
+            && subagent.result.is_none()
+        {
             text.clone_into(&mut subagent.said);
         }
     }
@@ -205,12 +209,12 @@ impl Translator {
             subagent.status = Some(outcome(status));
             subagent.ready = true;
         }
-        let unreadable = subagent.session.is_none();
-        let finished = subagent.status.clone();
-        self.subagent_started(&id, out);
-        if let (true, Some(finished)) = (unreadable, finished) {
-            self.end_subagent(&id, finished, out);
+        subagent.drained |= subagent.session.is_none() && subagent.ready;
+        if let Some(summary) = item.pointer("/result/text").and_then(Value::as_str) {
+            summary.clone_into(&mut subagent.said);
         }
+        self.subagent_started(&id, out);
+        self.settle_child(&id, out);
     }
 
     /// Reports a subagent's start once both its item and its spawning call
@@ -239,13 +243,14 @@ impl Translator {
 
     /// Keeps a `subagentResult`'s text as the child's summary, and its
     /// `resultStatus` as how the child finished.
-    pub(super) fn subagent_result(&mut self, item: &Value) {
+    pub(super) fn subagent_result(&mut self, item: &Value, out: &mut Vec<Event>) {
         if let Some(subagent) = self.work.subagents.get_mut(string(item, "subagentId")) {
             string(item, "text").clone_into(&mut subagent.said);
             if let Some(status) = item.get("resultStatus").and_then(Value::as_str) {
                 subagent.result = Some(outcome(status));
             }
         }
+        self.settle_child(string(item, "subagentId"), out);
     }
 
     /// The `subagentId`, which `subagent/stop` names, of the published task
@@ -258,7 +263,7 @@ impl Translator {
             .map(|(id, _)| id.as_str())
     }
 
-    /// The subagents still to be read, in `subagentId` order.
+    /// The subagents awaiting reads or outcomes, in `subagentId` order.
     pub(crate) fn children(&self) -> Vec<Child> {
         let mut children: Vec<Child> = self
             .work
@@ -268,7 +273,10 @@ impl Translator {
             .filter_map(|(id, subagent)| {
                 Some(Child {
                     subagent_id: id.clone(),
-                    session_id: subagent.session.clone()?,
+                    session_id: subagent
+                        .session
+                        .clone()
+                        .or_else(|| subagent.ready.then(String::new))?,
                     result_ready: subagent.ready,
                 })
             })
@@ -287,17 +295,41 @@ impl Translator {
         out
     }
 
-    /// The end of the subagent `id`, after its last read, as Muse said it
-    /// finished, or completed. Only the first call says anything.
+    /// Settles the final read of child `id`, ending it once its outcome is known.
     pub(crate) fn child_ended(&mut self, id: &str) -> Vec<Event> {
         let mut out = Vec::new();
-        let finished = self.work.subagents.get(id).and_then(Subagent::finished);
-        self.end_subagent(
-            id,
-            finished.unwrap_or(BackgroundOutcome::Completed),
-            &mut out,
-        );
+        if let Some(child) = self.work.subagents.get_mut(id) {
+            child.drained = true;
+        }
+        self.settle_child(id, &mut out);
         out
+    }
+
+    /// Ends child `id` after its outcome grace expires, retaining known status and summary.
+    pub(crate) fn child_unavailable(&mut self, id: &str) -> Vec<Event> {
+        let mut out = Vec::new();
+        if let Some(child) = self.work.subagents.get_mut(id) {
+            child.drained = true;
+            if child.finished().is_none() {
+                child.result = Some(BackgroundOutcome::Failed);
+            }
+            if child.said.is_empty() {
+                "Child result unavailable after the final read deadline"
+                    .clone_into(&mut child.said);
+            }
+        }
+        self.settle_child(id, &mut out);
+        out
+    }
+
+    /// Ends child `id` only after both its transcript and outcome have settled.
+    fn settle_child(&mut self, id: &str, out: &mut Vec<Event>) {
+        if let Some(child) = self.work.subagents.get(id)
+            && child.drained
+            && let Some(finished) = child.finished()
+        {
+            self.end_subagent(id, finished, out);
+        }
     }
 
     /// Ends the subagent `id` with `outcome`, once.
