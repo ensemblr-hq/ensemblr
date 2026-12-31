@@ -352,7 +352,11 @@ test-live-pi:
     CONCIERGE_LIVE_PI=1 cargo nextest run -p concierge-daemon --locked --test it -E 'test(/^live_pi::/)' --no-capture
 
 # Uses your Meta account, so `check` and CI never run it. Sends one prompt.
-# Smoke-test ensemblr-muse against the installed, signed-in muse, then a
+# Run this for each new Muse version. First ensemblr-muse's and
+# ensemblr-sandbox's tests against the installed muse with a local fake model
+# (MUSE_CLI_TESTS=1), which spends no plan. Then ensemblr-muse's account test
+# on the signed-in account, which sends no prompt. Then one Sandboxed Muse
+# Code Task through Concierge's daemon, which sends the one prompt.
 # Sandboxed Muse Code Task through the daemon, with Contributor mode off.
 test-live-muse:
     MUSE_CLI_TESTS=1 cargo nextest run -p ensemblr-muse -p ensemblr-sandbox --locked
