@@ -38,6 +38,9 @@ for line in sys.stdin:
             emit({'id':q['id'],'error':{'code':-32030,'message':'compaction refused'}})
             continue
         if compact_outcome=='die': sys.exit(0)
+        if compact_outcome=='started-only':
+            emit({'method':'item/started','params':{'sessionId':p['sessionId'],'item':{'itemId':'compact-held','kind':'compaction','trigger':'manual','status':'inProgress'}}})
+            continue
         if compact_outcome=='hold':
             emit({'id':q['id'],'result':{'status':'accepted'}})
             continue
@@ -46,8 +49,10 @@ for line in sys.stdin:
         item={'itemId':'compact-'+str(q['id']), 'kind':'compaction', 'trigger':'manual', 'status':'completed', 'outcome':compact_outcome,'tokensAfter':31949}
         emit({'method':'item/completed','params':{'sessionId':sid,'item':item}})
         emit({'method':'item/completed','params':{'sessionId':sid,'item':item}})
+        if compact_outcome=='completed-no-reply': continue
     if method=='turn/start':
         sid=p['sessionId']; turn=p['commandId']
+        if p['input'][0]['text']=='silent-start': continue
         if p['input'][0]['text']=='late': time.sleep(0.05)
         if p['input'][0]['text']=='refuse':
             time.sleep(0.05)
@@ -64,7 +69,7 @@ for line in sys.stdin:
         text=p['input'][0]['text']
         if text=='after':
             emit({'method':'item/completed','params':{'sessionId':sid,'item':{'itemId':turn+'-user','kind':'userMessage','commandId':turn}}})
-        if text=='first':
+        if text in ('first','complete-on-interrupt'):
             pending=(sid,turn,text)
             continue
         emit({'method':'item/completed','params':{'sessionId':sid,'turnId':turn,'item':{'itemId':turn+'-answer','kind':'agentMessage','status':'completed','text':text}}})
@@ -83,6 +88,8 @@ for line in sys.stdin:
         emit({'method':'item/completed','params':{'sessionId':sid,'item':{'itemId':'spawn','kind':'toolCall','tool':'subagent_spawn','status':'completed','args':{},'visibleOutput':'{"subagent_id":"child"}'}}})
         emit({'method':'item/started','params':{'sessionId':sid,'item':{'itemId':'task-child','kind':'subagent','subagentId':'child','childSessionId':'child-session','status':'inProgress'}}})
     if method=='turn/interrupt':
+        if pending and pending[2]=='complete-on-interrupt':
+            emit({'method':'turn/completed','params':{'sessionId':pending[0],'turnId':pending[1],'terminal':'completed'}})
         emit({'id':q['id'],'error':{'code':-32030,'message':'interrupt refused'}})
         continue
     if method=='turn/steer':
@@ -108,6 +115,8 @@ for line in sys.stdin:
         emit({'method':'turn/started','params':{'sessionId':p['sessionId'],'turnId':'old','viewCursor':'v18:'+p['sessionId']+':9'}})
         emit({'method':'turn/started','params':{'sessionId':p['sessionId'],'turnId':'fresh','viewCursor':'v18:'+p['sessionId']+':11'}})
         result={'session':{'sessionId':p['sessionId']},'viewCursor':'v18:'+p['sessionId']+':10'}
+    if method in ('session/start','session/resume','session/fork') and 'fakeIdentity' in p:
+        result={'session':{'sessionId':p['fakeIdentity']}}
     emit({'id':q['id'],'result':result})
 "#;
 
@@ -587,137 +596,5 @@ async fn resumed_sessions_refuse_an_unapplied_approval_mode() {
     session.stop().await.unwrap();
 }
 
-#[tokio::test]
-async fn manual_compaction_settles_once_and_preserves_the_next_branch_point() {
-    let mut session = fake().await;
-    session.translator.set_previous_turn(Some("previous".into()));
-    session.send_user_message("/compact\n<daemon>context</daemon>").await.unwrap();
-    session.stop().await.unwrap();
-    let mut results = 0;
-    let mut kept = 0;
-    while let Some(event) = session.next_event().await {
-        if matches!(event, Event::Result(_)) { results += 1; }
-        if let Event::User(ref user) = event {
-            if user.is_replay() && user.was_kept() {
-                assert_eq!(user.branch_point(), Some("previous"));
-                kept += 1;
-            }
-        }
-    }
-    assert_eq!(results, 1);
-    assert_eq!(kept, 1);
-    assert!(session.turn.is_none());
-}
-
-#[tokio::test]
-async fn compact_outcomes_and_refusals_do_not_leave_pending_work() {
-    for outcome in ["compacted", "failed", "cancelled", "noop", "refuse", "die"] {
-        let mut session = fake().await;
-        session.call("compact-outcome", json!({"outcome":outcome}), REQUEST_TIMEOUT).await.unwrap();
-        let sent = session.send_user_message("/compact").await;
-        if matches!(outcome, "refuse" | "die") { assert!(sent.is_err()); }
-        else { assert!(sent.is_ok()); }
-        session.stop().await.unwrap();
-        let mut results = 0;
-        while let Some(event) = session.next_event().await {
-            if matches!(event, Event::Result(_)) { results += 1; }
-        }
-        assert_eq!(results, u32::from(!matches!(outcome, "refuse" | "die")), "{outcome}");
-        assert!(session.compact.is_none());
-    }
-}
-
-#[tokio::test]
-async fn compact_is_refused_as_steer_and_stays_separate_in_the_busy_queue() {
-    let mut session = fake().await;
-    session.send_user_message("first").await.unwrap();
-    assert!(matches!(session.steer("/compact\ncontext").await, Err(SessionError::Refused(_))));
-    session.send_user_message("/compact\ncontext").await.unwrap();
-    session.send_user_message("after").await.unwrap();
-    session.call("finish", json!({}), REQUEST_TIMEOUT).await.unwrap();
-    let mut results = 0;
-    while results < 3 {
-        let event = tokio::time::timeout(Duration::from_secs(5),session.next_event()).await.unwrap().unwrap();
-        if matches!(event, Event::Result(_)) { results += 1; }
-    }
-    assert!(session.compact.is_none());
-    assert!(session.queued.is_empty());
-    session.stop().await.unwrap();
-}
-
-#[tokio::test]
-async fn accepted_compaction_settles_on_process_death_once() {
-    let mut session = fake().await;
-    session.call("compact-outcome", json!({"outcome":"hold"}), REQUEST_TIMEOUT).await.unwrap();
-    session.send_user_message("/compact").await.unwrap();
-    session.send_user_message("after").await.unwrap();
-    session.stop().await.unwrap();
-    let mut results = 0;
-    while let Some(event) = session.next_event().await { if matches!(event, Event::Result(_)) { results += 1; } }
-    assert_eq!(results,1);
-    assert!(session.compact.is_none());
-}
-
-
-#[tokio::test]
-async fn queued_compact_acceptance_survives_cancelled_event_polls() {
-    let mut session = fake().await;
-    session.send_user_message("first").await.unwrap();
-    session.call("compact-outcome",json!({"outcome":"late"}),REQUEST_TIMEOUT).await.unwrap();
-    session.send_user_message("/compact").await.unwrap();
-    session.call("finish",json!({}),REQUEST_TIMEOUT).await.unwrap();
-    while !matches!(session.next_event().await, Some(Event::Result(_))) {}
-    assert!(tokio::time::timeout(Duration::from_millis(10),session.next_event()).await.is_err());
-    let mut results = 0;
-    while results < 1 { if matches!(tokio::time::timeout(Duration::from_secs(5),session.next_event()).await.unwrap(),Some(Event::Result(_))) { results += 1; } }
-    assert!(session.compact.is_none());
-    session.stop().await.unwrap();
-}
-
-#[tokio::test]
-async fn automatic_compaction_does_not_settle_the_model_turn() {
-    let mut session = fake().await;
-    session.send_user_message("first").await.unwrap();
-    let turn = session.turn.clone();
-    session.receive(json!({"method":"item/completed","params":{"item":{"itemId":"auto","kind":"compaction","trigger":"automatic","outcome":"compacted"}}})).unwrap();
-    assert_eq!(session.turn, turn);
-    assert!(!session.ready.iter().any(|event| matches!(event, Event::Result(_))));
-    session.stop().await.unwrap();
-}
-
-#[tokio::test]
-async fn the_prompt_after_manual_compaction_keeps_the_previous_model_branch_point() {
-    let mut session = fake().await;
-    session.translator.set_previous_turn(Some("previous".into()));
-    session.send_user_message("/compact").await.unwrap();
-    while !matches!(session.next_event().await, Some(Event::Result(_))) {}
-    session.send_user_message("after").await.unwrap();
-    let mut kept = false;
-    loop {
-        let event = session.next_event().await.unwrap();
-        if let Event::User(user) = &event { if user.is_replay() { assert_eq!(user.branch_point(),Some("previous")); assert!(user.was_kept()); kept = true; } }
-        if matches!(event,Event::Result(_)) { break; }
-    }
-    assert!(kept);
-    session.stop().await.unwrap();
-}
-
-#[tokio::test]
-async fn a_refused_queued_compact_replays_as_untaken() {
-    let mut session = fake().await;
-    session.send_user_message("first").await.unwrap();
-    session.call("compact-outcome",json!({"outcome":"refuse"}),REQUEST_TIMEOUT).await.unwrap();
-    session.send_user_message("/compact").await.unwrap();
-    session.call("finish",json!({}),REQUEST_TIMEOUT).await.unwrap();
-    let mut results = 0;
-    let mut untaken = false;
-    while results < 2 {
-        match session.next_event().await.unwrap() {
-            Event::User(user) if user.is_replay() && user.message.content.iter().any(|block| matches!(block, ensemblr_harness::ContentBlock::Text{text,..} if text=="/compact")) => { assert!(!user.was_kept()); untaken = true; }
-            Event::Result(_) => results += 1,
-            _ => {}
-        }
-    }
-    assert!(untaken);
-    session.stop().await.unwrap();
-}
+#[path = "session/regressions.rs"]
+mod regressions;

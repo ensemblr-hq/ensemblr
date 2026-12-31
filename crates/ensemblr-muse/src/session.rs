@@ -6,6 +6,7 @@ pub(crate) mod launch;
 mod mcp;
 mod pipes;
 mod subagents;
+mod turns;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
@@ -206,6 +207,7 @@ pub struct MuseSession {
     turn: Option<String>,
     turn_reply: Option<Reply>,
     turn_command: Option<String>,
+    start_deadline: Option<tokio::time::Instant>,
     closed_children: HashSet<String>,
     page_reply: Option<PageReply>,
     queued: VecDeque<String>,
@@ -254,6 +256,7 @@ impl MuseSession {
             turn: None,
             turn_reply: None,
             turn_command: None,
+            start_deadline: None,
             closed_children: HashSet::new(),
             page_reply: None,
             queued: VecDeque::new(),
@@ -289,10 +292,10 @@ impl MuseSession {
             .await
             .map_err(StartError::Handshake)?;
         let named = result
-            .get("sessionId")
-            .or_else(|| result.pointer("/session/sessionId"))
-            .and_then(Value::as_str);
-        if let Some(named) = named {
+            .pointer("/session/sessionId")
+            .and_then(Value::as_str)
+            .ok_or_else(|| crate::config::refused("Muse returned no session id"))?;
+        {
             self.id = named.parse().map_err(|_| {
                 StartError::Handshake(SessionError::Refused(
                     "Muse returned an invalid session id".into(),
@@ -414,18 +417,11 @@ impl MuseSession {
         }
     }
 
-    /// Applies an accepted start `reply` only while its `command` still owns the active turn.
-    fn accepted_turn(&mut self, command: &str, reply: &Value) {
-        if self.turn.as_deref() == Some(command)
-            && let Some(id) = reply["turnId"].as_str()
-        {
-            self.turn = Some(id.to_owned());
-            self.gate.turn_started(id);
-        }
-    }
-
     /// Processes a frame, answering wire hooks before translating notifications.
     fn receive(&mut self, frame: Value) -> Result<(), SessionError> {
+        if self.ended {
+            return Ok(());
+        }
         let Some(method) = frame.get("method").and_then(Value::as_str) else {
             return Ok(());
         };
@@ -455,9 +451,9 @@ impl MuseSession {
             return Ok(());
         }
         if method == "turn/started" {
+            self.start_deadline = None;
             self.turn = params
-                .pointer("/turn/turnId")
-                .or_else(|| params.get("turnId"))
+                .get("turnId")
                 .and_then(Value::as_str)
                 .map(str::to_owned);
             if let Some(turn) = &self.turn {
@@ -489,40 +485,6 @@ impl MuseSession {
             .send(line)
             .map_err(|_| SessionError::Exited)
     }
-
-    /// Starts queued `text` without an await, preserving its reply across cancelled polls.
-    fn begin_queued_turn(&mut self, text: &str) {
-        let command = crate::wire::command_id();
-        self.translator.turn_sent(command.clone(), text.to_owned());
-        self.turn = Some(command.clone());
-        self.turn_command = Some(command.clone());
-        let params = json!({"sessionId":self.id.to_string(),"commandId":command,"input":crate::skills::input_parts(text, &self.options.commands)});
-        match self.request("turn/start", params, REQUEST_TIMEOUT) {
-            Ok(reply) => self.turn_reply = Some(Box::pin(reply)),
-            Err(error) => {
-                self.turn = None;
-                self.ready
-                    .extend(self.translator.turn_rejected(&command, &error.to_string()));
-            }
-        }
-    }
-
-    /// Starts a turn on `text`, reserving its command id before awaiting acceptance.
-    async fn start_turn(&mut self, text: &str) -> Result<(), SessionError> {
-        let command = fresh_id().to_string();
-        self.turn = Some(command.clone());
-        self.translator.turn_sent(command.clone(), text.to_owned());
-        let result = self.call("turn/start", json!({"sessionId":self.id.to_string(),"commandId":command,"input":crate::skills::input_parts(text, &self.options.commands)}), REQUEST_TIMEOUT).await;
-        if let Ok(reply) = &result {
-            self.accepted_turn(&command, reply);
-        }
-        if let Err(SessionError::Refused(error)) = &result {
-            self.turn = None;
-            self.ready
-                .extend(self.translator.turn_rejected(&command, error));
-        }
-        result.map(|_| ()).map_err(SessionError::after_write)
-    }
 }
 
 impl Outbox for MuseSession {
@@ -550,6 +512,9 @@ impl Session for MuseSession {
                     tracing::warn!(%error, "Muse event delivery failed");
                 }
             }
+            if self.incoming.is_closed() && self.incoming.is_empty() {
+                self.retire("Muse stdout closed");
+            }
             self.sync_children();
             if let Some(event) = self.ready.pop_front() {
                 return Some(event);
@@ -557,13 +522,19 @@ impl Session for MuseSession {
             if self.ended {
                 return None;
             }
-            if self.turn.is_none() && self.turn_reply.is_none() && self.compact.is_none() && let Some(mut text) = self.queued.pop_front() {
+            if self.turn.is_none()
+                && self.turn_reply.is_none()
+                && self.compact.is_none()
+                && let Some(mut text) = self.queued.pop_front()
+            {
                 if is_compact(&text) {
                     self.begin_queued_compact(&text);
                 } else {
                     while self.queued.front().is_some_and(|next| !is_compact(next)) {
                         text.push('\n');
-                        if let Some(next) = self.queued.pop_front() { text.push_str(&next); }
+                        if let Some(next) = self.queued.pop_front() {
+                            text.push_str(&next);
+                        }
                     }
                     self.begin_queued_turn(&text);
                 }
@@ -588,14 +559,19 @@ impl Session for MuseSession {
                 answer = async { match self.compact.as_mut().and_then(|compact| compact.reply.as_mut()) { Some(reply) => reply.await, None => std::future::pending().await } } => {
                     if let Some(compact) = &mut self.compact { compact.reply = None; }
                     match answer {
-                        Ok(_) => { if let Some(compact) = &mut self.compact { compact.accepted = true; } self.finish_compact(); }
-                        Err(error) => self.reject_compact(error.to_string()),
+                        Ok(_) => { if let Some(compact) = &mut self.compact { compact.accepted = true; } self.start_deadline = None; self.finish_compact(); }
+                        Err(SessionError::Refused(error)) => self.reject_compact(error),
+                        Err(SessionError::Timeout(_)) => self.compact_timed_out(),
+                        Err(error) => self.retire(&error.to_string()),
                     }
                 }
                 answer = async { match self.turn_reply.as_mut() { Some(reply) => reply.await, None => std::future::pending().await } } => {
                     self.turn_reply = None;
                     let command = self.turn_command.take();
                     if let (Ok(reply), Some(command)) = (&answer, &command) { self.accepted_turn(command, reply); }
+                    if matches!(answer, Err(SessionError::Timeout(_))) && command.as_ref() == self.turn.as_ref() && self.translator.turn_id().is_none() {
+                        self.start_deadline = Some(tokio::time::Instant::now() + Duration::from_secs(1));
+                    }
                     if let Err(SessionError::Refused(error)) = answer && let Some(command) = command {
                         self.ready.extend(self.translator.turn_rejected(&command, &error));
                         if self.turn.as_ref() == Some(&command) { self.turn = None; }
@@ -605,12 +581,12 @@ impl Session for MuseSession {
                     if let Some(frame) = frame {
                         if let Err(error) = self.receive(frame) { tracing::warn!(%error,"Muse event delivery failed"); }
                     } else {
-                        self.ended = true;
-                        self.fail_compact("Muse stdout closed");
-                        for text in std::mem::take(&mut self.queued) { self.ready.push_back(ensemblr_harness::build::untaken_replay(&self.id.to_string(), &text)); }
-                        self.ready.extend(self.translator.exited("Muse stdout closed"));
-                        self.ready.extend(self.gate.closed());
+                        self.retire("Muse stdout closed");
                     }
+                }
+                () = ensemblr_harness::wait_until(self.start_deadline) => {
+                    if let Err(error) = self.process.terminate().await { tracing::warn!(%error,"Muse did not stop after an unconfirmed start"); }
+                    self.retire("Muse did not confirm the command before its deadline");
                 }
                 event = self.gate.next_event() => return Some(event),
                 page = async { match self.page_reply.as_mut() { Some(reply) => reply.await, None => std::future::pending().await } } => {
@@ -640,7 +616,9 @@ impl Session for MuseSession {
     /// Steers `text` into the current turn, refusing when the turn has ended.
     async fn steer(&mut self, text: &str) -> Result<(), SessionError> {
         if is_compact(text) {
-            return Err(SessionError::Refused("Manual compaction must wait for the current turn".into()));
+            return Err(SessionError::Refused(
+                "Manual compaction must wait for the current turn".into(),
+            ));
         }
         let turn = self
             .turn
@@ -666,19 +644,29 @@ impl Session for MuseSession {
     }
     /// Interrupts the current turn and discards queued messages.
     async fn interrupt(&mut self) -> Result<(), SessionError> {
+        if self.compact.is_some() {
+            self.process.terminate().await?;
+            self.retire("Manual compaction was stopped");
+            return Ok(());
+        }
         self.queued.clear();
         let Some(turn) = self.turn.clone() else {
             return Ok(());
         };
         self.gate.turn_ended();
         self.translator.interrupt_sent();
-        self.call(
-            "turn/interrupt",
-            json!({"sessionId":self.id.to_string(),"turnId":turn}),
-            REQUEST_TIMEOUT,
-        )
-        .await
-        .map(|_| ())
+        let result = self
+            .call(
+                "turn/interrupt",
+                json!({"sessionId":self.id.to_string(),"turnId":turn}),
+                REQUEST_TIMEOUT,
+            )
+            .await;
+        if matches!(result, Err(SessionError::Refused(_))) && self.turn.as_ref() == Some(&turn) {
+            self.translator.interrupt_refused();
+            self.gate.turn_started(&turn);
+        }
+        result.map(|_| ())
     }
     /// Stops background task or child `id`.
     async fn stop_background(&mut self, id: &str) -> Result<(), SessionError> {
