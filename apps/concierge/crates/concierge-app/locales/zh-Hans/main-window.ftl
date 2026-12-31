@@ -336,7 +336,7 @@ main-window-setup-title = 设置 Concierge
 # The Setup screen's first paragraph.
 main-window-setup-intro = Concierge 需要本机已安装并登录一个智能体程序。可在下方设置。
 
-# The Setup screen, last line on Muse Code's card. "Defaults for new Tasks" is the name of a Settings section: write it as main-window-section-defaults does.
+# The Setup screen, last line on Muse Code's card. It names the Settings section "Defaults for new Tasks": write it as main-window-section-defaults does. Only English shortens it, to "Defaults", which saves the card a line.
 main-window-setup-muse-training = 使用订阅时，Meta 可能会用你发送的内容进行训练。可在设置的「新任务的默认设置」中关闭。
 # What the Setup screen says while the daemon restarts to use a Harness it found. $harness is the Harness's name.
 main-window-setup-restarting = 已找到 { $harness }。Concierge 正在重启后台服务以使用它…

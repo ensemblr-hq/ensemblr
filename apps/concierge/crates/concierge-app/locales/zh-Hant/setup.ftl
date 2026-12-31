@@ -30,6 +30,9 @@ setup-detail-too-old = 版本 { $version }。Concierge 需要 { $oldest } 或更
 # Shown while an install runs. $harness is Claude Code, Codex or Muse Code.
 setup-fix-installing = 正在安裝 { $harness }…
 
+# Shown while an install brings a program that is too old up to date. $harness is Claude Code, Codex or Muse Code.
+setup-fix-updating = 正在更新 { $harness }…
+
 # Shown while signing in happens in the browser.
 setup-fix-finish-signing-in = 請在瀏覽器中完成登入。
 
@@ -53,6 +56,9 @@ setup-fix-update = 更新
 
 # Second install button. It says only how it differs from the first.
 setup-fix-use-homebrew = 使用 Homebrew
+
+# Button, second choice beside Update for a Muse Code that Homebrew installed: runs the vendor's installer instead.
+setup-fix-use-meta-installer = 使用 Meta 安裝程式
 
 # Under Claude Code's install button: whose installer runs and where it comes from.
 setup-fix-says-install-claude-code = 執行 claude.ai 提供的 Anthropic 安裝程式

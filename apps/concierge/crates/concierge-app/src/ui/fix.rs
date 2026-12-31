@@ -1,9 +1,8 @@
 //! What a Harness offers to fix, drawn once for the Setup screen's cards and
-//! for Settings' Diagnostics (ADR 0199): an Install, with Homebrew as a
-//! second choice when it is found; a Sign-in, with the code to type on its
-//! page when it has one; the line under each button
-//! that names what runs and where it comes from; "Show details" with what
-//! the program printed; and, when a run failed, its last lines and the
+//! for Settings' Diagnostics (ADR 0199): an Install, with a second way when
+//! Homebrew is found; a Sign-in, with the code to type on its page when it has
+//! one; the line under each button that names what runs and where it comes
+//! from; "Show details" with what the program printed; and, when a run failed, its last lines and the
 //! command to copy.
 
 use concierge_client::claude::sign_in_command;
@@ -69,11 +68,10 @@ pub(crate) fn fix_view(
             failure,
             ..
         } => fixer.install(ways, *update, failure.as_ref(), cx),
-        Fix::Installing { way, lines, .. } => fixer.running(
-            &tr_with(
-                "setup-fix-installing",
-                &[("harness", fixer.harness.to_string().into())],
-            ),
+        Fix::Installing {
+            way, update, lines, ..
+        } => fixer.running(
+            &installing(fixer.harness, *update),
             &install_runs(fixer.harness, *way),
             lines,
             open,
@@ -138,9 +136,11 @@ impl Fixer {
         }
     }
 
-    /// Install, or Update for an `update`, and Homebrew's cask as a second
-    /// choice, in one row with one line under it that says what the main way
-    /// runs; the setup guide where nothing runs.
+    /// Install, or Update for an `update`, by the first of `ways`, and the
+    /// other as a second choice whose tooltip says what it runs, in one row
+    /// with one line under it that says what the main way runs; the setup
+    /// guide where nothing runs. `failure` is why the last run didn't work.
+    /// The vendor's installer is second only for a Muse Code from Homebrew.
     fn install(
         &self,
         ways: &[InstallWay],
@@ -168,10 +168,11 @@ impl Fixer {
             let button = self
                 .button(
                     &format!("install-{index}"),
-                    match (index, update) {
-                        (0, false) => tr("setup-fix-install"),
-                        (0, true) => tr("setup-fix-update"),
-                        _ => tr("setup-fix-use-homebrew"),
+                    match (index, update, way) {
+                        (0, false, _) => tr("setup-fix-install"),
+                        (0, true, _) => tr("setup-fix-update"),
+                        (_, _, InstallWay::Homebrew) => tr("setup-fix-use-homebrew"),
+                        (_, _, InstallWay::Vendor) => tr("setup-fix-use-meta-installer"),
                     },
                     index == 0,
                 )
@@ -394,8 +395,19 @@ fn waiting_line(waiting: &str, cx: &App) -> impl IntoElement + use<> {
         )
 }
 
+/// What the card says while an Install of `harness` runs: that it installs, or
+/// that it updates for an `update`.
+fn installing(harness: Harness, update: bool) -> String {
+    let harness = [("harness", harness.to_string().into())];
+    if update {
+        tr_with("setup-fix-updating", &harness)
+    } else {
+        tr_with("setup-fix-installing", &harness)
+    }
+}
+
 /// What an Install of `harness` by `way` runs and where it comes from, as the
-/// line under its buttons or Homebrew's tooltip (ADR 0199). Prose only: no
+/// line under its buttons or the second way's tooltip (ADR 0199). Prose only: no
 /// command, flag or path. Pi has no Install, so it says nothing.
 fn install_runs(harness: Harness, way: InstallWay) -> String {
     let cask = |cask: &str| tr_with("setup-fix-says-install-homebrew", &[("cask", cask.into())]);

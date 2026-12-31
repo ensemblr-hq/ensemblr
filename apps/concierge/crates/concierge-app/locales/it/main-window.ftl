@@ -358,7 +358,7 @@ main-window-setup-title = Configura Concierge
 # The Setup screen's first paragraph.
 main-window-setup-intro = Concierge richiede un agente installato su questo computer e connesso a un account. Configurane uno qui sotto.
 
-# The Setup screen, last line on Muse Code's card. "Defaults for new Tasks" is the name of a Settings section: write it as main-window-section-defaults does.
+# The Setup screen, last line on Muse Code's card. It names the Settings section "Defaults for new Tasks": write it as main-window-section-defaults does. Only English shortens it, to "Defaults", which saves the card a line.
 main-window-setup-muse-training = Con un abbonamento, Meta può usare ciò che invii per l’addestramento. Puoi disattivarlo in Impostazioni, «Predefiniti delle attività».
 # What the Setup screen says while the daemon restarts to use a Harness it found. $harness is the Harness's name.
 main-window-setup-restarting = { $harness } rilevato. Concierge sta riavviando il servizio in background per usarlo…

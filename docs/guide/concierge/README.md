@@ -39,7 +39,7 @@ A card shows one of these states: **Not installed**, **Too old**, **Not signed i
 
 **Too old**
 
-- Muse Code older than 1.5.5 can't run a Task. On macOS, **Update** runs Meta's installer, and **Use Homebrew** runs Homebrew's cask instead. On Linux, update it the way you installed it, then choose **Check again**.
+- Muse Code older than 1.5.5 can't run a Task. On macOS, **Update** runs Meta's installer, and **Use Homebrew** runs Homebrew's cask instead. If Homebrew installed your Muse Code, **Update** runs the cask, and **Use Meta's installer** is the second choice. While it runs the card says "Updating Muse Code…". On Linux, update it the way you installed it, then choose **Check again**.
 
 **Not signed in**
 

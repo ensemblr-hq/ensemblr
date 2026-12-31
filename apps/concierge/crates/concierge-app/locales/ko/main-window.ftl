@@ -336,7 +336,7 @@ main-window-setup-title = Concierge 설정
 # The Setup screen's first paragraph.
 main-window-setup-intro = 이 컴퓨터에 에이전트를 하나 설치하고 로그인해야 해요. 아래에서 설정하세요.
 
-# The Setup screen, last line on Muse Code's card. "Defaults for new Tasks" is the name of a Settings section: write it as main-window-section-defaults does.
+# The Setup screen, last line on Muse Code's card. It names the Settings section "Defaults for new Tasks": write it as main-window-section-defaults does. Only English shortens it, to "Defaults", which saves the card a line.
 main-window-setup-muse-training = 구독을 쓰면 보내는 내용을 Meta가 학습에 쓸 수 있어요. 설정의 ‘새 작업의 기본값’에서 끌 수 있어요.
 # What the Setup screen says while the daemon restarts to use a Harness it found. $harness is the Harness's name.
 main-window-setup-restarting = { $harness } 하네스를 찾았어요. Concierge에서 이 하네스를 사용하기 위해 백그라운드 서비스를 다시 시작하고 있어요…
