@@ -198,6 +198,7 @@ impl Gate {
         if !self.native_subagents && matches!(call.tool.as_str(), "subagent_spawn" | "workflow") {
             Some("Sub-agents are off in this Session.")
         } else if !self.native_memory
+            && !call.tool.starts_with("mcp__")
             && (call.tool.starts_with("memory_") || call.tool.ends_with("_memory"))
         {
             Some("Native memory is off in this Session. Use shared memory instead.")

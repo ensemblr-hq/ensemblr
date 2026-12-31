@@ -348,3 +348,19 @@ async fn questions_pass_both_hooks_without_a_second_permission_card() {
         json!({"answer":"continue"})
     );
 }
+
+#[tokio::test]
+async fn shared_memory_mcp_is_not_mistaken_for_native_memory() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut gate = gate(dir.path(), false);
+    let name = "mcp__ensemblr__ensemblr_save_memory";
+    let input = json!({"text":"Example preference"});
+    let child = tool(&gate, name, input.clone(), ROOT).await;
+    let asked = permission(&mut gate).await;
+    assert!(gate.answer(&asked.id, &PermissionDecision::allow()));
+    assert!(exit(child).await);
+    assert_eq!(
+        gate.wire_request(&wire(name, &input)),
+        json!({"answer":"continue"})
+    );
+}
