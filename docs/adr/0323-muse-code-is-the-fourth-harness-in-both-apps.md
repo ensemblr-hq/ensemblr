@@ -24,7 +24,7 @@ ADR 0089 made Pi the third Harness and said Concierge adds no other, since every
 
 **A goal is set, never edited.** `goal/edit` leaves paused work paused, so the driver sends `goal/set`, which replaces the goal and wakes it. Muse takes no token budget, so the goal editor hides the field. After a resume the driver looks for an earlier goal in the background, at most eight pages of 1,000 events back.
 
-**Concierge's sandbox holds Muse, and Muse's own stays off.** Seatbelt can't start inside Seatbelt. Below Full access a Muse Task writes its own data folder and Muse's configuration folder except `settings.json`, `hooks.json` and `trust.json`, so a refreshed sign-in is kept, and reaches `api.meta.ai` and `auth.meta.com`. It reads only the user's skills from their own Muse data. A Task on another Harness sees nothing of Muse's login or data. A Project's or Folder's `.muse` is protected as `.codex` and `.pi` are.
+**Concierge's sandbox holds Muse, and Muse's own stays off.** Seatbelt can't start inside Seatbelt. Below Full access a Muse Task writes its own data folder and Muse's configuration folder except `settings.json`, `hooks.json` and `trust.json`, so a refreshed sign-in is kept, and reaches `api.meta.ai` and `auth.meta.com`. It reads only the user's skills from their own Muse data. A Task on another Harness sees nothing of Muse's login or data. The sandbox hides the user's Claude Code and Codex folders, and Muse refuses to start when it can't look there for rules, so there the driver tells it not to look (`MUSE_EXPERIMENTAL_FOREIGN_PERSONAL_CONTEXT_KILL`, undocumented). A Project's or Folder's `.muse` is protected as `.codex` and `.pi` are.
 
 **The apps say what Contributor mode does.** On a Muse subscription Meta may train its models on the user's prompts, code and answers, in exchange for more usage. Both apps say so where Muse is set up and in Settings, and let the user turn it off for our Sessions. The setting follows Muse's own until then. The apps never turn it on.
 
@@ -51,7 +51,7 @@ ADR 0089 made Pi the third Harness and said Concierge adds no other, since every
 - If the daemon dies, or takes more than 10 seconds to answer, while a call waits that nobody approved, Muse can run it.
 - A trusted workspace starts the stdio servers in the repository's `.mcp.json` before any gate, as it does for Claude Code. Their tools' calls are gated.
 - The user's own Muse hooks and plugins don't run in our Sessions, and `muse resume` doesn't list these Sessions.
-- Muse sends the user's Claude Code and Codex rules and skills to its model, as it does in a terminal.
+- Muse sends the user's Claude Code and Codex rules and skills to its model, as it does in a terminal. A Concierge Task below Full access is the exception.
 - A child's work reaches a Concierge Task up to two seconds late, because Muse reports none of it by itself and the driver reads it while a Subagent runs. Ensemblr turns native Subagents off, as for Codex.
 - A used-up plan that Muse reports only as text is recognised by its words. If Meta rewords it, the turn reads as a plain failure with Muse's own text.
 - A goal older than the eight pages the driver reads back is unknown until Muse reports a change.

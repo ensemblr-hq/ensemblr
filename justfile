@@ -351,10 +351,13 @@ test-live-pi:
     cargo build -p ensemblr-sandbox --locked --bin concierge-sandbox-init
     CONCIERGE_LIVE_PI=1 cargo nextest run -p concierge-daemon --locked --test it -E 'test(/^live_pi::/)' --no-capture
 
-# Uses your Meta account, so `check` and CI never run it. Sends no prompt.
-# Smoke-test ensemblr-muse against the installed, signed-in muse.
+# Uses your Meta account, so `check` and CI never run it. Sends one prompt.
+# Smoke-test ensemblr-muse against the installed, signed-in muse, then a
+# Sandboxed Muse Code Task through the daemon, with Contributor mode off.
 test-live-muse:
     CONCIERGE_LIVE_MUSE=1 cargo nextest run -p ensemblr-muse --locked --test account --no-capture
+    cargo build -p ensemblr-sandbox --locked --bin concierge-sandbox-init
+    CONCIERGE_LIVE_MUSE=1 cargo nextest run -p concierge-daemon --locked --test it -E 'test(/^live_muse::/)' --no-capture
 
 # Needs a microphone and downloads the speech model, so `check` and CI never
 # run it. Record five seconds of speech and transcribe it with transcribe.cpp.

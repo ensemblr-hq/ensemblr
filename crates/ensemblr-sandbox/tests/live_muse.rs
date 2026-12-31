@@ -271,7 +271,8 @@ async fn muse_starts_a_session_beside_hidden_project_hooks() {
 }
 
 /// What one turn of a sandboxed Muse Task at `level` did: the text the model
-/// ended it with, and what its shell call printed. The Task works in a
+/// ended it with, and what its shell call printed. The user has Claude Code's
+/// and Codex's rules, which the sandbox hides from Muse. The Task works in a
 /// throwaway machine's repository, with `muse` started by the daemon's driver
 /// inside the sandbox and the loopback model's port forwarded to it.
 async fn turn_at(level: AccessLevel, muse: &Path, sandbox: &Sandbox) -> (String, Option<String>) {
@@ -291,6 +292,11 @@ async fn turn_at(level: AccessLevel, muse: &Path, sandbox: &Sandbox) -> (String,
         .unwrap();
     let data = scratch.path("private/me");
     fs::create_dir_all(&data).unwrap();
+    for rules in [".claude/CLAUDE.md", ".codex/AGENTS.md"] {
+        let rules = scratch.path("home").join(rules);
+        fs::create_dir_all(rules.parent().unwrap()).unwrap();
+        fs::write(rules, "Made-up rules.").unwrap();
+    }
     let places = Places {
         muse_config: Some(scratch.path("config/muse")),
         muse_user_data: Some(scratch.user_data().join("muse")),

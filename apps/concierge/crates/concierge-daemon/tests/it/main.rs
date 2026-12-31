@@ -35,6 +35,7 @@ mod harness;
 mod idle_stop;
 mod linked_ensemblr_projects;
 mod live_codex;
+mod live_muse;
 mod live_pi;
 mod local_commands;
 mod media;
