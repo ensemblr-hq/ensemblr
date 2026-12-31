@@ -17,7 +17,8 @@ use super::{PATIENCE, cli_tests, isolated, use_local_model};
 use crate::config;
 use crate::muse::Muse;
 use crate::session::MuseBackend;
-use crate::session::launch::{Handshake, command_id, start_process};
+use crate::session::launch::{Handshake, start_process};
+use crate::wire::command_id;
 
 #[path = "../../../../tests/support/fake_model.rs"]
 mod fake_model;

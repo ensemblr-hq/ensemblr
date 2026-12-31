@@ -12,7 +12,6 @@ mod proof;
 #[cfg(test)]
 mod tests;
 
-use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -28,7 +27,6 @@ use tokio::io::AsyncRead;
 use tokio::process::ChildStdout;
 use tokio::sync::mpsc;
 use tokio::time::{self, Instant};
-use uuid::Uuid;
 
 use self::proof::prove;
 use super::{MuseBackend, MuseSession};
@@ -36,6 +34,7 @@ use crate::config::{self, refused};
 use crate::gate::Gate;
 use crate::gate::project_hooks::ProjectHooks;
 use crate::muse::{Muse, OLDEST_SUPPORTED};
+use crate::wire::{self, command_id};
 
 /// How long a new process gets to answer `initialize`.
 const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -90,13 +89,6 @@ pub(crate) struct Launched {
     pub(crate) next_id: u64,
     /// Messages read while waiting for the handshake's answers, in order.
     pub(crate) unread: Vec<Value>,
-    /// The user's own `XDG_DATA_HOME`, or `None` when it was unset, for the
-    /// prefix that gives it back to the agent's commands.
-    #[expect(
-        dead_code,
-        reason = "F launch seam preserved; Gate owns the command environment restore"
-    )]
-    pub(crate) user_data_home: Option<OsString>,
 }
 
 /// The lines to and from a process before its session is running.
@@ -106,13 +98,6 @@ struct Handshake<R> {
     stdout: Lines<R>,
     next_id: u64,
     unread: Vec<Value>,
-}
-
-/// A fresh id in the one form Muse takes for commands.
-///
-/// Takes nothing and returns a `UUIDv7`.
-fn command_id() -> String {
-    Uuid::now_v7().to_string()
 }
 
 impl<R: AsyncRead + Unpin> Handshake<R> {
@@ -133,11 +118,10 @@ impl<R: AsyncRead + Unpin> Handshake<R> {
     /// # Errors
     ///
     /// [`SessionError::Exited`] when the process takes no more lines.
-    fn send(&self, mut message: Value) -> Result<(), SessionError> {
-        message["jsonrpc"] = "2.0".into();
+    fn send(&self, message: Value) -> Result<(), SessionError> {
         let stdin = self.stdin.upgrade().ok_or(SessionError::Exited)?;
         stdin
-            .send(message.to_string())
+            .send(wire::line(message))
             .map_err(|_| SessionError::Exited)
     }
 
@@ -201,13 +185,7 @@ impl<R: AsyncRead + Unpin> Handshake<R> {
         let answer = self
             .request(
                 "initialize",
-                json!({
-                    "clientInfo": {"name": "ensemblr", "version": env!("CARGO_PKG_VERSION")},
-                    "capabilities": {
-                        "requestedCapabilities": capabilities,
-                        "experimentalApi": true,
-                    },
-                }),
+                wire::initialize_params(capabilities),
                 INITIALIZE_TIMEOUT,
             )
             .await?;
@@ -540,11 +518,12 @@ pub(crate) async fn spawn(
         })?;
     let skills_home = skills_home(&backend.muse, settings, &data_home).await?;
     let project_hooks = discover(backend, settings, &data_home).await?;
-    let mut relay = HookRelay::open(settings.state_directory.as_deref(), "ensemblr-muse-")
-        .map_err(|source| StartError::Spawn {
+    let mut relay = HookRelay::open(settings.state_directory.as_deref(), "ensemblr-muse").map_err(
+        |source| StartError::Spawn {
             program: backend.muse.program().to_owned(),
             source,
-        })?;
+        },
+    )?;
     let arguments = config::serve_arguments(settings, &relay.command(), project_hooks.keys());
     let (mut process, stdout, stdin) = start_process(
         backend,
@@ -564,7 +543,7 @@ pub(crate) async fn spawn(
         data_variable,
         backend.muse.variable(data_variable),
     );
-    let mut gate = Gate::new(relay, settings, user_data_home.clone());
+    let mut gate = Gate::new(relay, settings, user_data_home);
     gate.project_hooks = project_hooks;
     Ok(Launched {
         process,
@@ -573,7 +552,6 @@ pub(crate) async fn spawn(
         gate,
         next_id: handshake.next_id,
         unread: handshake.unread,
-        user_data_home,
     })
 }
 
