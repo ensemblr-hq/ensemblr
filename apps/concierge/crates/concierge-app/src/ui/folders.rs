@@ -4,6 +4,7 @@
 //! file manager, with a menu of every place the Task reaches beside it.
 
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
@@ -293,25 +294,27 @@ impl Chip<'_> {
         tooltip
     }
 
-    /// The chip: its name and, when it is mapped, the path here in the tooltip before
-    /// `note`; when neither copy of it is here, a warning edge, the composer's
-    /// warning mapping it. A Folder attached elsewhere and mapped here has a button
-    /// that forgets the mapping. A Task's own Folder has the button that detaches
-    /// it, disabled while the daemon is still at it. `model` is the Task's and `cx`
-    /// reads the theme.
+    /// The chip: its name, with the path here, or where it was attached, in the
+    /// tooltip before `note`. A Folder attached elsewhere and mapped here has a
+    /// button that forgets the mapping. A Task's own Folder has the button that
+    /// detaches it, disabled while the daemon is still at it. `model` is the
+    /// Task's and `cx` reads the theme.
+    ///
+    /// The chip is quiet as the line it sits in: a fill only under the pointer,
+    /// and a warning edge only when neither copy of the Folder is on this
+    /// Machine. It only names such a Folder: the warning above the composer says
+    /// what is wrong and offers Map…. No gap precedes the name: the mode button
+    /// centres its glyph, and the room around it spaces the two.
     fn render(&self, model: &Entity<TaskModel>, cx: &App) -> AnyElement {
         let [pill, forget, detach_id, mode_id] = self.owner.ids();
         let id = (pill, self.index);
         let folder = self.folder;
         let mapping = self.working.map(mapping);
-        // Where it is here, or where it was attached.
         let shown = match &mapping {
             Some(Mapping::Here(here)) => *here,
             _ => folder,
         };
         let tooltip = SharedString::from(self.tip_text(shown));
-        // The chip only names a Folder that isn't here: the warning above
-        // the composer says what is wrong and offers Map….
         let missing = matches!(mapping, Some(Mapping::Missing { .. }));
         let removable = self.detach.is_some();
         let forgettable = self.place.is_some_and(can_forget);
@@ -322,7 +325,6 @@ impl Chip<'_> {
             .h(px(CHIP_HEIGHT))
             .min_w(px(CHIP_MIN_WIDTH))
             .flex_shrink(1.)
-            // The mode button's own padding spaces its glyph from the name.
             .gap_0()
             .pl(px(2.))
             .pr(px(if removable || missing || forgettable {
@@ -331,16 +333,20 @@ impl Chip<'_> {
                 10.
             }))
             .rounded_full()
-            // Quiet as the line it sits in: an edge only for a Folder that
-            // isn't on this Machine, a fill only under the pointer.
             .when(missing, |chip| {
-                chip.border_1().border_color(cx.theme().warning.opacity(0.5))
+                chip.border_1()
+                    .border_color(cx.theme().warning.opacity(0.5))
             })
             .hover(|chip| chip.bg(Fill::Quiet.color(cx)))
             .text_small()
             .text_color(cx.theme().muted_foreground)
             .tip(tooltip.clone())
-            .child(self.mode_button(mode_id, removable && !missing, model, cx))
+            .child(
+                div()
+                    .flex_none()
+                    .probe(format!("{mode_id}-{}", self.index))
+                    .child(self.mode_button(mode_id, removable && !missing, model, cx)),
+            )
             .child(
                 div()
                     .min_w_0()

@@ -131,7 +131,7 @@ fn task_scene(scene: Scene, mode: ThemeMode) -> Opened {
             opened.hover(477., 729.);
         }
         Scene::AttachFolder => opened.click_probed("task-attach-folder"),
-        Scene::FolderChip => opened.click(580., 791.),
+        Scene::FolderChip => opened.click_probed("project-folder-mode-0"),
         _ => opened.click(580., 750.),
     }
     opened
