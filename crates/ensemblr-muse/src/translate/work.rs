@@ -1,0 +1,338 @@
+//! Work beside the turn: backgrounded commands, subagents and goals.
+
+use std::collections::HashMap;
+
+use ensemblr_harness::{
+    Background, BackgroundEnded, BackgroundOutcome, BackgroundStarted, Event, Goal, GoalStatus,
+};
+use serde_json::{Map, Value};
+
+use super::{Translator, events, items, string};
+
+/// A subagent the session may poll.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Child {
+    /// Muse's `subagentId`.
+    pub subagent_id: String,
+    /// The session holding the child's transcript.
+    pub session_id: String,
+    /// Whether it finished and waits for one last read.
+    pub result_ready: bool,
+}
+
+/// What a `subagent` item has said so far.
+#[derive(Debug, Default)]
+struct Subagent {
+    /// The task id: the item's `itemId`.
+    task: String,
+    /// The child's session id.
+    session: Option<String>,
+    /// What it was asked to do.
+    objective: String,
+    /// Whether its start was reported.
+    reported: bool,
+    /// Whether its result is ready.
+    ready: bool,
+    /// Whether its end was reported.
+    ended: bool,
+    /// The last thing it said.
+    said: String,
+}
+
+/// Background tasks and subagents of one session.
+#[derive(Debug, Default)]
+pub(super) struct Work {
+    /// Every backgrounded call, by call id, and whether its end was reported.
+    background: HashMap<String, bool>,
+    /// Muse's `callId` to the call id of every tool call.
+    calls: HashMap<String, String>,
+    /// Each subagent's `Agent` call, by `subagentId`.
+    spawns: HashMap<String, String>,
+    /// The subagents, by `subagentId`.
+    subagents: HashMap<String, Subagent>,
+}
+
+impl Work {
+    /// Records the `callId` of the call `item`.
+    pub(super) fn remember(&mut self, item: &Value, call: &str) {
+        self.calls
+            .insert(string(item, "callId").to_owned(), call.to_owned());
+    }
+
+    /// Whether `call` ever ran in the background.
+    pub(super) fn is_backgrounded(&self, call: &str) -> bool {
+        self.background.contains_key(call)
+    }
+
+    /// The `subagentId` a finished `subagent_spawn` call made, remembered
+    /// with its call.
+    pub(super) fn spawned(&mut self, item: &Value) -> Option<String> {
+        if string(item, "tool") != "subagent_spawn" {
+            return None;
+        }
+        let output: Value = serde_json::from_str(string(item, "visibleOutput")).ok()?;
+        let subagent = output.get("subagent_id")?.as_str()?.to_owned();
+        self.spawns
+            .insert(subagent.clone(), string(item, "itemId").to_owned());
+        Some(subagent)
+    }
+
+    /// Keeps the last text the subagent under `call` wrote.
+    pub(super) fn say(&mut self, call: &str, text: &str) {
+        let id = self
+            .spawns
+            .iter()
+            .find(|(_, spawn)| *spawn == call)
+            .map(|(id, _)| id.clone());
+        if let Some(subagent) = id.and_then(|id| self.subagents.get_mut(&id)) {
+            text.clone_into(&mut subagent.said);
+        }
+    }
+}
+
+impl Translator {
+    /// Reports the call `item` as a background task, once, when Muse
+    /// backgrounds it.
+    pub(super) fn background(&mut self, item: &Value, out: &mut Vec<Event>) {
+        if item
+            .pointer("/backgroundStatus/state")
+            .and_then(Value::as_str)
+            != Some("backgrounded")
+        {
+            return;
+        }
+        let call = string(item, "itemId").to_owned();
+        if self.completed.contains(&call) || self.work.is_backgrounded(&call) {
+            return;
+        }
+        self.work.background.insert(call.clone(), false);
+        self.open.retain(|open| open.call != call);
+        out.push(events::tool_result(
+            &self.session,
+            None,
+            &call,
+            string(item, "visibleOutput").into(),
+            false,
+            true,
+        ));
+        let args = items::arguments(item);
+        let (kind, description) = if string(item, "tool") == "monitor" {
+            ("local_monitor", string(&args, "command"))
+        } else {
+            ("local_bash", string(&args, "command"))
+        };
+        out.push(Event::Background(Background::Started(BackgroundStarted {
+            id: call.clone(),
+            run_id: None,
+            call: Some(call),
+            kind: kind.to_owned(),
+            is_backgrounded: Some(true),
+            description: description.to_owned(),
+            extra: Map::new(),
+        })));
+    }
+
+    /// Ends the backgrounded call `item` finished, once.
+    pub(super) fn background_ended(&mut self, item: &Value, out: &mut Vec<Event>) {
+        let call = string(item, "itemId").to_owned();
+        self.end_task(
+            &call,
+            string(item, "status"),
+            string(item, "visibleOutput"),
+            out,
+        );
+    }
+
+    /// Ends the backgrounded call a `backgroundTerminalCompletion` names.
+    pub(super) fn background_completion(&mut self, item: &Value, out: &mut Vec<Event>) {
+        let Some(done) = item.get("backgroundTerminalCompletion") else {
+            return;
+        };
+        let Some(call) = self.work.calls.get(string(done, "toolCallId")).cloned() else {
+            return;
+        };
+        self.end_task(
+            &call,
+            string(done, "terminalStatus"),
+            string(done, "output"),
+            out,
+        );
+    }
+
+    /// Reports the end of the background task `call` if it still runs.
+    fn end_task(&mut self, call: &str, status: &str, summary: &str, out: &mut Vec<Event>) {
+        match self.work.background.get_mut(call) {
+            Some(done) if !*done => *done = true,
+            _ => return,
+        }
+        out.push(ended(call, call, outcome(status), summary));
+    }
+
+    /// Tracks a `subagent` item.
+    pub(super) fn subagent(&mut self, item: &Value, out: &mut Vec<Event>) {
+        let id = string(item, "subagentId").to_owned();
+        let subagent = self.work.subagents.entry(id.clone()).or_default();
+        string(item, "itemId").clone_into(&mut subagent.task);
+        string(item, "objective").clone_into(&mut subagent.objective);
+        if let Some(session) = item.get("childSessionId").and_then(Value::as_str) {
+            subagent.session = Some(session.to_owned());
+        }
+        subagent.ready |= string(item, "controlStatus") == "resultReady";
+        self.subagent_started(&id, out);
+        let status = string(item, "status");
+        if !matches!(status, "" | "inProgress") {
+            self.end_subagent(&id, outcome(status), out);
+        }
+    }
+
+    /// Reports a subagent's start once both its item and its spawning call
+    /// are known.
+    pub(super) fn subagent_started(&mut self, id: &str, out: &mut Vec<Event>) {
+        let Some(call) = self.work.spawns.get(id).cloned() else {
+            return;
+        };
+        let Some(subagent) = self.work.subagents.get_mut(id) else {
+            return;
+        };
+        if subagent.reported || subagent.ended {
+            return;
+        }
+        subagent.reported = true;
+        out.push(Event::Background(Background::Started(BackgroundStarted {
+            id: subagent.task.clone(),
+            run_id: None,
+            call: Some(call),
+            kind: "local_agent".to_owned(),
+            is_backgrounded: Some(true),
+            description: subagent.objective.clone(),
+            extra: Map::new(),
+        })));
+    }
+
+    /// Keeps a `subagentResult`'s text as the child's summary.
+    pub(super) fn subagent_result(&mut self, item: &Value) {
+        if let Some(subagent) = self.work.subagents.get_mut(string(item, "subagentId")) {
+            string(item, "text").clone_into(&mut subagent.said);
+        }
+    }
+
+    /// The subagents still to be read, in `subagentId` order.
+    pub(crate) fn children(&self) -> Vec<Child> {
+        let mut children: Vec<Child> = self
+            .work
+            .subagents
+            .iter()
+            .filter(|(_, subagent)| !subagent.ended)
+            .filter_map(|(id, subagent)| {
+                Some(Child {
+                    subagent_id: id.clone(),
+                    session_id: subagent.session.clone()?,
+                    result_ready: subagent.ready,
+                })
+            })
+            .collect();
+        children.sort_by(|a, b| a.subagent_id.cmp(&b.subagent_id));
+        children
+    }
+
+    /// The events of the completed `item` a `view/page` of the subagent `id`
+    /// returned. An item seen before says nothing.
+    pub(crate) fn child_item(&mut self, id: &str, item: &Value) -> Vec<Event> {
+        let mut out = Vec::new();
+        if let Some(call) = self.work.spawns.get(id).cloned() {
+            self.child(item, &call, &mut out);
+        }
+        out
+    }
+
+    /// The end of the subagent `id`, after its last read. Only the first call
+    /// says anything.
+    pub(crate) fn child_ended(&mut self, id: &str) -> Vec<Event> {
+        let mut out = Vec::new();
+        self.end_subagent(id, BackgroundOutcome::Completed, &mut out);
+        out
+    }
+
+    /// Ends the subagent `id` with `outcome`, once.
+    fn end_subagent(&mut self, id: &str, outcome: BackgroundOutcome, out: &mut Vec<Event>) {
+        let call = self.work.spawns.get(id).cloned();
+        let Some(subagent) = self.work.subagents.get_mut(id) else {
+            return;
+        };
+        if subagent.ended {
+            return;
+        }
+        subagent.ended = true;
+        if let Some(call) = call {
+            out.push(ended(&subagent.task, &call, outcome, &subagent.said));
+        }
+    }
+
+    /// Ends every task and subagent still running, as stopped by `why`.
+    pub(super) fn stop_work(&mut self, why: &str, out: &mut Vec<Event>) {
+        let mut calls: Vec<String> = self
+            .work
+            .background
+            .iter_mut()
+            .filter(|(_, done)| !**done)
+            .map(|(call, done)| {
+                *done = true;
+                call.clone()
+            })
+            .collect();
+        calls.sort();
+        for call in calls {
+            out.push(ended(&call, &call, BackgroundOutcome::Stopped, why));
+        }
+        let mut ids: Vec<String> = self.work.subagents.keys().cloned().collect();
+        ids.sort();
+        for id in ids {
+            self.end_subagent(&id, BackgroundOutcome::Stopped, out);
+        }
+    }
+}
+
+/// The end of the task `id` that the call `call` started.
+fn ended(id: &str, call: &str, outcome: BackgroundOutcome, summary: &str) -> Event {
+    Event::Background(Background::Ended(BackgroundEnded {
+        id: id.to_owned(),
+        run_id: None,
+        call: Some(call.to_owned()),
+        outcome,
+        summary: summary.to_owned(),
+        extra: Map::new(),
+    }))
+}
+
+/// Muse's status word as a background outcome.
+fn outcome(status: &str) -> BackgroundOutcome {
+    match status {
+        "cancelled" => BackgroundOutcome::Stopped,
+        other => BackgroundOutcome::from(other.to_owned()),
+    }
+}
+
+/// The goal a `session/goalChanged` reports, or none.
+pub(super) fn goal(params: &Value) -> Event {
+    Event::Goal(params.get("goal").and_then(|goal| {
+        Some(Goal {
+            objective: goal.get("objective")?.as_str()?.to_owned(),
+            status: match goal.get("status")?.as_str()? {
+                "active" => GoalStatus::Active,
+                "paused" => GoalStatus::Paused,
+                "blocked" => GoalStatus::Blocked,
+                "usageLimited" => GoalStatus::UsageLimited,
+                "complete" => GoalStatus::Complete,
+                other => GoalStatus::Other(other.to_owned()),
+            },
+            iterations: None,
+            last_reason: goal
+                .get("currentWork")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            tokens_used: None,
+            token_budget: None,
+            elapsed_secs: None,
+        })
+    }))
+}
