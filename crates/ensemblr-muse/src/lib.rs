@@ -14,40 +14,19 @@
 //!   between Machines with.
 
 mod config;
-#[cfg(test)]
-mod fake_muse;
 mod files;
-#[expect(
-    dead_code,
-    clippy::unused_self,
-    reason = "D2's stubs: their signatures are final and their bodies come next"
-)]
+#[expect(clippy::unused_self, reason = "D2 gate stubs preserve their API")]
 mod gate;
 mod install;
 mod muse;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the session and the launch call it, and are next")
-)]
 mod options;
-#[expect(
-    dead_code,
-    clippy::unused_async,
-    clippy::unused_async_trait_impl,
-    reason = "stubs: their signatures are final and their bodies come next"
-)]
 mod session;
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "the session and the launch call it, and are next")
+    expect(dead_code, reason = "D2 launch uses the merged skill home")
 )]
 mod skills;
-#[expect(dead_code, reason = "a stub until the translator lands")]
 mod translate;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the session and the launch call it, and are next")
-)]
 mod wire;
 
 pub use files::{restored_file, session_files};

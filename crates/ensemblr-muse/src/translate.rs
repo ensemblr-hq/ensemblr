@@ -158,6 +158,11 @@ impl Translator {
         self.interrupting = true;
     }
 
+    /// Forgets the unaccepted steer `command` without ending any turn or emitting a result.
+    pub(crate) fn forget_sent(&mut self, command: &str) {
+        self.sent.retain(|sent| sent.command != command);
+    }
+
     /// The events of Muse refusing the request `command` with `error`. A
     /// refused `turn/start` ends its turn here; a refused steer says nothing.
     pub(crate) fn turn_rejected(&mut self, command: &str, error: &str) -> Vec<Event> {
@@ -166,7 +171,7 @@ impl Translator {
         };
         let sent = self.sent.remove(at);
         if self.turn.is_some() {
-            return Vec::new();
+            return vec![build::untaken_replay(&self.session, &sent.text)];
         }
         let mut out = vec![build::untaken_replay(&self.session, &sent.text)];
         self.fail(
