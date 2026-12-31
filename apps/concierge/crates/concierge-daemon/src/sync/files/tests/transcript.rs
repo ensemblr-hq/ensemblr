@@ -580,6 +580,61 @@ async fn a_pi_session_whose_header_has_no_usable_time_comes_down_under_the_epoch
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_muse_session_and_its_subagents_go_to_the_other_machine_and_back() {
+    let server = Server::start().await;
+    let (laptop, studio) = (
+        Machine::start(&server, "Laptop").await,
+        Machine::start(&server, "Studio").await,
+    );
+    let task = chat(40).with_harness(Harness::Muse);
+    laptop.make(&task, None).await;
+    let child = "0197b6a0-0000-7000-8000-000000000001";
+    let logs = |machine: &Machine| {
+        let folder = machine
+            .shared
+            .layout
+            .muse_state(task.id())
+            .join("muse/sessions/2026/12/31")
+            .join(task.session().to_string());
+        (
+            folder.join("session.jsonl"),
+            folder.join("subagent").join(child).join("session.jsonl"),
+        )
+    };
+    let (session, subagent) = logs(&laptop);
+    write(&session, "{\"a\":1}\n");
+    write(&subagent, "{\"child\":1}\n");
+
+    upload(&laptop.shared, &laptop.server, &task).await.unwrap();
+    append(&session, "{\"a\":2}\n");
+    upload(&laptop.shared, &laptop.server, &task).await.unwrap();
+    studio.take_from(&laptop).await;
+    prepare(&studio.shared, &studio.server, &task)
+        .await
+        .unwrap();
+
+    let (restored, restored_child) = logs(&studio);
+    assert_eq!(
+        fs::read_to_string(&restored).unwrap(),
+        "{\"a\":1}\n{\"a\":2}\n"
+    );
+    assert_eq!(
+        fs::read_to_string(&restored_child).unwrap(),
+        "{\"child\":1}\n"
+    );
+    append(&restored_child, "{\"child\":2}\n");
+    upload(&studio.shared, &studio.server, &task).await.unwrap();
+    laptop.take_from(&studio).await;
+    prepare(&laptop.shared, &laptop.server, &task)
+        .await
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(&subagent).unwrap(),
+        "{\"child\":1}\n{\"child\":2}\n"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_part_the_server_didnt_take_is_reported_so_a_move_waits_for_it() {
     let server = Server::start().await;
     let laptop = Machine::start(&server, "Laptop").await;

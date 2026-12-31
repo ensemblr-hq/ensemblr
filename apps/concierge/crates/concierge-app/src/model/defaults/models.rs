@@ -238,6 +238,7 @@ mod tests {
             thinking_level: None,
             harness: None,
             account: None,
+            muse_contributor_mode: concierge_client::MuseContributorMode::default(),
         }
     }
 

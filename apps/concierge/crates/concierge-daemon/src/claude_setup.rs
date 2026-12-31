@@ -28,6 +28,7 @@ use ensemblr_claude::{
     SignInMethod as CliSignInMethod, is_outdated,
 };
 use ensemblr_codex::Codex;
+use ensemblr_muse::Muse;
 use ensemblr_pi::Pi;
 use ensemblr_sandbox::is_executable;
 use tokio::sync::Mutex;
@@ -165,7 +166,8 @@ impl ClaudeSetup {
                 .await
                 .map(|codex| codex.program().to_owned()),
             Harness::Pi => Pi::locate().await.map(|pi| pi.program().to_owned()),
-            Harness::Muse | Harness::ClaudeCode => return false,
+            Harness::Muse => Muse::locate().await.map(|muse| muse.program().to_owned()),
+            Harness::ClaudeCode => return false,
         };
         match located {
             Ok(program) => {
@@ -198,7 +200,6 @@ impl ClaudeSetup {
                 .collect()
         };
         match harness {
-            Harness::Muse => false,
             Harness::ClaudeCode => {
                 let mut found = self.found.lock().await;
                 found.asked_login_shell = None;
@@ -215,7 +216,7 @@ impl ClaudeSetup {
                 }
                 found.cli.is_some()
             }
-            Harness::Codex | Harness::Pi => {
+            Harness::Codex | Harness::Pi | Harness::Muse => {
                 self.harness_asked.lock().await.remove(&harness);
                 if self.find_harness(harness).await {
                     return true;
@@ -272,6 +273,7 @@ impl ClaudeSetup {
             } => Some(SignInProgress::Waiting {
                 method: *method,
                 lines: sign_in.lines(),
+                code: None,
             }),
             SignInState::Failed {
                 method,
@@ -324,18 +326,19 @@ impl Shared {
 }
 
 impl Registry {
-    /// Whether each Harness, `claude`, `codex` and `pi`, is installed,
+    /// Whether each Harness, `claude`, `codex`, `pi` and `muse`, is installed,
     /// recent enough and signed in. It never fails: one that won't say is
     /// `Unknown`.
     pub(crate) async fn check_setup(&self) -> SetupCheck {
-        let (claude, codex, pi) = tokio::join!(
+        let (claude, codex, pi, muse) = tokio::join!(
             self.check_claude(),
             diagnostics::check_codex(&self.shared),
             diagnostics::check_pi(&self.shared),
+            diagnostics::check_muse(&self.shared),
         );
         SetupCheck {
             claude,
-            harnesses: vec![codex, pi, diagnostics::check_muse(&self.shared)],
+            harnesses: vec![codex, pi, muse],
         }
     }
 
@@ -501,7 +504,9 @@ const fn program_name(harness: Harness) -> &'static str {
 
 const fn cli_method(method: SignInMethod) -> CliSignInMethod {
     match method {
-        SignInMethod::Subscription | SignInMethod::Browser => CliSignInMethod::Subscription,
+        SignInMethod::Subscription | SignInMethod::Browser | SignInMethod::DeviceCode => {
+            CliSignInMethod::Subscription
+        }
         SignInMethod::Console => CliSignInMethod::Console,
     }
 }

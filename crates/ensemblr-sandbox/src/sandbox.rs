@@ -15,6 +15,7 @@ use tokio::fs::DirBuilder;
 use tokio::process::Command;
 use tokio::time::timeout;
 
+use crate::lists::{MUSE_EMPTY_REGISTRY, MUSE_REGISTRY, MUSE_SKILL_HOMES};
 use crate::network::HostPattern;
 use crate::platform;
 use crate::proxy::{Endpoint, Proxy, ProxyError};
@@ -287,7 +288,7 @@ impl Sandbox {
         extra_settings: &Value,
         mcp_config: Option<&Value>,
     ) -> Result<Prepared, SandboxError> {
-        writable_state(reach)?;
+        settle_state(reach).await?;
         let failed = |source| SandboxError::Session {
             path: session.clone(),
             source,
@@ -529,6 +530,58 @@ pub async fn is_executable(path: &Path) -> bool {
     tokio::fs::metadata(path)
         .await
         .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
+}
+
+/// Refuses a `reach` whose required state it can't write
+/// ([`writable_state`]), then makes what it keeps a Muse Task from writing in
+/// its data folder: the linked skills folders' folder and an empty plugin
+/// registry, unless there. A link on the way, which only a Muse outside the
+/// sandbox could have left, is removed first, so nothing is made where it
+/// points. Nothing to make for another Task, or at Full access.
+async fn settle_state(reach: &Reach) -> Result<(), SandboxError> {
+    writable_state(reach)?;
+    let Some(data) = reach.muse_data() else {
+        return Ok(());
+    };
+    make_kept(data)
+        .await
+        .map_err(|source| SandboxError::Session {
+            path: data.to_owned(),
+            source,
+        })
+}
+
+/// The I/O of [`settle_state`], for the Muse data folder `data`.
+async fn make_kept(data: &Path) -> io::Result<()> {
+    let registry = data.join(MUSE_REGISTRY);
+    let folders = registry
+        .parent()
+        .into_iter()
+        .flat_map(Path::ancestors)
+        .take_while(|folder| *folder != data)
+        .collect::<Vec<_>>();
+    let homes = data.join(MUSE_SKILL_HOMES);
+    for folder in folders.into_iter().rev().chain([homes.as_path()]) {
+        remove_link(folder).await?;
+        match DirBuilder::new().mode(0o700).create(folder).await {
+            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
+            _ => {}
+        }
+    }
+    remove_link(&registry).await?;
+    match write_private(&registry, MUSE_EMPTY_REGISTRY.as_bytes()).await {
+        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// Removes `path` if it is a link.
+async fn remove_link(path: &Path) -> io::Result<()> {
+    match tokio::fs::symlink_metadata(path).await {
+        Ok(metadata) if metadata.is_symlink() => tokio::fs::remove_file(path).await,
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
 }
 
 async fn remove(path: &Path) -> io::Result<()> {

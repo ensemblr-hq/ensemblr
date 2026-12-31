@@ -194,6 +194,7 @@ fn the_shares_follow_the_totals_and_add_up_to_their_sum() {
         pi_sessions: 128,
         speech_models: 16,
         database: 32,
+        muse_sessions: 0,
     };
     let shares = shares(&totals);
 

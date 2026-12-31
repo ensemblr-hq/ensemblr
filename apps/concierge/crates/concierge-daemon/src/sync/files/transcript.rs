@@ -34,6 +34,8 @@ use ensemblr_sync::files::parts::{
     what_to_fill, what_to_send,
 };
 
+mod muse;
+
 use super::blobs::{self, Outgoing, Sealed};
 use super::disk;
 use super::error::FilesError;
@@ -86,13 +88,14 @@ async fn locate(shared: &Shared, task: &Task) -> Result<Place, FilesError> {
 fn place_in(layout: &Layout, codex_home: &Path, pi_home: &Path, task: &Task) -> Place {
     match task.harness() {
         Harness::Muse => {
-            let root = layout.data().join("muse").join(task.id().to_string());
-            Place {
-                path: root.join("session.jsonl"),
-                root,
-            }
+            let data = layout.muse_state(task.id());
+            let root = data.join("muse/sessions");
+            let path = ensemblr_muse::session_files(&data, task.session())
+                .ok()
+                .and_then(|files| files.into_iter().next())
+                .map_or_else(|| root.join("session.jsonl"), |(_, path)| path);
+            Place { path, root }
         }
-
         Harness::ClaudeCode => {
             let entry = layout.claude_entry(&layout.working_directory(task));
             Place {
@@ -187,6 +190,9 @@ pub(super) async fn upload_resending(
     task: &Task,
     stale: &HashSet<BlobHash>,
 ) -> Result<bool, FilesError> {
+    if task.harness() == Harness::Muse {
+        return muse::upload(shared, server, task, stale).await;
+    }
     let id = task.id();
     let session = task.session().to_string();
     let Place { path, root } = locate(shared, task).await?;
@@ -372,6 +378,9 @@ pub(super) async fn prepare(
     if log.session != task.session() {
         tracing::warn!(task = %id, "the transcript the log has isn't of the Task's session; leaving it");
         return Ok(());
+    }
+    if task.harness() == Harness::Muse {
+        return muse::prepare(shared, server, task, &log).await;
     }
     let Place { path, root } = locate(shared, task).await?;
     let log_hashes = hashes_of(&log.parts);

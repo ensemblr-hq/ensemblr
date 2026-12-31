@@ -82,6 +82,8 @@ pub struct StorageTotals {
     pub codex_sessions: u64,
     /// Pi's session files for Tasks: each one's session directory.
     pub pi_sessions: u64,
+    /// Muse Code's session files for Tasks: each one's private data folder.
+    pub muse_sessions: u64,
     /// The speech models dictation downloaded.
     pub speech_models: u64,
     /// The history database with its journals.
@@ -98,6 +100,7 @@ impl StorageTotals {
             .saturating_add(self.claude_sessions)
             .saturating_add(self.codex_sessions)
             .saturating_add(self.pi_sessions)
+            .saturating_add(self.muse_sessions)
             .saturating_add(self.speech_models)
             .saturating_add(self.database)
     }
@@ -198,6 +201,8 @@ pub enum StorageItemKind {
     /// A Pi Task's session directory under Pi's `sessions` (ADR 0089),
     /// which holds its session file.
     Pi,
+    /// A Muse Task's private data folder, which holds its session files.
+    Muse,
     /// The folder of speech models dictation downloaded (ADR 0027). It
     /// downloads one again the next time it is used.
     SpeechModel,
@@ -286,9 +291,10 @@ mod tests {
             pi_sessions: 128,
             speech_models: 16,
             database: 32,
+            muse_sessions: 256,
         };
 
-        assert_eq!(totals.sum(), 255);
+        assert_eq!(totals.sum(), 511);
     }
 
     #[test]

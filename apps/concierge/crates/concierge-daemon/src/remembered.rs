@@ -12,7 +12,7 @@
 //! follow a Task: they change only when the user sets the defaults.
 
 use concierge_core::{AccessLevel, AccountChoice, ApprovalMode, Grant, Harness};
-use concierge_protocol::{Failure, FailureKind, NewTaskDefaults};
+use concierge_protocol::{Failure, FailureKind, MuseContributorMode, NewTaskDefaults};
 
 use crate::grants;
 use crate::options;
@@ -36,6 +36,9 @@ const FOLLOW_LAST_KEY: &str = "new_task_follow_last";
 
 /// The meta key of the default Harness: its word, empty for Claude Code.
 const HARNESS_KEY: &str = "new_task_harness";
+
+/// The meta key of what Muse Code Tasks do about Contributor mode.
+const MUSE_CONTRIBUTOR_KEY: &str = "new_task_muse_contributor_mode";
 
 /// The Access level a new Task starts with when none is stored.
 const DEFAULT_ACCESS: AccessLevel = AccessLevel::FullAccess;
@@ -206,6 +209,7 @@ pub(crate) async fn read(shared: &Shared) -> Result<NewTaskDefaults, Failure> {
         thinking_level: model::stored_level(store).await?,
         harness: stored_harness(store).await?,
         account: Some(account::default_account(shared).await?),
+        muse_contributor_mode: muse_contributor_mode(store).await?,
     })
 }
 
@@ -301,6 +305,10 @@ fn meta(defaults: &NewTaskDefaults) -> Vec<(String, String)> {
             defaults.follow_last_choice.to_string(),
         ),
         (
+            MUSE_CONTRIBUTOR_KEY.to_owned(),
+            contributor_word(defaults.muse_contributor_mode).to_owned(),
+        ),
+        (
             HARNESS_KEY.to_owned(),
             defaults
                 .harness
@@ -351,6 +359,34 @@ async fn stored_harness(store: &StoreHandle) -> Result<Option<Harness>, Failure>
     Ok(recall(store, HARNESS_KEY, parse_harness)
         .await?
         .and_then(|Chosen(harness)| harness))
+}
+
+/// What a Muse Code Task started now does about Contributor mode. A stored
+/// word this version can't read counts as off, so nothing is shared by
+/// mistake.
+///
+/// # Errors
+///
+/// The store's failure.
+pub(crate) async fn muse_contributor_mode(
+    store: &StoreHandle,
+) -> Result<MuseContributorMode, Failure> {
+    let word = store
+        .meta(MUSE_CONTRIBUTOR_KEY)
+        .await
+        .map_err(|error| internal(&error))?;
+    Ok(match word.as_deref() {
+        None | Some("as_in_muse") => MuseContributorMode::AsInMuse,
+        Some(_) => MuseContributorMode::Off,
+    })
+}
+
+/// The word `mode` is stored as.
+const fn contributor_word(mode: MuseContributorMode) -> &'static str {
+    match mode {
+        MuseContributorMode::AsInMuse => "as_in_muse",
+        MuseContributorMode::Off => "off",
+    }
 }
 
 async fn follows_last_choice(store: &StoreHandle) -> Result<bool, Failure> {

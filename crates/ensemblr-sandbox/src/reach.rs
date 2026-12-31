@@ -31,14 +31,16 @@ use ensemblr_base::{AccessLevel, Grant, Grants, Harness};
 
 use crate::config::Config;
 use crate::lists::{
-    CACHES, CLAUDE_STATE, CODEX_PROJECT_CONFIGURATION, PI_PROJECT_CONFIGURATION, PLATFORM_CACHES,
-    PLATFORM_SECRETS, PLATFORM_STARTUP, PLATFORM_TOOLS, PRIVATE_SYSTEM, PROJECT_CONFIGURATION,
-    RUN_LINKS, SECRETS, STARTUP, SYSTEM, TOOLS,
+    CACHES, CLAUDE_STATE, CODEX_PROJECT_CONFIGURATION, MUSE_PROJECT_CONFIGURATION,
+    MUSE_PROJECT_HOOKS, PI_PROJECT_CONFIGURATION, PLATFORM_CACHES, PLATFORM_SECRETS,
+    PLATFORM_STARTUP, PLATFORM_TOOLS, PRIVATE_SYSTEM, PROJECT_CONFIGURATION, RUN_LINKS, SECRETS,
+    STARTUP, SYSTEM, TOOLS,
 };
 use crate::network::{HostPattern, NetworkPolicy};
 use crate::places::{Places, holds_home};
 use crate::sandbox::PROXY_PORT;
 use crate::tree::{self, Entry, Rules};
+use harnesses::listed_folders;
 
 mod claude;
 mod harnesses;
@@ -116,6 +118,20 @@ pub struct Reach {
     /// The writable directories a program in the sandbox makes and removes
     /// itself, such as Pi's locks.
     rooms: Vec<PathBuf>,
+    /// Folders a sandbox lists but doesn't read what is in them: those above
+    /// a Muse Task's working directory.
+    listed: Vec<PathBuf>,
+    /// A Muse Task's own data folder below Full access, where
+    /// [`Sandbox::prepare`](crate::Sandbox::prepare) makes what the Task
+    /// mustn't write.
+    muse_data: Option<PathBuf>,
+    /// The Project hooks hidden from a Muse Task inside a protected entry,
+    /// which a sandbox that mounts what it shows has to hide again over it.
+    blanked: Option<PathBuf>,
+    /// At Full access, the folder around the data folders of Muse's Tasks,
+    /// which a Muse Task's sandbox hides, and the Task's own in it. Below
+    /// Full access the rules say the same.
+    set_apart: Option<(PathBuf, PathBuf)>,
     /// What a sandbox that mounts what it shows lays over the directories it
     /// binds whole ([`Builder::laid_over`]). None at Full access.
     laid_over: Vec<PathBuf>,
@@ -214,7 +230,7 @@ impl Reach {
             Harness::ClaudeCode => builder.claude_state(places),
             Harness::Codex => builder.codex_state(places),
             Harness::Pi => builder.pi_state(places),
-            Harness::Muse => {}
+            Harness::Muse => builder.muse_state(places),
         }
         builder.hide_other_homes(places);
         for private in &places.private {
@@ -227,6 +243,7 @@ impl Reach {
                 builder.show(state, Show::Write);
             }
             (Harness::Pi, _, Some(extension)) => builder.show(extension, Show::Read),
+            (Harness::Muse, ..) => builder.muse_task_data(places),
             _ => {}
         }
         builder.knowledge(places);
@@ -239,6 +256,9 @@ impl Reach {
         builder.exceptions(places, config);
         builder.read_only(level, places);
         builder.protect(level, places);
+        let blanked = (places.harness == Harness::Muse)
+            .then(|| builder.hide_project_hooks(&places.working_directory))
+            .flatten();
         let (laid_over, sealed) = builder.laid_over(level, places);
         Self {
             level,
@@ -253,6 +273,13 @@ impl Reach {
             protected: builder.protected,
             read_only: builder.read_only,
             rooms: builder.rooms,
+            listed: listed_folders(places),
+            muse_data: places
+                .muse_data
+                .clone()
+                .filter(|own| places.harness == Harness::Muse && unlinked(own)),
+            set_apart: None,
+            blanked,
             network: network(level, places.harness, config),
             connector_hosts: Vec::new(),
             ports: forwarded_ports(config),
@@ -403,6 +430,39 @@ impl Reach {
         &self.rooms
     }
 
+    /// The folders the sandbox lists without reading what is in them.
+    #[cfg_attr(
+        not(target_os = "macos"),
+        allow(dead_code, reason = "bubblewrap lists the folders it makes")
+    )]
+    pub(crate) fn listed(&self) -> &[PathBuf] {
+        &self.listed
+    }
+
+    /// The file [`Reach::protected`] binds that the sandbox hides all the
+    /// same, if there is one.
+    #[cfg_attr(
+        not(target_os = "linux"),
+        allow(dead_code, reason = "Seatbelt's deny holds under a protected entry")
+    )]
+    pub(crate) fn blanked(&self) -> Option<&Path> {
+        self.blanked.as_deref()
+    }
+
+    /// [`Places::muse_data`], for a Muse Task below Full access whose folder
+    /// is there with no link on its way.
+    pub(crate) fn muse_data(&self) -> Option<&Path> {
+        self.muse_data.as_deref()
+    }
+
+    /// The folder hidden from a Muse Task at Full access, and the Task's own
+    /// in it.
+    pub(crate) fn set_apart(&self) -> Option<(&Path, &Path)> {
+        self.set_apart
+            .as_ref()
+            .map(|(around, own)| (around.as_path(), own.as_path()))
+    }
+
     /// What a sandbox that mounts what it shows builds apart from what's
     /// around it: [`Reach::read_only`] and what it lays over a directory it
     /// binds whole, in path order, each once.
@@ -438,7 +498,8 @@ fn forwarded_ports(config: &Config) -> Vec<u16> {
 }
 
 /// The entries at the top of a Project directory or a Scratch that
-/// configure the next run of any harness: Claude Code's, Codex's and Pi's.
+/// configure the next run of any harness: Claude Code's, Codex's, Pi's and
+/// Muse's.
 /// A Task protects all of them, so one on a harness can't plant what a
 /// later Task on another loads, at Full access too.
 fn project_configuration() -> impl Iterator<Item = &'static str> {
@@ -446,6 +507,7 @@ fn project_configuration() -> impl Iterator<Item = &'static str> {
         .iter()
         .chain(CODEX_PROJECT_CONFIGURATION)
         .chain(PI_PROJECT_CONFIGURATION)
+        .chain(MUSE_PROJECT_CONFIGURATION)
         .copied()
 }
 
@@ -480,6 +542,16 @@ impl Builder {
             covered: Vec::new(),
             rooms: Vec::new(),
         }
+    }
+
+    /// Hides the hooks of the Project in `directory` from a Muse Task, there
+    /// or not. Returns their file where a protected entry holds it.
+    fn hide_project_hooks(&mut self, directory: &Path) -> Option<PathBuf> {
+        let hooks = directory.join(MUSE_PROJECT_HOOKS);
+        self.cover(&hooks, Show::Omit);
+        self.real(&hooks).filter(|real| {
+            real.is_file() && self.protected.iter().any(|entry| real.starts_with(entry))
+        })
     }
 
     /// Shows `path` as `show`, if it exists. What isn't writable isn't

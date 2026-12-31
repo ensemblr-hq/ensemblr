@@ -1,4 +1,4 @@
-//! The model probe: a short-lived `codex` and `pi` that only list their
+//! The model probe: a short-lived `codex`, `pi` and `muse` that only list their
 //! models, so the composer offers them before a Task on either has sent
 //! its first message.
 //!
@@ -16,18 +16,18 @@
 use std::sync::Arc;
 
 use concierge_core::Harness;
-use ensemblr_harness::{SessionOptions, StartError};
+use ensemblr_harness::{SessionOptions, SpawnSettings, StartError};
 
 use crate::registry::Shared;
 use ensemblr_base::describe;
 
-/// Lists Codex's and Pi's models in the background, each it has, when
+/// Lists Codex's, Pi's and Muse Code's models in the background, each it has, when
 /// `enabled`.
 pub(crate) fn probe_after_start(shared: &Arc<Shared>, enabled: bool) {
     if !enabled {
         return;
     }
-    for harness in [Harness::Codex, Harness::Pi] {
+    for harness in [Harness::Codex, Harness::Pi, Harness::Muse] {
         if !shared.has_harness(harness) {
             continue;
         }
@@ -80,6 +80,10 @@ async fn probe(shared: &Shared, harness: Harness) -> Result<Option<SessionOption
             Some(pi) => pi.offered(home).await.map(Some),
             None => Ok(None),
         },
-        Harness::ClaudeCode | Harness::Muse => Ok(None),
+        Harness::Muse => match &shared.muse {
+            Some(muse) => muse.offered_with(&SpawnSettings::new(home)).await.map(Some),
+            None => Ok(None),
+        },
+        Harness::ClaudeCode => Ok(None),
     }
 }

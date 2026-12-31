@@ -111,7 +111,7 @@ impl Actor {
         // and from the Codex apps Codex reports (ADR 0096): the fold takes
         // nothing else from a Codex report. Another Harness reads its own
         // configuration, whose servers aren't Claude Code's.
-        let builds_catalog = self.task.harness() != Harness::Pi;
+        let builds_catalog = matches!(self.task.harness(), Harness::ClaudeCode | Harness::Codex);
         let failed = match answer {
             Ok(servers) => {
                 if builds_catalog {

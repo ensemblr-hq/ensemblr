@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 #[cfg(target_os = "macos")]
-use concierge_client::{ClaudeStatus, InstallProgress};
+use concierge_client::{ClaudeStatus, InstallProgress, SignInCode};
 use concierge_client::{
     Client, FixAction, HarnessCheck, HarnessFix, HarnessStatus, InstallWay, SetupCheck,
     SignInMethod, SignInProgress,
@@ -33,6 +33,7 @@ use concierge_core::Harness;
 use concierge_daemon::{ClaudeSearch, Config, Daemon};
 use ensemblr_codex::Codex;
 use ensemblr_harness::InstallContext;
+use ensemblr_muse::Muse;
 use tempfile::TempDir;
 use tokio::time::{sleep, timeout};
 
@@ -90,6 +91,15 @@ impl Rig {
     /// A daemon with `script` as what `curl` downloads, and a `sudo` that
     /// records being called. `brew` gives it Homebrew too.
     async fn start(curl: &str, brew: bool, codex: Option<&str>) -> Self {
+        Self::start_with(curl, brew, codex, false).await
+    }
+
+    /// A daemon with a fake `muse` whose user is signed out.
+    async fn muse() -> Self {
+        Self::start_with("exit 0", false, None, true).await
+    }
+
+    async fn start_with(curl: &str, brew: bool, codex: Option<&str>, muse: bool) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path();
         fs::create_dir(root.join("home")).unwrap();
@@ -126,6 +136,18 @@ impl Rig {
             let program = root.join("codex");
             fake_codex(&program, login);
             config = config.with_codex(Codex::at(program));
+        }
+        if muse {
+            fs::write(root.join("logged-out"), "").unwrap();
+            let program = root.join("muse");
+            executable(
+                &program,
+                &format!(
+                    "FAKE_MUSE_DIR='{}' exec /bin/sh '{FAKE_MUSE}' \"$@\"",
+                    root.display()
+                ),
+            );
+            config = config.with_muse(Muse::new(program));
         }
         let daemon = Daemon::start(config).unwrap();
         let client = Client::connect(&socket, "tests").await.unwrap();
@@ -170,6 +192,17 @@ impl Rig {
             .await
             .unwrap();
     }
+}
+
+/// The fake `muse` of [`Rig::muse`].
+const FAKE_MUSE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/support/fake-muse");
+
+fn muse_of(check: &SetupCheck) -> &HarnessCheck {
+    check
+        .harnesses
+        .iter()
+        .find(|check| check.harness == Harness::Muse)
+        .unwrap()
 }
 
 fn codex_of(check: &SetupCheck) -> &HarnessCheck {
@@ -511,9 +544,65 @@ async fn signing_in_to_codex_waits_for_the_browser_and_ends_when_codex_does() {
         Some(SignInProgress::Waiting {
             method: SignInMethod::Browser,
             lines: vec!["Starting local login server on http://localhost:1455".to_owned()],
+            code: None,
         })
     );
     assert_eq!(codex_of(&ready).sign_in, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_muse_sign_in_shows_the_code_and_the_page_and_ends_signed_in() {
+    let rig = Rig::muse().await;
+    assert_eq!(muse_of(&rig.check().await).status, HarnessStatus::LoggedOut);
+
+    rig.fix(
+        Harness::Muse,
+        FixAction::SignIn {
+            method: SignInMethod::DeviceCode,
+        },
+    )
+    .await;
+    let waiting = rig
+        .check_until(|check| {
+            matches!(
+                &muse_of(check).sign_in,
+                Some(SignInProgress::Waiting { code: Some(_), .. })
+            )
+        })
+        .await;
+    fs::write(rig.path("finished"), "").unwrap();
+    let ready = rig
+        .check_until(|check| muse_of(check).status == HarnessStatus::Ready)
+        .await;
+
+    assert_eq!(
+        muse_of(&waiting).sign_in,
+        Some(SignInProgress::Waiting {
+            method: SignInMethod::DeviceCode,
+            lines: Vec::new(),
+            code: Some(SignInCode {
+                code: "ABCD-1234".to_owned(),
+                url: "https://example.test/device".to_owned(),
+            }),
+        })
+    );
+    assert_eq!(muse_of(&ready).sign_in, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopped_muse_sign_in_is_forgotten() {
+    let rig = Rig::muse().await;
+    rig.fix(
+        Harness::Muse,
+        FixAction::SignIn {
+            method: SignInMethod::DeviceCode,
+        },
+    )
+    .await;
+
+    rig.fix(Harness::Muse, FixAction::StopSignIn).await;
+
+    assert_eq!(muse_of(&rig.check().await).sign_in, None);
 }
 
 #[tokio::test(flavor = "multi_thread")]

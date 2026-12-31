@@ -3127,6 +3127,7 @@ dependencies = [
  "ensemblr-base",
  "ensemblr-codex",
  "ensemblr-harness",
+ "ensemblr-muse",
  "ensemblr-pi",
  "getrandom 0.4.3",
  "libc",

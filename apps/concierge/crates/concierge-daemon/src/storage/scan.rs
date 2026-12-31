@@ -186,6 +186,7 @@ fn task(
     items.extend(claude_items(known, layout, shared));
     items.extend(codex_items(known, layout, inventory));
     items.extend(pi_item(known, &inventory.pi_home));
+    items.extend(muse_item(known, layout));
     for item in items.iter().filter(|item| item.removable) {
         let roots = match item.kind {
             StorageItemKind::Output { .. } => {
@@ -199,6 +200,7 @@ fn task(
             }
             StorageItemKind::Codex => vec![files::codex_sessions(&inventory.codex_home)],
             StorageItemKind::Pi => vec![inventory.pi_home.join("sessions")],
+            StorageItemKind::Muse => vec![layout.muse_states()],
             StorageItemKind::SpeechModel => vec![layout.data().to_owned()],
         };
         let size = item.size;
@@ -347,6 +349,17 @@ fn pi_item(known: &Known, pi_home: &Path) -> Option<StorageItem> {
     let deleted = known.deleted.is_some();
     let path = ensemblr_pi::session_directory(pi_home, known.task.session());
     harness_item(path, StorageItemKind::Pi, deleted)
+}
+
+/// `known`'s Muse Code data folder, for a Muse Task, when it is there.
+/// `layout` places it. Returns it.
+fn muse_item(known: &Known, layout: &Layout) -> Option<StorageItem> {
+    if known.task.harness() != Harness::Muse {
+        return None;
+    }
+    let deleted = known.deleted.is_some();
+    let path = layout.muse_state(known.task.id());
+    harness_item(path, StorageItemKind::Muse, deleted)
 }
 
 /// What is at `path` of a Task's files of one Harness, of `kind`, when it is
@@ -534,6 +547,9 @@ fn totals(
             }
             StorageItemKind::Pi => {
                 totals.pi_sessions = totals.pi_sessions.saturating_add(item.size);
+            }
+            StorageItemKind::Muse => {
+                totals.muse_sessions = totals.muse_sessions.saturating_add(item.size);
             }
             // The Scratch it is in counts it.
             StorageItemKind::WorkFolder | StorageItemKind::SpeechModel => {}

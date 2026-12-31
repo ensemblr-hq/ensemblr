@@ -35,6 +35,7 @@ fn defaults(
         thinking_level: None,
         harness: None,
         account: Some(concierge_core::AccountChoice::ThisMachineOnly),
+        muse_contributor_mode: concierge_client::MuseContributorMode::default(),
     }
 }
 

@@ -64,18 +64,20 @@ pub const fn sign_in_target(method: SignInMethod) -> &'static str {
     match method {
         SignInMethod::Subscription => "a Claude subscription",
         SignInMethod::Console => "the Anthropic Console",
-        SignInMethod::Browser => "your account",
+        SignInMethod::Browser | SignInMethod::DeviceCode => "your account",
     }
 }
 
 /// The command that signs in from a terminal, for when the browser doesn't
-/// open: Codex's for [`SignInMethod::Browser`].
+/// open: Codex's for [`SignInMethod::Browser`], Muse Code's for
+/// [`SignInMethod::DeviceCode`].
 #[must_use]
 pub const fn sign_in_command(method: SignInMethod) -> &'static str {
     match method {
         SignInMethod::Subscription => "claude auth login",
         SignInMethod::Console => "claude auth login --console",
         SignInMethod::Browser => "codex login",
+        SignInMethod::DeviceCode => "muse login",
     }
 }
 

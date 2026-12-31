@@ -172,6 +172,9 @@ pub(crate) enum Mount {
     /// read-only once what goes in it is in. Only it: what's mounted in it
     /// keeps its own.
     Seal(PathBuf),
+    /// A file with `/dev/null` bound over it, which the sandbox can't open: a
+    /// bind carries no device access.
+    Blank(PathBuf),
 }
 
 /// What the sandbox mounts for `reach`, in order: a directory before what
@@ -194,6 +197,7 @@ pub(crate) fn mounts(reach: &Reach, overlays: bool) -> Vec<Mount> {
         path: path.clone(),
         writable: false,
     }));
+    mounts.extend(reach.blanked().map(|path| Mount::Blank(path.to_owned())));
     mounts.extend(seals);
     mounts.extend(reach.sealed().iter().cloned().map(Mount::Seal));
     mounts
@@ -201,9 +205,16 @@ pub(crate) fn mounts(reach: &Reach, overlays: bool) -> Vec<Mount> {
 
 /// What the sandbox mounts over the whole file system at Full access: each
 /// read-only Folder's layer, with what it needs kept writable inside it,
-/// then the seals.
+/// an empty one over the other Muse Tasks' data folders, then the seals.
 fn full_mounts(reach: &Reach) -> Vec<Mount> {
     let (mut mounts, seals) = layered(reach, &[], false);
+    if let Some((around, own)) = reach.set_apart() {
+        mounts.push(Mount::Empty(around.to_owned()));
+        mounts.push(Mount::Bind {
+            path: own.to_owned(),
+            writable: true,
+        });
+    }
     mounts.extend(seals);
     mounts
 }
@@ -473,6 +484,9 @@ fn push_mount(arguments: &mut Vec<OsString>, mount: &Mount) {
         }
         Mount::Link { path, target } => push_path(arguments, "--symlink", &[target, path]),
         Mount::Seal(path) => push_path(arguments, "--remount-ro", &[path]),
+        Mount::Blank(path) => {
+            push_path(arguments, "--ro-bind", &[Path::new("/dev/null"), path]);
+        }
     }
 }
 

@@ -525,6 +525,7 @@ mod tests {
             sign_in(&SignInProgress::Waiting {
                 method: SignInMethod::Console,
                 lines: Vec::new(),
+                code: None,
             }),
             status(
                 Tone::Muted,

@@ -32,6 +32,9 @@ fn places(home: &Path) -> Places {
         codex_home: None,
         codex_state: None,
         pi_home: None,
+        muse_config: None,
+        muse_user_data: None,
+        muse_data: None,
         pi_session: None,
         pi_extension: None,
         memory: None,
@@ -495,4 +498,58 @@ fn a_home_the_task_only_reads_is_built_unsealed_in_a_writable_folder() {
             "{harness:?}: {mounts:?}"
         );
     }
+}
+
+#[test]
+fn a_muse_task_at_full_access_gets_an_empty_folder_over_the_other_tasks_data() {
+    let (_root, home) = world();
+    let around = home.join("data/muse");
+    let own = around.join("me");
+    fs::create_dir_all(&own).unwrap();
+    fs::create_dir_all(around.join("other")).unwrap();
+    let places = Places {
+        harness: Harness::Muse,
+        muse_data: Some(own.clone()),
+        ..places(&home)
+    };
+    let reach = Reach::new(AccessLevel::FullAccess, &places, &Config::default()).unwrap();
+
+    let arguments = full_arguments(&reach, &places.working_directory);
+
+    let empty = position(&arguments, &words(&["--tmpfs", around.to_str().unwrap()]));
+    let bound = position(
+        &arguments,
+        &words(&["--bind", own.to_str().unwrap(), own.to_str().unwrap()]),
+    );
+    assert!(empty < bound, "{arguments:?}");
+}
+
+#[test]
+fn a_muse_tasks_project_hooks_are_hidden_over_the_protected_folder() {
+    let (_root, home) = world();
+    let hooks = home.join("work/.muse/hooks.json");
+    fs::create_dir_all(home.join("work/.muse")).unwrap();
+    fs::write(&hooks, "{}").unwrap();
+    let places = Places {
+        harness: Harness::Muse,
+        project: Some(home.join("work")),
+        folders: Vec::new(),
+        read_only: Vec::new(),
+        ..places(&home)
+    };
+    let reach = Reach::new(AccessLevel::Sandboxed, &places, &Config::default()).unwrap();
+
+    let mounts = mounts(&reach, false);
+
+    let protected = mounts.iter().position(|mount| {
+        *mount
+            == Mount::Bind {
+                path: home.join("work/.muse"),
+                writable: false,
+            }
+    });
+    let blank = mounts
+        .iter()
+        .position(|mount| *mount == Mount::Blank(hooks.clone()));
+    assert!(protected.is_some() && protected < blank, "{mounts:?}");
 }

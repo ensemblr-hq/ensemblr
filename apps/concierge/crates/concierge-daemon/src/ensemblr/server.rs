@@ -2,7 +2,8 @@
 //! Connector on (ADR 0124): Ensemblr's `/mcp` with the Task's own token.
 //! The token never goes on a command line. Claude Code and Codex read it
 //! from [`TOKEN_VARIABLE`], which the configuration only names; Pi takes
-//! the configuration itself from its environment (ADR 0089).
+//! the configuration itself from its environment (ADR 0089), and Muse Code
+//! is told its servers over its stdin.
 
 use std::ffi::OsString;
 
@@ -24,7 +25,12 @@ pub(super) fn entry(
     token: &str,
 ) -> (String, Vec<(OsString, Option<OsString>)>) {
     let server = match harness {
-        Harness::Muse => return (String::new(), Vec::new()),
+        Harness::Muse => json!({
+            "type": "http",
+            "url": mcp_url,
+            "headers": {"Authorization": format!("Bearer {token}")},
+            "timeout": CALL_TIMEOUT_SECONDS * 1_000,
+        }),
         Harness::ClaudeCode => json!({
             "type": "http",
             "url": mcp_url,
@@ -103,8 +109,18 @@ mod tests {
     }
 
     #[test]
+    fn muse_code_gets_the_token_in_the_configuration_it_is_told_over_stdin() {
+        let (config, environment) = entry(Harness::Muse, URL, TOKEN);
+        assert_eq!(
+            server(&config)["headers"],
+            json!({"Authorization": format!("Bearer {TOKEN}")})
+        );
+        assert_eq!(environment, Vec::new());
+    }
+
+    #[test]
     fn every_harness_token_stays_out_of_enclosing_debug_output() {
-        for harness in [Harness::ClaudeCode, Harness::Codex, Harness::Pi] {
+        for harness in Harness::ALL {
             let (config, environment) = entry(harness, URL, TOKEN);
             let mut settings = SpawnSettings::new("/home/user/work");
             settings.mcp_configs.push(config);
@@ -125,7 +141,7 @@ mod tests {
             assert!(!debug.contains(TOKEN), "{harness}: {debug}");
             assert_eq!(launch.settings.mcp_configs.len(), 1);
             assert!(debug.contains("mcp_configs: 1"), "{harness}: {debug}");
-            if harness == Harness::Pi {
+            if matches!(harness, Harness::Pi | Harness::Muse) {
                 assert!(debug.contains("environment: []"), "{debug}");
             } else {
                 assert!(debug.contains(TOKEN_VARIABLE), "{harness}: {debug}");

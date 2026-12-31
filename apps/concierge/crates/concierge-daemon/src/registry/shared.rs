@@ -23,6 +23,7 @@ impl Shared {
         let offered = Offered::cached(store.clone(), options::CACHE_KEY);
         let codex_offered = Offered::cached(store.clone(), options::CODEX_CACHE_KEY);
         let pi_offered = Offered::cached(store.clone(), options::PI_CACHE_KEY);
+        let muse_offered = Offered::cached(store.clone(), options::MUSE_CACHE_KEY);
         let tasks = Tasks::default();
         let accounts = Accounts::load(layout.accounts(), store.clone(), tasks.clone());
         let ensemblr =
@@ -32,6 +33,7 @@ impl Shared {
             store,
             backend,
             codex: None,
+            muse: None,
             pi: None,
             claude_setup: ClaudeSetup::default(),
             setup_fixes: SetupFixes::default(),
@@ -52,6 +54,7 @@ impl Shared {
             offered,
             codex_offered,
             pi_offered,
+            muse_offered,
             project_deletions: tokio::sync::RwLock::default(),
             defaults: tokio::sync::Mutex::default(),
             network_settings: tokio::sync::Mutex::default(),

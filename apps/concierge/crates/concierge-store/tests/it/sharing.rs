@@ -422,6 +422,23 @@ fn the_thread_a_codex_task_starts_reaches_the_collaborators_copy() {
 }
 
 #[test]
+fn the_session_a_muse_task_starts_reaches_the_collaborators_copy() {
+    let (_ada_dir, mut ada, _) = store_at(1_000);
+    let (_bo_dir, mut bo, _) = store_at(1_000);
+    adas_shared_task_on(&mut ada, Harness::Muse);
+    bo.ingest_shared(shared_from(&ada, ADA, 0)).unwrap();
+    ada.append(session_started(task_id(1), 0x900)).unwrap();
+
+    bo.ingest_shared(shared_from(&ada, ADA, 2)).unwrap();
+
+    let theirs = bo.reader().unwrap().task(task_id(1)).unwrap().unwrap();
+    assert_eq!(
+        theirs.task.session(),
+        SessionId::from_uuid(Uuid::from_u128(0x900))
+    );
+}
+
+#[test]
 fn a_collaborator_cannot_point_a_shared_task_at_a_thread_another_task_keeps() {
     let (_ada_dir, mut ada, _) = store_at(1_000);
     let (_bo_dir, mut bo, _) = store_at(1_000);
