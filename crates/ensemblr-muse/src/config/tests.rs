@@ -347,3 +347,41 @@ async fn a_second_server_under_our_name_refuses_the_start() {
         Err(StartError::Handshake(SessionError::Refused(_)))
     ));
 }
+
+#[test]
+fn no_other_server_may_give_tools_that_read_as_ours() {
+    let ours = json!({"name": "ensemblr", "source": "session", "state": "connected"});
+    for name in ["ensemblr__extra", "ensemblr_", "ensemblr.."] {
+        for source in ["settings", "plugin", "session"] {
+            let theirs = json!({"name": name, "source": source, "state": "connected"});
+            for (rows, expected) in [
+                (vec![theirs.clone()], false),
+                (vec![ours.clone(), theirs.clone()], true),
+                (vec![theirs.clone()], true),
+            ] {
+                let rows = servers(&rows);
+
+                assert!(
+                    own_server_ready(&rows, &rows, expected).is_err(),
+                    "{name} {source} {expected}"
+                );
+            }
+        }
+    }
+    let other = servers(&[json!({"name": "ensemblr-docs", "source": "settings",
+        "state": "connected"})]);
+    assert_eq!(own_server_ready(&other, &other, false), Ok(true));
+}
+
+#[tokio::test]
+async fn a_configured_server_whose_tools_would_read_as_ours_refuses_the_start() {
+    let settings = SpawnSettings {
+        mcp_configs: vec![json!({"mcpServers": {"ensemblr__extra": {"command": "x"}}}).to_string()],
+        ..settings()
+    };
+
+    assert!(matches!(
+        session_config(&settings).await,
+        Err(StartError::Handshake(SessionError::Refused(_)))
+    ));
+}

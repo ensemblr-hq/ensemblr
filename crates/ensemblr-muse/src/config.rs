@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use ensemblr_base::SessionId;
 use ensemblr_harness::{
     ContributorMode, SessionError, SpawnSettings, StartError, TOOL_GATE_TIMEOUT, apply_environment,
+    mcp_tool_prefix,
 };
 use serde_json::{Map, Value, json};
 use tokio::process::Command;
@@ -162,6 +163,12 @@ pub(crate) async fn session_config(settings: &SpawnSettings) -> Result<Value, St
             .and_then(Value::as_object)
             .ok_or_else(|| refused("An MCP configuration has no `mcpServers` object."))?;
         for (name, server) in listed {
+            if name != OWN_SERVER && reads_as_own(name) {
+                return Err(refused(format!(
+                    "The MCP server {name} would give tools that read as Ensemblr's own. Rename it \
+                     and start the Session again."
+                )));
+            }
             let converted = muse_server(name, server, &settings.environment)
                 .map_err(|reason| refused(format!("The MCP server {name} {reason}.")))?;
             if let Some(server) = converted {
@@ -335,7 +342,17 @@ fn muse_server(
     Ok(Some(muse.into()))
 }
 
-/// The rows of a list of MCP servers that carry our server's name.
+/// Whether a server called `name` would give tools that read as ours: the gate
+/// knows a tool's server by the `mcp__<server>__` start of its name, so
+/// `ensemblr__x` or `ensemblr_` would pass for `ensemblr`.
+///
+/// Takes the server's name.
+fn reads_as_own(name: &str) -> bool {
+    mcp_tool_prefix(name).starts_with(&mcp_tool_prefix(OWN_SERVER))
+}
+
+/// The rows of a list of MCP servers whose tools would read as our server's. A
+/// row without a name counts.
 ///
 /// Takes the result and returns the rows.
 ///
@@ -348,7 +365,7 @@ fn own_rows(listed: &Value) -> Result<Vec<&Value>, &'static str> {
         .ok_or("Muse Code didn't list its MCP servers in a form that can be checked.")?;
     Ok(rows
         .iter()
-        .filter(|row| row["name"] == OWN_SERVER)
+        .filter(|row| row["name"].as_str().is_none_or(reads_as_own))
         .collect())
 }
 
@@ -366,8 +383,9 @@ pub(crate) fn own_server_ready(
     inventory: &Value,
     expected: bool,
 ) -> Result<bool, &'static str> {
-    const FOREIGN: &str = "An MCP server of your own or of this repository is called `ensemblr`, \
-                           the name Ensemblr's tools use. Rename it and start the Session again.";
+    const FOREIGN: &str = "An MCP server of your own or of this repository has the name Ensemblr's \
+                           tools use, `ensemblr`, or one that reads like it. Rename it and start \
+                           the Session again.";
     const MISSING: &str = "Muse Code didn't take Ensemblr's tools, so this Session can't start.";
     let (listed, running) = (own_rows(listed)?, own_rows(inventory)?);
     if !expected {
@@ -378,9 +396,16 @@ pub(crate) fn own_server_ready(
         };
     }
     let ([listed], [running]) = (listed.as_slice(), running.as_slice()) else {
-        return Err(MISSING);
+        return Err(if listed.len() > 1 || running.len() > 1 {
+            FOREIGN
+        } else {
+            MISSING
+        });
     };
-    if listed["source"] != "session" {
+    if listed["name"] != OWN_SERVER
+        || running["name"] != OWN_SERVER
+        || listed["source"] != "session"
+    {
         return Err(FOREIGN);
     }
     match running["state"].as_str() {
