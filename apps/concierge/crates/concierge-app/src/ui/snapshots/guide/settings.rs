@@ -67,7 +67,7 @@ fn storage_pane(mode: ThemeMode, expanded: Option<u8>) -> Opened {
     opened
 }
 
-/// Two Harnesses' own skills beside Concierge's.
+/// Three Harnesses' own skills beside Concierge's.
 fn with_own_skills() -> SkillsList {
     let own = |name: &str, description: &str, directory: &str| HarnessSkill {
         name: name.to_owned(),
@@ -76,6 +76,7 @@ fn with_own_skills() -> SkillsList {
     };
     let claude = "/home/me/.claude/skills";
     let codex = "/home/me/.codex/skills";
+    let muse = "/home/me/.local/share/muse/skills";
     SkillsList {
         harnesses: vec![
             HarnessSkills {
@@ -90,6 +91,11 @@ fn with_own_skills() -> SkillsList {
                 harness: Harness::Codex,
                 directories: vec![codex.into()],
                 skills: vec![own("spreadsheet", "Reads and fixes spreadsheets.", codex)],
+            },
+            HarnessSkills {
+                harness: Harness::Muse,
+                directories: vec![muse.into()],
+                skills: vec![own("trip-planner", "Plans a trip day by day.", muse)],
             },
         ],
         ..skills()
@@ -113,7 +119,7 @@ fn with_long_descriptions() -> SkillsList {
     list
 }
 
-/// Settings' Skills with `skills` listed, both Harnesses opened.
+/// Settings' Skills with `skills` listed, every Harness opened.
 fn own_skills(mode: ThemeMode, skills: SkillsList) -> Opened {
     let mut opened = open_skills(mode, false);
     opened.in_window(|main, _, cx| {
@@ -123,6 +129,7 @@ fn own_skills(mode: ThemeMode, skills: SkillsList) -> Opened {
             model.show_list(skills, cx);
             model.toggle(Harness::ClaudeCode, cx);
             model.toggle(Harness::Codex, cx);
+            model.toggle(Harness::Muse, cx);
         });
     });
     scroll(&mut opened, (900., 600.), 2000.);
