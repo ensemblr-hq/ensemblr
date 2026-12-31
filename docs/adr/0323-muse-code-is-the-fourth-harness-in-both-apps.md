@@ -28,7 +28,7 @@ ADR 0089 made Pi the third Harness and said Concierge adds no other, since every
 
 **The apps say what Contributor mode does.** On a Muse subscription Meta may train its models on the user's prompts, code and answers, in exchange for more usage. Both apps say so where Muse is set up and in Settings, and let the user turn it off for our Sessions. The setting follows Muse's own until then. The apps never turn it on.
 
-**Agents don't start Muse from a shell.** `muse exec`, `muse serve` and `muse acp` join the refused forms of ADR 0235.
+**Agents don't start Muse from a shell.** `muse exec`, `muse serve`, `muse acp` and `muse attach`, its bridge to a live session, join the refused forms of ADR 0235.
 
 ## Considered options
 
