@@ -270,6 +270,8 @@ mod tests {
             pi_home: None,
             pi_session: None,
             pi_extension: None,
+            muse_config: None,
+            muse_data: None,
             memory: None,
             skills: None,
             scratch: home.join("scratch"),

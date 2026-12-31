@@ -81,10 +81,7 @@ async fn probe(shared: &Shared, harness: Harness) -> Result<Option<SessionOption
             None => Ok(None),
         },
         Harness::Muse => match &shared.muse {
-            Some(muse) => muse
-                .offered_with(&SpawnSettings::new(home))
-                .await
-                .map(Some),
+            Some(muse) => muse.offered_with(&SpawnSettings::new(home)).await.map(Some),
             None => Ok(None),
         },
         Harness::ClaudeCode => Ok(None),

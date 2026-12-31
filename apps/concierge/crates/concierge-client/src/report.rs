@@ -17,7 +17,8 @@ use std::path::Path;
 
 use concierge_protocol::{
     ClaudeCheck, ClaudeStatus, Diagnostics, Fixes, GrantAvailability, GrantStatus, HarnessCheck,
-    HarnessStatus, InstallProgress, LogSink, SignInProgress, StorageKind, StorageUsage, Support,
+    HarnessStatus, InstallProgress, LogSink, SignInMethod, SignInProgress, StorageKind,
+    StorageUsage, Support,
 };
 
 use crate::claude::{how_signed_in, sign_in_target, version_text};
@@ -290,6 +291,13 @@ fn signed_in_text(claude: &ClaudeCheck) -> String {
 
 fn sign_in_text(progress: &SignInProgress) -> String {
     match progress {
+        SignInProgress::Waiting {
+            code: Some(code), ..
+        } => format!("waiting: type {} at {}", code.code, code.url),
+        SignInProgress::Waiting {
+            method: SignInMethod::DeviceCode,
+            ..
+        } => "waiting for a code".to_owned(),
         SignInProgress::Waiting { method, .. } => {
             format!("waiting for the browser, to {}", sign_in_target(*method))
         }

@@ -6,8 +6,8 @@ use std::path::Path;
 use concierge_core::Harness;
 use ensemblr_claude::{CliBackend, resume_refused};
 use ensemblr_codex::{Codex, CodexBackend, OLDEST_SUPPORTED, thread_not_found};
-use ensemblr_muse::{Muse, MuseBackend};
 use ensemblr_harness::{Backend, Session, SessionStart, SpawnSettings, StartError};
+use ensemblr_muse::{Muse, MuseBackend};
 use ensemblr_pi::{PiBackend, session_not_found};
 
 use crate::options::Offered;

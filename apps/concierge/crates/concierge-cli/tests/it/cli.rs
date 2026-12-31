@@ -619,6 +619,7 @@ async fn diagnostics_prints_the_report_the_uis_copy() {
             "Claude Code",
             "Codex",
             "Pi",
+            "Muse Code",
             "Environment",
             "This machine",
             "Storage"

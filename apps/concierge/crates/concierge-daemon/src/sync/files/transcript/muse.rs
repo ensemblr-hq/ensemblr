@@ -330,7 +330,10 @@ fn put_back(
     let broken = || {
         FilesError::Unsafe("The Sync server sent a Muse Code session part that isn't one.".into())
     };
-    let end = bytes.iter().position(|byte| *byte == b'\n').ok_or_else(broken)?;
+    let end = bytes
+        .iter()
+        .position(|byte| *byte == b'\n')
+        .ok_or_else(broken)?;
     let header: Header = serde_json::from_slice(&bytes[..end]).map_err(|_| broken())?;
     let path = restored_file(data, task.session(), Path::new(&header.file)).ok_or_else(broken)?;
     let relative = path.strip_prefix(data).map_err(|_| broken())?.to_owned();

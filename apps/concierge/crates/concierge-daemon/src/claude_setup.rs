@@ -166,9 +166,7 @@ impl ClaudeSetup {
                 .await
                 .map(|codex| codex.program().to_owned()),
             Harness::Pi => Pi::locate().await.map(|pi| pi.program().to_owned()),
-            Harness::Muse => Muse::locate()
-                .await
-                .map(|muse| muse.program().to_owned()),
+            Harness::Muse => Muse::locate().await.map(|muse| muse.program().to_owned()),
             Harness::ClaudeCode => return false,
         };
         match located {

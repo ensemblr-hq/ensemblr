@@ -12,7 +12,7 @@
 //! follow a Task: they change only when the user sets the defaults.
 
 use concierge_core::{AccessLevel, AccountChoice, ApprovalMode, Grant, Harness};
-use concierge_protocol::{ MuseContributorMode,Failure, FailureKind, NewTaskDefaults};
+use concierge_protocol::{Failure, FailureKind, MuseContributorMode, NewTaskDefaults};
 
 use crate::grants;
 use crate::options;

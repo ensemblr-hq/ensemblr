@@ -18,8 +18,8 @@ use concierge_protocol::{
 use concierge_store::{Reader, StoreError, TaskSharing, Thing};
 use ensemblr_claude::CliBackend;
 use ensemblr_codex::CodexBackend;
-use ensemblr_muse::MuseBackend;
 use ensemblr_harness::Session as _;
+use ensemblr_muse::MuseBackend;
 use ensemblr_pi::PiBackend;
 use ensemblr_socket::tasks::Tasks;
 use ensemblr_update::daemon::Admitted;

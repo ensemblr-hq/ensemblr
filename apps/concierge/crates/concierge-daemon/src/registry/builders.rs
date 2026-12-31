@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ensemblr_codex::CodexBackend;
-use ensemblr_muse::MuseBackend;
 use ensemblr_harness::TOOL_GATE_HOLD;
+use ensemblr_muse::MuseBackend;
 use ensemblr_pi::PiBackend;
 
 use super::Shared;

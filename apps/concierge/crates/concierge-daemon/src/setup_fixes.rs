@@ -17,9 +17,9 @@ use std::sync::{Arc, Mutex as StdMutex, PoisonError, Weak};
 use std::time::Duration;
 
 use concierge_core::Harness;
-use concierge_protocol::{SignInCode, 
-    Failure, FailureKind, FixAction, Fixes, HarnessFix, InstallProgress, InstallWay, SignInMethod,
-    SignInProgress,
+use concierge_protocol::{
+    Failure, FailureKind, FixAction, Fixes, HarnessFix, InstallProgress, InstallWay, SignInCode,
+    SignInMethod, SignInProgress,
 };
 use ensemblr_harness::{
     ChildEnd, ChildRun, InstallContext, InstallError, InstallPlan, InstallWay as RunWay,
