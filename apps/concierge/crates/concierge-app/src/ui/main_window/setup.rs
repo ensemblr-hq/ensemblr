@@ -6,14 +6,13 @@
 
 use concierge_core::Harness;
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::settings_parts::note;
 use ensemblr_ui::status_mark::{self as marks, Shape, Tone};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, div, px,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::scroll::Scrollbar;
@@ -34,6 +33,27 @@ const COLUMN_WIDTH: f32 = 1040.;
 /// The narrowest a card gets before one wraps to the next row.
 const CARD_MIN_WIDTH: f32 = 300.;
 
+/// The space between two cards.
+const CARD_GAP: f32 = 16.;
+
+/// The space around the screen's column.
+const SCREEN_PADDING: f32 = 32.;
+
+/// How many of `cards` fit side by side in a window `width` wide. Every row
+/// has that many columns, so a card alone on the last one stays as wide as
+/// the others.
+fn card_columns(cards: usize, width: f32) -> u16 {
+    let column = SCREEN_PADDING.mul_add(-2., width).min(COLUMN_WIDTH);
+    (1..=cards)
+        .rev()
+        .filter_map(|count| u16::try_from(count).ok())
+        .find(|&count| {
+            let count = f32::from(count);
+            count.mul_add(CARD_MIN_WIDTH, (count - 1.) * CARD_GAP) <= column
+        })
+        .unwrap_or(1)
+}
+
 /// The size of the brand mark over the title.
 const MARK_SIZE: f32 = 44.;
 
@@ -53,7 +73,13 @@ impl MainWindow {
 
     /// `setup` as the whole screen, which scrolls in a window too short for
     /// it.
-    pub(super) fn setup_screen(&self, setup: &Setup, cx: &Context<'_, Self>) -> impl IntoElement {
+    pub(super) fn setup_screen(
+        &self,
+        setup: &Setup,
+        window: &Window,
+        cx: &Context<'_, Self>,
+    ) -> impl IntoElement {
+        let columns = card_columns(setup.cards.len(), window.viewport_size().width.as_f32());
         let needs_guide = setup
             .cards
             .iter()
@@ -64,7 +90,7 @@ impl MainWindow {
             .min_h_full()
             .justify_center()
             .items_center()
-            .p_8()
+            .p(px(SCREEN_PADDING))
             .child(
                 v_flex()
                     .w_full()
@@ -88,10 +114,10 @@ impl MainWindow {
                             ),
                     )
                     .child(
-                        h_flex()
-                            .flex_wrap()
-                            .items_stretch()
-                            .gap_4()
+                        div()
+                            .grid()
+                            .grid_cols(columns)
+                            .gap(px(CARD_GAP))
                             .children(setup.cards.iter().map(|card| self.card(card, cx))),
                     )
                     .when_some(setup.restarting, |column, harness| {
@@ -138,8 +164,7 @@ impl MainWindow {
             small: false,
         };
         v_flex()
-            .flex_1()
-            .min_w(px(CARD_MIN_WIDTH))
+            .min_w_0()
             .gap_4()
             .p_4()
             .rounded_xl()
@@ -164,7 +189,7 @@ impl MainWindow {
                 ))
             })
             .when(harness == Harness::Muse, |column| {
-                column.child(note(tr("main-window-setup-muse-training"), cx))
+                column.child(muted(tr("main-window-setup-muse-training"), cx))
             })
             .into_any_element()
     }
@@ -239,4 +264,18 @@ fn mark(mark: Mark, cx: &App) -> AnyElement {
         Mark::Waiting => (Shape::Pending, Tone::Idle),
     };
     marks::glyph(shape, STATUS_MARK_SIZE, marks::tone_color(tone, cx))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::card_columns;
+
+    #[test]
+    fn a_narrow_window_puts_fewer_cards_side_by_side() {
+        assert_eq!(card_columns(3, 1280.), 3);
+        assert_eq!(card_columns(3, 996.), 3);
+        assert_eq!(card_columns(3, 995.), 2);
+        assert_eq!(card_columns(3, 760.), 2);
+        assert_eq!(card_columns(3, 400.), 1);
+    }
 }
