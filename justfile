@@ -357,7 +357,7 @@ test-live-pi:
 # (MUSE_CLI_TESTS=1), which spends no plan. Then ensemblr-muse's account test
 # on the signed-in account, which sends no prompt. Then one Sandboxed Muse
 # Code Task through Concierge's daemon, which sends the one prompt.
-# Sandboxed Muse Code Task through the daemon, with Contributor mode off.
+# Muse Code against the installed `muse`: the tests with a fake model, then one real Task, Contributor mode off.
 test-live-muse:
     MUSE_CLI_TESTS=1 cargo nextest run -p ensemblr-muse -p ensemblr-sandbox --locked
     CONCIERGE_LIVE_MUSE=1 cargo nextest run -p ensemblr-muse --locked --test account --no-capture
