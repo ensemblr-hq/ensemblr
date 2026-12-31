@@ -1,6 +1,8 @@
 //! The start-up handshake and proof, against a fake `muse serve` that runs the
 //! real relay script, and against the installed CLI with `MUSE_CLI_TESTS=1`.
 
+mod mcp;
+
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -374,13 +376,13 @@ fn isolated(home: &Path, repository: &Path) -> SpawnSettings {
     settings
 }
 
-/// Points the CLI in `home` at a model on this machine, which nothing calls:
-/// Muse runs hooks only once it can resolve a model.
+/// Points the CLI in `home` at a model on this machine: Muse runs hooks only
+/// once it can resolve one. The start-up check calls none.
 ///
-/// Takes the scratch home.
-fn use_local_model(home: &Path) {
+/// Takes the scratch home and the model's address.
+fn use_local_model(home: &Path, base_url: &str) {
     let settings = json!({"schema_version": 1, "provider": "meta", "model": "muse-spark-1.3",
-        "endpoint_transport": {"base_url": "http://127.0.0.1:9/v1", "auth": "command",
+        "endpoint_transport": {"base_url": base_url, "auth": "command",
             "bearer_command": ["echo", "fake-local-only"]},
         "model_catalog": [{"provider_id": "meta", "profile_id": "tbh",
             "model_id": "muse-spark-1.3", "context_limit": 200_000, "is_default": true}],
@@ -402,6 +404,9 @@ fn hooked_repository(home: &Path) -> (PathBuf, PathBuf) {
     (repository, mark)
 }
 
+/// An address no model answers on, for tests whose turns never reach one.
+const NO_MODEL: &str = "http://127.0.0.1:9/v1";
+
 /// Whether the tests that run the installed `muse` are asked for.
 fn cli_tests() -> bool {
     std::env::var_os("MUSE_CLI_TESTS").is_some()
@@ -414,7 +419,7 @@ async fn the_installed_cli_starts_checked_with_the_repositorys_hooks_off() {
     }
     let scratch = tempfile::tempdir().expect("scratch");
     let home = scratch.path().canonicalize().expect("home");
-    use_local_model(&home);
+    use_local_model(&home, NO_MODEL);
     let (repository, mark) = hooked_repository(&home);
     let backend = MuseBackend::new(Muse::new("muse".into()), home.join("data"));
 
@@ -433,7 +438,7 @@ async fn the_installed_cli_runs_no_command_the_proof_denies() {
     }
     let scratch = tempfile::tempdir().expect("scratch");
     let home = scratch.path().canonicalize().expect("home");
-    use_local_model(&home);
+    use_local_model(&home, NO_MODEL);
     let marker = home.join("command-ran");
     let folder = home.join("proof");
     std::fs::create_dir_all(&folder).expect("folder");
