@@ -1,4 +1,4 @@
-## Setup: the cards for Claude Code and Codex, installing and signing in, and Computer use's prompt and overlay.
+## Setup: the cards for Claude Code, Codex and Muse Code, installing and signing in, and Computer use's prompt and overlay.
 
 # Status on a harness card: found, but Concierge has to restart to check it.
 setup-status-found = Βρέθηκε
@@ -21,11 +21,20 @@ setup-detail-checks-after-restart = Ο έλεγχος γίνεται μετά τ
 # Detail on a harness card. $version is a version number such as 2.1.296.
 setup-detail-version = Έκδοση { $version }
 
-# Shown while an install runs. $harness is Claude Code or Codex.
+# Shown while an install runs. $harness is Claude Code, Codex or Muse Code.
 setup-fix-installing = Εγκατάσταση του { $harness }…
 
 # Shown while signing in happens in the browser.
 setup-fix-finish-signing-in = Ολοκληρώστε τη σύνδεση στο πρόγραμμα περιήγησης.
+
+# Shown for a moment while a sign-in with a code asks for that code.
+setup-fix-getting-code = Λήψη κωδικού σύνδεσης…
+
+# Over the one-time code of a sign-in. The page opens with the button under it.
+setup-fix-enter-code = Εισαγάγετε αυτόν τον κωδικό στη σελίδα:
+
+# Button that opens the page that takes the code, in the browser.
+setup-fix-open-page = Άνοιγμα σελίδας
 
 # Headline when an install failed.
 setup-fix-install-failed = Η εγκατάσταση δεν ολοκληρώθηκε.
@@ -36,7 +45,7 @@ setup-fix-install = Εγκατάσταση
 # Second install button. It says only how it differs from the first.
 setup-fix-use-homebrew = Χρήση Homebrew
 
-# Where no install button is offered. $harness is Claude Code or Codex.
+# Where no install button is offered. $harness is Claude Code, Codex or Muse Code.
 setup-fix-guide = Υπάρχουν διάφοροι τρόποι εγκατάστασης του { $harness }. Ακολουθήστε τον οδηγό και το Concierge θα συνεχίσει μόλις γίνει η εγκατάσταση.
 
 # Button that opens the setup guide in the browser.

@@ -352,7 +352,10 @@ main-window-task-delete-question = Διαγραφή του «{ $title }»;
 # The Setup screen's title.
 main-window-setup-title = Ρύθμιση του Concierge
 # The Setup screen's first paragraph.
-main-window-setup-intro = Το Concierge χρειάζεται ένα από τα Claude Code, Codex ή Pi εγκατεστημένο σε αυτόν τον υπολογιστή και με ενεργή σύνδεση. Ρυθμίστε το Claude Code ή το Codex παρακάτω.
+main-window-setup-intro = Το Concierge χρειάζεται έναν πράκτορα εγκατεστημένο σε αυτόν τον υπολογιστή και με ενεργή σύνδεση. Ρυθμίστε έναν παρακάτω.
+
+# The Setup screen, last line on Muse Code's card. "Defaults for new Tasks" is the name of a Settings section: write it as main-window-section-defaults does.
+main-window-setup-muse-training = Με συνδρομή, η Meta μπορεί να εκπαιδεύει μοντέλα με όσα στέλνετε. Απενεργοποιήστε το στις Ρυθμίσεις, «Προεπιλογές για νέες εργασίες».
 # What the Setup screen says while the daemon restarts to use a Harness it found. $harness is the Harness's name.
 main-window-setup-restarting = Βρέθηκε το { $harness }. Το Concierge επανεκκινεί την υπηρεσία παρασκηνίου του για να το χρησιμοποιήσει…
 # The line beside the Pi documentation button.

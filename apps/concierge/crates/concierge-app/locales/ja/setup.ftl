@@ -1,4 +1,4 @@
-## Setup: the cards for Claude Code and Codex, installing and signing in, and Computer use's prompt and overlay.
+## Setup: the cards for Claude Code, Codex and Muse Code, installing and signing in, and Computer use's prompt and overlay.
 
 # Status on a harness card: found, but Concierge has to restart to check it.
 setup-status-found = 検出済み
@@ -21,11 +21,20 @@ setup-detail-checks-after-restart = Concierge の再起動後に確認します
 # Detail on a harness card. $version is a version number such as 2.1.296.
 setup-detail-version = バージョン { $version }
 
-# Shown while an install runs. $harness is Claude Code or Codex.
+# Shown while an install runs. $harness is Claude Code, Codex or Muse Code.
 setup-fix-installing = { $harness } をインストール中…
 
 # Shown while signing in happens in the browser.
 setup-fix-finish-signing-in = ブラウザでサインインを完了してください。
+
+# Shown for a moment while a sign-in with a code asks for that code.
+setup-fix-getting-code = サインイン用のコードを取得しています…
+
+# Over the one-time code of a sign-in. The page opens with the button under it.
+setup-fix-enter-code = ページでこのコードを入力してください：
+
+# Button that opens the page that takes the code, in the browser.
+setup-fix-open-page = ページを開く
 
 # Headline when an install failed.
 setup-fix-install-failed = インストールが完了しませんでした。
@@ -36,7 +45,7 @@ setup-fix-install = インストール
 # Second install button. It says only how it differs from the first.
 setup-fix-use-homebrew = Homebrew を使用
 
-# Where no install button is offered. $harness is Claude Code or Codex.
+# Where no install button is offered. $harness is Claude Code, Codex or Muse Code.
 setup-fix-guide = { $harness } のインストール方法は複数あります。ガイドに従ってください。インストールが済むと、Concierge は続きを進めます。
 
 # Button that opens the setup guide in the browser.

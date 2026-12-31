@@ -1,16 +1,17 @@
-//! The Setup screen in the Main window: both cards with Install on a Mac and
-//! with the setup guides on Linux, both with Sign in, an Install running
+//! The Setup screen in the Main window: every card with Install on a Mac and
+//! with the setup guides on Linux, every one with Sign in, an Install running
 //! with "Show details" shut and open, an Install that failed, Claude Code
 //! signed out after a sign-in failed, Claude Code and Codex waiting for the
-//! browser, and either found while the daemon restarts to use it; and the
-//! Quick panel's line pointing to it.
+//! browser, Muse Code getting its code and showing it, and Claude Code or
+//! Codex found while the daemon restarts to use it, some also in the smallest
+//! window and in one as narrow; and the Quick panel's line pointing to it.
 
 use super::open_root;
 use std::path::Path;
 
 use concierge_client::{
     ClaudeCheck, ClaudeSignInFailure, ClaudeStatus, Fixes, HarnessCheck, HarnessStatus,
-    InstallProgress, InstallWay, SetupCheck, SignInMethod, SignInProgress,
+    InstallProgress, InstallWay, SetupCheck, SignInCode, SignInMethod, SignInProgress,
 };
 use concierge_core::Harness;
 use gpui::{AppContext as _, px, size};
@@ -29,7 +30,7 @@ enum Scene {
     Missing,
     /// Not installed, on Linux: the setup guides.
     MissingOnLinux,
-    /// Both installed and signed out.
+    /// All installed and signed out.
     SignedOut,
     /// Installed, signed out, and the last sign-in failed.
     SignInFailed,
@@ -43,6 +44,10 @@ enum Scene {
     InstallFailed,
     /// Codex waits for the browser; Claude Code is signed out.
     CodexSigningIn,
+    /// Muse Code asks for its sign-in code; the others are signed out.
+    MuseGettingCode,
+    /// Muse Code shows the code to enter; the others are signed out.
+    MuseSigningIn,
     /// Found after the daemon started, which restarts to use it.
     Restarting,
     /// Claude Code isn't installed, and Codex is installed but signed out.
@@ -64,15 +69,15 @@ fn mac_ways(homebrew: bool) -> Fixes {
     }
 }
 
-/// A Codex check: not installed, or `status` at `0.163.0`.
-fn codex(status: HarnessStatus, restarting: bool) -> HarnessCheck {
+/// The check of `harness`: not installed, or `status` at `version`.
+fn other(harness: Harness, version: &str, status: HarnessStatus, restarting: bool) -> HarnessCheck {
     let found = status != HarnessStatus::Missing;
     HarnessCheck {
-        harness: Harness::Codex,
+        harness,
         status,
-        program: found.then(|| "/home/me/.local/bin/codex".into()),
-        version: found.then(|| "0.163.0".to_owned()),
-        oldest_supported: "0.163.0".to_owned(),
+        program: found.then(|| format!("/home/me/.local/bin/{}", harness.program()).into()),
+        version: found.then(|| version.to_owned()),
+        oldest_supported: version.to_owned(),
         outdated: false,
         sign_in: None,
         fixes: Fixes::default(),
@@ -91,11 +96,46 @@ fn install_lines() -> Vec<String> {
     .to_vec()
 }
 
+/// A Codex check: not installed, or `status` at `0.163.0`.
+fn codex(status: HarnessStatus, restarting: bool) -> HarnessCheck {
+    other(Harness::Codex, "0.163.0", status, restarting)
+}
+
+/// What the daemon found of Muse Code in `scene`: signed out where every
+/// Harness is, with its sign-in under way in its own scenes, else missing.
+fn muse_check(scene: Scene) -> HarnessCheck {
+    let signing_in = matches!(scene, Scene::MuseGettingCode | Scene::MuseSigningIn);
+    let status = if signing_in || scene == Scene::SignedOut {
+        HarnessStatus::LoggedOut
+    } else {
+        HarnessStatus::Missing
+    };
+    HarnessCheck {
+        sign_in: signing_in.then(|| SignInProgress::Waiting {
+            method: SignInMethod::DeviceCode,
+            lines: Vec::new(),
+            code: (scene != Scene::MuseGettingCode).then(|| SignInCode {
+                code: "WXYZ-1234".to_owned(),
+                url: "https://auth.meta.com/device".to_owned(),
+            }),
+        }),
+        fixes: if scene == Scene::MissingOnLinux {
+            Fixes::default()
+        } else {
+            mac_ways(true)
+        },
+        ..other(Harness::Muse, "1.5.5", status, false)
+    }
+}
+
+/// What the daemon found of every Harness in `scene`.
 fn check(scene: Scene) -> SetupCheck {
     let mut codex = match scene {
-        Scene::SignedOut | Scene::CodexSignedOut | Scene::CodexSigningIn => {
-            codex(HarnessStatus::LoggedOut, false)
-        }
+        Scene::SignedOut
+        | Scene::CodexSignedOut
+        | Scene::CodexSigningIn
+        | Scene::MuseGettingCode
+        | Scene::MuseSigningIn => codex(HarnessStatus::LoggedOut, false),
         Scene::CodexRestarting => codex(HarnessStatus::Missing, true),
         _ => codex(HarnessStatus::Missing, false),
     };
@@ -126,7 +166,7 @@ fn check(scene: Scene) -> SetupCheck {
     }
     SetupCheck {
         claude: claude_check(scene),
-        harnesses: vec![codex],
+        harnesses: vec![codex, muse_check(scene)],
     }
 }
 
@@ -170,7 +210,10 @@ fn claude_check(scene: Scene) -> ClaudeCheck {
             },
             ..missing
         },
-        Scene::SignedOut | Scene::CodexSigningIn => found,
+        Scene::SignedOut
+        | Scene::CodexSigningIn
+        | Scene::MuseGettingCode
+        | Scene::MuseSigningIn => found,
         Scene::SignInFailed => ClaudeCheck {
             sign_in: Some(SignInProgress::Failed {
                 method: SignInMethod::Subscription,
@@ -200,8 +243,9 @@ fn claude_check(scene: Scene) -> ClaudeCheck {
     }
 }
 
-/// Writes `scene`'s window in `mode`'s theme to `path`.
-fn render(scene: Scene, mode: ThemeMode, path: &Path) {
+/// Writes `scene`'s window, `width` by `height`, in `mode`'s theme to `path`,
+/// scrolled to Muse Code's code where the window is too short to show it.
+fn render((scene, (width, height)): (Scene, (f32, f32)), mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     cx.update(|cx| {
         app.update(cx, |app, cx| {
@@ -212,7 +256,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             }
         });
     });
-    let (main, window) = open_root(&mut cx, size(px(1280.), px(820.)), |window, cx| {
+    let (main, window) = open_root(&mut cx, size(px(width), px(height)), |window, cx| {
         cx.new(|cx| MainWindow::new(app.clone(), window, cx))
     });
     cx.update(|cx| {
@@ -220,6 +264,15 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         cx.refresh_windows();
         main.update(cx, |_, cx| cx.notify());
     });
+    if scene == Scene::MuseSigningIn {
+        let _measured = cx.capture_screenshot(window).unwrap();
+        cx.update(|cx| {
+            main.update(cx, |main, cx| {
+                main.scroll_setup_to_end();
+                cx.notify();
+            });
+        });
+    }
     cx.run_until_parked();
     let image = cx.capture_screenshot(window).unwrap();
     super::save(&image, path);
@@ -255,6 +308,9 @@ fn render_quick_panel(mode: ThemeMode, path: &Path) {
     ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
 )]
 pub(super) fn render_the_setup_screen() {
+    let window = |(scene, name)| ((scene, (1280., 820.)), name);
+    let smallest = |(scene, name)| ((scene, crate::app::MIN_SIZE), name);
+    let narrow = |(scene, name)| ((scene, (crate::app::MIN_SIZE.0, 1000.)), name);
     super::render_scenes(
         &[
             (Scene::Missing, "setup-missing"),
@@ -269,7 +325,26 @@ pub(super) fn render_the_setup_screen() {
             (Scene::Restarting, "setup-restarting"),
             (Scene::CodexSignedOut, "setup-codex-signed-out"),
             (Scene::CodexRestarting, "setup-codex-restarting"),
-        ],
+            (Scene::MuseGettingCode, "setup-muse-getting-code"),
+            (Scene::MuseSigningIn, "setup-muse-signing-in"),
+        ]
+        .map(window),
+        render,
+    );
+    super::render_scenes(
+        &[
+            (Scene::Missing, "setup-missing-small"),
+            (Scene::MuseSigningIn, "setup-muse-signing-in-small"),
+        ]
+        .map(smallest),
+        render,
+    );
+    super::render_scenes(
+        &[
+            (Scene::Missing, "setup-missing-narrow"),
+            (Scene::MuseSigningIn, "setup-muse-signing-in-narrow"),
+        ]
+        .map(narrow),
         render,
     );
     super::render_scenes(&[((), "quick-setup")], |(), mode, path| {

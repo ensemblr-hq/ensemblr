@@ -1,18 +1,22 @@
 //! The Setup screen, in place of the sidebar and the open Task while no
 //! Harness is installed and signed in: the brand, what Concierge needs, a
-//! card each for Claude Code and Codex side by side with the fix it offers,
-//! and a line that points to Pi's documentation. It moves on by itself once
+//! card each for Claude Code, Codex and Muse Code side by side with the fix it
+//! offers, and a line that points to Pi's documentation. It moves on by itself once
 //! a Harness is ready (ADR 0050, ADR 0199, ADR 0200).
 
+use concierge_core::Harness;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::settings_parts::note;
 use ensemblr_ui::status_mark::{self as marks, Shape, Tone};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, FontWeight, IntoElement, ParentElement as _, Styled as _, div, px,
+    AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::scroll::Scrollbar;
 use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
 use super::MainWindow;
@@ -24,10 +28,10 @@ use crate::ui::fix::{Look, fix_view};
 use crate::ui::parts::{brand_mark, muted};
 use crate::words::{tr, tr_with};
 
-/// How wide the screen's column is: two cards and the gap between them.
-const COLUMN_WIDTH: f32 = 720.;
+/// How wide the screen's column is: three cards and the gaps between them.
+const COLUMN_WIDTH: f32 = 1040.;
 
-/// The narrowest a card gets before the two stack.
+/// The narrowest a card gets before one wraps to the next row.
 const CARD_MIN_WIDTH: f32 = 300.;
 
 /// The size of the brand mark over the title.
@@ -40,14 +44,24 @@ const STATUS_MARK_SIZE: f32 = 16.;
 const HARNESS_MARK_SIZE: f32 = 20.;
 
 impl MainWindow {
+    /// Scrolls the Setup screen to its end, for the scenes of a window too
+    /// short for it.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn scroll_setup_to_end(&self) {
+        self.setup_scroll.scroll_to_bottom();
+    }
+
+    /// `setup` as the whole screen, which scrolls in a window too short for
+    /// it.
     pub(super) fn setup_screen(&self, setup: &Setup, cx: &Context<'_, Self>) -> impl IntoElement {
         let needs_guide = setup
             .cards
             .iter()
             .any(|card| matches!(&card.fix, Some(Fix::Install { ways, .. }) if ways.is_empty()));
         let checking = self.app.read(cx).is_checking_setup();
-        v_flex()
-            .size_full()
+        let screen = v_flex()
+            .w_full()
+            .min_h_full()
             .justify_center()
             .items_center()
             .p_8()
@@ -99,15 +113,28 @@ impl MainWindow {
                         )
                     })
                     .child(Self::pi_line(needs_guide, checking, cx)),
+            );
+        div()
+            .relative()
+            .size_full()
+            .child(
+                div()
+                    .id("setup-screen")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.setup_scroll)
+                    .child(screen),
             )
+            .child(Scrollbar::vertical(&self.setup_scroll))
     }
 
-    /// One Harness: its mark and name, where it stands, and its fix.
+    /// One Harness: its mark and name, where it stands, and its fix; for Muse
+    /// Code also what Meta may do with what a subscription sends.
     fn card(&self, card: &Card, cx: &Context<'_, Self>) -> AnyElement {
         let app = self.app.read(cx);
         let harness = card.harness;
         let look = Look {
-            primary: harness == concierge_core::Harness::ClaudeCode,
+            primary: harness == Harness::ClaudeCode,
             small: false,
         };
         v_flex()
@@ -135,6 +162,9 @@ impl MainWindow {
                     &self.app,
                     cx,
                 ))
+            })
+            .when(harness == Harness::Muse, |column| {
+                column.child(note(tr("main-window-setup-muse-training"), cx))
             })
             .into_any_element()
     }

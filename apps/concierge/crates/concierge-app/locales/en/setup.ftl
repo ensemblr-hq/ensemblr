@@ -1,4 +1,4 @@
-## Setup: the cards for Claude Code and Codex, installing and signing in, and Computer use's prompt and overlay.
+## Setup: the cards for Claude Code, Codex and Muse Code, installing and signing in, and Computer use's prompt and overlay.
 
 # Status on a harness card: found, but Concierge has to restart to check it.
 setup-status-found = Found
@@ -21,11 +21,20 @@ setup-detail-checks-after-restart = Checks once Concierge has restarted
 # Detail on a harness card. $version is a version number such as 2.1.296.
 setup-detail-version = Version { $version }
 
-# Shown while an install runs. $harness is Claude Code or Codex.
+# Shown while an install runs. $harness is Claude Code, Codex or Muse Code.
 setup-fix-installing = Installing { $harness }…
 
 # Shown while signing in happens in the browser.
 setup-fix-finish-signing-in = Finish signing in in your browser.
+
+# Shown for a moment while a sign-in with a code asks for that code.
+setup-fix-getting-code = Getting a sign-in code…
+
+# Over the one-time code of a sign-in. The page opens with the button under it.
+setup-fix-enter-code = Enter this code on the page:
+
+# Button that opens the page that takes the code, in the browser.
+setup-fix-open-page = Open page
 
 # Headline when an install failed.
 setup-fix-install-failed = The install didn't finish.
@@ -36,7 +45,7 @@ setup-fix-install = Install
 # Second install button. It says only how it differs from the first.
 setup-fix-use-homebrew = Use Homebrew
 
-# Where no install button is offered. $harness is Claude Code or Codex.
+# Where no install button is offered. $harness is Claude Code, Codex or Muse Code.
 setup-fix-guide = There are several ways to install { $harness }. Follow the guide, and Concierge carries on once it's installed.
 
 # Button that opens the setup guide in the browser.

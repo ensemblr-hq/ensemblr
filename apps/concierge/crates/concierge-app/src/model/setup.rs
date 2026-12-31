@@ -1,7 +1,7 @@
 //! The Setup screen: whether the Main window shows it in place of the
-//! sidebar and the open Task, and its two cards, Claude Code and Codex, each
-//! with the fix it offers (ADR 0050, ADR 0199, ADR 0200). Pi is a line that
-//! points to its documentation.
+//! sidebar and the open Task, and its cards, Claude Code, Codex and Muse
+//! Code, each with the fix it offers (ADR 0050, ADR 0199, ADR 0200). Pi is a
+//! line that points to its documentation.
 
 use std::time::Duration;
 
@@ -51,8 +51,8 @@ pub(crate) struct Card {
 /// What the Setup screen shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Setup {
-    /// Claude Code, then Codex, side by side.
-    pub(crate) cards: [Card; 2],
+    /// Claude Code, Codex, then Muse Code, side by side.
+    pub(crate) cards: [Card; 3],
     /// The Harness the daemon found and restarts to use, once no Task is
     /// busy.
     pub(crate) restarting: Option<Harness>,
@@ -60,11 +60,11 @@ pub(crate) struct Setup {
 
 /// What the Setup screen shows, or `None` when the Main window shows the
 /// sidebar and the open Task as usual. It shows while no Harness can run a
-/// Task: Claude Code, Codex and Pi are each missing or signed out, or the
-/// daemon restarts to use one it found (ADR 0200). Not before the first
-/// check answers, so a launch with everything set up never shows it, and
-/// not while the daemon is unreachable, whose notice says what to do. A
-/// dropped connection keeps it, since the daemon drops it when it restarts.
+/// Task: each one is missing or signed out, or the daemon restarts to use one
+/// it found (ADR 0200). Not before the first check answers, so a launch with
+/// everything set up never shows it, and not while the daemon is unreachable,
+/// whose notice says what to do. A dropped connection keeps it, since the
+/// daemon drops it when it restarts.
 pub(crate) fn setup(
     connection: &Connection,
     claude: Option<&ClaudeCheck>,
@@ -75,9 +75,6 @@ pub(crate) fn setup(
     if !connected || !gates(check, harnesses) {
         return None;
     }
-    let codex = harnesses
-        .iter()
-        .find(|found| found.harness == Harness::Codex);
     let restarting = if check.restarting {
         Some(Harness::ClaudeCode)
     } else {
@@ -87,7 +84,11 @@ pub(crate) fn setup(
             .map(|found| found.harness)
     };
     Some(Setup {
-        cards: [claude_card(check), codex.map_or_else(no_codex, codex_card)],
+        cards: [
+            claude_card(check),
+            harness_card(Harness::Codex, harnesses),
+            harness_card(Harness::Muse, harnesses),
+        ],
         restarting,
     })
 }
@@ -102,11 +103,11 @@ pub(crate) fn fix_of(
 ) -> Option<Fix> {
     match harness {
         Harness::ClaudeCode => claude.and_then(|check| claude_card(check).fix),
-        Harness::Codex => harnesses
+        Harness::Codex | Harness::Muse => harnesses
             .iter()
-            .find(|check| check.harness == Harness::Codex)
-            .and_then(|check| codex_card(check).fix),
-        Harness::Pi | Harness::Muse => None,
+            .find(|check| check.harness == harness)
+            .and_then(|check| checked_card(check).fix),
+        Harness::Pi => None,
     }
 }
 
@@ -183,8 +184,17 @@ fn claude_card(check: &ClaudeCheck) -> Card {
     }
 }
 
-/// Codex's card.
-fn codex_card(check: &HarnessCheck) -> Card {
+/// `harness`'s card, from its check among `harnesses`: not installed, with
+/// the setup guide to follow, when the daemon said nothing about it.
+fn harness_card(harness: Harness, harnesses: &[HarnessCheck]) -> Card {
+    harnesses
+        .iter()
+        .find(|check| check.harness == harness)
+        .map_or_else(|| unchecked_card(harness), checked_card)
+}
+
+/// The card of the Harness `check` is about.
+fn checked_card(check: &HarnessCheck) -> Card {
     let (mark, status, detail, stage) = match &check.status {
         HarnessStatus::Missing if check.restarting => (
             Mark::Waiting,
@@ -217,9 +227,9 @@ fn codex_card(check: &HarnessCheck) -> Card {
             Stage::Other,
         ),
     };
-    let fix = fix(Harness::Codex, stage, &check.fixes, check.sign_in.as_ref());
+    let fix = fix(check.harness, stage, &check.fixes, check.sign_in.as_ref());
     Card {
-        harness: Harness::Codex,
+        harness: check.harness,
         mark: aged(waiting_mark(mark, fix.as_ref()), check.outdated),
         status: status.to_owned(),
         detail,
@@ -227,16 +237,16 @@ fn codex_card(check: &HarnessCheck) -> Card {
     }
 }
 
-/// Codex's card when the daemon said nothing about it: not installed, and
+/// `harness`'s card when the daemon said nothing about it: not installed, and
 /// the setup guide to follow.
-fn no_codex() -> Card {
+fn unchecked_card(harness: Harness) -> Card {
     Card {
-        harness: Harness::Codex,
+        harness,
         mark: Mark::Problem,
         status: tr("setup-status-not-installed").to_owned(),
         detail: None,
         fix: fix(
-            Harness::Codex,
+            harness,
             Stage::Missing,
             &concierge_client::Fixes::default(),
             None,

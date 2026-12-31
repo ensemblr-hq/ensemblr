@@ -176,6 +176,8 @@ pub(crate) struct MainWindow {
     moving_window: bool,
     /// Where the sidebar's list is scrolled to.
     sidebar_scroll: gpui::ScrollHandle,
+    /// How far the Setup screen is scrolled, in a window too short for it.
+    setup_scroll: gpui::ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -287,6 +289,7 @@ impl MainWindow {
             renaming_automation: None,
             moving_window: false,
             sidebar_scroll: gpui::ScrollHandle::new(),
+            setup_scroll: gpui::ScrollHandle::new(),
             _subscriptions: subscriptions,
         };
         this.open_selected(window, cx);
