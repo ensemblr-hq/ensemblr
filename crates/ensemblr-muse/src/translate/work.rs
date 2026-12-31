@@ -35,8 +35,25 @@ struct Subagent {
     ready: bool,
     /// Whether its end was reported.
     ended: bool,
+    /// The item's own status, once it is terminal.
+    status: Option<BackgroundOutcome>,
+    /// The `resultStatus` of its `subagentResult`.
+    result: Option<BackgroundOutcome>,
+    /// Whether the user stopped it.
+    owner_stopped: bool,
     /// The last thing it said.
     said: String,
+}
+
+impl Subagent {
+    /// How it finished, or `None` while Muse hasn't said. The item's terminal
+    /// status decides, then its result's, then a stop by the user.
+    fn finished(&self) -> Option<BackgroundOutcome> {
+        self.status
+            .clone()
+            .or_else(|| self.result.clone())
+            .or_else(|| self.owner_stopped.then_some(BackgroundOutcome::Stopped))
+    }
 }
 
 /// Background tasks and subagents of one session.
@@ -178,10 +195,17 @@ impl Translator {
             subagent.session = Some(session.to_owned());
         }
         subagent.ready |= string(item, "controlStatus") == "resultReady";
-        self.subagent_started(&id, out);
+        subagent.owner_stopped |= item.get("ownerStopped").and_then(Value::as_bool) == Some(true);
         let status = string(item, "status");
         if !matches!(status, "" | "inProgress") {
-            self.end_subagent(&id, outcome(status), out);
+            subagent.status = Some(outcome(status));
+            subagent.ready = true;
+        }
+        let unreadable = subagent.session.is_none();
+        let finished = subagent.status.clone();
+        self.subagent_started(&id, out);
+        if let (true, Some(finished)) = (unreadable, finished) {
+            self.end_subagent(&id, finished, out);
         }
     }
 
@@ -209,11 +233,25 @@ impl Translator {
         })));
     }
 
-    /// Keeps a `subagentResult`'s text as the child's summary.
+    /// Keeps a `subagentResult`'s text as the child's summary, and its
+    /// `resultStatus` as how the child finished.
     pub(super) fn subagent_result(&mut self, item: &Value) {
         if let Some(subagent) = self.work.subagents.get_mut(string(item, "subagentId")) {
             string(item, "text").clone_into(&mut subagent.said);
+            if let Some(status) = item.get("resultStatus").and_then(Value::as_str) {
+                subagent.result = Some(outcome(status));
+            }
         }
+    }
+
+    /// The `subagentId`, which `subagent/stop` names, of the published task
+    /// `task`, or `None` when `task` is no subagent.
+    pub(crate) fn subagent_id(&self, task: &str) -> Option<&str> {
+        self.work
+            .subagents
+            .iter()
+            .find(|(_, subagent)| subagent.task == task)
+            .map(|(id, _)| id.as_str())
     }
 
     /// The subagents still to be read, in `subagentId` order.
@@ -245,11 +283,16 @@ impl Translator {
         out
     }
 
-    /// The end of the subagent `id`, after its last read. Only the first call
-    /// says anything.
+    /// The end of the subagent `id`, after its last read, as Muse said it
+    /// finished, or completed. Only the first call says anything.
     pub(crate) fn child_ended(&mut self, id: &str) -> Vec<Event> {
         let mut out = Vec::new();
-        self.end_subagent(id, BackgroundOutcome::Completed, &mut out);
+        let finished = self.work.subagents.get(id).and_then(Subagent::finished);
+        self.end_subagent(
+            id,
+            finished.unwrap_or(BackgroundOutcome::Completed),
+            &mut out,
+        );
         out
     }
 
@@ -268,7 +311,8 @@ impl Translator {
         }
     }
 
-    /// Ends every task and subagent still running, as stopped by `why`.
+    /// Ends every task and subagent still running, as stopped by `why`. A
+    /// subagent that had already finished keeps its outcome.
     pub(super) fn stop_work(&mut self, why: &str, out: &mut Vec<Event>) {
         let mut calls: Vec<String> = self
             .work
@@ -287,7 +331,8 @@ impl Translator {
         let mut ids: Vec<String> = self.work.subagents.keys().cloned().collect();
         ids.sort();
         for id in ids {
-            self.end_subagent(&id, BackgroundOutcome::Stopped, out);
+            let finished = self.work.subagents.get(&id).and_then(Subagent::finished);
+            self.end_subagent(&id, finished.unwrap_or(BackgroundOutcome::Stopped), out);
         }
     }
 }

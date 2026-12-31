@@ -558,3 +558,105 @@ fn an_unknown_notification_is_kept_as_it_arrived() {
         )]
     );
 }
+
+/// A translator whose `subagent_spawn` call made the child `a`, published as
+/// the task `task-a`.
+fn with_child() -> Translator {
+    let mut translator = translator("s");
+    translator.notification(
+        "item/completed",
+        &json!({"item": {
+            "itemId": "spawn-a", "kind": "toolCall", "tool": "subagent_spawn",
+            "args": "{}", "visibleOutput": r#"{"subagent_id":"a"}"#,
+        }}),
+    );
+    child_update(&mut translator, &json!({"childSessionId": "c"}));
+    translator
+}
+
+/// Updates the child `a`'s item with `fields`, returning the events.
+fn child_update(translator: &mut Translator, fields: &Value) -> Vec<Event> {
+    let mut item = json!({
+        "itemId": "task-a", "kind": "subagent", "subagentId": "a",
+        "status": "inProgress", "controlStatus": "running",
+    });
+    for (key, value) in fields.as_object().into_iter().flatten() {
+        item[key] = value.clone();
+    }
+    translator.notification("item/updated", &json!({"item": item}))
+}
+
+/// The outcomes of the background tasks `events` end.
+fn outcomes(events: &[Event]) -> Vec<BackgroundOutcome> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            Event::Background(Background::Ended(task)) => Some(task.outcome.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_terminal_child_waits_for_its_last_read_and_keeps_its_status() {
+    for (status, expected) in [
+        ("failed", BackgroundOutcome::Failed),
+        ("cancelled", BackgroundOutcome::Stopped),
+        ("timedOut", BackgroundOutcome::Other("timedOut".to_owned())),
+    ] {
+        let mut translator = with_child();
+        let events = child_update(&mut translator, &json!({"status": status}));
+        assert_eq!(outcomes(&events), [] as [BackgroundOutcome; 0], "{status}");
+        assert!(translator.children()[0].result_ready, "{status}");
+        assert_eq!(
+            outcomes(&translator.child_ended("a")),
+            [expected],
+            "{status}"
+        );
+    }
+}
+
+#[test]
+fn a_terminal_child_with_no_session_to_read_ends_at_once() {
+    let mut translator = translator("s");
+    let events = child_update(&mut translator, &json!({"status": "failed"}));
+    assert_eq!(events.len(), 0);
+    assert_eq!(translator.children().len(), 0);
+}
+
+#[test]
+fn a_stopped_child_reads_as_stopped() {
+    let result = json!({"item": {
+        "itemId": "result-a", "kind": "subagentResult", "subagentId": "a",
+        "status": "completed", "resultStatus": "cancelled",
+    }});
+    let mut by_result = with_child();
+    by_result.notification("item/completed", &result);
+    assert_eq!(
+        outcomes(&by_result.child_ended("a")),
+        [BackgroundOutcome::Stopped]
+    );
+    let mut by_owner = with_child();
+    child_update(&mut by_owner, &json!({"ownerStopped": true}));
+    assert_eq!(
+        outcomes(&by_owner.child_ended("a")),
+        [BackgroundOutcome::Stopped]
+    );
+}
+
+#[test]
+fn a_process_that_dies_keeps_a_finished_childs_outcome() {
+    let mut translator = with_child();
+    child_update(&mut translator, &json!({"status": "failed"}));
+    assert_eq!(
+        outcomes(&translator.exited("Muse Code exited")),
+        [BackgroundOutcome::Failed]
+    );
+}
+
+#[test]
+fn a_published_task_id_names_its_subagent() {
+    let translator = with_child();
+    assert_eq!(translator.subagent_id("task-a"), Some("a"));
+    assert_eq!(translator.subagent_id("a"), None);
+}
