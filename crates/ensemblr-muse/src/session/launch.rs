@@ -189,7 +189,10 @@ impl<R: AsyncRead + Unpin> Handshake<R> {
                 INITIALIZE_TIMEOUT,
             )
             .await?;
-        let version = answer["serverInfo"]["version"].as_str().unwrap_or_default();
+        let version = answer
+            .pointer("/serverInfo/version")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         if !version
             .parse::<CliVersion>()
             .is_ok_and(|version| version >= OLDEST_SUPPORTED)
@@ -198,7 +201,7 @@ impl<R: AsyncRead + Unpin> Handshake<R> {
                 "Muse Code {version} is too old. Update to {OLDEST_SUPPORTED} or later."
             )));
         }
-        let granted = answer["grantedCapabilities"].as_array();
+        let granted = answer.get("grantedCapabilities").and_then(Value::as_array);
         if let Some(missing) = capabilities.iter().find(|wanted| {
             !granted.is_some_and(|granted| granted.iter().any(|name| name == **wanted))
         }) {
@@ -223,7 +226,11 @@ impl<R: AsyncRead + Unpin> Handshake<R> {
         let account = self
             .request("account/read", json!({}), REQUEST_TIMEOUT)
             .await?;
-        if account["state"] == "loggedOut" && account["credentialRequired"] != false {
+        if account
+            .get("state")
+            .is_some_and(|state| state == "loggedOut")
+            && account.get("credentialRequired") != Some(&Value::Bool(false))
+        {
             return Err(StartError::NotLoggedIn);
         }
         self.request("model/list", json!({}), REQUEST_TIMEOUT)
@@ -252,8 +259,9 @@ impl<R: AsyncRead + Unpin> Handshake<R> {
                 REQUEST_TIMEOUT,
             )
             .await?;
-        answer["session"]["sessionId"]
-            .as_str()
+        answer
+            .pointer("/session/sessionId")
+            .and_then(Value::as_str)
             .map(str::to_owned)
             .ok_or_else(|| refused("Muse Code started a session without an id."))
     }
@@ -289,8 +297,8 @@ async fn declare_wire_hook<R: AsyncRead + Unpin>(
 /// user's login environment, as their terminal and the sign-in have it, and what
 /// the gate depends on.
 ///
-/// Takes the backend, the settings, the private data folder, the merged skills
-/// folder and the arguments.
+/// Takes the backend, the settings, the private data folder, the folder Muse
+/// reads the user's skills from, when one is known, and the arguments.
 ///
 /// # Errors
 ///
@@ -544,7 +552,7 @@ pub(crate) async fn spawn(
         backend.muse.variable(data_variable),
     );
     let mut gate = Gate::new(relay, settings, user_data_home);
-    gate.project_hooks = project_hooks;
+    gate.project_hooks = project_hooks.beside_plugins_in(data_home.join("muse"));
     Ok(Launched {
         process,
         stdin,
