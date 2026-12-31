@@ -359,30 +359,7 @@ impl Sandbox {
                 .map_err(failed)?;
             directories.push(path);
         }
-        let proxied = entry.proxy.iter().flat_map(|proxy| {
-            let url = OsString::from(format!("http://{proxy}"));
-            PROXY_VARIABLES
-                .iter()
-                .map(move |name| (OsString::from(name), url.clone()))
-                .chain(
-                    ENVIRONMENT
-                        .iter()
-                        .map(|(name, value)| (OsString::from(name), OsString::from(value))),
-                )
-        });
-        let own_rules = (!full && reach.harness() == Harness::Muse).then(|| {
-            let (name, value) = MUSE_OWN_RULES_ONLY;
-            (OsString::from(name), OsString::from(value))
-        });
-        let environment = proxied
-            .chain(own_rules)
-            .chain(
-                entry
-                    .environment
-                    .into_iter()
-                    .map(|(name, value)| (OsString::from(name), value)),
-            )
-            .collect();
+        let environment = variables(reach, entry.proxy.as_deref(), entry.environment);
         let inside = |name: &str| {
             if full {
                 session.join(name)
@@ -401,6 +378,34 @@ impl Sandbox {
             session,
         })
     }
+}
+
+/// The variables a process in the sandbox of `reach` gets: with a `proxy`, its
+/// `host:port`, those that lead every tool to it and [`ENVIRONMENT`]; for a
+/// Muse Task below Full access [`MUSE_OWN_RULES_ONLY`]; then the `platform`'s
+/// own.
+fn variables(
+    reach: &Reach,
+    proxy: Option<&str>,
+    platform: Vec<(&'static str, OsString)>,
+) -> Vec<(OsString, OsString)> {
+    let proxied = proxy.into_iter().flat_map(|proxy| {
+        let url = OsString::from(format!("http://{proxy}"));
+        PROXY_VARIABLES
+            .iter()
+            .map(move |name| (*name, url.clone()))
+            .chain(ENVIRONMENT.map(|(name, value)| (name, OsString::from(value))))
+    });
+    let hides_rules = reach.harness() == Harness::Muse && reach.level() != AccessLevel::FullAccess;
+    let own_rules = hides_rules.then(|| {
+        let (name, value) = MUSE_OWN_RULES_ONLY;
+        (name, OsString::from(value))
+    });
+    proxied
+        .chain(own_rules)
+        .chain(platform)
+        .map(|(name, value)| (OsString::from(name), value))
+        .collect()
 }
 
 /// What a refused host is told, after its name: where the user lets a Task

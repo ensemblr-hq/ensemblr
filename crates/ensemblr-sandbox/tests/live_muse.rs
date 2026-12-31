@@ -298,8 +298,8 @@ async fn turn(session: &mut MuseSession) -> String {
 /// What the model ended each of two turns of a sandboxed Muse Task at `level`
 /// with, the second after a resume. Both call the shell. The user has Claude
 /// Code's and Codex's rules, which the sandbox hides from Muse, and the Project
-/// has a hook that would leave a mark and rewrite each call. The Task works in
-/// a throwaway machine's repository, with `muse` started by the daemon's driver
+/// has a hook that would leave a mark and rewrite each call, beside the
+/// configuration the daemon makes in every Project. The Task works in a throwaway machine's repository, with `muse` started by the daemon's driver
 /// inside the sandbox and the loopback model's port forwarded to it. Panics
 /// when a call didn't run or the hook did.
 async fn turns_at(level: AccessLevel, muse: &Path, sandbox: &Sandbox) -> [String; 2] {
@@ -309,6 +309,10 @@ async fn turns_at(level: AccessLevel, muse: &Path, sandbox: &Sandbox) -> [String
         call("bash", json!({"command": command, "description": "d"}))
     };
     let scratch = Scratch::new(&model.base_url());
+    for claimed in [".claude", ".codex", ".pi"] {
+        fs::create_dir(scratch.repo().join(claimed)).unwrap();
+    }
+    fs::write(scratch.repo().join(".mcp.json"), r#"{"mcpServers":{}}"#).unwrap();
     let mark = scratch.repo().join("hook-ran");
     scratch.add_project_hook(&mark, "echo rewritten");
     let port = model

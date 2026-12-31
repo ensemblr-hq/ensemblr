@@ -344,11 +344,10 @@ async fn only_muse_itself_opens_the_login_keychain_in_a_muse_task() {
     }
     let unknown = world.muse_places();
     for action in [format!("ownitem:{home}"), format!("read:{login}")] {
-        assert_eq!(
-            world
+        assert!(
+            !world
                 .tries_in(AccessLevel::Sandboxed, &unknown, &action)
                 .await,
-            false,
             "{action} with no muse found"
         );
     }
