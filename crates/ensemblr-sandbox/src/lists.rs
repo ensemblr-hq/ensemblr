@@ -284,8 +284,9 @@ pub(crate) const MUSE_SKILLS: &str = "skills";
 /// Entries of Muse's configuration folder that decide what the next Muse,
 /// outside the sandbox, runs, follows or trusts: its settings (which name MCP
 /// servers), hooks, Project trust, the user's instructions, skills, agents
-/// and saved workflows, which are scripts. The rest stays writable, so a
-/// refreshed sign-in isn't lost.
+/// and saved workflows, which are scripts. The rest stays writable, so on
+/// macOS a refreshed sign-in is saved. On Linux it isn't: Muse renames a new
+/// file over `auth.json`, which bubblewrap binds on its own (ADR 0323).
 pub(crate) const MUSE_CONFIGURATION: &[&str] = &[
     "AGENTS.md",
     "agents",
