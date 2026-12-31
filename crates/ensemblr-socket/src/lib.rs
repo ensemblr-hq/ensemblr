@@ -14,7 +14,7 @@ pub mod frame;
 
 mod connection;
 
-pub use connection::{CallError, Connection, Incoming, Protocol};
+pub use connection::{CallError, Connection, Incoming, Protocol, Pulse};
 
 pub mod local;
 pub mod server;

@@ -19,6 +19,19 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-12-31 · A Machine that went to sleep, and its open Workspace (PS-527)
+
+- **Phase:** 19 (TSC-408), PS-527.
+- **Decision:** chosen without the user:
+  - A connection to another Machine counts as gone after 40 seconds in which nothing arrived: 15 before the client asks for `Status`, 25 for any answer. The issue only says "soon"; triage read that as 45 seconds, what `ssh` is set to.
+  - The open Workspace closes 10 seconds after that. No notice says why: the Environments popover shows which Machines are away.
+  - The Workspace doesn't open by itself when its Machine is back.
+  - The chat tabs hold still while the Machine is away. Before, a Workspace with a New chat tab jumped to it.
+  - A Workspace on this computer never closes this way.
+- **Why:** a sleeping Machine closes no connection, and nothing on the Fleet's route checked. The wait keeps a short network drop or a daemon restart from closing a Workspace someone is reading.
+- **How to undo:** `PULSE` in `ensemblr-client/src/connection.rs` for the first; `state/app/away.rs` in `ensemblr-app` and its two `watch_away` calls for the rest. Minutes.
+- **ADR:** 0323.
+
 ### 2026-12-30 · The M1 Pro benchmark: what is read when a turn ends, and a closed dock's marks (PS-522)
 
 - **Phase:** none, PS-522.

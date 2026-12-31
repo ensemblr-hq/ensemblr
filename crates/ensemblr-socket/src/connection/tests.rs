@@ -3,7 +3,7 @@ use std::time::Duration;
 use tokio::io::{DuplexStream, ReadHalf, WriteHalf, duplex, split};
 use tokio::time::timeout;
 
-use super::{CallError, Connection, Incoming, Protocol, lock};
+use super::{CallError, Connection, Incoming, Protocol, Pulse, lock};
 use crate::frame::{MAX_FRAME, read_message, write_message};
 
 /// A protocol of strings: a request is its text, and the daemon answers
@@ -56,6 +56,23 @@ fn connected() -> (Connection<Echo>, Daemon) {
     let (client, daemon) = duplex(64 * 1024);
     let (reader, writer) = split(client);
     (Connection::start(reader, writer), split(daemon))
+}
+
+/// How the tests' connections ask a quiet daemon for a sign of life.
+const PULSE: Pulse<Echo> = Pulse {
+    quiet: Duration::from_secs(15),
+    patience: Duration::from_secs(25),
+    ask: || "alive?".to_owned(),
+};
+
+/// [`connected`], with [`PULSE`] on the connection.
+fn watched() -> (Connection<Echo>, Daemon) {
+    let (client, daemon) = duplex(64 * 1024);
+    let (reader, writer) = split(client);
+    (
+        Connection::start_watched(reader, writer, PULSE),
+        split(daemon),
+    )
 }
 
 /// Answers every request with its own text.
@@ -227,4 +244,64 @@ async fn a_closed_connection_ends_every_call() {
         connection.request("late".to_owned()).await,
         Err(CallError::Disconnected)
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_silent_daemon_is_asked_once_and_then_given_up_on() {
+    let (connection, (mut reader, _writer)) = watched();
+    let started = tokio::time::Instant::now();
+    let waiting = connection.request("slow".to_owned());
+
+    assert_eq!(waiting.await, Err(CallError::Disconnected));
+
+    assert!(connection.is_closed());
+    assert_eq!(started.elapsed(), PULSE.quiet + PULSE.patience);
+    drop(connection);
+    let mut asked = Vec::new();
+    while let Ok(Some((_, text))) = read_message::<(u64, String), _>(&mut reader).await {
+        asked.push(text);
+    }
+    assert_eq!(asked, ["slow", "alive?"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_daemon_that_answers_stays_connected_however_long_nothing_happens() {
+    let (connection, daemon) = watched();
+    tokio::spawn(echo(daemon));
+
+    tokio::time::sleep(Duration::from_secs(24 * 60 * 60)).await;
+
+    assert!(!connection.is_closed());
+    assert_eq!(
+        connection.request("still there".to_owned()).await,
+        Ok("still there".to_owned())
+    );
+}
+
+/// A frame on a slow link takes longer than a silent daemon gets, and holds
+/// back the answer behind it.
+#[tokio::test(start_paused = true)]
+async fn a_frame_still_arriving_is_a_sign_of_life() {
+    use tokio::io::AsyncWriteExt as _;
+
+    let (connection, (mut reader, mut writer)) = watched();
+    let waiting = connection.request("big".to_owned());
+    tokio::pin!(waiting);
+    let (id, _) = tokio::select! {
+        early = &mut waiting => panic!("answered early: {early:?}"),
+        request = read_message::<(u64, String), _>(&mut reader) => request.unwrap().unwrap(),
+    };
+    let mut frame = Vec::new();
+    write_message(&mut frame, &(id, "big")).await.unwrap();
+    let sending = async {
+        for byte in frame {
+            tokio::time::sleep(PULSE.patience).await;
+            writer.write_all(&[byte]).await.unwrap();
+        }
+    };
+
+    let (answer, ()) = tokio::join!(waiting, sending);
+
+    assert_eq!(answer, Ok("big".to_owned()));
+    assert!(!connection.is_closed());
 }

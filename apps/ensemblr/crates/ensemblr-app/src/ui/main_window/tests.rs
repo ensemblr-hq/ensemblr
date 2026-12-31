@@ -359,3 +359,60 @@ fn a_dragged_right_panel_floats_its_tools_or_takes_them_into_the_strip(cx: &mut 
         );
     }
 }
+
+/// A Machine that went to sleep takes the whole screen of its open Workspace
+/// with it (PS-527).
+#[gpui::test]
+fn a_workspace_whose_machine_stays_away_leaves_the_window(cx: &mut TestAppContext) {
+    use crate::model::workspaces::testing::workspace_id;
+    use crate::state::app::{AppState, Feed};
+    use crate::state::environments::Slot;
+    use crate::state::layout::Layout;
+    use crate::state::prefs::Prefs;
+    use crate::ui::main_window::MainWindow;
+    use ensemblr_client::WorkspacesEvent;
+
+    cx.update(gpui_component::init);
+    cx.update(ensemblr_ui::theme::init);
+    let app = cx.new(|_| AppState::two_environments());
+    cx.update(|cx| Prefs::offline(&app, cx));
+    app.update(cx, |app, cx| app.select(workspace_id(101), cx));
+    let layout = cx.new(|_| Layout::in_memory());
+    layout.update(cx, |layout, cx| {
+        layout.update(|saved| saved.open.right_panel = true, cx);
+    });
+    let mut main = None;
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let chrome = ensemblr_ui::title_bar::Chrome::of(window);
+        let made = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
+        main = Some(made.clone());
+        gpui::base::Root::new(made, window, cx)
+    });
+    let main = main.expect("the window made its view");
+    window.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(900.)));
+    window.run_until_parked();
+    let panels = |window: &mut gpui::VisualTestContext| {
+        window.update(|window, cx| {
+            main.update(cx, |main, cx| {
+                let (regions, workspace) = main.regions(window, cx);
+                (workspace, regions.right_panel.is_some())
+            })
+        })
+    };
+    assert_eq!(panels(window), (true, true));
+    assert!(window.debug_bounds("chat-composer").is_some());
+    assert!(window.debug_bounds("dock-bar").is_some());
+
+    app.update(window, |app, cx| {
+        let gone = Feed::Event(WorkspacesEvent::Disconnected);
+        app.receive_from(Slot::Other(0), gone, cx);
+    });
+    window
+        .executor()
+        .advance_clock(std::time::Duration::from_secs(10));
+    window.run_until_parked();
+
+    assert_eq!(panels(window), (false, false));
+    assert!(window.debug_bounds("chat-composer").is_none());
+    assert!(window.debug_bounds("dock-bar").is_none());
+}

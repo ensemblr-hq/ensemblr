@@ -435,20 +435,26 @@ impl TabsModel {
     /// Follows the summaries and `AppState`'s chat tabs: a tab always, the
     /// one it says is open, its unread cleared while the user sees it. An
     /// Environment reconnecting, after its Machine or this one slept, lists
-    /// none of its Sessions for a while: the tabs wait for it rather than
-    /// giving way to a new chat. `cx` is the tabs'.
+    /// none of its Sessions for a while: the tabs wait for it as they are
+    /// rather than giving way to a new chat, a draft tab or what an archived
+    /// copy on another Machine holds. A message sent meanwhile still shows,
+    /// and comes back once refused. `cx` is the tabs'.
     fn follow(&mut self, cx: &mut Context<'_, Self>) {
-        let (order, remembered, arrived, waiting) = {
+        if !self.order.is_empty() && !self.app.read(cx).holder_ready(self.workspace) {
+            self.take_back(cx);
+            self.show_echoes(cx);
+            return;
+        }
+        let (order, remembered, arrived) = {
             let app = self.app.read(cx);
             let order = tabs::order(app.store(), app.chat(), self.workspace);
-            let waiting = !app.holder_ready(self.workspace);
             let mine = app.chat().workspaces.get(&self.workspace);
             let remembered = mine.and_then(|tabs| tabs.active);
             let arrived = mine
                 .and_then(|tabs| tabs.focus_when_open)
                 .map(TabKey::Session)
                 .filter(|key| order.contains(key));
-            (order, arrived.or(remembered), arrived.is_some(), waiting)
+            (order, arrived.or(remembered), arrived.is_some())
         };
         if arrived {
             let workspace = self.workspace;
@@ -459,9 +465,6 @@ impl TabsModel {
             });
         }
         if order.is_empty() {
-            if waiting && !self.order.is_empty() {
-                return;
-            }
             self.order.clear();
             self.auto_tab(cx);
             return;

@@ -19,6 +19,11 @@ use tokio::task::JoinHandle;
 
 use crate::frame::{FrameError, read_message, write_message};
 
+mod pulse;
+
+pub use pulse::Pulse;
+use pulse::Watched;
+
 /// How many updates a subscription holds before its reader falls too far
 /// behind. Past that the subscription is dropped and opened again, as the
 /// daemon does with a client that doesn't keep up.
@@ -184,12 +189,40 @@ impl<P: Protocol> Connection<P> {
         R: AsyncRead + Unpin + Send + 'static,
         W: AsyncWrite + Unpin + Send + 'static,
     {
+        Self::launch(writer, |_| reader)
+    }
+
+    /// [`Self::start`], for a daemon that can go silent without closing the
+    /// connection, as one on a Machine that fell asleep does: `pulse` says
+    /// when it is asked for a sign of life and when the connection ends
+    /// without one.
+    pub fn start_watched<R, W>(reader: R, writer: W, pulse: Pulse<P>) -> Self
+    where
+        R: AsyncRead + Unpin + Send + 'static,
+        W: AsyncWrite + Unpin + Send + 'static,
+    {
+        Self::launch(writer, |outgoing| {
+            let outgoing = outgoing.clone();
+            Watched::new(reader, pulse, move |request| {
+                let _closed = outgoing.send(outgoing.next_id(), request);
+            })
+        })
+    }
+
+    /// Starts the writer on `writer`, and the reader on what `reader` makes
+    /// of the queue the writer empties.
+    fn launch<R, W>(writer: W, reader: impl FnOnce(&Outgoing<P>) -> R) -> Self
+    where
+        R: AsyncRead + Unpin + Send + 'static,
+        W: AsyncWrite + Unpin + Send + 'static,
+    {
         let routes = Arc::new(Mutex::new(Routes::default()));
         let (frames, queued) = mpsc::unbounded_channel();
         let outgoing = Outgoing {
             frames,
             next_id: Arc::new(AtomicU64::new(1)),
         };
+        let reader = reader(&outgoing);
         let writer = tokio::spawn(write::<P, W>(writer, queued, Arc::clone(&routes)));
         let (ended, gone) = watch::channel(false);
         Self {

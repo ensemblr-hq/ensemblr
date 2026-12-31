@@ -1,6 +1,6 @@
 # The SSH route runs the system's `ssh` and the other Machine's `ensemblr daemon pipe`, and an Environment is known by an id its daemon mints
 
-Amends ADR 0190.
+Amends ADR 0190. Amended by ADR 0323: a client asks a daemon on another Machine for a sign of life while its connection is quiet.
 
 ADR 0190 has the app log in to another Machine over SSH and talk to that Machine's daemon through its Unix socket, and leaves the way to do it for the phase. The app also has to keep several Environments apart. A Machine can be reached by a host name today and an address tomorrow, a Machine with two Channels hosts two Environments, and a disk image copied to a second Machine carries everything with it. The app's list of Environments needs a key that none of those change.
 

@@ -113,6 +113,14 @@ Once you have more than one Environment, the app shows them in the places you al
 
 ![The Choose a folder dialog browsing the code folder on build-box, with buttons for This Mac and build-box](images/environments-folder-browser.png)
 
+### When a computer goes to sleep
+
+A computer that falls asleep doesn't say so. Ensemblr notices within 45 seconds and takes that computer's Workspaces out of the sidebar and the Board. Agents there stop until it wakes.
+
+If one of its Workspaces is open, it stays open for 10 more seconds, so a short network drop doesn't close it. After that the app shows the welcome screen. If you are on the Board, in History, in Issues or in Settings, that view stays.
+
+When the computer is back, its Workspaces are listed again. Open the Workspace to go on: it has the same chat tabs and the text you hadn't sent. The globe button in the sidebar footer shows which computers are away.
+
 ### Choose where a new Workspace runs
 
 While a Workspace is untouched, with no message sent and no file changed, its Composer has an **Environment** button beside the model. Its tooltip is **Where this Workspace runs**.

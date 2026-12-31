@@ -46,6 +46,13 @@ pub trait Dial: Send + Sync + 'static {
     /// What it reaches, for errors and logs: a socket's path,
     /// `ssh://user@host`.
     fn describe(&self) -> String;
+
+    /// Whether the daemon can go silent without its connection closing: it
+    /// runs on another Machine, which may fall asleep. A client then asks it
+    /// for a sign of life while nothing arrives.
+    fn can_go_silent(&self) -> bool {
+        true
+    }
 }
 
 /// The daemon's Unix socket on this Machine.
@@ -72,6 +79,11 @@ impl Dial for SocketDial {
 
     fn describe(&self) -> String {
         self.socket.display().to_string()
+    }
+
+    /// This Machine's daemon sleeps and wakes with its client.
+    fn can_go_silent(&self) -> bool {
+        false
     }
 }
 
@@ -158,11 +170,13 @@ impl DialError {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
+    use std::time::Duration;
 
     use ensemblr_protocol::frame::{read_message, write_message};
     use ensemblr_protocol::handshake::{Hello, HelloReply};
     use ensemblr_protocol::{PROTOCOL_VERSION, Request, Response};
     use tokio::io::{DuplexStream, ReadHalf, WriteHalf, split};
+    use tokio::time::timeout;
 
     use super::{
         Dial, DialError, Dialing, FallbackDial, Reader, SocketDial, TunnelFailure, Writer,
@@ -260,6 +274,66 @@ mod tests {
         client.connection().await.unwrap().ended().await;
 
         client.done(Request::Stop).await.unwrap();
+    }
+
+    /// Longer than a Machine that fell asleep still counts as connected
+    /// (PS-527).
+    const NOTICED: Duration = Duration::from_secs(45);
+
+    /// A client of a Machine that falls asleep right after its welcome: it
+    /// answers nothing more, and hangs up on nobody while the stream returned
+    /// with the client lives.
+    async fn asleep() -> (Client, DuplexStream) {
+        let (daemons, mut incoming) = tokio::sync::mpsc::unbounded_channel();
+        let dialing = Client::dial(Arc::new(Duplex { daemons }), "test");
+        let falling_asleep = async {
+            let mut stream = incoming.recv().await.unwrap();
+            let _hello: Option<Hello> = read_message(&mut stream).await.unwrap();
+            write_message(&mut stream, &welcome()).await.unwrap();
+            stream
+        };
+        let (client, stream) = tokio::join!(dialing, falling_asleep);
+        (client.unwrap(), stream)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_idle_connection_to_a_machine_that_fell_asleep_ends() {
+        let (client, _stream) = asleep().await;
+        let connection = client.connection().await.unwrap();
+
+        assert!(timeout(NOTICED, connection.ended()).await.is_ok());
+
+        assert!(connection.is_closed());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_request_to_a_machine_that_fell_asleep_stops_waiting() {
+        let (client, _stream) = asleep().await;
+
+        let answer = timeout(NOTICED, client.done(Request::Stop)).await;
+
+        assert!(
+            matches!(answer, Ok(Err(ClientError::Disconnected))),
+            "{answer:?}"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_machine_that_is_awake_stays_connected_while_nothing_happens() {
+        let (daemons, mut incoming) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            while let Some(stream) = incoming.recv().await {
+                tokio::spawn(daemon(stream, welcome()));
+            }
+        });
+        let client = Client::dial(Arc::new(Duplex { daemons }), "test")
+            .await
+            .unwrap();
+        let connection = client.connection().await.unwrap();
+
+        tokio::time::sleep(NOTICED * 100).await;
+
+        assert!(!connection.is_closed());
     }
 
     #[tokio::test]

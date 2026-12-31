@@ -1,0 +1,23 @@
+# A Machine that goes silent is noticed within 45 seconds, and its open Workspace closes
+
+Applies to Ensemblr. Amends [ADR 0193](0193-the-ssh-route-runs-the-systems-ssh-and-the-other-machines-ensemblr-daemon-pipe-and-an-environment-is-known-by-an-id-its-daemon-mints.md). PS-527.
+
+A Machine that falls asleep closes no connection. Over the Fleet nothing checked for that, so the app went on showing the Machine's Workspaces until TCP gave up on something it had sent. That takes many minutes, and on an idle connection it never happens. When the connection did end, the sidebar and the Board dropped the Workspaces, but the open one stayed selected with nothing behind it: a title, an empty chat, the composer and the dock.
+
+## Decision
+
+**The client asks a quiet daemon for a sign of life.** On a connection to another Machine, once nothing has arrived for 15 seconds, the client sends `Status`. If nothing arrives in the 25 seconds after that, the connection ends as if the daemon had hung up, and every subscription and request on it learns so. Any byte counts, not only the answer, because a large frame on a slow link holds back the answer behind it. The code is `Pulse` in `ensemblr-socket`. A `Dial` says through `can_go_silent` whether its route needs it, and every route does except the daemon's own socket on this Machine. Concierge's app only talks to the daemon on its own Machine, so it doesn't use `Pulse`.
+
+**The open Workspace closes 10 seconds after its Machine is gone**, and the Workspace view shows the welcome screen. The Board, History, Issues and Settings stay. The app keeps the Workspace's chat tabs and unsent messages, and doesn't open it again by itself. A Workspace on this computer stays open while its daemon is away, because that daemon is only restarting or updating.
+
+## Considered options
+
+- **TCP keepalive in the daemon's tunnel.** On Linux it doesn't run while sent data is unacknowledged, which is the case when a request waits. Another option covers that on each system, but `socket2` and `rustix` wrap only Linux's, so macOS would need `unsafe`.
+- **A ping of its own in the protocol.** It would raise the protocol version, and Machines on different versions can't connect. `Status` is there already and costs the daemon nothing.
+- **Close the open Workspace at once.** A Wi-Fi handover or a daemon restart would close it.
+
+## Consequences
+
+- An idle connection to another Machine carries one small request every 15 seconds.
+- A Machine whose network is down for 40 seconds counts as gone, and is dialed again as before.
+- Over SSH the client notices before `ssh`'s own `ServerAliveInterval` does. That setting stays, because it ends the `ssh` process.
