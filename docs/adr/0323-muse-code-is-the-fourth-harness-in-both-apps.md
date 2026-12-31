@@ -55,5 +55,5 @@ ADR 0089 made Pi the third Harness and said Concierge adds no other, since every
 - A child's work reaches a Concierge Task up to two seconds late, because Muse reports none of it by itself and the driver reads it while a Subagent runs. Ensemblr turns native Subagents off, as for Codex.
 - A used-up plan that Muse reports only as text is recognised by its words. If Meta rewords it, the turn reads as a plain failure with Muse's own text.
 - A goal older than the eight pages the driver reads back is unknown until Muse reports a change.
-- Each Concierge Task on Muse keeps about 5 MB of Muse's own built-in files. Storage counts it with the Task.
+- Each Concierge Task on Muse keeps about 5 MB of Muse's own built-in files. Storage counts it with the Task, and counts the shared model data once in the Muse Code total. Deleting a Task keeps the shared data.
 - Two places in Codex's driver, the JSON-RPC lines and the relay, move to `ensemblr-harness`, since two drivers now use them.

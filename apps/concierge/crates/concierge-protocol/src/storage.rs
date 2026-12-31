@@ -82,7 +82,8 @@ pub struct StorageTotals {
     pub codex_sessions: u64,
     /// Pi's session files for Tasks: each one's session directory.
     pub pi_sessions: u64,
-    /// Muse Code's session files for Tasks: each one's private data folder.
+    /// Muse Code's private data folders for Tasks and the shared model data,
+    /// counted once. The shared data stays when a Task is deleted.
     pub muse_sessions: u64,
     /// The speech models dictation downloaded.
     pub speech_models: u64,
