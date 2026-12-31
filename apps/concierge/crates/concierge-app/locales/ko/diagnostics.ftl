@@ -187,6 +187,9 @@ diagnostics-too-old-claude = Concierge가 지원하는 최소 버전 { $oldest }
 # Reason: the version of Codex, Pi or Muse Code is too old. { $oldest } is the oldest supported version.
 diagnostics-too-old-harness = Concierge가 지원하는 최소 버전 { $oldest }보다 이전 버전이에요. 설치할 때 사용한 방법으로 업데이트하세요
 
+# The same, where the update is offered below. $oldest is the oldest version that works.
+diagnostics-too-old-updatable = Concierge가 지원하는 최소 버전 { $oldest }보다 이전 버전이에요
+
 # Reason under "Not installed". { $program } is the program's name, such as codex.
 diagnostics-not-installed-reason = { $program } 프로그램이 PATH에 포함되면 Concierge에서 찾을 수 있어요
 

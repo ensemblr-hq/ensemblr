@@ -2,6 +2,9 @@
 
 # The main button of an Install. Keep it short.
 fixes-install = 설치
+
+# The main button of an install, when the program is there but too old.
+fixes-update = 업데이트
 # The main button of a Sign-in. Keep it short.
 fixes-sign-in = 로그인
 # The main button of a Sign-in the user already has. Keep it short.
@@ -57,7 +60,7 @@ fixes-says-sign-in-console = Anthropic Console 계정으로 로그인해요. 구
 fixes-says-sign-in-harness = 브라우저에서 { $harness } 로그인 페이지를 열어요
 
 # What Sign in does for Muse Code: a code shows here, and the user approves it on Meta's page.
-fixes-says-sign-in-muse = Meta 페이지에서 승인할 코드를 보여 줘요
+fixes-says-sign-in-muse = Meta 페이지에 입력할 코드를 보여 줘요
 
 # The line under a way's buttons: a forge's CLI through Homebrew. $forge is the forge: github, gitlab or other.
 fixes-says-install-forge-homebrew = { $forge ->

@@ -193,6 +193,9 @@ diagnostics-too-old-claude = Anterior a { $oldest }, la versión más antigua qu
 # Reason: the version of Codex, Pi or Muse Code is too old. { $oldest } is the oldest supported version.
 diagnostics-too-old-harness = Anterior a { $oldest }, la versión más antigua que admite Concierge. Actualízala con el método que usaste para instalarla
 
+# The same, where the update is offered below. $oldest is the oldest version that works.
+diagnostics-too-old-updatable = Anterior a { $oldest }, la versión más antigua que admite Concierge
+
 # Reason under "Not installed". { $program } is the program's name, such as codex.
 diagnostics-not-installed-reason = Concierge detecta { $program } cuando está en tu PATH
 

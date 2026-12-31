@@ -2,6 +2,9 @@
 
 # The main button of an Install. Keep it short.
 fixes-install = Εγκατάσταση
+
+# The main button of an install, when the program is there but too old.
+fixes-update = Ενημέρωση
 # The main button of a Sign-in. Keep it short.
 fixes-sign-in = Σύνδεση
 # The main button of a Sign-in the user already has. Keep it short.
@@ -72,7 +75,7 @@ fixes-says-sign-in-console = Χρησιμοποιεί λογαριασμό Anthr
 fixes-says-sign-in-harness = Ανοίγει τη σύνδεση του { $harness } στον browser σας
 
 # What Sign in does for Muse Code: a code shows here, and the user approves it on Meta's page.
-fixes-says-sign-in-muse = Εμφανίζει έναν κωδικό που εγκρίνετε στη σελίδα της Meta
+fixes-says-sign-in-muse = Εμφανίζει έναν κωδικό που εισάγετε στη σελίδα της Meta
 
 # The line over one GitLab host's sign-in command in Setup. $host is the host, such as gitlab.com.
 fixes-sign-in-host = Σύνδεση στο { $host }

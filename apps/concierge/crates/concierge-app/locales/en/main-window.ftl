@@ -353,7 +353,7 @@ main-window-setup-title = Set up Concierge
 main-window-setup-intro = Concierge needs one agent installed on this computer and signed in. Set one up below.
 
 # The Setup screen, last line on Muse Code's card. "Defaults for new Tasks" is the name of a Settings section: write it as main-window-section-defaults does.
-main-window-setup-muse-training = On a subscription, Meta may train on what you send. Turn it off in Settings, Defaults for new Tasks.
+main-window-setup-muse-training = On a subscription, Meta may train on what you send. Turn it off in Settings, Defaults.
 # What the Setup screen says while the daemon restarts to use a Harness it found. $harness is the Harness's name.
 main-window-setup-restarting = Found { $harness }. Concierge is restarting its background service to use it…
 # The line beside the Pi documentation button.

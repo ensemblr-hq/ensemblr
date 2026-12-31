@@ -145,6 +145,8 @@ pub(super) enum Scene {
     Diagnostics,
     /// Diagnostics with Claude Code to install and Codex to sign in to.
     DiagnosticsFixes,
+    /// Diagnostics with a Muse Code too old to run, which offers its update.
+    DiagnosticsMuseTooOld,
     /// Every Harness is installed, so the Harness row and Muse Code's
     /// Contributor mode show.
     DefaultsEveryHarness,
@@ -193,7 +195,9 @@ impl Scene {
             | Self::StorageCleanup
             | Self::StorageEmpty
             | Self::StorageFailed => SettingsSection::Storage,
-            Self::Diagnostics | Self::DiagnosticsFixes => SettingsSection::Diagnostics,
+            Self::Diagnostics | Self::DiagnosticsFixes | Self::DiagnosticsMuseTooOld => {
+                SettingsSection::Diagnostics
+            }
             Self::About => SettingsSection::About,
         }
     }
@@ -220,7 +224,10 @@ impl Scene {
         }
         match self {
             Self::Hotkeys => 1180.,
-            Self::Diagnostics | Self::DiagnosticsFixes | Self::Network => 1880.,
+            Self::Diagnostics
+            | Self::DiagnosticsFixes
+            | Self::DiagnosticsMuseTooOld
+            | Self::Network => 1880.,
             Self::Defaults | Self::DefaultsEveryHarness | Self::Confirming | Self::ModelGone => {
                 1680.
             }
@@ -397,7 +404,8 @@ fn grants() -> Vec<GrantStatus> {
 
 /// What Diagnostics says in `scene`: Claude Code isn't installed, and Codex
 /// and Muse Code are signed out in the one that offers fixes. Pi works there:
-/// with no Harness ready, the Setup screen would show instead.
+/// with no Harness ready, the Setup screen would show instead. Muse Code is
+/// older than Concierge can run in the scene of that name.
 fn diagnostics_for(scene: Scene) -> Diagnostics {
     let mut shown = diagnostics();
     if matches!(scene, Scene::DiagnosticsFixes) {
@@ -412,6 +420,15 @@ fn diagnostics_for(scene: Scene) -> Diagnostics {
                 check.version = Some("1.3.0".to_owned());
             } else {
                 check.status = HarnessStatus::LoggedOut;
+            }
+        }
+    }
+    if matches!(scene, Scene::DiagnosticsMuseTooOld) {
+        for check in &mut shown.harnesses {
+            if check.harness == Harness::Muse {
+                check.version = Some("1.4.0".to_owned());
+                check.outdated = true;
+                check.fixes.install_ways = vec![InstallWay::Vendor, InstallWay::Homebrew];
             }
         }
     }
@@ -689,6 +706,12 @@ fn fill_app(scene: Scene, app: &mut AppState, cx: &mut gpui::Context<'_, AppStat
     if matches!(scene, Scene::DiagnosticsFixes) {
         app.setup_checked(Ok(fixes_check()), cx);
     }
+    if matches!(scene, Scene::DiagnosticsMuseTooOld) {
+        let Diagnostics {
+            claude, harnesses, ..
+        } = diagnostics_for(scene);
+        app.setup_checked(Ok(SetupCheck { claude, harnesses }), cx);
+    }
 }
 
 /// Opens Settings on `scene`'s section, the way the user got there.
@@ -965,6 +988,10 @@ pub(super) fn render_settings() {
             (Scene::StorageFailed, "settings-screen-storage-failed"),
             (Scene::Diagnostics, "settings-screen-diagnostics"),
             (Scene::DiagnosticsFixes, "settings-screen-diagnostics-fixes"),
+            (
+                Scene::DiagnosticsMuseTooOld,
+                "settings-screen-diagnostics-muse-too-old",
+            ),
             (Scene::About, "settings-screen-about"),
         ],
         render,

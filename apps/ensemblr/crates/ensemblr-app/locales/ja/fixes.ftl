@@ -1,6 +1,9 @@
 ## Install and Sign-in fixes: their buttons, the line under them, what a run in progress says and how a failure reads.
 # The main button of an Install. Keep it short.
 fixes-install = インストール
+
+# The main button of an install, when the program is there but too old.
+fixes-update = 更新
 # The main button of a Sign-in. Keep it short.
 fixes-sign-in = サインイン
 # The main button of a Sign-in the user already has. Keep it short.
@@ -53,7 +56,7 @@ fixes-says-sign-in-console = サブスクリプションではなく Anthropic C
 fixes-says-sign-in-harness = ブラウザで { $harness } のサインインを開きます
 
 # What Sign in does for Muse Code: a code shows here, and the user approves it on Meta's page.
-fixes-says-sign-in-muse = Meta のページで承認するコードを表示します
+fixes-says-sign-in-muse = Meta のページで入力するコードを表示します
 
 # The line under a way's buttons: a forge's CLI through Homebrew. $forge is the forge: github, gitlab or other.
 fixes-says-install-forge-homebrew = { $forge ->

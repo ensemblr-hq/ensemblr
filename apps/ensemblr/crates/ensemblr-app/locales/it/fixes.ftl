@@ -2,6 +2,9 @@
 
 # The main button of an Install. Keep it short.
 fixes-install = Installa
+
+# The main button of an install, when the program is there but too old.
+fixes-update = Aggiorna
 # The main button of a Sign-in. Keep it short.
 fixes-sign-in = Accedi
 # The main button of a Sign-in the user already has. Keep it short.
@@ -71,7 +74,7 @@ fixes-says-sign-in-console = Usa un account Anthropic Console invece di un abbon
 # The line under a way's buttons: a Harness's sign-in. $harness is its name.
 fixes-says-sign-in-harness = Apre nel browser la pagina di accesso di { $harness }
 # What Sign in does for Muse Code: a code shows here, and the user approves it on Meta's page.
-fixes-says-sign-in-muse = Mostra un codice da approvare nella pagina di Meta
+fixes-says-sign-in-muse = Mostra un codice da inserire nella pagina di Meta
 # The line over one GitLab host's sign-in command in Setup. $host is the host, such as gitlab.com.
 fixes-sign-in-host = Accedi a { $host }
 # The tooltip of Run in a terminal on a GitLab host's sign-in: glab asks how to sign in there, so Ensemblr never sees the token.

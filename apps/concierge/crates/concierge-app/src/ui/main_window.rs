@@ -840,9 +840,12 @@ impl Render for MainWindow {
         let sidebar_hidden = !app.sidebar_shown() || in_settings;
         let setup = app.setup();
         let body = match setup {
-            Some(setup) => {
-                panel(true, self.setup_screen(&setup, cx).into_any_element(), cx).into_any_element()
-            }
+            Some(setup) => panel(
+                true,
+                self.setup_screen(&setup, window, cx).into_any_element(),
+                cx,
+            )
+            .into_any_element(),
             None if in_settings && let Some(settings) = &self.settings => {
                 settings.clone().into_any_element()
             }

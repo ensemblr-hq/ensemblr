@@ -118,7 +118,7 @@ fn gates(claude: &ClaudeCheck, harnesses: &[HarnessCheck]) -> bool {
     let runnable = (claude.status == ClaudeStatus::Ready && !claude.restarting)
         || harnesses
             .iter()
-            .any(|check| check.status == HarnessStatus::Ready && !check.restarting);
+            .any(|check| can_run(check) && !check.restarting);
     if runnable {
         return false;
     }
@@ -128,11 +128,25 @@ fn gates(claude: &ClaudeCheck, harnesses: &[HarnessCheck]) -> bool {
             claude.status,
             ClaudeStatus::Missing | ClaudeStatus::LoggedOut
         ) && harnesses.iter().all(|check| {
-            matches!(
-                check.status,
-                HarnessStatus::Missing | HarnessStatus::LoggedOut
-            )
+            too_old(check)
+                || matches!(
+                    check.status,
+                    HarnessStatus::Missing | HarnessStatus::LoggedOut
+                )
         }))
+}
+
+/// Whether the Harness `check` is about is too old to start a Task, so it
+/// needs an update before anything else. Only Muse Code: the daemon refuses
+/// one older than its hooks work on, whatever its sign-in says.
+pub(crate) const fn too_old(check: &HarnessCheck) -> bool {
+    check.outdated && matches!(check.harness, Harness::Muse)
+}
+
+/// Whether the Harness `check` is about can run a Task: signed in, and not
+/// [`too_old`].
+pub(crate) fn can_run(check: &HarnessCheck) -> bool {
+    check.status == HarnessStatus::Ready && !too_old(check)
 }
 
 /// Claude Code's card.
@@ -196,6 +210,20 @@ fn harness_card(harness: Harness, harnesses: &[HarnessCheck]) -> Card {
 /// The card of the Harness `check` is about.
 fn checked_card(check: &HarnessCheck) -> Card {
     let (mark, status, detail, stage) = match &check.status {
+        _ if too_old(check) => (
+            Mark::Problem,
+            tr("setup-status-too-old"),
+            check.version.as_ref().map(|version| {
+                tr_with(
+                    "setup-detail-too-old",
+                    &[
+                        ("version", version.as_str().into()),
+                        ("oldest", check.oldest_supported.as_str().into()),
+                    ],
+                )
+            }),
+            Stage::TooOld,
+        ),
         HarnessStatus::Missing if check.restarting => (
             Mark::Waiting,
             tr("setup-status-found"),

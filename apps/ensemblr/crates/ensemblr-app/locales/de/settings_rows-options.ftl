@@ -198,4 +198,4 @@ settings-rows-options-claude-subagent-mode-native-line = Claude Code führt sie 
 settings-rows-options-muse-contributor-mode-as-in-muse-line = Folgt der Einstellung unter /settings in Muse selbst.
 
 # The line under Off.
-settings-rows-options-muse-contributor-mode-off-line = Meta trainiert nicht mit dem, was Ensemblr-Sitzungen senden. Gilt ab dem nächsten Start.
+settings-rows-options-muse-contributor-mode-off-line = Meta trainiert nicht mit dem, was Ensemblr-Sitzungen senden. Gilt ab dem nächsten Sitzungsstart.

@@ -7,8 +7,8 @@
 
 use ensemblr_core::HarnessId;
 use ensemblr_core::setup::{
-    Check, CheckId, CheckState, Fact, Fix, FixKind, FixRun, Program, Step, Way,
-    harness_sign_in_ways,
+    Check, CheckId, CheckProblem, CheckState, Fact, Fix, FixKind, FixRun, HarnessProblem, Program,
+    Step, Way, harness_sign_in_ways,
 };
 
 use crate::strings::fixes as words;
@@ -140,7 +140,21 @@ fn offered(check: &Check) -> Option<(Program, FixKind, &[Step], &str)> {
     })
 }
 
-/// The buttons for `ways`.
+/// Whether `check` failed because its program is there but too old, so its
+/// Install is an update.
+const fn too_old(check: &Check) -> bool {
+    matches!(
+        check.state,
+        CheckState::Failed(
+            CheckProblem::GlabOld { .. }
+                | CheckProblem::Harness {
+                    problem: HarnessProblem::TooOld { .. }
+                }
+        )
+    )
+}
+
+/// The buttons for `ways`; `again` as [`words::first_choice`] takes it.
 fn choices(program: Program, kind: FixKind, ways: &[Step], again: bool) -> Vec<Choice> {
     ways.iter()
         .enumerate()
@@ -177,7 +191,7 @@ pub(crate) fn plan(check: &Check, runs: &[FixRun], own: bool) -> Plan {
         Some((program, kind, ways, _)) if !ways.is_empty() => Plan::Offer {
             program,
             kind,
-            choices: choices(program, kind, ways, false),
+            choices: choices(program, kind, ways, too_old(check)),
         },
         _ => Plan::Taken,
     }
@@ -331,7 +345,7 @@ mod tests {
         assert_eq!(choices[0].says, "Runs Meta's installer from dev.meta.ai");
         assert_eq!(choices[1].label, "Use Homebrew");
         assert_eq!(choices[1].says, "Runs Homebrew's muse-code cask");
-        assert_eq!(again[0].says, "Shows a code to approve on Meta's page");
+        assert_eq!(again[0].says, "Shows a code to enter on Meta's page");
         assert_eq!(sign_in_command(HarnessId::Muse), Some("muse login"));
         assert_eq!(
             words::working(
@@ -344,6 +358,27 @@ mod tests {
             ),
             "Enter this code on the page:"
         );
+    }
+
+    #[test]
+    fn a_muse_code_too_old_to_run_offers_an_update() {
+        let old = check(
+            CheckId::Harness(HarnessId::Muse),
+            CheckState::Failed(CheckProblem::Harness {
+                problem: HarnessProblem::TooOld {
+                    needed: "1.5.5".to_owned(),
+                },
+            }),
+            Role::OneOf,
+            vec![muse_install()],
+        );
+
+        let Plan::Offer { choices, .. } = plan(&old, &[], true) else {
+            panic!("an Install offers buttons");
+        };
+
+        assert_eq!(choices[0].label, "Update");
+        assert_eq!(choices[1].label, "Use Homebrew");
     }
 
     #[test]

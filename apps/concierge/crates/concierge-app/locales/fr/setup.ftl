@@ -6,6 +6,9 @@ setup-status-found = Trouvé
 # Status on a harness card.
 setup-status-not-installed = Non installé
 
+# Setup status: the program is there, but too old to run a Task.
+setup-status-too-old = Trop ancienne
+
 # Status on a harness card.
 setup-status-not-signed-in = Non connecté
 
@@ -21,6 +24,9 @@ setup-detail-checks-after-restart = Vérifié après le redémarrage de Concierg
 # Detail on a harness card. $version is a version number such as 2.1.296.
 # Same as English.
 setup-detail-version = Version { $version }
+
+# The version of a program too old to run a Task, and the oldest one that can.
+setup-detail-too-old = Version { $version }. Concierge a besoin de la version { $oldest } ou d’une version plus récente.
 
 # Shown while an install runs. $harness is Claude Code, Codex or Muse Code.
 setup-fix-installing = Installation de { $harness }…
@@ -43,11 +49,35 @@ setup-fix-install-failed = L’installation ne s’est pas terminée.
 # Primary install button.
 setup-fix-install = Installer
 
+# Primary install button when the program is there but too old.
+setup-fix-update = Mettre à jour
+
 # Second install button. It says only how it differs from the first.
 setup-fix-use-homebrew = Utiliser Homebrew
 
+# Under Claude Code's install button: whose installer runs and where it comes from.
+setup-fix-says-install-claude-code = Exécute l’installateur d’Anthropic depuis claude.ai
+
+# Under Codex's install button.
+setup-fix-says-install-codex = Exécute l’installateur d’OpenAI depuis chatgpt.com
+
+# Under Muse Code's install button.
+setup-fix-says-install-muse = Exécute l’installateur de Meta depuis dev.meta.ai
+
+# Tooltip of the Homebrew button. $cask is the cask it installs.
+setup-fix-says-install-homebrew = Exécute le cask { $cask } de Homebrew
+
+# Under a sign-in button. $harness is Claude Code or Codex.
+setup-fix-says-sign-in-harness = Ouvre la connexion de { $harness } dans votre navigateur
+
+# Under Muse Code's sign-in button.
+setup-fix-says-sign-in-muse = Affiche un code à saisir sur la page de Meta
+
 # Where no install button is offered. $harness is Claude Code, Codex or Muse Code.
 setup-fix-guide = Il existe plusieurs façons d’installer { $harness }. Suivez le guide, et Concierge reprend dès l’installation faite.
+
+# The same when the program is there but too old. $harness is its name.
+setup-fix-guide-update = Mettez { $harness } à jour comme vous l’avez installé. Le guide présente les méthodes, et Concierge continue une fois la mise à jour faite.
 
 # Button that opens the setup guide in the browser.
 setup-fix-open-guide = Ouvrir le guide de configuration
