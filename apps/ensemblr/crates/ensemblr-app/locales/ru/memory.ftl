@@ -4,7 +4,7 @@
 memory-switch = Общая память
 
 # Under that label: what the switch does.
-memory-switch-line = Claude Code, Codex и Pi пользуются одной памятью во всём вашем Fleet. Если выключить её, каждый снова будет использовать свою.
+memory-switch-line = Все харнессы пользуются одной памятью во всём вашем Fleet. Если выключить её, каждый снова будет использовать свою.
 
 # Under the switch while it is off.
 memory-restart = Уже запущенные чаты используют её, пока не перезапустятся.

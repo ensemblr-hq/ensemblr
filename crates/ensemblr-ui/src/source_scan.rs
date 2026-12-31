@@ -482,7 +482,7 @@ pub fn foreign_dialogs_under(dir: &Path) -> std::io::Result<Vec<String>> {
 
 /// Words a button keeps capitalised mid-label in both apps: names of
 /// products, platforms and keys. Each app adds its glossary's terms.
-pub const PROPER: [&str; 27] = [
+pub const PROPER: [&str; 29] = [
     "AFK",
     "Anthropic",
     "Claude",
@@ -504,7 +504,9 @@ pub const PROPER: [&str; 27] = [
     "Linux",
     "Mac",
     "Markdown",
+    "Meta",
     "Mode",
+    "Muse",
     "OK",
     "Pi",
     "Plan",

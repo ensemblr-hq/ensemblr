@@ -57,6 +57,9 @@ onboarding-state-passed = 준비됨
 # What an agent card says when its program isn't there.
 onboarding-no-program = PATH에서 찾을 수 없음
 
+# A line on Muse Code's card. Settings and Harnesses are the names of the window and its pane.
+onboarding-muse-training = 구독을 쓰면 보내는 내용을 Meta가 학습에 쓸 수 있어요. 설정의 하네스에서 끌 수 있어요.
+
 # A fix's button; keep it short. Copy puts a command on the clipboard.
 onboarding-fix-copy = 복사
 onboarding-fix-open-guide = 가이드 열기

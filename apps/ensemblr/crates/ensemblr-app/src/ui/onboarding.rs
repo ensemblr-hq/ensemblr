@@ -15,6 +15,7 @@ mod tests;
 mod welcome;
 
 use ensemblr_ui::chrome;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -195,6 +196,7 @@ impl Render for OnboardingView {
                         .id("onboarding")
                         .size_full()
                         .overflow_y_scroll()
+                        .probe("onboarding")
                         .track_scroll(&self.scroll)
                         .child(
                             v_flex()

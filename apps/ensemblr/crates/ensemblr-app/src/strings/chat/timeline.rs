@@ -382,7 +382,6 @@ pub(crate) fn failure_next(failure: TurnFailure, agent: Option<HarnessId>) -> Op
             plain(tr("chat-timeline-next-line-continue-carries-on-or"))
         }
         TurnFailure::NotSignedIn => match agent {
-            Some(HarnessId::Muse) => plain("Muse Code"),
             Some(HarnessId::Pi) => plain(tr("chat-timeline-next-line-run-pi-in-a")),
             _ => plain(tr("chat-timeline-next-line-sign-in-then-retry")),
         },
@@ -643,6 +642,10 @@ mod tests {
     fn signed_out_says_to_sign_in_and_a_stop_says_nothing_more() {
         assert_eq!(
             failure_next(TurnFailure::NotSignedIn, Some(HarnessId::Codex)).as_deref(),
+            Some("Sign in, then retry.")
+        );
+        assert_eq!(
+            failure_next(TurnFailure::NotSignedIn, Some(HarnessId::Muse)).as_deref(),
             Some("Sign in, then retry.")
         );
         assert_eq!(

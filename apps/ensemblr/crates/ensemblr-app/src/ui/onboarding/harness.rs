@@ -1,5 +1,5 @@
-//! Harness: one card each for Claude Code, Codex and Pi, with its mark,
-//! its status, its version and program, and the fix its check offers. Once
+//! Harness: one card per Harness, with its mark, its status, its version and
+//! program, and the fix its check offers. Once
 //! one is ready the others are optional, and dimmed. Install and Sign in
 //! run by their buttons (`ui::fix_controls`); any other fix shows a
 //! command box or opens a page.
@@ -27,7 +27,8 @@ use crate::ui::fix_controls;
 /// The space between a mark and its name; fixes line up with the name.
 const NAME_GAP: f32 = 12.;
 
-/// The three cards.
+/// Returns the cards, one per Harness `onboarding`'s report checks, drawn in
+/// `cx`'s theme.
 pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
     let report = onboarding.report();
     v_flex()
@@ -46,7 +47,9 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
 /// A dimmed one says what it is ("Not installed") in a neutral pill, never
 /// a vague "Optional". An older version works, and not installed or signed
 /// out is a step still to take: neither is a fault, so both stay neutral.
-/// A newer version is ready, with its mark before the pill.
+/// A newer version is ready, with its mark before the pill. One too old says
+/// which version works, over its Install. Muse Code's says that Meta may
+/// train on what a subscription sends.
 fn harness_card(harness: HarnessId, check: &Check, dimmed: bool, cx: &App) -> AnyElement {
     let ink = if dimmed {
         cx.theme().muted_foreground
@@ -63,7 +66,10 @@ fn harness_card(harness: HarnessId, check: &Check, dimmed: bool, cx: &App) -> An
             CheckState::Passed => Tone::Good,
             CheckState::Warning(_)
             | CheckState::Failed(CheckProblem::Harness {
-                problem: HarnessProblem::NotInstalled | HarnessProblem::NotSignedIn,
+                problem:
+                    HarnessProblem::NotInstalled
+                    | HarnessProblem::NotSignedIn
+                    | HarnessProblem::TooOld { .. },
             })
             | CheckState::Pending
             | CheckState::Running => Tone::Neutral,
@@ -110,9 +116,37 @@ fn harness_card(harness: HarnessId, check: &Check, dimmed: bool, cx: &App) -> An
                             .child(pill(status, tone, cx)),
                     ),
             )
-            .children(fix),
+            .children(
+                (!dimmed)
+                    .then(|| too_old(check))
+                    .flatten()
+                    .map(|line| under_name(ensemblr_ui::settings_parts::note(line, cx))),
+            )
+            .children(fix)
+            .children(
+                (!dimmed && harness == HarnessId::Muse).then(|| {
+                    under_name(ensemblr_ui::settings_parts::note(words::MUSE_TRAINING, cx))
+                }),
+            ),
     )
     .into_any_element()
+}
+
+/// `content` lined up under a card's name. Returns the line.
+fn under_name(content: impl gpui::IntoElement) -> gpui::Div {
+    div()
+        .pl(gpui::px(super::parts::MARK + NAME_GAP))
+        .child(content)
+}
+
+/// Returns which version `check`'s Harness needs, when it is too old to run.
+fn too_old(check: &Check) -> Option<String> {
+    match &check.state {
+        CheckState::Failed(CheckProblem::Harness {
+            problem: problem @ HarnessProblem::TooOld { .. },
+        }) => Some(crate::strings::setup::harness_problem(problem)),
+        _ => None,
+    }
 }
 
 /// What the card offers or shows of an Install or a Sign-in: its buttons or

@@ -270,6 +270,7 @@ mod tests {
             (Some(HarnessId::ClaudeCode), true),
             (Some(HarnessId::Codex), true),
             (Some(HarnessId::Pi), false),
+            (Some(HarnessId::Muse), false),
             (None, false),
         ] {
             assert_eq!(

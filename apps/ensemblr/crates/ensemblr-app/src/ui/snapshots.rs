@@ -125,6 +125,7 @@ fn all() -> Vec<surface::Surface> {
         .chain(surfaces::scenes())
         .chain(review::panel_widths::surfaces())
         .chain(settings_scrolled::surfaces())
+        .chain(fix_scenes::surfaces())
         .chain(settings_sections::surfaces())
         .chain(linear_script::surfaces())
         .chain(updates::surfaces())

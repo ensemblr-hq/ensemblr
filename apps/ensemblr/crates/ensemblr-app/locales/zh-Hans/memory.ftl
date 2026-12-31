@@ -4,7 +4,7 @@
 memory-switch = 共享记忆
 
 # Under that label: what the switch does.
-memory-switch-line = Claude Code、Codex 和 Pi 在整个设备群中共用一份记忆。关闭后，它们各自使用自己的记忆。
+memory-switch-line = 所有智能体程序在整个设备群中共用一份记忆。关闭后，它们各自使用自己的记忆。
 
 # Under the switch while it is off.
 memory-restart = 已在运行的对话会继续使用它，直到重新启动。

@@ -70,7 +70,8 @@ pub(crate) fn control_of(id: SettingId) -> Control {
         | S::BranchPrefixSource
         | S::MarkdownStyle
         | S::DelegationInitiative
-        | S::ClaudeSubagentMode => Control::Radios,
+        | S::ClaudeSubagentMode
+        | S::MuseContributorMode => Control::Radios,
         S::Theme | S::IncreaseContrast | S::ReduceMotion => Control::Segmented,
         S::AccessibleColors => Control::Picker,
         S::ToolCallCollapse => Control::Switch,
@@ -87,6 +88,7 @@ pub(crate) fn control_of(id: SettingId) -> Control {
         | S::ClaudeExecutablePath
         | S::CodexExecutablePath
         | S::PiExecutablePath
+        | S::MuseExecutablePath
         | S::OnboardingCompletedAt
         | S::CodeTheme => Control::Pane,
         _ => match id.spec().map(|spec| spec.kind) {
@@ -530,8 +532,12 @@ type Draw = fn(Radios<'_>, Vec<Choice>, Choose, &Window, &App) -> AnyElement;
 /// What a list of choices runs with the index chosen.
 type Choose = Box<dyn Fn(usize, &mut Window, &mut App)>;
 
-/// The values `id` takes, as the spec lists them.
+/// The values `id` takes, as the spec lists them; Contributor mode's with
+/// its default first, as every other list of choices has it.
 pub(crate) fn choices_of(id: SettingId) -> &'static [&'static str] {
+    if id == SettingId::MuseContributorMode {
+        return &["as_in_muse", "off"];
+    }
     match id.spec().map(|spec| spec.kind) {
         Some(Kind::Choice(values)) => values,
         _ => &[],

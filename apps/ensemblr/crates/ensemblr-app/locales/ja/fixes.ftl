@@ -41,6 +41,8 @@ fixes-says-install-git = コマンドラインツール用の Apple のインス
 fixes-says-install-harness-homebrew = Homebrew の { $cask } cask でインストールします
 # The line under a way's buttons: Codex's own installer.
 fixes-says-install-codex = chatgpt.com から OpenAI のインストーラーを実行します
+# What Install does for Muse Code: whose installer it runs, and from where.
+fixes-says-install-muse = dev.meta.ai から Meta のインストーラーを実行します
 # The line under a way's buttons: Claude Code's own installer.
 fixes-says-install-claude-code = claude.ai から Anthropic のインストーラーを実行します
 # The line under a way's buttons: another Harness's own installer. $harness is its name.
@@ -49,6 +51,9 @@ fixes-says-install-harness = { $harness } のインストーラーを実行し�
 fixes-says-sign-in-console = サブスクリプションではなく Anthropic Console アカウントを使います
 # The line under a way's buttons: a Harness's sign-in. $harness is its name.
 fixes-says-sign-in-harness = ブラウザで { $harness } のサインインを開きます
+
+# What Sign in does for Muse Code: a code shows here, and the user approves it on Meta's page.
+fixes-says-sign-in-muse = Meta のページで承認するコードを表示します
 
 # The line under a way's buttons: a forge's CLI through Homebrew. $forge is the forge: github, gitlab or other.
 fixes-says-install-forge-homebrew = { $forge ->

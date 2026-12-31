@@ -136,6 +136,9 @@ setup-harness-problem-no-models = Δεν προσφέρει μοντέλο πο�
 setup-harness-problem-probe-timed-out = Δεν απάντησε εγκαίρως.
 setup-harness-problem-untested = Η έκδοση { $version } δεν έχει δοκιμαστεί ακόμη με το Ensemblr.
 
+# A Harness older than Ensemblr can run, under its name. version: the oldest that works.
+setup-harness-problem-too-old = Το Ensemblr χρειάζεται την έκδοση { $version } ή νεότερη.
+
 # The managed folders, named, when there are none.
 setup-managed-none = Ο φάκελος
 # The managed folders, named, when there are two or more. $rest is the earlier names joined by commas, $last the final name.

@@ -55,6 +55,8 @@ fixes-says-install-forge = { $forge ->
 fixes-says-install-harness-homebrew = Εκτελεί το cask { $cask } του Homebrew
 # The line under a way's buttons: Codex's own installer.
 fixes-says-install-codex = Εκτελεί το πρόγραμμα εγκατάστασης της OpenAI από το chatgpt.com
+# What Install does for Muse Code: whose installer it runs, and from where.
+fixes-says-install-muse = Εκτελεί το πρόγραμμα εγκατάστασης της Meta από το dev.meta.ai
 # The line under a way's buttons: Claude Code's own installer.
 fixes-says-install-claude-code = Εκτελεί το πρόγραμμα εγκατάστασης της Anthropic από το claude.ai
 # The line under a way's buttons: another Harness's own installer. $harness is its name.
@@ -68,6 +70,9 @@ fixes-says-sign-in-forge = { $forge ->
 fixes-says-sign-in-console = Χρησιμοποιεί λογαριασμό Anthropic Console, όχι συνδρομή
 # The line under a way's buttons: a Harness's sign-in. $harness is its name.
 fixes-says-sign-in-harness = Ανοίγει τη σύνδεση του { $harness } στον browser σας
+
+# What Sign in does for Muse Code: a code shows here, and the user approves it on Meta's page.
+fixes-says-sign-in-muse = Εμφανίζει έναν κωδικό που εγκρίνετε στη σελίδα της Meta
 
 # The line over one GitLab host's sign-in command in Setup. $host is the host, such as gitlab.com.
 fixes-sign-in-host = Σύνδεση στο { $host }

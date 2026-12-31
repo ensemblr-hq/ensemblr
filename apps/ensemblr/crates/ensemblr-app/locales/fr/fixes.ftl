@@ -55,6 +55,8 @@ fixes-says-install-forge = { $forge ->
 fixes-says-install-harness-homebrew = Exécute le cask { $cask } de Homebrew
 # The line under a way's buttons: Codex's own installer.
 fixes-says-install-codex = Exécute l'installateur d'OpenAI depuis chatgpt.com
+# What Install does for Muse Code: whose installer it runs, and from where.
+fixes-says-install-muse = Exécute l'installateur de Meta depuis dev.meta.ai
 # The line under a way's buttons: Claude Code's own installer.
 fixes-says-install-claude-code = Exécute l'installateur d'Anthropic depuis claude.ai
 # The line under a way's buttons: another Harness's own installer. $harness is its name.
@@ -68,6 +70,8 @@ fixes-says-sign-in-forge = { $forge ->
 fixes-says-sign-in-console = Utilise un compte Anthropic Console, pas un abonnement
 # The line under a way's buttons: a Harness's sign-in. $harness is its name.
 fixes-says-sign-in-harness = Ouvre la connexion de { $harness } dans votre navigateur
+# What Sign in does for Muse Code: a code shows here, and the user approves it on Meta's page.
+fixes-says-sign-in-muse = Affiche un code à approuver sur la page de Meta
 # The line over one GitLab host's sign-in command in Setup. $host is the host, such as gitlab.com.
 fixes-sign-in-host = Se connecter à { $host }
 # The tooltip of Run in a terminal on a GitLab host's sign-in: glab asks how to sign in there, so Ensemblr never sees the token.

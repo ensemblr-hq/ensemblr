@@ -1,6 +1,7 @@
 //! Harnesses (`app.providers` in the file; phase 15 Q1): one tab each for
-//! Claude Code, Codex and Pi, with the executable and its source, Claude
-//! Code's sub-agents, and the read-only tools (phase 15 §1.2, Builder C).
+//! Claude Code, Codex, Pi and Muse Code, with the executable and its source,
+//! Claude Code's sub-agents, Muse Code's Contributor mode, and the read-only
+//! tools (phase 15 §1.2, Builder C).
 
 use ensemblr_client::{HarnessInfo, Readiness, VersionFit};
 use ensemblr_core::HarnessId;
@@ -34,7 +35,12 @@ use crate::strings::settings_rows::{self as rows, harnesses as words};
 use crate::strings::sidebar::harness as harness_name;
 
 /// The Harnesses, in their tabs' order.
-const TABS: [HarnessId; 3] = [HarnessId::ClaudeCode, HarnessId::Codex, HarnessId::Pi];
+const TABS: [HarnessId; 4] = [
+    HarnessId::ClaudeCode,
+    HarnessId::Codex,
+    HarnessId::Pi,
+    HarnessId::Muse,
+];
 
 /// The pane.
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
@@ -94,7 +100,8 @@ const fn executable(harness: HarnessId) -> Option<SettingId> {
         HarnessId::ClaudeCode => Some(SettingId::ClaudeExecutablePath),
         HarnessId::Codex => Some(SettingId::CodexExecutablePath),
         HarnessId::Pi => Some(SettingId::PiExecutablePath),
-        HarnessId::Muse | HarnessId::Fake => None,
+        HarnessId::Muse => Some(SettingId::MuseExecutablePath),
+        HarnessId::Fake => None,
     }
 }
 
@@ -340,10 +347,14 @@ impl Render for HarnessesPane {
         let tools = match self.tab {
             HarnessId::ClaudeCode => Some(SettingId::ClaudeReadOnlyTools),
             HarnessId::Pi => Some(SettingId::PiReadOnlyTools),
-            HarnessId::Muse | HarnessId::Codex | HarnessId::Fake => None,
+            HarnessId::Muse => Some(SettingId::MuseReadOnlyTools),
+            HarnessId::Codex | HarnessId::Fake => None,
         };
         if self.tab == HarnessId::ClaudeCode {
             sections.push(self.form.group(GroupId::SubAgents, window, cx));
+        }
+        if self.tab == HarnessId::Muse {
+            sections.push(self.form.group(GroupId::ContributorMode, window, cx));
         }
         if let Some(tools) = tools {
             let body = self.form.body(&[tools], Vec::new(), window, cx);

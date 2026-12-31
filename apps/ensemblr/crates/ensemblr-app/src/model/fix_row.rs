@@ -215,7 +215,8 @@ fn sign_in_ways(harness: HarnessId) -> Option<(Vec<Step>, &'static str)> {
     let copy = match harness {
         HarnessId::ClaudeCode => "claude auth login",
         HarnessId::Codex => "codex login",
-        HarnessId::Pi | HarnessId::Muse | HarnessId::Fake => return None,
+        HarnessId::Muse => "muse login",
+        HarnessId::Pi | HarnessId::Fake => return None,
     };
     Some((ways, copy))
 }
@@ -232,7 +233,7 @@ pub(crate) fn account(check: &Check) -> Option<&str> {
 mod tests {
     use ensemblr_core::setup::{Role, RunState};
 
-    use super::testing::{run, step};
+    use super::testing::{muse_install, run, step};
     use super::*;
     use crate::model::setup::testing::check;
 
@@ -309,6 +310,40 @@ mod tests {
         assert_eq!(choices[1].way, Way::Console);
         assert_eq!(choices[1].label, "Use a Console account");
         assert!(sign_in_again(HarnessId::Pi, &[]).is_none(), "Pi has none");
+    }
+
+    #[test]
+    fn muse_code_says_whose_installer_runs_and_that_a_code_comes() {
+        let muse = Program::Harness(HarnessId::Muse);
+        let missing = check(
+            CheckId::Harness(HarnessId::Muse),
+            CheckState::Pending,
+            Role::OneOf,
+            vec![muse_install()],
+        );
+        let Plan::Offer { choices, .. } = plan(&missing, &[], true) else {
+            panic!("an Install offers buttons");
+        };
+        let Some(Plan::Offer { choices: again, .. }) = sign_in_again(HarnessId::Muse, &[]) else {
+            panic!("Muse Code signs in again");
+        };
+
+        assert_eq!(choices[0].says, "Runs Meta's installer from dev.meta.ai");
+        assert_eq!(choices[1].label, "Use Homebrew");
+        assert_eq!(choices[1].says, "Runs Homebrew's muse-code cask");
+        assert_eq!(again[0].says, "Shows a code to approve on Meta's page");
+        assert_eq!(sign_in_command(HarnessId::Muse), Some("muse login"));
+        assert_eq!(
+            words::working(
+                muse,
+                FixKind::SignIn,
+                &RunState::Code {
+                    code: "ABCD-1234".to_owned(),
+                    url: "https://example.com".to_owned(),
+                }
+            ),
+            "Enter this code on the page:"
+        );
     }
 
     #[test]

@@ -110,6 +110,32 @@ pub(crate) fn codex_sign_in() -> Fix {
     }
 }
 
+/// Returns Muse Code's Install: Meta's script, and Homebrew.
+pub(crate) fn muse_install() -> Fix {
+    Fix::Install {
+        program: Program::Harness(HarnessId::Muse),
+        ways: vec![
+            step(
+                Way::Vendor,
+                "curl -fsSL https://dev.meta.ai/install.sh | bash",
+                "Meta's installer",
+            ),
+            step(Way::Homebrew, "brew install --cask muse-code", "Homebrew"),
+        ],
+        copy: "curl -fsSL https://dev.meta.ai/install.sh | bash".to_owned(),
+    }
+}
+
+/// Returns Muse Code's Sign-in, by a code.
+pub(crate) fn muse_sign_in() -> Fix {
+    Fix::SignIn {
+        program: Program::Harness(HarnessId::Muse),
+        ways: ensemblr_core::setup::harness_sign_in_ways(HarnessId::Muse),
+        copy: "muse login".to_owned(),
+        host: None,
+    }
+}
+
 /// git's Install: the Command Line Tools.
 pub(crate) fn git_install() -> Fix {
     Fix::Install {

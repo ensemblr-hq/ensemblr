@@ -4,7 +4,7 @@
 memory-switch = 共有メモリ
 
 # Under that label: what the switch does.
-memory-switch-line = Claude Code、Codex、Pi がフリート全体で1つのメモリを共有します。オフにすると、それぞれが自分のメモリに戻ります。
+memory-switch-line = すべてのハーネスがフリート全体で1つのメモリを共有します。オフにすると、それぞれが自分のメモリに戻ります。
 
 # Under the switch while it is off.
 memory-restart = すでに実行中のチャットは、再起動するまで使い続けます。

@@ -49,7 +49,8 @@ pub(crate) const fn runtime(harness: HarnessId) -> Option<&'static str> {
         HarnessId::ClaudeCode => Some("claude"),
         HarnessId::Codex => Some("codex"),
         HarnessId::Pi => Some("pi"),
-        HarnessId::Muse | HarnessId::Fake => None,
+        HarnessId::Muse => Some("muse"),
+        HarnessId::Fake => None,
     }
 }
 
@@ -59,6 +60,7 @@ pub(crate) fn harness(runtime: &str) -> Option<HarnessId> {
         "claude" => Some(HarnessId::ClaudeCode),
         "codex" => Some(HarnessId::Codex),
         "pi" => Some(HarnessId::Pi),
+        "muse" => Some(HarnessId::Muse),
         _ => None,
     }
 }
@@ -249,7 +251,10 @@ mod tests {
 
     #[test]
     fn each_harness_but_the_fake_has_a_runtime_word_and_back() {
-        for id in [HarnessId::ClaudeCode, HarnessId::Codex, HarnessId::Pi] {
+        for id in HarnessId::ALL
+            .into_iter()
+            .filter(|id| *id != HarnessId::Fake)
+        {
             assert_eq!(runtime(id).and_then(harness), Some(id));
         }
         assert_eq!(runtime(HarnessId::Fake), None);

@@ -57,6 +57,9 @@ onboarding-state-passed = 準備完了
 # What an agent card says when its program isn't there.
 onboarding-no-program = PATH に見つかりません
 
+# A line on Muse Code's card. Settings and Harnesses are the names of the window and its pane.
+onboarding-muse-training = サブスクリプションでは、送信した内容を Meta が学習に使うことがあります。設定の「ハーネス」でオフにできます。
+
 # A fix's button; keep it short. Copy puts a command on the clipboard.
 onboarding-fix-copy = コピー
 onboarding-fix-open-guide = ガイドを開く

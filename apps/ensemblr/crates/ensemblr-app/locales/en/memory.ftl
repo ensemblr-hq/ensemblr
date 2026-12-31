@@ -4,7 +4,7 @@
 memory-switch = Shared memory
 
 # Under that label: what the switch does.
-memory-switch-line = Claude Code, Codex and Pi share one memory across your Fleet. When this is off, each uses its own again.
+memory-switch-line = Every Harness shares one memory across your Fleet. When this is off, each uses its own.
 
 # Under the switch while it is off.
 memory-restart = Chats that are already running keep using it until they restart.

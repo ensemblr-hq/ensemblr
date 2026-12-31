@@ -221,7 +221,7 @@ fn live_output(run: &FixRun, key: &str, cx: &App) -> AnyElement {
     let open = Prefs::get(cx).is_some_and(|prefs| prefs.setup.read(cx).details_open(run.program));
     v_flex()
         .gap_1()
-        .child(details_toggle(run, key, cx))
+        .child(h_flex().child(details_toggle(run, key, cx)))
         .when(open, |column| column.child(output(&run.details, key, cx)))
         .into_any_element()
 }

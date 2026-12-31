@@ -135,6 +135,9 @@ setup-harness-problem-no-models = No ofrece ningún modelo que Ensemblr pueda ej
 setup-harness-problem-probe-timed-out = No respondió a tiempo.
 setup-harness-problem-untested = La versión { $version } aún no se ha probado con Ensemblr.
 
+# A Harness older than Ensemblr can run, under its name. version: the oldest that works.
+setup-harness-problem-too-old = Ensemblr necesita la versión { $version } o una posterior.
+
 # The managed folders, named, when there are none.
 setup-managed-none = La carpeta
 # The managed folders, named, when there are two or more. $rest is the earlier names joined by commas, $last the final name.

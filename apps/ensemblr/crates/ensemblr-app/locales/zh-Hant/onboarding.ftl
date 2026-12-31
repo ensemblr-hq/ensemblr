@@ -62,6 +62,9 @@ onboarding-state-passed = 已就緒
 # What an agent card says when its program isn't there.
 onboarding-no-program = 在 PATH 中找不到
 
+# A line on Muse Code's card. Settings and Harnesses are the names of the window and its pane.
+onboarding-muse-training = 使用訂閱時，Meta 可能會用你傳送的內容來訓練。可在設定的「代理程式執行工具」關閉。
+
 # A fix's button; keep it short. Copy puts a command on the clipboard.
 onboarding-fix-copy = 複製
 onboarding-fix-open-guide = 開啟指南

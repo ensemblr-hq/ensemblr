@@ -73,9 +73,23 @@ settings-rows-labels-claude-subagent-mode = Υποπράκτορες του Clau
 # Same as English.
 settings-rows-labels-pi-read-only-tools = Pi
 
+# The label of Muse Code's read-only tools: its name.
+# Same as English.
+settings-rows-labels-muse-read-only-tools = Muse Code
+
+# Meta's own name for the setting in Muse Code that lets it train on the user's work.
+settings-rows-labels-muse-contributor-mode = Λειτουργία Contributor
+
+# The line under Contributor mode.
+settings-rows-labels-muse-contributor-mode-description = Με συνδρομή Muse, η Meta μπορεί να εκπαιδεύει τα μοντέλα της με τα prompt, τον κώδικα και τις απαντήσεις σας. Σε αντάλλαγμα έχετε μεγαλύτερο όριο χρήσης.
+
 # The label of the pi executable path setting, in the You panes.
 # Same as English.
 settings-rows-labels-pi-executable-path = Pi
+
+# The label of Muse Code's executable: its name.
+# Same as English.
+settings-rows-labels-muse-executable-path = Muse Code
 
 # The label of the claude read only tools setting, in the You panes.
 # Same as English.

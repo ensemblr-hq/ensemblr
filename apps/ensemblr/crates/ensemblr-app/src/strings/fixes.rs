@@ -105,6 +105,9 @@ pub(crate) fn says(program: Program, kind: FixKind, way: Way) -> String {
         (FixKind::Install, Program::Harness(HarnessId::Codex), _) => {
             tr("fixes-says-install-codex").to_owned()
         }
+        (FixKind::Install, Program::Harness(HarnessId::Muse), _) => {
+            tr("fixes-says-install-muse").to_owned()
+        }
         (FixKind::Install, Program::Harness(HarnessId::ClaudeCode), _) => {
             tr("fixes-says-install-claude-code").to_owned()
         }
@@ -118,6 +121,9 @@ pub(crate) fn says(program: Program, kind: FixKind, way: Way) -> String {
         }
         (FixKind::SignIn, Program::Harness(HarnessId::ClaudeCode), Way::Console) => {
             tr("fixes-says-sign-in-console").to_owned()
+        }
+        (FixKind::SignIn, Program::Harness(HarnessId::Muse), _) => {
+            tr("fixes-says-sign-in-muse").to_owned()
         }
         (FixKind::SignIn, Program::Harness(harness), _) => tr_with(
             "fixes-says-sign-in-harness",
@@ -156,7 +162,7 @@ const fn cask(harness: HarnessId) -> &'static str {
         HarnessId::ClaudeCode => "claude-code",
         HarnessId::Codex => "codex",
         HarnessId::Pi => "pi",
-        HarnessId::Muse => "muse",
+        HarnessId::Muse => "muse-code",
         HarnessId::Fake => "fake",
     }
 }

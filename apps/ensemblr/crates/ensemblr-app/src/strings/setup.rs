@@ -130,9 +130,8 @@ fn harness_problem_word(problem: &HarnessProblem) -> &'static str {
     match problem {
         HarnessProblem::NotInstalled => tr("setup-word-not-installed"),
         HarnessProblem::NotExecutable { .. } => tr("setup-word-harness-not-executable"),
-        HarnessProblem::VersionUnreadable | HarnessProblem::TooOld { .. } => {
-            tr("setup-word-harness-version-unreadable")
-        }
+        HarnessProblem::VersionUnreadable => tr("setup-word-harness-version-unreadable"),
+        HarnessProblem::TooOld { .. } => tr("setup-word-too-old"),
         HarnessProblem::NotSignedIn => tr("setup-word-not-signed-in"),
         HarnessProblem::NoModels => tr("setup-word-harness-no-models"),
         HarnessProblem::ProbeTimedOut => tr("setup-word-timed-out"),
@@ -310,16 +309,20 @@ fn service_problem(problem: &CheckProblem) -> Option<String> {
 }
 
 /// A Harness check's `problem` as a sentence. Returns the sentence.
-fn harness_problem(problem: &HarnessProblem) -> String {
+pub(crate) fn harness_problem(problem: &HarnessProblem) -> String {
     match problem {
         HarnessProblem::NotInstalled => tr("setup-harness-problem-not-installed").to_owned(),
         HarnessProblem::NotExecutable { path } => tr_with(
             "setup-harness-problem-not-executable",
             &[("path", path.display().to_string().into())],
         ),
-        HarnessProblem::VersionUnreadable | HarnessProblem::TooOld { .. } => {
+        HarnessProblem::VersionUnreadable => {
             tr("setup-harness-problem-version-unreadable").to_owned()
         }
+        HarnessProblem::TooOld { needed } => tr_with(
+            "setup-harness-problem-too-old",
+            &[("version", needed.clone().into())],
+        ),
         HarnessProblem::NotSignedIn => tr("setup-harness-problem-not-signed-in").to_owned(),
         HarnessProblem::NoModels => tr("setup-harness-problem-no-models").to_owned(),
         HarnessProblem::ProbeTimedOut => tr("setup-harness-problem-probe-timed-out").to_owned(),
@@ -602,6 +605,33 @@ mod tests {
             assert_ne!(said, "Works", "{problem:?}");
             assert_eq!(said, super::problem_word(&problem));
         }
+    }
+
+    #[test]
+    fn a_harness_too_old_to_run_says_so_and_names_the_version_it_needs() {
+        use crate::model::health::{Phrase, Problem};
+        use crate::strings::{settings_rows, sidebar};
+        use ensemblr_client::Readiness;
+        use ensemblr_core::HarnessId;
+        use ensemblr_core::setup::HarnessProblem;
+
+        let problem = HarnessProblem::TooOld {
+            needed: "1.5.5".to_owned(),
+        };
+        let readiness = Readiness::TooOld {
+            version: "1.4.0".to_owned(),
+            needed: "1.5.5".to_owned(),
+        };
+        let phrase = Phrase::Harness(HarnessId::Muse, Problem::TooOld);
+
+        assert_eq!(super::harness_problem_word(&problem), "Too old");
+        assert_eq!(
+            super::harness_problem(&problem),
+            "Ensemblr needs version 1.5.5 or later."
+        );
+        assert_eq!(settings_rows::harnesses::readiness(&readiness), "Too old");
+        assert_eq!(sidebar::health(phrase), "Muse Code is too old");
+        assert_eq!(sidebar::line_state(phrase), "Too old");
     }
 
     #[test]
