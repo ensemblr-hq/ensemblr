@@ -149,7 +149,7 @@ pub(crate) fn heading(
     let muted = state.off.is_some();
     h_flex()
         .items_start()
-        .px_4()
+        .px(px(ensemblr_ui::space::CARD))
         .gap_4()
         .child(
             gpui_component::v_flex()
