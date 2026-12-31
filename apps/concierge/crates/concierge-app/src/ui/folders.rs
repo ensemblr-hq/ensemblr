@@ -4,6 +4,7 @@
 //! file manager, with a menu of every place the Task reaches beside it.
 
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
@@ -340,7 +341,12 @@ impl Chip<'_> {
             .text_small()
             .text_color(cx.theme().muted_foreground)
             .tip(tooltip.clone())
-            .child(self.mode_button(mode_id, removable && !missing, model, cx))
+            .child(
+                div()
+                    .flex_none()
+                    .probe(format!("{mode_id}-{}", self.index))
+                    .child(self.mode_button(mode_id, removable && !missing, model, cx)),
+            )
             .child(
                 div()
                     .min_w_0()
