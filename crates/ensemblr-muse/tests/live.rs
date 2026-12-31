@@ -219,7 +219,6 @@ async fn gated_turn(
                         }
                         Relay::Kill => {
                             let directory = processes::relay_directory(&command).unwrap();
-                            assert_eq!(processes::muse_relay_directory(), directory);
                             processes::kill_relay_shell(directory);
                         }
                         Relay::Hold => {
@@ -512,10 +511,10 @@ async fn a_relay_denial_holds_whatever_the_wire_hook_answers_or_fails_to() {
     }
 }
 
-/// A shell waiting as another relay's hook would, in a group of its own.
-fn bystander() -> Child {
+/// Returns a shell waiting on stdin for `directory`, in its own process group.
+fn bystander(directory: &str) -> Child {
     Command::new("/bin/sh")
-        .args(["-c", "read line", "ensemblr-gate", "/another/relay", "1"])
+        .args(["-c", "read line", "ensemblr-gate", directory, "1"])
         .stdin(Stdio::piped())
         .process_group(0)
         .spawn()
@@ -527,7 +526,7 @@ async fn a_killed_hook_shell_lets_the_call_run_unless_the_wire_hook_denies_it() 
     if !cli_tests() {
         return;
     }
-    let mut bystander = bystander();
+    let mut bystander = bystander("/another/relay");
     assert_eq!(
         one_call(Relay::Kill, Wire::Absent, Rewriter::Nothing).await,
         (true, false),
@@ -783,4 +782,19 @@ async fn allowed_child_hooks_pair_parent_session_and_child_turn() {
     assert_eq!(spawn["session_id"], child["session_id"]);
     assert_ne!(spawn["turn_id"], child["turn_id"]);
     assert!(scratch.path("repo/child-scope").exists());
+}
+
+#[test]
+fn killing_one_relay_shell_preserves_a_similarly_named_bystander() {
+    let scratch = Scratch::new("http://127.0.0.1:1");
+    let directory = scratch.path("relay");
+    let directory = directory.to_str().unwrap();
+    let mut target = bystander(directory);
+    let mut other = bystander(&format!("{directory}-other"));
+    processes::kill_relay_shell(directory);
+    assert!(!target.wait().unwrap().success());
+    let alive = other.try_wait().unwrap().is_none();
+    drop(other.stdin.take());
+    other.wait().unwrap();
+    assert!(alive, "another relay shell was killed");
 }

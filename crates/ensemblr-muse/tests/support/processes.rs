@@ -22,14 +22,14 @@ struct Process {
     pid: u32,
     parent: u32,
     group: u32,
+    executable: String,
     command: String,
 }
 
 impl Process {
     /// The file name of the program it was started as.
     fn program(&self) -> &str {
-        let first = self.command.split_whitespace().next().unwrap_or_default();
-        first.rsplit('/').next().unwrap_or(first)
+        self.executable.rsplit('/').next().unwrap_or_default()
     }
 
     /// Whether it is a shell.
@@ -45,7 +45,7 @@ impl Process {
 /// When `ps` fails or doesn't list this process.
 fn descendants() -> (u32, Vec<Process>) {
     let listing = Command::new("ps")
-        .args(["-A", "-ww", "-o", "pid=,ppid=,pgid=,command="])
+        .args(["-A", "-ww", "-o", "pid=,ppid=,pgid=,comm=,command="])
         .output()
         .expect("ps");
     assert!(listing.status.success(), "ps: {listing:?}");
@@ -59,11 +59,13 @@ fn descendants() -> (u32, Vec<Process>) {
                 word.parse::<u32>().ok()
             };
             let (pid, parent, group) = (number()?, number()?, number()?);
+            let (executable, command) = rest.split_once(char::is_whitespace)?;
             Some(Process {
                 pid,
                 parent,
                 group,
-                command: rest.to_owned(),
+                executable: executable.to_owned(),
+                command: command.trim_start().to_owned(),
             })
         })
         .collect();
@@ -97,17 +99,18 @@ pub(crate) fn relay_directory(command: &str) -> Option<&str> {
     rest.split_once('\'').map(|(directory, _)| directory)
 }
 
-/// The relay directory in the arguments of the `muse` below this test.
+/// Returns the relay directory under `private_data_root` in a descendant Muse’s arguments.
 ///
 /// # Panics
 ///
 /// When no `muse` names one, or two name different ones.
-pub(crate) fn muse_relay_directory() -> String {
+pub(crate) fn muse_relay_directory(private_data_root: &std::path::Path) -> String {
     let (_, processes) = descendants();
     let mut directories: Vec<&str> = processes
         .iter()
         .filter(|process| !process.is_shell())
         .filter_map(|process| relay_directory(&process.command))
+        .filter(|directory| std::path::Path::new(directory).starts_with(private_data_root))
         .collect();
     directories.sort_unstable();
     directories.dedup();
