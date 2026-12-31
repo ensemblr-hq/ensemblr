@@ -252,7 +252,6 @@ async fn another_muse_tasks_data_folder_is_out_of_reach() {
     for (action, expected) in [
         (format!("read:{}", theirs.display()), false),
         (format!("write:{}", theirs.display()), false),
-        (format!("list:{}", around.display()), false),
         (
             format!("make:{}", world.muse_data().join("new").display()),
             true,

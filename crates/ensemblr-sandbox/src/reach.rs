@@ -125,6 +125,9 @@ pub struct Reach {
     /// [`Sandbox::prepare`](crate::Sandbox::prepare) makes what the Task
     /// mustn't write.
     muse_data: Option<PathBuf>,
+    /// The Project hooks hidden from a Muse Task inside a protected entry,
+    /// which a sandbox that mounts what it shows has to hide again over it.
+    blanked: Option<PathBuf>,
     /// At Full access, the folder around the data folders of Muse's Tasks,
     /// which a Muse Task's sandbox hides, and the Task's own in it. Below
     /// Full access the rules say the same.
@@ -253,12 +256,9 @@ impl Reach {
         builder.exceptions(places, config);
         builder.read_only(level, places);
         builder.protect(level, places);
-        if places.harness == Harness::Muse {
-            builder.cover(
-                &places.working_directory.join(MUSE_PROJECT_HOOKS),
-                Show::Omit,
-            );
-        }
+        let blanked = (places.harness == Harness::Muse)
+            .then(|| builder.hide_project_hooks(&places.working_directory))
+            .flatten();
         let (laid_over, sealed) = builder.laid_over(level, places);
         Self {
             level,
@@ -279,6 +279,7 @@ impl Reach {
                 .clone()
                 .filter(|own| places.harness == Harness::Muse && unlinked(own)),
             set_apart: None,
+            blanked,
             network: network(level, places.harness, config),
             connector_hosts: Vec::new(),
             ports: forwarded_ports(config),
@@ -432,10 +433,20 @@ impl Reach {
     /// The folders the sandbox lists without reading what is in them.
     #[cfg_attr(
         not(target_os = "macos"),
-        expect(dead_code, reason = "bubblewrap lists the folders it makes")
+        allow(dead_code, reason = "bubblewrap lists the folders it makes")
     )]
     pub(crate) fn listed(&self) -> &[PathBuf] {
         &self.listed
+    }
+
+    /// The file [`Reach::protected`] binds that the sandbox hides all the
+    /// same, if there is one.
+    #[cfg_attr(
+        not(target_os = "linux"),
+        allow(dead_code, reason = "Seatbelt's deny holds under a protected entry")
+    )]
+    pub(crate) fn blanked(&self) -> Option<&Path> {
+        self.blanked.as_deref()
     }
 
     /// [`Places::muse_data`], for a Muse Task below Full access whose folder
@@ -531,6 +542,16 @@ impl Builder {
             covered: Vec::new(),
             rooms: Vec::new(),
         }
+    }
+
+    /// Hides the hooks of the Project in `directory` from a Muse Task, there
+    /// or not. Returns their file where a protected entry holds it.
+    fn hide_project_hooks(&mut self, directory: &Path) -> Option<PathBuf> {
+        let hooks = directory.join(MUSE_PROJECT_HOOKS);
+        self.cover(&hooks, Show::Omit);
+        self.real(&hooks).filter(|real| {
+            real.is_file() && self.protected.iter().any(|entry| real.starts_with(entry))
+        })
     }
 
     /// Shows `path` as `show`, if it exists. What isn't writable isn't
