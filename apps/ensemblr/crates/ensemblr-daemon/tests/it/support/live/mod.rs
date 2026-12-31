@@ -411,7 +411,12 @@ pub(crate) async fn refuses_a_write(
 
 /// Checks that the branch at the second prompt keeps the first exchange
 /// from `session` and omits the code word from `resumed`.
-pub(crate) async fn branches(client: &Client, session: SessionId, resumed: &[TimelineEntry], code_word: &str) {
+pub(crate) async fn branches(
+    client: &Client,
+    session: SessionId,
+    resumed: &[TimelineEntry],
+    code_word: &str,
+) {
     let second = resumed
         .iter()
         .filter(|entry| matches!(entry.kind, EntryKind::UserPrompt { .. }))

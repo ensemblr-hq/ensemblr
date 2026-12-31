@@ -78,7 +78,10 @@ fn record_thinking(entries: &[TimelineEntry]) {
         .iter()
         .filter(|entry| matches!(entry.kind, EntryKind::Thinking { .. }))
         .count();
-    eprintln!("muse live: {thinking} thinking entries of {}", entries.len());
+    eprintln!(
+        "muse live: {thinking} thinking entries of {}",
+        entries.len()
+    );
 }
 
 #[tokio::test]
