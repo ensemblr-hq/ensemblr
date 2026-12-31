@@ -25,7 +25,7 @@ Built in both apps. Proven with Muse 1.5.5 and a local fake model on macOS and L
 
 Open:
 
-- a refreshed sign-in inside Concierge's sandbox;
+- a refreshed sign-in inside Concierge's sandbox: on Linux Muse can't save one there (ADR 0323), and a real refresh is untested on both platforms;
 - reasoning text on a larger model, and a real quota error;
 - `just check`, both signoffs and `just bench`.
 
@@ -34,13 +34,13 @@ Open:
 - The driver: one test per recorded fixture, and a scripted `muse` for starts, deaths and timeouts.
 - The gate: the real CLI against a local fake model, with a file that must not exist after a refusal. Killed shell, rewriting hook, a hooks file added between two starts, a child's call. Set `MUSE_CLI_TESTS=1`.
 - Both daemons: a fake `muse` through setup, a Session or Task, resume, a Move or Sync, and the policy tables.
-- The sandbox: escape tests for Muse's login and data, another Task's folder and a planted `.muse`.
+- The sandbox: escape tests for Muse's login and data, the keychain, the linked Skills, another Task's folder and a planted `.muse`.
 - The apps: the catalogue test in eleven languages, and scenes at the smallest window.
 - Live, opt-in, on the user's plan: at most eight prompts, Contributor mode off (`just test-live-muse`, `just ensemblr-test-live-muse`).
 
 ## Known limits
 
-ADR 0323 lists them under Consequences. In short: the gate rests on undocumented switches; a dead daemon can let a waiting call run; a goal takes no token budget; a used-up plan may be known only by its words.
+ADR 0323 lists them under Consequences. In short: the gate rests on undocumented switches; a dead daemon can let a waiting call run; a goal takes no token budget; a used-up plan may be known only by its words; on Linux a Concierge Task below Full access can't save a refreshed sign-in.
 
 ## Out of scope
 

@@ -61,15 +61,19 @@ The agent needs its own sign-in and session files, so its sandbox shows them at 
 
 | | Claude Code | Codex | Pi | Muse Code |
 | --- | --- | --- | --- | --- |
-| Its own sign-in | Reads and changes it | Reads and changes it | Reads it, your API keys included | Reads and changes it |
+| Its own sign-in | Reads and changes it | Reads and changes it | Reads it, your API keys included | On Linux, reads and changes it. On macOS it is in the login keychain, which only Muse Code itself can open. |
 | Its own settings, with any tokens in them | Reads them | Reads them | Reads them | Reads them |
 | Other conversations | Reads and changes the transcripts of every session that ran in the same directory | Reads and changes every Codex session on this computer, the ones from your terminal included | None | None |
 
 For Claude Code, the same directory means the other Tasks of the Task's Project. A Task outside a Project works in its own Scratch at Sandboxed and Folder access, and shares that with no other Task. At Home access it works in your home directory, and shares transcripts with every other Task there and with the `claude` sessions you started there yourself.
 
-A Muse Code Task keeps its sessions in a folder of its own, one for each Task, so it sees no other Task's and none you started in a terminal. It reads your skills in `~/.local/share/muse` and nothing else there. It can't change `settings.json`, `hooks.json` or `trust.json` in `~/.config/muse`, and the rest of that folder stays writable so a refreshed sign-in isn't lost.
+A Muse Code Task keeps its sessions in a folder of its own, one for each Task, so it sees no other Task's and none you started in a terminal. It reads your skills in `~/.local/share/muse` and nothing else there. It can't change `settings.json`, `hooks.json` or `trust.json` in `~/.config/muse`. The rest of that folder stays writable.
 
-The directories of the other Harnesses are hidden: `~/.claude`, `~/.codex`, `~/.config/muse`, `~/.local/share/muse` and Pi's wherever you keep it. A home you moved with `CODEX_HOME`, `CLAUDE_CONFIG_DIR` or `XDG_CONFIG_HOME` is hidden too. A Claude Code Task gets the same rules for a home you moved with `CLAUDE_CONFIG_DIR` as for `~/.claude`. It can use its sign-in and save its own transcript there, but it can't change the settings, hooks, plugins and skills, or read other sessions' history. On macOS, Claude Code's sign-in is in the login keychain, which only a Claude Code Task's sandbox reaches.
+On Linux, Muse Code can't save a refreshed sign-in from a Task below Full access. If a Task says you're signed out, run `muse login` in a terminal.
+
+On macOS, a Muse Code Task can list the folders above the one it works in, because Muse Code doesn't start without that. It sees the names in them, including your home folder's when it works inside it and the ids of other Tasks. It can't open the files and folders those names belong to unless its Access level reaches them.
+
+The directories of the other Harnesses are hidden: `~/.claude`, `~/.codex`, `~/.config/muse`, `~/.local/share/muse` and Pi's wherever you keep it. A home you moved with `CODEX_HOME`, `CLAUDE_CONFIG_DIR` or `XDG_CONFIG_HOME` is hidden too. A Claude Code Task gets the same rules for a home you moved with `CLAUDE_CONFIG_DIR` as for `~/.claude`. It can use its sign-in and save its own transcript there, but it can't change the settings, hooks, plugins and skills, or read other sessions' history. On macOS, Claude Code's sign-in is in the login keychain. The sandbox of a Codex or Pi Task doesn't reach that keychain, and in a Muse Code Task only Muse Code itself does.
 
 ### What runs later
 
@@ -115,7 +119,7 @@ The two platforms use different sandboxes and differ in a few details.
 | Caches | Readable. Writes go to a layer that disappears when the sandbox stops. Where `bwrap` can't make that layer, caches start empty. | Read-only |
 | `/tmp` | The sandbox's own empty directory | A temporary directory inside the sandbox's session directory |
 | New files | A new file made in your home directory itself or beside a protected entry, such as in `~/.config`, at Home access, is gone when the agent stops. In a Folder or the Project directory, a new file stays or fails with an error. It fails where the directory directly holds a link on your `PATH` or something hidden from the agent. | Kept |
-| Keychain | Not applicable | Only a Claude Code or Muse Code Task can reach the login keychain, where each keeps its sign-in, and can read and change it. An item whose own rules let the `security` command read it is in the agent's reach without a question. macOS asks you about the others. A Codex or Pi sign-in kept there works at Full access only. The other keychains stay out of reach. |
+| Keychain | Not applicable | Claude Code and Muse Code keep their sign-in in the login keychain. A Claude Code Task can read and change that keychain. An item whose own rules let the `security` command read it is in the agent's reach without a question, and macOS asks you about the others. In a Muse Code Task only Muse Code itself can open the keychain; the commands the agent runs can't. A Codex or Pi sign-in kept there works at Full access only. The other keychains stay out of reach. |
 
 On macOS the secrets list also covers the other keychains and the profiles of apps in `~/Library`.
 
