@@ -328,10 +328,8 @@ async fn a_plugin_hook_that_changes_nothing_refuses_the_start_too() {
         .start(&rig.settings(), SessionStart::new_session())
         .await;
 
-    let refusal = format!(
-        "{:?}",
-        started.err().expect("a plugin's hook refuses the start")
-    );
+    let refusal = started.expect_err("a plugin's hook refuses the start");
+    let refusal = format!("{refusal:?}");
     assert!(refusal.contains("plugin"), "{refusal}");
 }
 
