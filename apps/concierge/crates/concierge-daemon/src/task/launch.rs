@@ -139,12 +139,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     if let Some(attachment) = &ensemblr {
         crate::ensemblr::attach(attachment, task, &mut plan, &mut settings);
     }
-    if task.harness() == Harness::Pi {
-        prepare_pi(shared, task, sandboxed).await?;
-    }
-    if task.harness() == Harness::Muse {
-        prepare_muse(shared, task, &mut settings).await?;
-    }
+    prepare_harness(shared, task, &mut settings, sandboxed).await?;
     if !sandboxed {
         let launch = unsandboxed(shared, task, settings, &plan, memory.as_deref());
         return with_ensemblr(launch, ensemblr, given, remembered);
@@ -290,6 +285,21 @@ async fn contained(
         ensemblr: None,
         folders: Vec::new(),
     })
+}
+
+/// Puts on disk what the Task's Harness needs before it starts: Pi's extension
+/// and session directory, or Muse Code's data folder and Contributor mode.
+async fn prepare_harness(
+    shared: &Shared,
+    task: &Task,
+    settings: &mut SpawnSettings,
+    sandboxed: bool,
+) -> Result<(), String> {
+    match task.harness() {
+        Harness::Pi => prepare_pi(shared, task, sandboxed).await,
+        Harness::Muse => prepare_muse(shared, task, settings).await,
+        Harness::ClaudeCode | Harness::Codex => Ok(()),
+    }
 }
 
 /// Makes the Muse Code Task's data folder, which every level needs, and
@@ -733,6 +743,8 @@ fn reachable(
         muse_config: std::env::var_os("XDG_CONFIG_HOME")
             .map(|config| PathBuf::from(config).join("muse")),
         muse_data: (task.harness() == Harness::Muse).then(|| shared.layout.muse_state(task.id())),
+        muse_user_data: std::env::var_os("XDG_DATA_HOME")
+            .map(|data| PathBuf::from(data).join("muse")),
         pi_home: shared
             .pi
             .as_ref()

@@ -10,9 +10,9 @@ use std::time::Duration;
 
 use concierge_store::{Store, StoreError};
 use ensemblr_claude::{Cli, CliBackend};
-use ensemblr_codex::CodexBackend;
-use ensemblr_muse::MuseBackend;
-use ensemblr_pi::PiBackend;
+use ensemblr_codex::{Codex, CodexBackend};
+use ensemblr_muse::{Muse, MuseBackend};
+use ensemblr_pi::{Pi, PiBackend};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
@@ -151,17 +151,8 @@ impl Daemon {
             WebhookListener::Off
         };
         let webhook_address = webhook.address();
-        let codex = config
-            .codex
-            .map(|codex| CodexBackend::new(codex).with_ledger(Arc::clone(&ledger) as _));
-        let pi = config.pi.map(|pi| {
-            let pi_home = pi.home_directory(layout.home());
-            PiBackend::new(pi, layout.pi_extension(), pi_home).with_ledger(Arc::clone(&ledger) as _)
-        });
-        let muse = config.muse.map(|muse| {
-            MuseBackend::new(muse, layout.muse_states().join("shared"))
-                .with_ledger(Arc::clone(&ledger) as _)
-        });
+        let (codex, pi, muse) =
+            other_backends((config.codex, config.pi, config.muse), &layout, &ledger);
         let mut shared = Shared::new(
             store,
             config
@@ -373,6 +364,26 @@ async fn accept(listening: Listening, registry: Arc<Registry>, stopping: watch::
             )
         })
         .await;
+}
+
+/// The backends of the Harnesses besides Claude Code that the daemon found,
+/// each reporting its processes to `ledger`.
+fn other_backends(
+    found: (Option<Codex>, Option<Pi>, Option<Muse>),
+    layout: &Layout,
+    ledger: &Arc<leftovers::Ledger>,
+) -> (Option<CodexBackend>, Option<PiBackend>, Option<MuseBackend>) {
+    let (codex, pi, muse) = found;
+    let codex = codex.map(|codex| CodexBackend::new(codex).with_ledger(Arc::clone(ledger) as _));
+    let pi = pi.map(|pi| {
+        let pi_home = pi.home_directory(layout.home());
+        PiBackend::new(pi, layout.pi_extension(), pi_home).with_ledger(Arc::clone(ledger) as _)
+    });
+    let muse = muse.map(|muse| {
+        MuseBackend::new(muse, layout.muse_states().join("shared"))
+            .with_ledger(Arc::clone(ledger) as _)
+    });
+    (codex, pi, muse)
 }
 
 /// Reaps leftover processes under `directory` and returns the new process ledger.

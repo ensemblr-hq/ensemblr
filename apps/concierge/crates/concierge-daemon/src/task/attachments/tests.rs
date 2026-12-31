@@ -60,6 +60,7 @@ fn kept(places: &Places, data: &Path) -> Kept {
         pi_extension: None,
         muse_config: None,
         muse_data: None,
+        muse_user_data: None,
         memory: None,
         skills: None,
         scratch: places.scratch.clone(),
