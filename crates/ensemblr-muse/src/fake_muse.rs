@@ -52,14 +52,14 @@ for line in sys.stdin:
     if method=='child-start':
         sid=p['sessionId']
         emit({'method':'item/completed','params':{'sessionId':sid,'item':{'itemId':'spawn','kind':'toolCall','tool':'subagent_spawn','status':'completed','args':{},'visibleOutput':'{"subagent_id":"child"}'}}})
-        emit({'method':'item/completed','params':{'sessionId':sid,'item':{'itemId':'task-child','kind':'subagent','subagentId':'child','childSessionId':'child-session','status':'inProgress'}}})
+        emit({'method':'item/started','params':{'sessionId':sid,'item':{'itemId':'task-child','kind':'subagent','subagentId':'child','childSessionId':'child-session','status':'inProgress'}}})
     if method=='turn/steer':
         sid,turn,text=pending
         emit({'method':'turn/completed','params':{'sessionId':sid,'turnId':turn,'terminal':'completed'}})
         emit({'id':q['id'],'error':{'code':-32030,'message':'already_terminal'}})
         continue
     if method=='child-done':
-        emit({'method':'item/completed','params':{'sessionId':p['sessionId'],'item':{'itemId':'task-child','kind':'subagent','subagentId':'child','childSessionId':'child-session','status':'completed'}}})
+        emit({'method':'item/updated','params':{'sessionId':p['sessionId'],'item':{'itemId':'task-child','kind':'subagent','subagentId':'child','childSessionId':'child-session','status':'completed'}}})
         emit({'method':'item/completed','params':{'sessionId':p['sessionId'],'item':{'itemId':'child-result','kind':'subagentResult','subagentId':'child','resultStatus':'completed','text':'Done'}}})
     if method=='subagent/stop': assert p['subagentId']=='child'
     if method=='task/stop' and p['taskId']=='task-child': sys.exit(7)

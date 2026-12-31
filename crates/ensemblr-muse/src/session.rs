@@ -310,6 +310,12 @@ impl MuseSession {
         for frame in std::mem::take(&mut self.deferred) {
             self.receive(frame).map_err(StartError::Handshake)?;
         }
+        let queued = self.incoming.len();
+        for _ in 0..queued {
+            if let Ok(frame) = self.incoming.try_recv() {
+                self.receive(frame).map_err(StartError::Handshake)?;
+            }
+        }
         self.goal_scanning = method != "session/start" && self.goal_pages == 0;
         Ok(())
     }
