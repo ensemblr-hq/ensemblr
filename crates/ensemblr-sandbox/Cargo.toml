@@ -37,6 +37,8 @@ rustix = { workspace = true, features = ["net"] }
 # The escape tests run Codex's tool approval hook inside the sandbox.
 ensemblr-codex.workspace = true
 ensemblr-harness.workspace = true
+# The live test drives the installed muse inside the sandbox.
+ensemblr-muse.workspace = true
 ensemblr-pi.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }

@@ -1,19 +1,28 @@
-//! A real `muse serve` starts inside a Sandboxed Muse Task's sandbox: with the
-//! user's sign-in it answers `account/read` and `model/list`, and with a
-//! throwaway home and a model that is never called it starts a session beside
-//! hidden Project hooks. The proof that the reach it is given is enough for
-//! Muse. No turn runs, so nothing is spent, and nothing about the account is
-//! printed.
+//! The installed `muse` runs inside a Muse Task's sandbox, the proof that the
+//! reach it is given is enough for Muse. With the user's sign-in it answers
+//! `account/read` and `model/list`, with no turn, and nothing about the
+//! account is printed. On a throwaway machine with a model on loopback it
+//! starts a session beside hidden Project hooks, and the daemon's driver runs
+//! a whole turn with a shell call at each sandboxed level. No test spends
+//! anything.
 //!
-//! It uses the installed `muse`, and the first test the real home directory,
-//! so it only runs with `CONCIERGE_LIVE_MUSE=1`, and checking and CI never run
-//! it. Without that variable, `muse`, or a sandbox on this machine it skips.
+//! The first test reads the real home directory's sign-in, so none runs
+//! without `CONCIERGE_LIVE_MUSE=1` or `MUSE_CLI_TESTS=1`, and checking and CI
+//! never set them. Without `muse` or a sandbox on this machine they skip.
 //!
 //! ```text
 //! CONCIERGE_LIVE_MUSE=1 cargo nextest run -p ensemblr-sandbox --test live_muse --no-capture
 //! ```
-#![expect(clippy::unwrap_used, reason = "a broken fixture fails the test")]
+#![expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "a broken fixture fails the test"
+)]
 
+#[path = "../../ensemblr-muse/tests/support/fake_model.rs"]
+mod fake_model;
+#[path = "../../ensemblr-muse/tests/support/scratch.rs"]
+mod scratch;
 mod support;
 
 use std::env;
@@ -23,7 +32,13 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use ensemblr_base::{AccessLevel, Harness};
+use ensemblr_harness::{
+    Backend, Event, PermissionDecision, Session, SessionStart, SpawnSettings, Wrapper,
+};
+use ensemblr_muse::{Muse, MuseBackend};
 use ensemblr_sandbox::{Config, Places, Reach, Sandbox, candidates};
+use fake_model::{DONE, FakeModel, PROMPT, call};
+use scratch::Scratch;
 use serde_json::{Value, json};
 use support::{found, stop};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -46,8 +61,12 @@ const FAKE_SETTINGS: &str = r#"{"schema_version": 1, "provider": "meta", "model"
 
 /// The installed `muse` and a sandbox, or `None`, said why, to skip.
 async fn live() -> Option<(PathBuf, Sandbox)> {
-    if env::var_os("CONCIERGE_LIVE_MUSE").is_none() {
-        eprintln!("skipping: CONCIERGE_LIVE_MUSE isn't set");
+    let asked = ["CONCIERGE_LIVE_MUSE", "MUSE_CLI_TESTS"];
+    if !asked
+        .iter()
+        .any(|name| env::var_os(name).is_some_and(|value| value == "1"))
+    {
+        eprintln!("skipping: neither CONCIERGE_LIVE_MUSE nor MUSE_CLI_TESTS is 1");
         return None;
     }
     let Some(muse) = found("muse") else {
@@ -248,5 +267,104 @@ async fn muse_starts_a_session_beside_hidden_project_hooks() {
             "session/start with hooks {hooks:?}: {}",
             answers[0]["error"]
         );
+    }
+}
+
+/// What one turn of a sandboxed Muse Task at `level` did: the text the model
+/// ended it with, and what its shell call printed. The Task works in a
+/// throwaway machine's repository, with `muse` started by the daemon's driver
+/// inside the sandbox and the loopback model's port forwarded to it.
+async fn turn_at(level: AccessLevel, muse: &Path, sandbox: &Sandbox) -> (String, Option<String>) {
+    let model = FakeModel::start().unwrap();
+    model.script([call(
+        "bash",
+        json!({"command": "echo RAN-OK > ran && cat ran", "description": "d"}),
+    )]);
+    let scratch = Scratch::new(&model.base_url());
+    let port = model
+        .base_url()
+        .trim_end_matches("/v1")
+        .rsplit(':')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let data = scratch.path("private/me");
+    fs::create_dir_all(&data).unwrap();
+    let places = Places {
+        muse_config: Some(scratch.path("config/muse")),
+        muse_user_data: Some(scratch.user_data().join("muse")),
+        muse_data: Some(data.clone()),
+        private: vec![scratch.private_data()],
+        ..places(
+            scratch.path("home"),
+            &scratch.path("daemon"),
+            muse,
+            Some(scratch.repo()),
+        )
+    };
+    let reach = Reach::new(level, &places, &Config::default())
+        .unwrap()
+        .with_connectors(Vec::new(), vec![port]);
+    let prepared = sandbox
+        .prepare(&reach, scratch.path("session"), &scratch.repo())
+        .await
+        .unwrap();
+    let mut settings = SpawnSettings::new(scratch.repo());
+    settings.environment = scratch.environment();
+    settings.state_directory = Some(data.clone());
+    settings.wrapper = Some(Wrapper {
+        program: prepared.program().to_owned(),
+        arguments: prepared.arguments().to_vec(),
+        environment: prepared.environment().to_vec(),
+    });
+
+    let done = timeout(ANSWER, async {
+        let mut session = MuseBackend::new(Muse::new(muse.to_owned()), data.clone())
+            .start(&settings, SessionStart::new_session())
+            .await
+            .expect("the driver starts a session in the sandbox");
+        session.send_user_message(PROMPT).await.unwrap();
+        let mut reply = Vec::new();
+        loop {
+            match session.next_event().await.expect("muse is running") {
+                Event::PermissionRequest(request) => {
+                    session
+                        .answer_permission(&request.id, PermissionDecision::allow())
+                        .await
+                        .unwrap();
+                }
+                Event::Failure(failure) => panic!("the turn failed: {failure:?}"),
+                Event::Result(result) => {
+                    reply.push(format!("{result:?}"));
+                    break;
+                }
+                Event::Assistant(message) => reply.push(format!("{message:?}")),
+                _ => {}
+            }
+        }
+        reply.join("\n")
+    })
+    .await
+    .unwrap_or_else(|_| panic!("no reply at {level}, after {} requests", model.requests()));
+
+    assert!(scratch.repo().join("ran").exists(), "{level}");
+    (done, model.output("RAN-OK"))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_driver_runs_a_turn_with_a_shell_call_at_every_sandboxed_level() {
+    let Some((muse, sandbox)) = live().await else {
+        return;
+    };
+    for level in [
+        AccessLevel::Sandboxed,
+        AccessLevel::FolderAccess,
+        AccessLevel::HomeAccess,
+    ] {
+        let (reply, output) = turn_at(level, &muse, &sandbox).await;
+
+        assert!(reply.contains(DONE), "{level}: {reply}");
+        assert!(output.is_some(), "{level}: {reply}");
     }
 }

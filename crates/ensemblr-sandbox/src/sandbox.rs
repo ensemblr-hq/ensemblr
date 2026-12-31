@@ -288,7 +288,7 @@ impl Sandbox {
         extra_settings: &Value,
         mcp_config: Option<&Value>,
     ) -> Result<Prepared, SandboxError> {
-        writable_state(reach)?;
+        settle_state(reach).await?;
         let failed = |source| SandboxError::Session {
             path: session.clone(),
             source,
@@ -301,14 +301,6 @@ impl Sandbox {
             .map_err(failed)?;
         for leftover in platform::LEFTOVERS {
             remove(&session.join(leftover)).await.map_err(failed)?;
-        }
-        if let Some(data) = reach.muse_data() {
-            keep_muse_data(data)
-                .await
-                .map_err(|source| SandboxError::Session {
-                    path: data.to_owned(),
-                    source,
-                })?;
         }
         let full = reach.level() == AccessLevel::FullAccess;
         let proxy = if full {
@@ -540,11 +532,27 @@ pub async fn is_executable(path: &Path) -> bool {
         .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
 }
 
-/// Makes what a Muse Task mustn't write in its data folder `data`: the
-/// linked skills folders' folder and an empty plugin registry, unless there.
-/// A link on the way, which only a Muse outside the sandbox could have left,
-/// is removed first, so nothing is made where it points.
-async fn keep_muse_data(data: &Path) -> io::Result<()> {
+/// Refuses a `reach` whose required state it can't write
+/// ([`writable_state`]), then makes what it keeps a Muse Task from writing in
+/// its data folder: the linked skills folders' folder and an empty plugin
+/// registry, unless there. A link on the way, which only a Muse outside the
+/// sandbox could have left, is removed first, so nothing is made where it
+/// points. Nothing to make for another Task, or at Full access.
+async fn settle_state(reach: &Reach) -> Result<(), SandboxError> {
+    writable_state(reach)?;
+    let Some(data) = reach.muse_data() else {
+        return Ok(());
+    };
+    make_kept(data)
+        .await
+        .map_err(|source| SandboxError::Session {
+            path: data.to_owned(),
+            source,
+        })
+}
+
+/// The I/O of [`settle_state`], for the Muse data folder `data`.
+async fn make_kept(data: &Path) -> io::Result<()> {
     let registry = data.join(MUSE_REGISTRY);
     let folders = registry
         .parent()
