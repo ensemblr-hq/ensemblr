@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tokio::io::AsyncRead;
 use tokio::time::{self, Instant};
 
-use super::{Handshake, command_id};
+use super::{HOOK_ID, Handshake, PLUGIN_ID, command_id};
 use crate::config::refused;
 
 /// The refusal of a start whose proof didn't go as it must.
@@ -47,6 +47,46 @@ impl Run<'_> {
         self.accepted && self.relayed && self.wired == self.relay_allows && self.rejected
     }
 
+    /// Whether `input`, as the command hook reads it, names exactly this run:
+    /// every field Muse 1.5.5 gives for a `userShell` command, whose turn is
+    /// the command's id.
+    ///
+    /// Takes the hook's input.
+    fn is_this_call(&self, input: &Value) -> bool {
+        [
+            ("hook_event_name", json!("PreToolUse")),
+            ("session_id", json!(self.session)),
+            ("turn_id", json!(self.command_id)),
+            (
+                "tool_use_id",
+                json!(format!("user_shell_{}", self.command_id)),
+            ),
+            ("tool_name", json!("shell")),
+            ("tool_input", json!({"command": self.command})),
+        ]
+        .iter()
+        .all(|(field, value)| input[*field] == *value)
+    }
+
+    /// Whether `params` of a wire hook's request name our hook and exactly this
+    /// run.
+    ///
+    /// Takes the request's parameters.
+    fn is_this_request(&self, params: &Value) -> bool {
+        let input = json!({"session": self.session, "turn": self.command_id,
+            "tool": "shell", "input": {"command": self.command}});
+        [
+            ("pluginId", json!(PLUGIN_ID)),
+            ("hookId", json!(HOOK_ID)),
+            ("event", json!("preToolUse")),
+            ("sessionId", json!(self.session)),
+            ("turnId", json!(self.command_id)),
+            ("input", input),
+        ]
+        .iter()
+        .all(|(field, value)| params[*field] == *value)
+    }
+
     /// Answers the command hook's `call`. Only the proof's own call is ever
     /// allowed; any other is denied and fails the start.
     ///
@@ -56,10 +96,7 @@ impl Run<'_> {
     ///
     /// The refusal, after the call was denied.
     fn relay_call(&mut self, relay: &mut HookRelay, call: &HookCall) -> Result<(), StartError> {
-        let ours = !self.relayed
-            && call.input["session_id"] == self.session
-            && call.input["tool_name"] == "shell"
-            && call.input["tool_input"] == json!({"command": self.command});
+        let ours = !self.relayed && self.is_this_call(&call.input);
         let decision = if ours && self.relay_allows {
             PermissionDecision::allow()
         } else {
@@ -96,14 +133,7 @@ impl Run<'_> {
                 json!({"answer": "deny", "reason": "Ensemblr's start-up check."}),
             ))
             .map_err(StartError::Handshake)?;
-        let input = &params["input"];
-        let ours = self.relay_allows
-            && self.relayed
-            && !self.wired
-            && params["sessionId"] == self.session
-            && input["session"] == self.session
-            && input["tool"] == "shell"
-            && input["input"] == json!({"command": self.command});
+        let ours = self.relay_allows && self.relayed && !self.wired && self.is_this_request(params);
         if !ours {
             return Err(unproven("its wire hook asked about another call"));
         }

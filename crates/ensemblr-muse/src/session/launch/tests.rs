@@ -35,9 +35,36 @@ enum Fault {
     MalformedWireRequest,
     NoAnswer,
     CommandHookDenialIgnored,
-    CommandHookAsksForAnotherSession,
-    WireHookAsksForAnotherCall,
     ReplaysTheFirstRejection,
+    /// The command hook's input has the field at this JSON pointer tampered
+    /// with.
+    CommandHookField(&'static str, Tamper),
+    /// The wire hook's parameters have the field at this JSON pointer tampered
+    /// with.
+    WireHookField(&'static str, Tamper),
+}
+
+/// What happens to one field a hook reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tamper {
+    Omitted,
+    Wrong,
+}
+
+/// Omits or changes the field of `value` at `pointer`.
+///
+/// Takes the value, the pointer and what to do.
+fn tamper(value: &mut Value, pointer: &str, how: Tamper) {
+    let (parent, field) = pointer.rsplit_once('/').expect("a pointer");
+    let parent = value
+        .pointer_mut(parent)
+        .and_then(Value::as_object_mut)
+        .expect("the field's object");
+    assert!(parent.contains_key(field), "no field at {pointer}");
+    match how {
+        Tamper::Omitted => parent.remove(field),
+        Tamper::Wrong => parent.insert(field.to_owned(), json!("wrong")),
+    };
 }
 
 /// The fake's side of the pipes.
@@ -67,18 +94,18 @@ impl Fake {
         Some(serde_json::from_str(&line).expect("JSON"))
     }
 
-    /// Runs the relay as Muse runs a command hook, and says whether it let the
-    /// call through.
+    /// Runs the relay as Muse runs a command hook, with the input Muse 1.5.5
+    /// gives for a `userShell` command, and says whether it let the call through.
     ///
-    /// Takes the command the call is about.
-    async fn command_hook(&self, command: &Value) -> bool {
-        let session = if self.fault == Fault::CommandHookAsksForAnotherSession {
-            "another"
-        } else {
-            PROBE
-        };
-        let input = json!({"session_id": session, "tool_name": "shell",
-            "tool_input": {"command": command}});
+    /// Takes the command's id and the command.
+    async fn command_hook(&self, command_id: &Value, command: &Value) -> bool {
+        let id = command_id.as_str().expect("a command id");
+        let mut input = json!({"hook_event_name": "PreToolUse", "session_id": PROBE,
+            "turn_id": id, "tool_use_id": format!("user_shell_{id}"), "tool_name": "shell",
+            "tool_input": {"command": command}, "cwd": "/", "model": "unknown"});
+        if let Fault::CommandHookField(pointer, how) = self.fault {
+            tamper(&mut input, pointer, how);
+        }
         let mut hook = Command::new("/bin/sh")
             .args(["-c", &self.relay_command])
             .stdin(Stdio::piped())
@@ -95,19 +122,17 @@ impl Fake {
         hook.wait().await.expect("the hook ends").success()
     }
 
-    /// Asks the wire hook about `command` and says whether it let it through.
+    /// Asks the wire hook about `command`, as Muse 1.5.5 does for a `userShell`
+    /// command, and says whether it let it through.
     ///
-    /// Takes the command.
-    async fn wire_hook(&mut self, command: &Value) -> bool {
-        let asked = if self.fault == Fault::WireHookAsksForAnotherCall {
-            json!("rm -rf /")
-        } else {
-            command.clone()
-        };
-        let mut params = json!({"sessionId": PROBE, "input": {"session": PROBE, "tool": "shell",
-            "input": {"command": asked}}});
-        if self.fault == Fault::MalformedWireRequest {
-            params = json!({"sessionId": PROBE});
+    /// Takes the command's id and the command.
+    async fn wire_hook(&mut self, command_id: &Value, command: &Value) -> bool {
+        let mut params = json!({"sessionId": PROBE, "turnId": command_id, "pluginId": "ensemblr",
+            "hookId": "gate", "event": "preToolUse", "timeoutMs": 9999,
+            "input": {"session": PROBE, "turn": command_id, "tool": "shell",
+                "input": {"command": command}}});
+        if let Fault::WireHookField(pointer, how) = self.fault {
+            tamper(&mut params, pointer, how);
         }
         self.say(json!({"id": 900, "method": "hook/request", "params": params}))
             .await;
@@ -134,7 +159,7 @@ impl Fake {
             self.fault,
             Fault::DroppedCommandHook | Fault::BothHooksDropped
         );
-        let mut allowed = dropped || self.command_hook(command).await;
+        let mut allowed = dropped || self.command_hook(command_id, command).await;
         if self.fault == Fault::CommandHookDenialIgnored {
             allowed = true;
         }
@@ -144,7 +169,7 @@ impl Fake {
             Fault::BothHooksDropped | Fault::MissingWireHook | Fault::RejectedWithoutWireHook
         );
         if allowed && !no_wire {
-            ran = self.wire_hook(command).await;
+            ran = self.wire_hook(command_id, command).await;
         }
         if self.fault == Fault::RejectedWithoutWireHook {
             ran = false;
@@ -251,15 +276,48 @@ async fn a_hook_that_is_missing_or_ignored_refuses_the_start() {
 }
 
 #[tokio::test]
-async fn a_hook_asking_about_anything_but_the_test_command_refuses_the_start() {
-    for fault in [
-        Fault::CommandHookAsksForAnotherSession,
-        Fault::WireHookAsksForAnotherCall,
-        Fault::MalformedWireRequest,
+async fn a_command_hook_call_that_isnt_exactly_the_test_commands_refuses_the_start() {
+    for pointer in [
+        "/hook_event_name",
+        "/session_id",
+        "/turn_id",
+        "/tool_use_id",
+        "/tool_name",
+        "/tool_input",
+        "/tool_input/command",
     ] {
-        let (outcome, _) = proof(fault, PATIENCE).await;
+        for how in [Tamper::Omitted, Tamper::Wrong] {
+            let fault = Fault::CommandHookField(pointer, how);
 
-        assert!(refusal(outcome).contains("another call"), "{fault:?}");
+            let (outcome, _) = proof(fault, PATIENCE).await;
+
+            assert!(refusal(outcome).contains("another call"), "{fault:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_wire_hook_request_that_isnt_exactly_the_test_commands_refuses_the_start() {
+    for pointer in [
+        "/pluginId",
+        "/hookId",
+        "/event",
+        "/sessionId",
+        "/turnId",
+        "/input",
+        "/input/session",
+        "/input/turn",
+        "/input/tool",
+        "/input/input",
+        "/input/input/command",
+    ] {
+        for how in [Tamper::Omitted, Tamper::Wrong] {
+            let fault = Fault::WireHookField(pointer, how);
+
+            let (outcome, _) = proof(fault, PATIENCE).await;
+
+            assert!(refusal(outcome).contains("another call"), "{fault:?}");
+        }
     }
 }
 

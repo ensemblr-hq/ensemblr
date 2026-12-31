@@ -46,6 +46,12 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long one run of the proof command gets, both hooks included.
 const PROOF_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// The plugin id the wire hook is declared under.
+const PLUGIN_ID: &str = "ensemblr";
+
+/// The wire hook's own id.
+const HOOK_ID: &str = "gate";
+
 /// The longest Muse waits for a wire hook's answer.
 const WIRE_HOOK_TIMEOUT_MS: u64 = 10_000;
 
@@ -285,8 +291,8 @@ async fn declare_wire_hook<R: AsyncRead + Unpin>(
         .request(
             "hook/declare",
             json!({"hooks": [{
-                "pluginId": "ensemblr",
-                "hookId": "gate",
+                "pluginId": PLUGIN_ID,
+                "hookId": HOOK_ID,
                 "event": "preToolUse",
                 "matcher": "*",
                 "timeoutMs": WIRE_HOOK_TIMEOUT_MS,
