@@ -85,6 +85,7 @@ impl Gate {
     }
 
     /// Returns the relay's hook command, or an explicitly blocking command after close.
+    #[cfg(test)]
     pub(crate) fn command(&self) -> String {
         self.relay.as_ref().map_or_else(
             || "echo 'This Session is closed.' >&2; exit 2".to_owned(),
