@@ -195,7 +195,10 @@ impl Rig {
 }
 
 /// The fake `muse` of [`Rig::muse`].
-const FAKE_MUSE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/support/fake-muse");
+const FAKE_MUSE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../../crates/ensemblr-fake-harness/scripts/fake-muse"
+);
 
 fn muse_of(check: &SetupCheck) -> &HarnessCheck {
     check

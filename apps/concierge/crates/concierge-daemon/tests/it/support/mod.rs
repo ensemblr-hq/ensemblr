@@ -81,7 +81,10 @@ const OTHER_ACCOUNT: &str = concat!(
 );
 
 /// The fake `muse`, whose header says what it does.
-const FAKE_MUSE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/support/fake-muse");
+const FAKE_MUSE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../../crates/ensemblr-fake-harness/scripts/fake-muse"
+);
 
 /// Just enough of `codex app-server` for a Codex Task's turns; the file
 /// says what it answers.
