@@ -31,6 +31,9 @@ setup-detail-too-old = Version { $version }. Concierge braucht { $oldest } oder 
 # Shown while an install runs. $harness is Claude Code, Codex or Muse Code.
 setup-fix-installing = { $harness } wird installiert…
 
+# Shown while an install brings a program that is too old up to date. $harness is Claude Code, Codex or Muse Code.
+setup-fix-updating = { $harness } wird aktualisiert…
+
 # Shown while signing in happens in the browser.
 setup-fix-finish-signing-in = Schließen Sie die Anmeldung im Browser ab.
 
@@ -55,6 +58,9 @@ setup-fix-update = Aktualisieren
 # Second install button. It says only how it differs from the first.
 setup-fix-use-homebrew = Homebrew verwenden
 
+# Button, second choice beside Update for a Muse Code that Homebrew installed: runs the vendor's installer instead.
+setup-fix-use-meta-installer = Installationsprogramm von Meta verwenden
+
 # Under Claude Code's install button: whose installer runs and where it comes from.
 setup-fix-says-install-claude-code = Führt das Installationsprogramm von Anthropic von claude.ai aus
 
@@ -68,7 +74,10 @@ setup-fix-says-install-muse = Führt das Installationsprogramm von Meta von dev.
 setup-fix-says-install-homebrew = Führt den Cask { $cask } von Homebrew aus
 
 # Under a sign-in button. $harness is Claude Code or Codex.
-setup-fix-says-sign-in-harness = Öffnet die Anmeldung von { $harness } in Ihrem Browser
+# The card's heading names the agent already, and with the name here German wraps "Browser" onto a line of its own. The select only keeps the variable, which every language has to take.
+setup-fix-says-sign-in-harness = { $harness ->
+   *[other] Öffnet die Anmeldung im Browser
+}
 
 # Under Muse Code's sign-in button.
 setup-fix-says-sign-in-muse = Zeigt einen Code, den Sie auf der Seite von Meta eingeben

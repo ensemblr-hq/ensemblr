@@ -267,7 +267,6 @@ fn no_other_task_reaches_pis_home_wherever_it_is() {
                 ] {
                     let shown = home.shown(&reach, path);
                     if path.starts_with("pi-home") && pi_home.is_none() {
-                        // Not Pi's home then, so only the level decides it.
                         continue;
                     }
                     assert_eq!(shown, Show::Omit, "{path} at {level} on {harness}");

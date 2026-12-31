@@ -224,6 +224,13 @@ pub(crate) async fn start_proxy(
     .await
 }
 
+/// macOS's link to `/private/var`. Before Muse takes the `TMPDIR` it is given,
+/// it resolves the system's own temporary directory, which is named through
+/// this link. When it can't look the link up it falls back to that directory,
+/// which no sandbox opens, and its `write_file` and `edit_file` then refuse
+/// every write.
+const VAR: &str = "/var";
+
 /// The file `name` in the session directory, where the sandbox reads it in
 /// place.
 pub(crate) fn inside(session: &Path, name: &str) -> PathBuf {
@@ -465,6 +472,14 @@ pub(crate) fn profile(
             );
         }
         (Harness::Codex | Harness::Pi, _) => {}
+    }
+    if reach.harness() == Harness::Muse {
+        allow(
+            &mut profile,
+            "file-read-metadata",
+            "literal",
+            Path::new(VAR),
+        );
     }
     decided.extend(reached.iter().cloned());
     for path in reach.protected() {

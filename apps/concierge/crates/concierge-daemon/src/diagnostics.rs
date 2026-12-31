@@ -182,8 +182,9 @@ pub(crate) async fn check_pi(shared: &Shared) -> HarnessCheck {
 }
 
 /// The Harnesses that can run a Task now: installed and signed in, and for
-/// Muse Code not older than its driver runs, in [`Harness::ALL`] order. It asks each program, so a caller that only
-/// needs to know where a Task starts calls it just then.
+/// Muse Code not older than its driver runs, in [`Harness::ALL`] order. It
+/// asks each program, so a caller that only needs to know where a Task starts
+/// calls it just then.
 pub(crate) async fn ready_harnesses(shared: &Shared) -> Vec<Harness> {
     let claude = async {
         match &shared.backend {

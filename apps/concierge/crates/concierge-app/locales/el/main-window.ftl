@@ -354,7 +354,7 @@ main-window-setup-title = Ρύθμιση του Concierge
 # The Setup screen's first paragraph.
 main-window-setup-intro = Το Concierge χρειάζεται έναν πράκτορα εγκατεστημένο σε αυτόν τον υπολογιστή και με ενεργή σύνδεση. Ρυθμίστε έναν παρακάτω.
 
-# The Setup screen, last line on Muse Code's card. "Defaults for new Tasks" is the name of a Settings section: write it as main-window-section-defaults does.
+# The Setup screen, last line on Muse Code's card. It names the Settings section "Defaults for new Tasks": write it as main-window-section-defaults does. Only English shortens it, to "Defaults", which saves the card a line.
 main-window-setup-muse-training = Με συνδρομή, η Meta μπορεί να εκπαιδεύει μοντέλα με όσα στέλνετε. Απενεργοποιήστε το στις Ρυθμίσεις, «Προεπιλογές για νέες εργασίες».
 # What the Setup screen says while the daemon restarts to use a Harness it found. $harness is the Harness's name.
 main-window-setup-restarting = Βρέθηκε το { $harness }. Το Concierge επανεκκινεί την υπηρεσία παρασκηνίου του για να το χρησιμοποιήσει…

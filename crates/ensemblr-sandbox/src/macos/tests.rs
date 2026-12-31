@@ -358,6 +358,27 @@ fn a_muse_task_lists_the_folders_above_where_it_works() {
 }
 
 #[test]
+fn a_muse_task_alone_can_look_up_the_link_its_file_tools_need() {
+    let (_root, home) = world();
+    let link = "(allow file-read-metadata (literal \"/var\"))";
+    for harness in Harness::ALL {
+        let places = Places {
+            harness,
+            ..places(&home)
+        };
+        let reach = Reach::new(AccessLevel::Sandboxed, &places, &Config::default()).unwrap();
+
+        let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init")).unwrap();
+
+        assert_eq!(
+            profile.contains(link),
+            harness == Harness::Muse,
+            "{harness}: {profile}"
+        );
+    }
+}
+
+#[test]
 fn a_muse_tasks_full_access_profile_takes_the_other_tasks_data_folders() {
     let (_root, home) = world();
     let own = home.join("data/muse/me");

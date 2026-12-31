@@ -19,7 +19,7 @@ use crate::claude_setup::gone;
 use crate::support::PATIENCE;
 use crate::support::until;
 use std::fs;
-use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -91,22 +91,22 @@ impl Rig {
     /// A daemon with `script` as what `curl` downloads, and a `sudo` that
     /// records being called. `brew` gives it Homebrew too.
     async fn start(curl: &str, brew: bool, codex: Option<&str>) -> Self {
-        Self::start_with(curl, brew, codex, false).await
+        Self::start_with(curl, brew, codex, None).await
     }
 
     /// A daemon with a fake `muse` whose user is signed out.
     async fn muse() -> Self {
-        Self::start_with("exit 0", false, None, true).await
+        Self::start_with("exit 0", false, None, Some("installed/muse")).await
     }
 
     /// Starts a daemon in a temporary home and connects a client to it. `curl`
     /// is the script `curl` downloads with, `brew` adds Homebrew, `codex` adds a
-    /// fake `codex` with that sign-in, and `muse` adds a signed-out fake `muse`.
-    /// Returns the rig.
+    /// fake `codex` with that sign-in, and `muse` adds a signed-out fake `muse`
+    /// there, which the daemon finds through a link. Returns the rig.
     ///
     /// The daemon looks for `claude` where its installer puts it, so a check
     /// finds it the moment the file is there.
-    async fn start_with(curl: &str, brew: bool, codex: Option<&str>, muse: bool) -> Self {
+    async fn start_with(curl: &str, brew: bool, codex: Option<&str>, muse: Option<&str>) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path();
         fs::create_dir(root.join("home")).unwrap();
@@ -142,9 +142,10 @@ impl Rig {
             fake_codex(&program, login);
             config = config.with_codex(Codex::at(program));
         }
-        if muse {
+        if let Some(place) = muse {
             fs::write(root.join("logged-out"), "").unwrap();
-            let program = root.join("muse");
+            let program = root.join(place);
+            fs::create_dir_all(program.parent().unwrap()).unwrap();
             executable(
                 &program,
                 &format!(
@@ -152,7 +153,8 @@ impl Rig {
                     root.display()
                 ),
             );
-            config = config.with_muse(Muse::new(program));
+            symlink(program, root.join("muse")).unwrap();
+            config = config.with_muse(Muse::new(root.join("muse")));
         }
         let daemon = Daemon::start(config).unwrap();
         let client = Client::connect(&socket, "tests").await.unwrap();
@@ -418,6 +420,31 @@ async fn homebrew_is_a_second_way_and_runs_the_cask() {
         "install --cask claude-code"
     );
     assert!(!rig.path("sudo-called").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_muse_from_homebrew_is_updated_by_homebrew_first() {
+    for (place, ways) in [
+        (
+            "Caskroom/muse-code/1.4.0/muse",
+            [InstallWay::Homebrew, InstallWay::Vendor],
+        ),
+        (
+            "home/.local/share/muse/muse",
+            [InstallWay::Vendor, InstallWay::Homebrew],
+        ),
+    ] {
+        let rig = Rig::start_with("exit 0", true, None, Some(place)).await;
+
+        let check = rig.check().await;
+
+        assert_eq!(muse_of(&check).fixes.install_ways, ways, "{place}");
+        assert_eq!(
+            check.claude.fixes.install_ways,
+            [InstallWay::Vendor, InstallWay::Homebrew],
+            "{place}"
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

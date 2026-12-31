@@ -104,8 +104,8 @@ impl Builder {
 
     /// The homes of the Task's own Harness that the Task in `places` writes:
     /// `~/.claude` and the home `CLAUDE_CONFIG_DIR` moved, or Codex's home or
-    /// Muse's configuration folder, moved or not. Pi's stays read-only, and one that leads into what is
-    /// hidden or into a startup place isn't shown.
+    /// Muse's configuration folder, moved or not. Pi's stays read-only, and
+    /// one that leads into what is hidden or into a startup place isn't shown.
     ///
     /// The default home counts too: the user may have linked it to a
     /// directory around the startup places, such as `~/.config`. A moved
@@ -150,9 +150,10 @@ impl Builder {
 
     /// Hides the homes of the Harnesses the Task doesn't run on, wherever
     /// `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `PI_CODING_AGENT_DIR`,
-    /// `XDG_CONFIG_HOME` or `XDG_DATA_HOME` put them, since each holds a sign-in. The Task's own home is left as it was,
-    /// also where another Harness shares it or has a directory around it.
-    /// Call it after the Task's own Harness's state.
+    /// `XDG_CONFIG_HOME` or `XDG_DATA_HOME` put them, since each holds a
+    /// sign-in. The Task's own home is left as it was, also where another
+    /// Harness shares it or has a directory around it. Call it after the
+    /// Task's own Harness's state.
     pub(super) fn hide_other_homes(&mut self, places: &Places) {
         let homes = [
             (
@@ -240,11 +241,12 @@ impl Builder {
     }
 
     /// Muse's configuration folder is writable but for what configures the
-    /// next Muse ([`MUSE_CONFIGURATION`], which says what becomes of a refreshed
-    /// sign-in).
-    /// Of the user's data folder, moved or not, a Muse Task reads only their
-    /// skills: its own sessions are in [`Places::muse_data`]. On macOS it also reads Muse's
-    /// model catalog in `Library/Application Support` ([`MUSE_SUPPORT`]). Claude Code's state is out of reach, at Home access too.
+    /// next Muse ([`MUSE_CONFIGURATION`], which says what becomes of a
+    /// refreshed sign-in). Of the user's data folder, moved or not, a Muse
+    /// Task reads only their skills: its own sessions are in
+    /// [`Places::muse_data`]. On macOS it also reads Muse's model catalog in
+    /// `Library/Application Support` ([`MUSE_SUPPORT`]). Claude Code's state
+    /// is out of reach, at Home access too.
     ///
     /// `places` says where those are.
     pub(super) fn muse_state(&mut self, places: &Places) {

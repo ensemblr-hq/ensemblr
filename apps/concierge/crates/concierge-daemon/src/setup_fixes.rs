@@ -237,7 +237,11 @@ impl SetupFixes {
         settle(shared, harness).await;
         let ways = match self.context(shared.login_path()).await {
             Some(context) if context.brew.is_some() => {
-                vec![InstallWay::Vendor, InstallWay::Homebrew]
+                if harness == Harness::Muse && from_homebrew(shared).await {
+                    vec![InstallWay::Homebrew, InstallWay::Vendor]
+                } else {
+                    vec![InstallWay::Vendor, InstallWay::Homebrew]
+                }
             }
             Some(_) => vec![InstallWay::Vendor],
             None => Vec::new(),
@@ -370,6 +374,18 @@ const fn plan(harness: Harness) -> Option<&'static InstallPlan> {
         Harness::Muse => Some(&ensemblr_muse::INSTALL_PLAN),
         Harness::Pi => None,
     }
+}
+
+/// Whether the `muse` the daemon runs is Homebrew's. Meta's installer would
+/// leave that one as it is and put a second beside it, which the login shell's
+/// `PATH` may never reach.
+async fn from_homebrew(shared: &Shared) -> bool {
+    let Some(backend) = &shared.muse else {
+        return false;
+    };
+    tokio::fs::canonicalize(backend.muse().program())
+        .await
+        .is_ok_and(|program| ensemblr_muse::update_way(&program) == RunWay::Homebrew)
 }
 
 /// How the sign-in the daemon starts for `harness` works.

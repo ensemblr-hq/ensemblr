@@ -1,6 +1,6 @@
 //! The login keychain, which a Claude Code Task's sandbox opens and a Muse
-//! Task's opens to `muse` alone (ADR 0055, ADR 0296, ADR 0324). Every keychain here is one the test makes in its
-//! own home directory, holding made-up items.
+//! Task's opens to `muse` alone (ADR 0055, ADR 0296, ADR 0324). Every keychain
+//! here is one the test makes in its own home directory, holding made-up items.
 
 use std::env;
 use std::fs;
@@ -380,4 +380,25 @@ async fn a_muse_task_cannot_replace_the_program_its_keychain_opens_to() {
         }
     }
     assert_eq!(fs::read_to_string(&program).unwrap(), "muse");
+}
+
+/// Muse's own `read_file` follows a hard link, so no command may leave it one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_in_a_muse_task_cannot_hard_link_the_login_keychain() {
+    let world = world!();
+    let login = login(&world.home);
+    let program = world.home.join("made-up-tools/muse");
+    for file in [&login, &program] {
+        write_file(file, "keys");
+    }
+    let muse = Places {
+        harness_program: Some(program),
+        ..world.muse_places()
+    };
+    for level in LEVELS {
+        let link = world.scratch.join(format!("hard-link-{level}"));
+        let action = format!("hardlink:{}|{}", login.display(), link.display());
+        let made = world.tries_in(level, &muse, &action).await || link.exists();
+        assert_eq!(made, level == AccessLevel::FullAccess, "{level}");
+    }
 }

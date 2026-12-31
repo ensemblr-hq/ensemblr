@@ -45,7 +45,7 @@ pub(crate) struct Failure {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Fix {
     /// It isn't installed, or it is too old. `ways` are the installers the
-    /// daemon can run, the vendor's first; none means the user follows the
+    /// daemon can run, the one to use first; none means the user follows the
     /// setup guide.
     Install {
         harness: Harness,
@@ -59,6 +59,8 @@ pub(crate) enum Fix {
     Installing {
         harness: Harness,
         way: InstallWay,
+        /// Whether it updates a program that is too old.
+        update: bool,
         /// What it printed so far, for "Show details".
         lines: Vec<String>,
     },
@@ -106,6 +108,7 @@ pub(crate) fn fix(
             Some(InstallProgress::Running { way, lines }) => Fix::Installing {
                 harness,
                 way: *way,
+                update: stage == Stage::TooOld,
                 lines: lines.clone(),
             },
             failed => Fix::Install {
@@ -236,6 +239,7 @@ mod tests {
             Fix::Installing {
                 harness: Harness::ClaudeCode,
                 way: InstallWay::Vendor,
+                update: false,
                 lines: vec!["Downloading".to_owned()],
             }
         );

@@ -63,8 +63,8 @@ impl Scan {
 }
 
 /// Whether `task` is live, or deleted with something it made still on
-/// disk: its Scratch, its work folder, a Claude Code, Codex or Pi file or an
-/// Output.
+/// disk: its Scratch, its work folder, a Claude Code, Codex, Pi or Muse Code
+/// file or an Output.
 fn has_anything_on_disk(task: &TaskStorage) -> bool {
     task.deleted.is_none() || task.items.iter().any(|item| item.exists)
 }
@@ -138,12 +138,12 @@ fn folders(task: &Task, project: Option<&Project>) -> Vec<PathBuf> {
         .collect()
 }
 
-/// `known`'s Scratch, Outputs and Claude Code, Codex or Pi files, with
-/// what each removable one of them may be removed from added to
-/// `removable`. An Output may be moved to the trash from the Task's
-/// Scratch, its Folders and its Project's, its Project's directory and the
-/// home directory (ADR 0051). `inventory` says its Project, `layout` where
-/// the daemon keeps its files and `shared` Claude Code's shared entries.
+/// `known`'s Scratch, Outputs and Claude Code, Codex, Pi or Muse Code files,
+/// with what each removable one of them may be removed from added to
+/// `removable`. An Output may be moved to the trash from the Task's Scratch,
+/// its Folders and its Project's, its Project's directory and the home
+/// directory (ADR 0051). `inventory` says its Project, `layout` where the
+/// daemon keeps its files and `shared` Claude Code's shared entries.
 ///
 /// The Scratch's size counts the Work files in it, and its work folder
 /// is listed whole (ADR 0057).

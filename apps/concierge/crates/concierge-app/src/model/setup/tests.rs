@@ -296,7 +296,10 @@ fn a_muse_that_updates_waits_for_its_installer() {
 
     let [.., muse] = screen.cards;
     assert_eq!(muse.mark, Mark::Waiting);
-    assert!(matches!(muse.fix, Some(Fix::Installing { .. })));
+    assert!(matches!(
+        muse.fix,
+        Some(Fix::Installing { update: true, .. })
+    ));
 }
 
 #[test]
