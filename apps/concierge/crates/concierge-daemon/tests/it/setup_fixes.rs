@@ -24,9 +24,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 #[cfg(target_os = "macos")]
-use concierge_client::{ClaudeStatus, InstallProgress, SignInCode};
+use concierge_client::{ClaudeStatus, InstallProgress};
 use concierge_client::{
-    Client, FixAction, HarnessCheck, HarnessFix, HarnessStatus, InstallWay, SetupCheck,
+    Client, FixAction, HarnessCheck, HarnessFix, HarnessStatus, InstallWay, SetupCheck, SignInCode,
     SignInMethod, SignInProgress,
 };
 use concierge_core::Harness;
@@ -99,6 +99,13 @@ impl Rig {
         Self::start_with("exit 0", false, None, true).await
     }
 
+    /// Starts a daemon in a temporary home and connects a client to it. `curl`
+    /// is the script `curl` downloads with, `brew` adds Homebrew, `codex` adds a
+    /// fake `codex` with that sign-in, and `muse` adds a signed-out fake `muse`.
+    /// Returns the rig.
+    ///
+    /// The daemon looks for `claude` where its installer puts it, so a check
+    /// finds it the moment the file is there.
     async fn start_with(curl: &str, brew: bool, codex: Option<&str>, muse: bool) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path();
@@ -127,8 +134,6 @@ impl Rig {
             context = context.with_brew(root.join("brew-bin/brew"));
         }
         let socket = root.join("concierge").join("daemon.sock");
-        // The daemon looks for `claude` where its installer puts it, so a
-        // check finds it the moment the file is there.
         let mut config = Config::new(&socket, root, root.join("home"), None)
             .with_install_context(context)
             .with_claude_search(ClaudeSearch::At(root.join("home/.local/bin/claude")));
@@ -197,6 +202,7 @@ impl Rig {
 /// The fake `muse` of [`Rig::muse`].
 const FAKE_MUSE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/support/fake-muse");
 
+/// Returns Muse Code's entry in `check`, which must have one.
 fn muse_of(check: &SetupCheck) -> &HarnessCheck {
     check
         .harnesses

@@ -110,14 +110,14 @@ impl Translator {
         out.extend(legacy);
     }
 
-    /// The turn's result, with its token counts and window.
+    /// The turn's result with its model window.
     pub(super) fn result(
         &mut self,
         completed: bool,
         error: Option<String>,
         duration_ms: u64,
     ) -> Event {
-        let mut event = build::result(
+        build::result(
             &self.session,
             build::Ending {
                 completed,
@@ -127,34 +127,11 @@ impl Translator {
                 model: &self.model,
                 window: self.window,
             },
-        );
-        if let Event::Result(result) = &mut event {
-            let tokens = self.tokens;
-            result.extra.insert(
-                "usage".to_owned(),
-                json!({
-                    "input_tokens": tokens.input,
-                    "output_tokens": tokens.output,
-                    "cache_read_input_tokens": tokens.cache_read,
-                    "cache_creation_input_tokens": tokens.cache_write,
-                }),
-            );
-        }
-        event
+        )
     }
 
     /// Records a `session/tokenUsage` count and puts it on the held answer.
     pub(super) fn token_usage(&mut self, params: &Value) {
-        let count = |key: &str| {
-            params
-                .pointer(&format!("/usage/{key}"))
-                .and_then(Value::as_u64)
-                .unwrap_or(0)
-        };
-        self.tokens.input += count("inputTokens");
-        self.tokens.output += count("outputTokens");
-        self.tokens.cache_read += count("cacheReadTokens");
-        self.tokens.cache_write += count("cacheWriteTokens");
         if let Some(used) = params
             .get("promptTokens")
             .and_then(Value::as_u64)

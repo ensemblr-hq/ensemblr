@@ -225,6 +225,7 @@ fn with_codex() -> Harness {
     })
 }
 
+/// Returns a test daemon that has a fake Muse Code.
 fn with_muse() -> Harness {
     Harness::with(&Fake {
         scenario: HANDSHAKE,

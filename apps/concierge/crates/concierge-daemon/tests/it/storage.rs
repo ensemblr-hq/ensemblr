@@ -121,6 +121,48 @@ fn age(path: &Path) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn muse_storage_counts_shared_models_once_and_keeps_them_out_of_task_deletion() {
+    let harness = Harness::with(&Fake {
+        scenario: HANDSHAKE,
+        muse: true,
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+    let shared = harness.data().join("muse/shared");
+    fs::create_dir_all(&shared).unwrap();
+    fs::write(shared.join("models.json"), b"catalogue").unwrap();
+    let mut tasks = Vec::new();
+    for contents in [b"one".as_slice(), b"second".as_slice()] {
+        let task = client
+            .create_task_on(
+                Some(TaskHarness::Muse),
+                Some(AccessLevel::FullAccess),
+                Some(ApprovalMode::Ask),
+                None,
+                Vec::new(),
+                Some(Vec::new()),
+            )
+            .await
+            .unwrap();
+        let data = harness.data().join("muse").join(task.id.to_string());
+        fs::create_dir_all(&data).unwrap();
+        fs::write(data.join("session.jsonl"), contents).unwrap();
+        tasks.push(task.id);
+    }
+    let report = client.storage().await.unwrap();
+    assert_eq!(report.totals.muse_sessions, 18);
+    assert!(
+        report
+            .tasks
+            .iter()
+            .all(|task| task.items.iter().all(|item| item.path != shared))
+    );
+    client.delete_task(tasks[0]).await.unwrap();
+    assert_eq!(fs::read(shared.join("models.json")).unwrap(), b"catalogue");
+    assert_eq!(client.storage().await.unwrap().totals.muse_sessions, 15);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_deleted_task_stays_in_storage_and_its_scratch_session_and_picked_outputs_go_to_the_trash()
  {
     let harness = Harness::start("");

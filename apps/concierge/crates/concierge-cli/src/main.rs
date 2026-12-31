@@ -416,6 +416,7 @@ enum HarnessName {
 }
 
 impl From<HarnessName> for Harness {
+    /// Returns the Harness the command line's `name` stands for.
     fn from(name: HarnessName) -> Self {
         match name {
             HarnessName::ClaudeCode => Self::ClaudeCode,

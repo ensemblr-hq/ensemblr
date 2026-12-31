@@ -35,6 +35,9 @@ pub(crate) struct Deletion {
 }
 
 impl Deletion {
+    /// What deleting `task` would take: the size of each kind of its data that
+    /// is still there, and the removable files it created outside its Scratch.
+    /// Returns them as a [`Deletion`].
     pub(crate) fn of(task: &TaskStorage) -> Self {
         let there = || task.items.iter().filter(|item| item.exists);
         let added = |kind: fn(&StorageItem) -> bool| {

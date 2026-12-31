@@ -69,6 +69,9 @@ fn session_folder(sessions: &Path, id: &str) -> io::Result<Option<PathBuf>> {
     for year in folders(sessions)? {
         for month in folders(&sessions.join(&year))? {
             for day in folders(&sessions.join(&year).join(&month))? {
+                if !names_a_log(&[&year, &month, &day, id, LOG], id) {
+                    continue;
+                }
                 let folder = Path::new(&year).join(&month).join(day).join(id);
                 if kind(&sessions.join(&folder))?.is_some_and(|kind| kind.is_dir()) {
                     return Ok(Some(folder));
@@ -106,7 +109,9 @@ pub fn session_files(data: &Path, id: SessionId) -> io::Result<Vec<(PathBuf, Pat
     let mut files = Vec::new();
     for relative in logs {
         let path = sessions.join(&relative);
-        if kind(&path)?.is_some_and(|kind| kind.is_file()) {
+        if kind(&path)?.is_some_and(|kind| kind.is_file())
+            && restored_file(data, id, &relative).is_some()
+        {
             files.push((relative, path));
         } else if files.is_empty() {
             break;
@@ -212,6 +217,26 @@ mod tests {
                 PathBuf::from(format!("2026/12/31/{ID}/subagent/{CHILD}/session.jsonl")),
             ]
         );
+    }
+
+    #[test]
+    fn discovery_only_emits_paths_restore_accepts() {
+        let data = tempfile::tempdir().unwrap();
+        let sessions = data.path().join("muse/sessions");
+        write(&sessions.join(format!("000/01/01/{ID}/session.jsonl")));
+        let folder = sessions.join(format!("2026/12/31/{ID}"));
+        write(&folder.join("session.jsonl"));
+        write(&folder.join("subagent/not-a-session/session.jsonl"));
+        write(&folder.join(format!("subagent/{CHILD}/session.jsonl")));
+        let files = session_files(data.path(), id()).unwrap();
+        assert_eq!(files.len(), 2);
+        assert_eq!(
+            files[0].0,
+            PathBuf::from(format!("2026/12/31/{ID}/session.jsonl"))
+        );
+        for (relative, path) in files {
+            assert_eq!(restored_file(data.path(), id(), &relative), Some(path));
+        }
     }
 
     #[test]

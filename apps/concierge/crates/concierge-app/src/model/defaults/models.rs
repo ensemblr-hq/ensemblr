@@ -228,6 +228,8 @@ mod tests {
         CLAUDE_CODE_DEFAULT, MODELS_UNKNOWN, THINKING_ROWS, chosen_level, model_choices, model_name,
     };
 
+    /// Full access defaults that name `model`, or no model when it is `None`.
+    /// Returns them with everything else unset.
     fn defaults(model: Option<&str>) -> NewTaskDefaults {
         NewTaskDefaults {
             access: AccessLevel::FullAccess,

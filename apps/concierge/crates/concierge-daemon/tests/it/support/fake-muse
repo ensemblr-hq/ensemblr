@@ -18,13 +18,19 @@ for argument in "$@"; do
   esac
 done
 
+# Writes the JSON line $1 to stdout.
 send() { printf '%s\n' "$1"; }
+# Sends the result JSON $2 as the answer to the request id $1.
 reply() { send "$(jq -cn --argjson id "$1" --argjson result "$2" '{jsonrpc:"2.0",id:$id,result:$result}')"; }
+# Sends a notification of method $1 with the params JSON $2.
 notify() { send "$(jq -cn --arg method "$1" --argjson params "$2" '{jsonrpc:"2.0",method:$method,params:$params}')"; }
+# Prints what the jq path $1 finds in the current request line, or nothing.
 field() { printf '%s' "$line" | jq -r "$1 // empty"; }
 
 # Runs the command hook as Muse does for a `userShell` command, asks the wire
 # hook when it lets the call through, and reports the command as stopped.
+# Takes no arguments: it reads $line, $id and $relay, sends the lines on
+# stdout and records the gate's answer in muse-stdin. Exits 0.
 user_shell() {
   command_id=$(field .params.commandId)
   command=$(field .params.commandText)
@@ -46,7 +52,8 @@ user_shell() {
     '{sessionId:$session,item:{kind:"userShell",status:"rejected",commandId:$turn,commandText:$command}}')"
 }
 
-# Answers one turn with "hi".
+# Answers one turn with "hi". Takes no arguments: it reads $line and $id and
+# sends the turn's lines on stdout. Exits 0.
 turn() {
   command_id=$(field .params.commandId)
   session=$(field .params.sessionId)

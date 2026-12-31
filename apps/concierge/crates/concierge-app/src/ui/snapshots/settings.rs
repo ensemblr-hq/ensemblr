@@ -152,6 +152,7 @@ pub(super) enum Scene {
 }
 
 impl Scene {
+    /// Returns the Settings section this scene shows.
     const fn section(self) -> SettingsSection {
         match self {
             Self::General | Self::GeneralNix | Self::GeneralDictation => SettingsSection::General,
@@ -267,6 +268,7 @@ impl Scene {
 
 const HOUR: u64 = 60 * 60 * 1000;
 
+/// Returns the new-Task defaults the Settings scenes show.
 fn defaults() -> NewTaskDefaults {
     NewTaskDefaults {
         access: AccessLevel::FolderAccess,
@@ -455,6 +457,7 @@ fn fixes_check() -> SetupCheck {
     SetupCheck { claude, harnesses }
 }
 
+/// Returns the made-up daemon Diagnostics the Settings scenes show.
 fn diagnostics() -> Diagnostics {
     let data = PathBuf::from("/home/me/.local/share/concierge");
     Diagnostics {
@@ -868,6 +871,8 @@ pub(super) fn render_settings_dictation() {
     super::render_scenes(&DICTATION_SHOTS, render_dictation);
 }
 
+/// Renders the Settings scenes to snapshot images. Takes nothing and
+/// returns nothing.
 #[cfg_attr(test, test)]
 #[cfg_attr(
     test,
