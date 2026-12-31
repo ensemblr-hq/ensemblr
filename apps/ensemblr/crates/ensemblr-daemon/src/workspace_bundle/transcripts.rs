@@ -74,6 +74,7 @@ mod tests {
         ensemblr_base::SessionId::from_uuid(uuid::Uuid::from_u128(n))
     }
 
+    /// Harness homes under `top`.
     fn homes(top: &Path) -> Homes {
         Homes {
             home: top.join("home"),
@@ -90,6 +91,26 @@ mod tests {
 
     fn names(found: &[super::Found]) -> Vec<&str> {
         found.iter().map(|found| found.name.as_str()).collect()
+    }
+
+    #[test]
+    #[ignore = "needs the Muse driver (package D1)"]
+    fn a_muse_session_and_its_subagents_log_are_found() {
+        let top = tempfile::tempdir().unwrap();
+        let homes = homes(top.path());
+        let session = id(9);
+        let folder = format!("2026/12/31/{session}");
+        let child = format!("{folder}/subagent/{}/session.jsonl", id(10));
+        let sessions = homes.muse.join("muse/sessions");
+        write(&sessions.join(&folder).join("session.jsonl"), "{}\n");
+        write(&sessions.join(&child), "{}\n");
+
+        let found = files_of(&homes, HarnessId::Muse, session, top.path()).unwrap();
+
+        assert_eq!(
+            names(&found),
+            [format!("{folder}/session.jsonl"), child.clone()]
+        );
     }
 
     #[test]

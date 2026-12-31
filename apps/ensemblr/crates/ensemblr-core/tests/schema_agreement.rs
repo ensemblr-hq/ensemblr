@@ -126,6 +126,7 @@ fn settings_example(schema: &Value) -> Value {
 fn config_example(schema: &Value) -> Value {
     let mut value = example(schema, schema);
     value["app"]["providers"]["claudeReadOnlyTools"] = json!(["mcp__server__tool"]);
+    value["app"]["providers"]["museReadOnlyTools"] = json!(["mcp__server__tool"]);
     value
 }
 

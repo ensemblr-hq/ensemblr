@@ -2,6 +2,7 @@
 //! config.json's override or on the login shell's `PATH`, its version read
 //! and its sign-in checked, each failure a [`Readiness`] code (ADR 0115).
 //! Pi has no sign-in; whether it offers a model is the catalogue's to say.
+//! A Muse Code older than its driver runs safely is `TooOld`, never `Ready`.
 
 use std::io::ErrorKind;
 use std::os::unix::fs::PermissionsExt;
@@ -153,6 +154,7 @@ async fn locate(harness: HarnessId) -> Result<Program, Probed> {
     })
 }
 
+/// The version `program` says it is, or why it couldn't be read.
 async fn version(program: &Program) -> Result<CliVersion, CliError> {
     match program {
         Program::Claude(cli) => cli.check_version().await,

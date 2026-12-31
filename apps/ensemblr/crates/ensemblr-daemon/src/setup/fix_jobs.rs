@@ -13,13 +13,13 @@ use std::time::Duration;
 use ensemblr_base::ClaudeSignInFailure;
 use ensemblr_claude::{Cli, SignInEnd, SignInMethod, sign_in_end};
 use ensemblr_codex::Codex;
-use ensemblr_muse::Muse;
 use ensemblr_core::HarnessId;
 use ensemblr_core::setup::{FixKind, Program, RunState, Way};
 use ensemblr_harness::{
     ChildEnd, ChildRun, INSTALL_TIMEOUT, InstallContext, InstallWay, LineSink, LocateError,
     RunOptions, find_brew_in, without_inherited_ensemblr,
 };
+use ensemblr_muse::Muse;
 use tokio::process::Command;
 use tokio::sync::oneshot;
 
@@ -380,6 +380,8 @@ async fn gh_archive(
     }
 }
 
+/// Runs `harness`'s installer the way `way` says, lines going to `sink`,
+/// until it ends or `stop` fires. Returns how it ended.
 async fn harness_install(
     shared: &Arc<Shared>,
     harness: HarnessId,

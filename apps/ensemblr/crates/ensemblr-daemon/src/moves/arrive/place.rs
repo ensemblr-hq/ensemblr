@@ -62,7 +62,7 @@ pub(super) fn destination(
         }
         HarnessId::Muse => {
             let dest = ensemblr_muse::restored_file(&homes.muse, id, Path::new(relative))?;
-            Some((dest, homes.muse.join(SESSIONS)))
+            Some((dest, homes.muse.clone()))
         }
         HarnessId::Fake => None,
     }
@@ -244,5 +244,27 @@ mod tests {
         );
 
         assert!(destination(&homes, HarnessId::Fake, id, &worktree, "x").is_none());
+    }
+
+    #[test]
+    #[ignore = "needs the Muse driver (package D1)"]
+    fn a_muse_log_goes_back_under_the_private_data_folder() {
+        let directory = tempfile::tempdir().unwrap();
+        let homes = Homes {
+            home: directory.path().join("home"),
+            codex: directory.path().join("codex"),
+            pi: directory.path().join("pi"),
+            muse: directory.path().join("muse"),
+        };
+        let id = ensemblr_base::SessionId::from_uuid(uuid::Uuid::now_v7());
+        let name = format!("2026/12/31/{id}/session.jsonl");
+
+        assert_eq!(
+            destination(&homes, HarnessId::Muse, id, directory.path(), &name),
+            Some((
+                homes.muse.join("muse/sessions").join(&name),
+                homes.muse.clone()
+            ))
+        );
     }
 }

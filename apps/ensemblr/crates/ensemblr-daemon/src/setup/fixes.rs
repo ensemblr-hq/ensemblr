@@ -144,6 +144,8 @@ pub(super) fn gh_sign_in() -> Vec<Fix> {
     }]
 }
 
+/// What `harness`'s vendor publishes to install and sign in, or `None` for
+/// the fake.
 const fn vendor(harness: HarnessId) -> Option<&'static Vendor> {
     match harness {
         HarnessId::ClaudeCode => Some(&CLAUDE),
@@ -439,6 +441,51 @@ mod tests {
         );
 
         assert!(matches!(&outcome.fixes[0], Fix::Copy { .. }));
+    }
+
+    #[test]
+    fn muse_code_is_offered_its_own_sign_in_install_and_page() {
+        let checked = |readiness| {
+            harness(
+                HarnessId::Muse,
+                Some(&info(HarnessId::Muse, readiness)),
+                Offer::default(),
+            )
+        };
+
+        let signed_out = checked(Readiness::NotSignedIn);
+        let too_old = checked(Readiness::TooOld {
+            version: "1.5.1".to_owned(),
+            needed: "1.5.5".to_owned(),
+        });
+        let no_models = checked(Readiness::NoModels);
+
+        assert!(matches!(
+            &signed_out.fixes[..],
+            [Fix::SignIn { ways, copy, .. }]
+                if copy == "muse login" && ways[0].way == Way::Vendor
+        ));
+        assert_eq!(
+            too_old.state,
+            CheckState::Failed(CheckProblem::Harness {
+                problem: HarnessProblem::TooOld {
+                    needed: "1.5.5".to_owned()
+                }
+            })
+        );
+        assert!(too_old.facts.contains(&Fact::Version("1.5.1".to_owned())));
+        assert!(
+            too_old
+                .fixes
+                .iter()
+                .any(|fix| matches!(fix, Fix::OpenUrl { url } if url.contains("dev.meta.ai")))
+        );
+        assert_eq!(
+            no_models.fixes,
+            [Fix::OpenUrl {
+                url: "https://dev.meta.ai/docs/muse-code".to_owned()
+            }]
+        );
     }
 
     #[test]

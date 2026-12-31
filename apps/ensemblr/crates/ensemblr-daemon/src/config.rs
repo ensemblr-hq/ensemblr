@@ -265,7 +265,7 @@ pub struct Config {
     /// `main.rs` sets it only under `ENSEMBLR_FAKE_HARNESS=1`
     /// ([`crate::fake_from_env_for`]).
     pub fake: Option<FakeConfig>,
-    /// Whether it looks for Claude Code, Codex and Pi (phase 6). `true` in
+    /// Whether it looks for Claude Code, Codex, Pi and Muse Code (phase 6). `true` in
     /// [`Config::new`]; tests set it `false`, and `main.rs` under
     /// `ENSEMBLR_HARNESSES=0`, so they never start the user's own
     /// agents, their hooks or their MCP servers. A daemon that runs the
@@ -286,7 +286,7 @@ pub struct Config {
     /// refuses it: [`ensemblr_harness::TOOL_GATE_HOLD`], which tests
     /// shorten.
     pub tool_gate_hold: Duration,
-    /// Where Claude Code, Codex and Pi keep their transcripts on this
+    /// Where each Harness keeps its transcripts on this
     /// Machine, which a Move reads and writes (ADR 0194). Tests point them
     /// at temporary directories so nothing reads the user's.
     pub harness_homes: Homes,

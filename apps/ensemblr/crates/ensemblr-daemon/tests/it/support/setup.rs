@@ -25,6 +25,32 @@ pub(crate) const CODEX_APP_SERVER: &str = r#"  app-server)
     done ;;
 "#;
 
+/// A `muse` at `bin/muse` that says `version` and, over `muse serve`,
+/// answers the handshake, the account as `signed_in` says and one model.
+/// Returns its path.
+pub(crate) fn fake_muse(bin: &Path, version: &str, signed_in: bool) -> PathBuf {
+    let account = if signed_in { "loggedIn" } else { "loggedOut" };
+    let script = [
+        format!("case \"$1\" in\n  --version) echo 'Muse Code {version} ({version}-test)' ;;\n"),
+        "  serve)\n    while IFS= read -r line; do\n".to_owned(),
+        r#"      id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+      [ -n "$id" ] || continue
+      case "$line" in
+        *'"initialize"'*) result='{"serverInfo":{"name":"muse","version":"VERSION"}}' ;;
+        *'"account/read"'*) result='{"state":"ACCOUNT"}' ;;
+        *'"model/list"'*) result='{"providerId":"meta","models":[{"modelId":"muse-ember-1.0","displayLabel":"Muse Ember","contextLimit":100000,"isDefault":true}]}' ;;
+        *) result='{}' ;;
+      esac
+      printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$result"
+    done ;;
+esac"#
+            .replace("VERSION", version)
+            .replace("ACCOUNT", account),
+    ]
+    .concat();
+    program(bin, "muse", &script)
+}
+
 /// A program at `directory/name` running `script`. Returns its path.
 pub(crate) fn program(directory: &Path, name: &str, script: &str) -> PathBuf {
     fs::create_dir_all(directory).unwrap();
@@ -35,7 +61,9 @@ pub(crate) fn program(directory: &Path, name: &str, script: &str) -> PathBuf {
 }
 
 /// Writes the config.json of `places` naming `claude`, `codex` and `pi`, in
-/// that order, as the Harness programs.
+/// that order, as the Harness programs, and as `muse` the file of that name
+/// beside `claude`, whether or not it is there: a test daemon must never find
+/// the developer's own.
 pub(crate) fn name_harness_programs(places: &Places, programs: [&Path; 3]) {
     fs::create_dir_all(&places.config_dir).unwrap();
     let [claude, codex, pi] = programs;
@@ -45,6 +73,7 @@ pub(crate) fn name_harness_programs(places: &Places, programs: [&Path; 3]) {
             "claudeExecutablePath": claude,
             "codexExecutablePath": codex,
             "piExecutablePath": pi,
+            "museExecutablePath": claude.with_file_name("muse"),
         },
     });
     fs::write(places.config_file(), config.to_string()).unwrap();

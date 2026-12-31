@@ -92,8 +92,10 @@ pub(in crate::sessions) fn goal_args(message: &Message) -> Option<&str> {
 pub(in crate::sessions) fn bypasses_send_check(harness: HarnessId, message: &Message) -> bool {
     matches!(
         (harness, goal_args(message)),
-        (HarnessId::Codex | HarnessId::Muse, Some("" | "pause" | "clear"))
-            | (HarnessId::ClaudeCode, Some("clear"))
+        (
+            HarnessId::Codex | HarnessId::Muse,
+            Some("" | "pause" | "clear")
+        ) | (HarnessId::ClaudeCode, Some("clear"))
     )
 }
 
