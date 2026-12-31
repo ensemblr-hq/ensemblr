@@ -147,21 +147,28 @@ impl Translator {
         self.interrupting = false;
     }
 
-    /// Settles manual compaction of `text` with `success` and optional `error`,
-    /// replaying the kept command at the previous branch point without ending a model turn.
-    pub(crate) fn manual_compacted(
+    /// Ends a manual command as `completed` or with `error`, without ending a model turn.
+    /// `replay` is its text and whether Muse kept it, which is then replayed at the previous
+    /// branch point.
+    pub(crate) fn manual_ended(
         &mut self,
-        text: &str,
-        success: bool,
+        replay: Option<(&str, bool)>,
+        completed: bool,
         error: Option<String>,
     ) -> Vec<Event> {
         let mut out = Vec::new();
         self.flush(&mut out);
-        out.push(self.kept_replay(text));
+        out.extend(replay.map(|(text, kept)| {
+            if kept {
+                self.kept_replay(text)
+            } else {
+                build::untaken_replay(&self.session, text)
+            }
+        }));
         out.push(build::result(
             &self.session,
             build::Ending {
-                completed: success,
+                completed,
                 error,
                 text: None,
                 duration_ms: 0,
@@ -170,24 +177,6 @@ impl Translator {
             },
         ));
         out
-    }
-
-    /// Settles refused queued manual `text` with `error`, without changing model turns.
-    pub(crate) fn manual_refused(&mut self, text: &str, error: String) -> Vec<Event> {
-        vec![
-            build::untaken_replay(&self.session, text),
-            build::result(
-                &self.session,
-                build::Ending {
-                    completed: false,
-                    error: Some(error),
-                    text: None,
-                    duration_ms: 0,
-                    model: &self.model,
-                    window: self.window,
-                },
-            ),
-        ]
     }
 
     /// Forgets the unaccepted steer `command` without ending any turn or emitting a result.

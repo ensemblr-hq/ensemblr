@@ -729,5 +729,4 @@ fn settling_withdraws_the_card_only_when_our_answer_did_not_settle_it() {
     ));
 }
 
-#[path = "regressions.rs"]
 mod regressions;

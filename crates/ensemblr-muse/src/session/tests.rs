@@ -5,6 +5,9 @@ use ensemblr_harness::Lines;
 use std::process::Stdio;
 use tokio::process::Command;
 
+/// How long a wait gets before the test counts as hung.
+pub(crate) const PATIENCE: Duration = Duration::from_secs(30);
+
 /// The fake protocol peer: echoes correlated params and plays complete turns.
 const SCRIPT: &str = r#"
 import json,sys,time
@@ -16,6 +19,7 @@ def emit(message):
 pending=None
 goal=None
 compact_outcome='compacted'
+compacting=False
 child_pages=0
 approval_mode="allowAll"
 for line in sys.stdin:
@@ -38,20 +42,30 @@ for line in sys.stdin:
             emit({'id':q['id'],'error':{'code':-32030,'message':'compaction refused'}})
             continue
         if compact_outcome=='die': sys.exit(0)
-        if compact_outcome=='started-only':
-            emit({'method':'item/started','params':{'sessionId':p['sessionId'],'item':{'itemId':'compact-held','kind':'compaction','trigger':'manual','status':'inProgress'}}})
+        if compact_outcome=='noop':
+            emit({'id':q['id'],'result':{'status':'noop','reason':'no_compactable_history'}})
             continue
-        if compact_outcome=='hold':
-            emit({'id':q['id'],'result':{'status':'accepted'}})
+        if compact_outcome in ('hold','started-only'):
+            compacting=True
+            emit({'method':'item/started','params':{'sessionId':p['sessionId'],'item':{'itemId':'compact-held','kind':'compaction','trigger':'manual','status':'inProgress'}}})
+            if compact_outcome=='hold': emit({'id':q['id'],'result':{'status':'accepted'}})
             continue
         if compact_outcome=='late': time.sleep(0.1)
         sid=p['sessionId']
         item={'itemId':'compact-'+str(q['id']), 'kind':'compaction', 'trigger':'manual', 'status':'completed', 'outcome':compact_outcome,'tokensAfter':31949}
+        if compact_outcome=='failed': item['reason']='summarizer_failed'
         emit({'method':'item/completed','params':{'sessionId':sid,'item':item}})
         emit({'method':'item/completed','params':{'sessionId':sid,'item':item}})
         if compact_outcome=='completed-no-reply': continue
+        result={'status':'accepted'}
+    if method=='compact-done':
+        compacting=False
+        emit({'method':'item/completed','params':{'sessionId':p['sessionId'],'item':{'itemId':'compact-held','kind':'compaction','trigger':'manual','status':'completed','outcome':'compacted'}}})
     if method=='turn/start':
         sid=p['sessionId']; turn=p['commandId']
+        if compacting:
+            emit({'id':q['id'],'error':{'code':-32030,'message':'run_active'}})
+            continue
         if p['input'][0]['text']=='silent-start': continue
         if p['input'][0]['text']=='late': time.sleep(0.05)
         if p['input'][0]['text']=='refuse':
@@ -137,7 +151,7 @@ pub(crate) async fn process() -> (HarnessProcess, Lines<tokio::process::ChildStd
 }
 
 /// Attaches a fake executable using F's launch result, bypassing only D2's refusing stub.
-async fn fake() -> MuseSession {
+pub(crate) async fn fake() -> MuseSession {
     let (process, stdout) = process().await;
     let launched = launch::Launched {
         stdin: process.line_sender().unwrap(),
@@ -595,5 +609,4 @@ async fn resumed_sessions_refuse_an_unapplied_approval_mode() {
     session.stop().await.unwrap();
 }
 
-#[path = "session/regressions.rs"]
 mod regressions;

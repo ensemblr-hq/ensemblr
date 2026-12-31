@@ -3,7 +3,6 @@
 //!
 //! It needs only `std` and `serde_json`, so another crate's tests can include
 //! it with `#[path]`.
-#![allow(dead_code, reason = "each test binary uses its own part")]
 
 use std::fmt::Write as _;
 use std::io::{self, BufRead, BufReader, Read, Write as _};
@@ -33,6 +32,10 @@ pub(crate) enum Step {
 
 /// The text the model ends a turn with.
 pub(crate) const DONE: &str = "done";
+
+/// How `muse` asks for the summary of a compaction. It asks again until every
+/// heading it names is there.
+const SUMMARIZE: &str = "Summarize the preceding session";
 
 /// Builds a [`Step::Call`].
 ///
@@ -185,11 +188,39 @@ fn serve(stream: &TcpStream, state: &Mutex<State>) -> io::Result<()> {
                 "id": format!("msg_{number}"),
                 "role": "assistant",
                 "status": "completed",
-                "content": [{"type": "output_text", "text": DONE, "annotations": []}],
+                "content": [{"type": "output_text", "text": answer(&request), "annotations": []}],
             })
         }
     };
-    writer.write_all(events(&request["model"], number, &output).as_bytes())
+    let answer = if request["stream"] == true {
+        events(&request["model"], number, &output)
+    } else {
+        let body = response(&request["model"], number, "completed", &json!([output])).to_string();
+        format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
+            body.len()
+        )
+    };
+    writer.write_all(answer.as_bytes())
+}
+
+/// The text that answers `request`: [`DONE`], or, when `muse` asks for a
+/// compaction's summary, the headings it wants with [`DONE`] under each.
+fn answer(request: &Value) -> String {
+    let last = request["input"].as_array().and_then(|items| items.last());
+    let prompt = last.and_then(|item| item["content"].as_str());
+    let headings: Vec<_> = prompt
+        .filter(|prompt| prompt.starts_with(SUMMARIZE))
+        .into_iter()
+        .flat_map(str::lines)
+        .filter(|line| line.starts_with("## "))
+        .map(|heading| format!("{heading}\n{DONE}"))
+        .collect();
+    if headings.is_empty() {
+        DONE.to_owned()
+    } else {
+        headings.join("\n")
+    }
 }
 
 /// The step of `state`'s scripts that answers `request`, or `None` for a plain
@@ -223,18 +254,21 @@ fn next_step(request: &Value, state: &State) -> Option<Step> {
     script.get(done).cloned()
 }
 
+/// Response `number` of `model`, with this `status` and `output`.
+fn response(model: &Value, number: usize, status: &str, output: &Value) -> Value {
+    json!({
+        "id": format!("resp_{number}"),
+        "object": "response",
+        "model": model,
+        "status": status,
+        "output": output,
+        "usage": {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15},
+    })
+}
+
 /// The whole HTTP answer streaming `output` as response `number` of `model`.
 fn events(model: &Value, number: usize, output: &Value) -> String {
-    let response = |status: &str, output: Value| {
-        json!({
-            "id": format!("resp_{number}"),
-            "object": "response",
-            "model": model,
-            "status": status,
-            "output": output,
-            "usage": {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15},
-        })
-    };
+    let response = |status: &str, output: Value| response(model, number, status, &output);
     let mut events = vec![(
         "response.created",
         json!({"response": response("in_progress", json!([]))}),
@@ -249,7 +283,8 @@ fn events(model: &Value, number: usize, output: &Value) -> String {
         ));
         events.push((
             "response.output_text.delta",
-            json!({"output_index": 0, "content_index": 0, "item_id": output["id"], "delta": DONE}),
+            json!({"output_index": 0, "content_index": 0, "item_id": output["id"],
+                   "delta": output["content"][0]["text"]}),
         ));
     }
     events.push((

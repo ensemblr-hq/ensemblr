@@ -15,15 +15,11 @@ use serde_json::{Value, json};
 
 use super::{PATIENCE, cli_tests, isolated, use_local_model};
 use crate::config;
+use crate::fake_model::{FakeModel, PROMPT, call};
 use crate::muse::Muse;
 use crate::session::MuseBackend;
 use crate::session::launch::{Handshake, start_process};
 use crate::wire::command_id;
-
-#[path = "../../../../tests/support/fake_model.rs"]
-mod fake_model;
-
-use fake_model::{FakeModel, PROMPT, call};
 
 /// How long the server's one tool takes to answer.
 const TOOL_TAKES: Duration = Duration::from_secs(3);

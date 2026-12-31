@@ -18,9 +18,7 @@ use super::proof::prove;
 use super::{Handshake, Mode, declare_wire_hook, has_project_hooks, spawn, start_process};
 use crate::muse::Muse;
 use crate::session::MuseBackend;
-
-/// How long a wait gets before the test counts as hung.
-const PATIENCE: Duration = Duration::from_secs(30);
+use crate::session::tests::PATIENCE;
 
 /// The id the fake gives its throwaway session.
 const PROBE: &str = "probe";

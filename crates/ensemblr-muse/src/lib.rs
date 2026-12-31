@@ -14,6 +14,10 @@
 //!   between Machines with.
 
 mod config;
+#[cfg(test)]
+#[expect(dead_code, reason = "each test binary uses its own part")]
+#[path = "../tests/support/fake_model.rs"]
+mod fake_model;
 mod files;
 mod gate;
 mod install;

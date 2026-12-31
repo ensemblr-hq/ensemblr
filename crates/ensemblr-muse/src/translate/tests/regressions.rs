@@ -92,7 +92,7 @@ fn manual_operations_preserve_the_model_turn_and_omit_its_answer() {
         "item/completed",
         &json!({"item":{"itemId":"answer", "kind":"agentMessage", "text":"Prior answer"}}),
     );
-    let events = translator.manual_compacted("/compact", true, None);
+    let events = translator.manual_ended(Some(("/compact", true)), true, None);
     assert!(matches!(&events[0], Event::Assistant(_)));
     assert!(
         matches!(&events[1], Event::User(user) if user.was_kept() && user.branch_point() == Some("previous"))
@@ -100,7 +100,7 @@ fn manual_operations_preserve_the_model_turn_and_omit_its_answer() {
     assert!(matches!(&events[2], Event::Result(result) if result.result.is_none()));
     assert_eq!(translator.turn_id(), Some("running"));
     assert_eq!(translator.previous_turn.as_deref(), Some("previous"));
-    let refused = translator.manual_refused("/compact", "refused".into());
+    let refused = translator.manual_ended(Some(("/compact", false)), false, Some("refused".into()));
     assert!(matches!(&refused[0], Event::User(user) if !user.was_kept()));
     assert_eq!(translator.turn_id(), Some("running"));
     translator.interrupt_sent();
