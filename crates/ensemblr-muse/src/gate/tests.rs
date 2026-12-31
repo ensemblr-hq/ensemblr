@@ -621,3 +621,33 @@ async fn abandoned_reminders_leave_the_next_turn_its_allowances_and_a_child_its_
         json!({"answer":"continue"})
     );
 }
+
+#[tokio::test]
+async fn the_shell_and_login_the_model_chose_are_part_of_the_request_and_the_approval() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut gate = gate(dir.path(), true);
+    let plain = json!({"command":"make", "shell":"/bin/zsh"});
+    let login = json!({"command":"make", "shell":"/bin/zsh", "login":true});
+    let mut shown = Vec::new();
+    for input in [&plain, &login] {
+        let shell = tool(&gate, "bash", input.clone(), ROOT).await;
+        let asked = permission(&mut gate).await;
+        shown.push(asked.input.clone());
+        assert!(gate.answer(&asked.id, &PermissionDecision::deny("no")));
+        assert!(!exit(shell).await);
+    }
+    assert_eq!(shown, [plain.clone(), login.clone()]);
+
+    let shell = tool(&gate, "bash", plain.clone(), ROOT).await;
+    let asked = permission(&mut gate).await;
+    assert!(gate.answer(&asked.id, &PermissionDecision::allow()));
+    assert!(exit(shell).await);
+    assert_eq!(
+        gate.wire_request(&wire("bash", &login)),
+        last_word::deny(UNCHECKED)
+    );
+    assert_eq!(
+        gate.wire_request(&wire("bash", &plain))["answer"],
+        "rewrite"
+    );
+}
