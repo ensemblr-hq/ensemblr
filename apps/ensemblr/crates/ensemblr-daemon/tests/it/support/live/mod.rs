@@ -441,17 +441,17 @@ pub(crate) async fn branches(
     let answer = said(last_turn(&entries)).to_lowercase();
     assert!(
         answer.contains("pong"),
-        "the branch forgot the first prompt"
+        "the branch forgot the first prompt: {entries:#?}"
     );
     assert!(
         !answer.contains(code_word),
-        "the branch knew the later code word"
+        "the branch knew the later code word: {entries:#?}"
     );
     assert!(
         answer
             .split(|ch: char| !ch.is_ascii_alphabetic())
             .any(|word| word == "none"),
-        "the branch did not report that it had no code word"
+        "the branch did not report that it had no code word: {entries:#?}"
     );
 }
 
