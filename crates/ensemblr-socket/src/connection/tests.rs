@@ -269,7 +269,7 @@ async fn a_daemon_that_answers_stays_connected_however_long_nothing_happens() {
     let (connection, daemon) = watched();
     tokio::spawn(echo(daemon));
 
-    tokio::time::sleep(Duration::from_secs(24 * 60 * 60)).await;
+    tokio::time::sleep(Duration::from_hours(24)).await;
 
     assert!(!connection.is_closed());
     assert_eq!(
