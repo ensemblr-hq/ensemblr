@@ -15,6 +15,7 @@ use tokio::fs::DirBuilder;
 use tokio::process::Command;
 use tokio::time::timeout;
 
+use crate::lists::{MUSE_EMPTY_REGISTRY, MUSE_REGISTRY, MUSE_SKILL_HOMES};
 use crate::network::HostPattern;
 use crate::platform;
 use crate::proxy::{Endpoint, Proxy, ProxyError};
@@ -301,6 +302,14 @@ impl Sandbox {
         for leftover in platform::LEFTOVERS {
             remove(&session.join(leftover)).await.map_err(failed)?;
         }
+        if let Some(data) = reach.muse_data() {
+            keep_muse_data(data)
+                .await
+                .map_err(|source| SandboxError::Session {
+                    path: data.to_owned(),
+                    source,
+                })?;
+        }
         let full = reach.level() == AccessLevel::FullAccess;
         let proxy = if full {
             None
@@ -529,6 +538,42 @@ pub async fn is_executable(path: &Path) -> bool {
     tokio::fs::metadata(path)
         .await
         .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
+}
+
+/// Makes what a Muse Task mustn't write in its data folder `data`: the
+/// linked skills folders' folder and an empty plugin registry, unless there.
+/// A link on the way, which only a Muse outside the sandbox could have left,
+/// is removed first, so nothing is made where it points.
+async fn keep_muse_data(data: &Path) -> io::Result<()> {
+    let registry = data.join(MUSE_REGISTRY);
+    let folders = registry
+        .parent()
+        .into_iter()
+        .flat_map(Path::ancestors)
+        .take_while(|folder| *folder != data)
+        .collect::<Vec<_>>();
+    let homes = data.join(MUSE_SKILL_HOMES);
+    for folder in folders.into_iter().rev().chain([homes.as_path()]) {
+        remove_link(folder).await?;
+        match DirBuilder::new().mode(0o700).create(folder).await {
+            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
+            _ => {}
+        }
+    }
+    remove_link(&registry).await?;
+    match write_private(&registry, MUSE_EMPTY_REGISTRY.as_bytes()).await {
+        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// Removes `path` if it is a link.
+async fn remove_link(path: &Path) -> io::Result<()> {
+    match tokio::fs::symlink_metadata(path).await {
+        Ok(metadata) if metadata.is_symlink() => tokio::fs::remove_file(path).await,
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
 }
 
 async fn remove(path: &Path) -> io::Result<()> {

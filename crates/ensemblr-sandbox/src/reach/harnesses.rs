@@ -11,8 +11,9 @@ use ensemblr_base::Harness;
 use super::{Builder, Show, is_link, unlinked};
 use crate::lists::{
     CLAUDE_CREDENTIALS, CLAUDE_HOME, CLAUDE_STATE, CODEX_CONFIGURATION, CODEX_DATABASES,
-    CODEX_HISTORY, CODEX_HOME, MUSE_CONFIG, MUSE_CONFIGURATION, MUSE_DATA, MUSE_SKILLS,
-    MUSE_SUPPORT, PI_HOME, PI_LOCKS, PI_SESSIONS, SQLITE, SQLITE_JOURNALS,
+    CODEX_HISTORY, CODEX_HOME, MUSE_CONFIG, MUSE_CONFIGURATION, MUSE_DATA, MUSE_REGISTRY,
+    MUSE_SKILL_HOMES, MUSE_SKILLS, MUSE_SUPPORT, PI_HOME, PI_LOCKS, PI_SESSIONS, SQLITE,
+    SQLITE_JOURNALS,
 };
 use crate::places::{Places, holds_home, moved};
 
@@ -290,6 +291,10 @@ impl Builder {
     /// writable, and hides the folder around it, which holds every other Muse
     /// Task's. A folder that isn't there, or has a link on its way, isn't
     /// shown.
+    ///
+    /// Inside it, the plugin registry and the linked skills folders are never
+    /// written, there or not; [`Sandbox::prepare`](crate::Sandbox::prepare)
+    /// makes them, since what bubblewrap can't bind it can't keep.
     pub(super) fn muse_task_data(&mut self, places: &Places) {
         let Some(own) = places.muse_data.as_deref().filter(|own| unlinked(own)) else {
             return;
@@ -298,6 +303,8 @@ impl Builder {
             self.show(&around, Show::Omit);
         }
         self.show(own, Show::Write);
+        self.protected
+            .extend([MUSE_REGISTRY, MUSE_SKILL_HOMES].map(|name| own.join(name)));
     }
 
     /// The directory a variable moved a Harness's state to, `value`, if

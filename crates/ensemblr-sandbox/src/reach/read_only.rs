@@ -43,6 +43,7 @@ impl Reach {
             read_only: builder.read_only,
             rooms: Vec::new(),
             listed: Vec::new(),
+            muse_data: None,
             set_apart: set_apart(places),
             laid_over: Vec::new(),
             sealed: Vec::new(),

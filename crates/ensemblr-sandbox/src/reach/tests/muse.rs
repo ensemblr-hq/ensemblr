@@ -231,6 +231,22 @@ fn a_muse_task_cannot_write_what_the_next_muse_runs_or_follows() {
 }
 
 #[test]
+fn a_muse_task_never_writes_what_its_own_next_muse_would_load_from_its_data() {
+    let home = muse_fixture();
+    for level in BELOW_FULL {
+        let reach = reach(level, &home.muse_places());
+        let own = home.home.join("data/muse/me");
+        assert_eq!(reach.muse_data(), Some(own.as_path()), "{level}");
+        for name in ["muse/plugins/installed.json", "homes"] {
+            assert!(
+                reach.protected().contains(&own.join(name)),
+                "{name} {level}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_moved_data_folder_of_the_users_is_hidden_but_for_its_skills() {
     let home = muse_fixture();
     let moved = home.home.join("xdg-data/muse");

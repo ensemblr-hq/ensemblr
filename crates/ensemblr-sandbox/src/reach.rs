@@ -121,6 +121,10 @@ pub struct Reach {
     /// Folders a sandbox lists but doesn't read what is in them: those above
     /// a Muse Task's working directory.
     listed: Vec<PathBuf>,
+    /// A Muse Task's own data folder below Full access, where
+    /// [`Sandbox::prepare`](crate::Sandbox::prepare) makes what the Task
+    /// mustn't write.
+    muse_data: Option<PathBuf>,
     /// At Full access, the folder around the data folders of Muse's Tasks,
     /// which a Muse Task's sandbox hides, and the Task's own in it. Below
     /// Full access the rules say the same.
@@ -270,6 +274,10 @@ impl Reach {
             read_only: builder.read_only,
             rooms: builder.rooms,
             listed: listed_folders(places),
+            muse_data: places
+                .muse_data
+                .clone()
+                .filter(|own| places.harness == Harness::Muse && unlinked(own)),
             set_apart: None,
             network: network(level, places.harness, config),
             connector_hosts: Vec::new(),
@@ -428,6 +436,12 @@ impl Reach {
     )]
     pub(crate) fn listed(&self) -> &[PathBuf] {
         &self.listed
+    }
+
+    /// [`Places::muse_data`], for a Muse Task below Full access whose folder
+    /// is there with no link on its way.
+    pub(crate) fn muse_data(&self) -> Option<&Path> {
+        self.muse_data.as_deref()
     }
 
     /// The folder hidden from a Muse Task at Full access, and the Task's own

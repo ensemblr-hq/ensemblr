@@ -296,6 +296,21 @@ pub(crate) const MUSE_CONFIGURATION: &[&str] = &[
     "workflows",
 ];
 
+/// Muse's registry of installed plugins, in a Task's own data folder
+/// ([`Places::muse_data`](crate::Places::muse_data)). A plugin names hooks
+/// and MCP servers Muse runs, so a Muse Task never writes it: a later Muse on
+/// the same folder runs outside the sandbox once the Task has Full access.
+/// Muse's built-in plugins aren't in it, and it restores their files itself.
+pub(crate) const MUSE_REGISTRY: &str = "muse/plugins/installed.json";
+
+/// What the registry holds before anything is installed.
+pub(crate) const MUSE_EMPTY_REGISTRY: &str = r#"{"version":1,"plugins":{}}"#;
+
+/// The skills folders the daemon links for a Task, in its data folder. Muse
+/// loads them as the user's skills, and a later start takes one that is
+/// there as it is, so a Muse Task only reads them.
+pub(crate) const MUSE_SKILL_HOMES: &str = "homes";
+
 /// What [`PROJECT_CONFIGURATION`] is for Muse: the directory it reads a
 /// project's settings and hooks from. Protected for a Task on any harness.
 pub(crate) const MUSE_PROJECT_CONFIGURATION: &[&str] = &[".muse"];

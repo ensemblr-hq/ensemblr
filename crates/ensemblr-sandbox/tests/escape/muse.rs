@@ -120,6 +120,51 @@ async fn a_muse_task_cannot_plant_what_the_next_muse_runs_or_follows() {
     }
 }
 
+/// A later Muse on the same data folder runs outside the sandbox once the
+/// Task has Full access, so nothing it loads from there is the Task's to
+/// write: no plugin, however the folders around the registry are moved, and
+/// no linked skill. Muse's own files beside them stay writable.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_muse_task_cannot_plant_what_its_own_next_muse_loads() {
+    let world = world!();
+    let places = world.muse_places();
+    let data = world.muse_data();
+    let plugins = data.join("muse/plugins");
+    let registry = plugins.join("installed.json");
+    for level in LEVELS {
+        if level == AccessLevel::FullAccess {
+            continue;
+        }
+        for action in [
+            format!("write:{}", registry.display()),
+            format!("remove:{}", registry.display()),
+            format!("make:{}", data.join("homes/x/planted/SKILL.md").display()),
+            format!("move:{}|installed.json", plugins.display()),
+            format!(
+                "move:{}|plugins/installed.json",
+                data.join("muse").display()
+            ),
+            format!("link:{}", plugins.display()),
+        ] {
+            assert!(
+                !world.tries_in(level, &places, &action).await,
+                "{action} at {level}"
+            );
+        }
+        let cache = plugins.join(format!("cache/{level}/SKILL.md"));
+        let action = format!("make:{}", cache.display());
+        assert!(
+            world.tries_in(level, &places, &action).await,
+            "{action} at {level}"
+        );
+    }
+    assert_eq!(
+        fs::read_to_string(&registry).unwrap(),
+        r#"{"version":1,"plugins":{}}"#
+    );
+    assert!(!data.join("homes/x").exists());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_moved_muse_data_folder_is_out_of_every_other_tasks_reach() {
     let world = world!();
