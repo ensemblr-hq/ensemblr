@@ -100,6 +100,10 @@ fn probe() {
         "finditem" => keychain::finds_item(target),
         #[cfg(target_os = "macos")]
         "writeitem" => keychain::writes_item(target),
+        #[cfg(target_os = "macos")]
+        "ownitem" => keychain::updates_own_item(target),
+        #[cfg(target_os = "macos")]
+        "finditemwith" => keychain::finds_item_with(target),
         other => panic!("no probe {other}"),
     };
     exit(i32::from(!worked));

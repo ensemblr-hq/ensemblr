@@ -124,6 +124,9 @@ pub struct Reach {
     /// [`Sandbox::prepare`](crate::Sandbox::prepare) makes what the Task
     /// mustn't write.
     muse_data: Option<PathBuf>,
+    /// The program of a Muse Task's Harness below Full access, links resolved,
+    /// which alone may open the login keychain on macOS.
+    keychain_program: Option<PathBuf>,
     /// At Full access, the folder around the data folders of Muse's Tasks,
     /// which a Muse Task's sandbox hides, and the Task's own in it. Below
     /// Full access the rules say the same.
@@ -272,6 +275,11 @@ impl Reach {
                 .clone()
                 .filter(|own| places.harness == Harness::Muse && unlinked(own)),
             set_apart: None,
+            keychain_program: places
+                .harness_program
+                .as_ref()
+                .filter(|_| places.harness == Harness::Muse)
+                .and_then(|program| fs::canonicalize(program).ok()),
             network: network(level, places.harness, config),
             connector_hosts: Vec::new(),
             ports: forwarded_ports(config),
@@ -351,10 +359,6 @@ impl Reach {
     }
 
     /// The harness the Task runs on.
-    #[cfg_attr(
-        not(target_os = "macos"),
-        expect(dead_code, reason = "only Seatbelt hands Codex a certificate file")
-    )]
     pub(crate) const fn harness(&self) -> Harness {
         self.harness
     }
@@ -429,6 +433,16 @@ impl Reach {
     )]
     pub(crate) fn listed(&self) -> &[PathBuf] {
         &self.listed
+    }
+
+    /// The one program of a Muse Task that may open the login keychain, or
+    /// `None` when it couldn't be found.
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(dead_code, reason = "only macOS has a keychain")
+    )]
+    pub(crate) fn keychain_program(&self) -> Option<&Path> {
+        self.keychain_program.as_deref()
     }
 
     /// [`Places::muse_data`], for a Muse Task below Full access whose folder

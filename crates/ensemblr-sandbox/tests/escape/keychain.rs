@@ -1,7 +1,8 @@
-//! The login keychain, which only a Claude Code Task's sandbox opens
-//! (ADR 0055, ADR 0296). Every keychain here is one the test makes in its
+//! The login keychain, which a Claude Code Task's sandbox opens and a Muse
+//! Task's opens to `muse` alone (ADR 0055, ADR 0296, ADR 0323). Every keychain here is one the test makes in its
 //! own home directory, holding made-up items.
 
+use std::env;
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -9,6 +10,7 @@ use std::process::{Command, Stdio};
 
 use ensemblr_base::AccessLevel;
 use ensemblr_sandbox::Places;
+use security_framework::os::macos::keychain::SecKeychain;
 
 use crate::world::{World, write_file};
 use crate::{ALL, LEVELS, ONLY_FULL};
@@ -79,6 +81,66 @@ pub(crate) fn writes_item(home: &str) -> bool {
             .stderr(Stdio::null())
             .output()
             .is_ok_and(|read| read.stdout == b"updated\n")
+}
+
+/// The service of the made-up item this test binary adds and trusts itself
+/// with, as Muse does its login.
+const OWN_SERVICE: &str = "ensemblr-escape-test-own-item";
+
+/// Whether the copy of `security` at `<copy>|<home>` finds the made-up item in
+/// the keychain under `<home>`. It asks for no password, since macOS would ask
+/// the user whether the copy may have it.
+pub(crate) fn finds_item_with(target: &str) -> bool {
+    let (copy, home) = target.split_once('|').unwrap();
+    Command::new(copy)
+        .args(["find-generic-password", "-s", SERVICE])
+        .arg(login(Path::new(home)))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// Whether this process itself reads the item [`adds_own_item`] left in the
+/// keychain under `home`, changes it and reads the new value back. macOS may
+/// not ask the user anything meanwhile.
+pub(crate) fn updates_own_item(home: &str) -> bool {
+    let Ok(_quiet) = SecKeychain::disable_user_interaction() else {
+        return false;
+    };
+    let update = || {
+        let keychain = SecKeychain::open(login(Path::new(home)))?;
+        let (_, mut item) = keychain.find_generic_password(OWN_SERVICE, "nobody")?;
+        item.set_password(b"updated")?;
+        keychain.find_generic_password(OWN_SERVICE, "nobody")
+    };
+    update().is_ok_and(|(password, _)| password.as_ref() == b"updated")
+}
+
+/// Adds an item only this test binary is trusted with to the keychain under
+/// `home`.
+fn adds_own_item(home: &Path) {
+    SecKeychain::open(login(home))
+        .unwrap()
+        .set_generic_password(OWN_SERVICE, "nobody", b"first")
+        .unwrap();
+}
+
+/// A copy of `security` in `directory`, signed afresh, so that it is no
+/// program of Apple's any more. macOS kills a copy that keeps Apple's
+/// signature, in a sandbox or not. Returns its path.
+fn security_copy(directory: &Path) -> PathBuf {
+    let copy = directory.join("security-copy");
+    fs::copy("/usr/bin/security", &copy).unwrap();
+    let signed = Command::new("/usr/bin/codesign")
+        .args(["--force", "--sign", "-"])
+        .arg(&copy)
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(signed.success());
+    copy
 }
 
 /// A keychain of the test's own where a sandbox looks for the login
@@ -244,4 +306,79 @@ async fn a_moved_home_leaves_the_login_keychain_open() {
             );
         }
     }
+}
+
+/// This test binary stands in for the installed `muse`: a program that isn't
+/// Apple's, trusted with an item of its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_muse_itself_opens_the_login_keychain_in_a_muse_task() {
+    let world = world!();
+    let _keychain = Throwaway::new(&world.home);
+    adds_own_item(&world.home);
+    let copy = security_copy(&world.scratch);
+    let home = world.home.display();
+    let login = login(&world.home).display().to_string();
+    let muse = Places {
+        harness_program: Some(env::current_exe().unwrap()),
+        ..world.muse_places()
+    };
+    let others = [
+        format!("finditem:{home}"),
+        format!("writeitem:{home}"),
+        format!("finditemwith:{}|{home}", copy.display()),
+    ];
+    for level in LEVELS {
+        assert!(
+            world
+                .tries_in(level, &muse, &format!("ownitem:{home}"))
+                .await,
+            "{level}"
+        );
+        for action in &others {
+            assert_eq!(
+                world.tries_in(level, &muse, action).await,
+                level == AccessLevel::FullAccess,
+                "{action} at {level}"
+            );
+        }
+    }
+    let unknown = world.muse_places();
+    for action in [format!("ownitem:{home}"), format!("read:{login}")] {
+        assert_eq!(
+            world
+                .tries_in(AccessLevel::Sandboxed, &unknown, &action)
+                .await,
+            false,
+            "{action} with no muse found"
+        );
+    }
+}
+
+/// A Task that could write the program its keychain rules name would put its
+/// own there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_muse_task_cannot_replace_the_program_its_keychain_opens_to() {
+    let world = world!();
+    let tools = world.home.join("made-up-tools");
+    let program = tools.join("muse");
+    write_file(&program, "muse");
+    let muse = Places {
+        harness_program: Some(program.clone()),
+        folders: vec![tools.clone()],
+        ..world.muse_places()
+    };
+    for level in [AccessLevel::FolderAccess, AccessLevel::HomeAccess] {
+        for action in [
+            format!("write:{}", program.display()),
+            format!("remove:{}", program.display()),
+            format!("replace:{}", program.display()),
+            format!("move:{}|muse", tools.display()),
+        ] {
+            assert!(
+                !world.tries_in(level, &muse, &action).await,
+                "{action} at {level}"
+            );
+        }
+    }
+    assert_eq!(fs::read_to_string(&program).unwrap(), "muse");
 }
