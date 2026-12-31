@@ -15,16 +15,11 @@
 
 mod config;
 mod files;
-#[expect(clippy::unused_self, reason = "D2 gate stubs preserve their API")]
 mod gate;
 mod install;
 mod muse;
 mod options;
 mod session;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "D2 launch uses the merged skill home")
-)]
 mod skills;
 mod translate;
 mod wire;

@@ -92,6 +92,10 @@ pub(crate) struct Launched {
     pub(crate) unread: Vec<Value>,
     /// The user's own `XDG_DATA_HOME`, or `None` when it was unset, for the
     /// prefix that gives it back to the agent's commands.
+    #[expect(
+        dead_code,
+        reason = "F launch seam preserved; Gate owns the command environment restore"
+    )]
     pub(crate) user_data_home: Option<OsString>,
 }
 
@@ -453,17 +457,24 @@ async fn skills_home(
     if settings.skills.is_empty() {
         return Ok(None);
     }
-    let home = config::entry(&settings.environment, "HOME")
-        .map_or_else(|| std::env::var_os("HOME"), |(_, value)| value.clone());
-    let user = home.map(|home| PathBuf::from(home).join(".agents/skills"));
-    let parent = data_home.join("ensemblr-skills");
-    config::merged_skills(user.as_deref(), &settings.skill_roots(), &parent)
-        .await
-        .map(Some)
-        .map_err(|source| StartError::SessionDirectory {
-            path: parent,
-            source,
-        })
+    let inherited = |name: &str| {
+        config::entry(&settings.environment, name)
+            .map_or_else(|| std::env::var_os(name), |(_, value)| value.clone())
+    };
+    let user = crate::skills::user_skills_directory(inherited("XDG_DATA_HOME"), inherited("HOME"));
+    let roots = settings.skill_roots();
+    let factory = ensemblr_harness::factory_files(&settings.skills);
+    let data = data_home.to_owned();
+    tokio::task::spawn_blocking(move || {
+        crate::skills::merged_folder(&data, &roots, &factory, user.as_deref())
+    })
+    .await
+    .map_err(|error| refused(error.to_string()))?
+    .map(Some)
+    .map_err(|source| StartError::SessionDirectory {
+        path: data_home.to_owned(),
+        source,
+    })
 }
 
 /// Declares the wire hook and, for a session, proves both hooks.
@@ -517,13 +528,8 @@ pub(crate) async fn spawn(
             path: data_home.clone(),
             source,
         })?;
-    let own_server = config::session_config(settings).await?["mcpServers"]
-        .get(config::OWN_SERVER)
-        .is_some();
     let skills_home = skills_home(settings, &data_home).await?;
-    let project_hooks = discover(backend, settings, &data_home)
-        .await?
-        .expecting_own_server(own_server);
+    let project_hooks = discover(backend, settings, &data_home).await?;
     let mut relay = HookRelay::open(settings.state_directory.as_deref(), "ensemblr-muse-")
         .map_err(|source| StartError::Spawn {
             program: backend.muse.program().to_owned(),

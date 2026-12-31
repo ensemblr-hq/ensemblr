@@ -1,11 +1,7 @@
 //! Arguments, environment, `session/start`, `resume` and `fork` parameters, and MCP servers.
 
-use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
-use std::hash::{DefaultHasher, Hash, Hasher};
-use std::io::{self, ErrorKind};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
 
 use ensemblr_base::SessionId;
 use ensemblr_harness::{
@@ -474,9 +470,10 @@ pub(crate) fn resume_params(
 
 /// `session/fork`'s parameters.
 ///
-/// Takes the `source` session, a fresh `command_id`, MSP's `cut_point` when the
+/// Takes the session settings, `source` session, a fresh `command_id`, MSP's `cut_point` when the
 /// fork stops short of the end, and [`session_config`]'s `config`.
 pub(crate) fn fork_params(
+    settings: &SpawnSettings,
     source: SessionId,
     command_id: &str,
     cut_point: Option<Value>,
@@ -491,82 +488,7 @@ pub(crate) fn fork_params(
     if let Some(cut_point) = cut_point {
         params["cutPoint"] = cut_point;
     }
-    params
-}
-
-/// The skill folders inside `folder`, by name. A folder that isn't there has
-/// none.
-///
-/// Takes the folder and returns each skill's name and path.
-///
-/// # Errors
-///
-/// Why the folder couldn't be read.
-async fn skills_in(folder: &Path) -> io::Result<Vec<(OsString, PathBuf)>> {
-    let mut entries = match tokio::fs::read_dir(folder).await {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(error),
-    };
-    let mut skills = Vec::new();
-    while let Some(entry) = entries.next_entry().await? {
-        let path = entry.path();
-        if tokio::fs::metadata(&path)
-            .await
-            .is_ok_and(|found| found.is_dir())
-        {
-            skills.push((entry.file_name(), path));
-        }
-    }
-    Ok(skills)
-}
-
-/// Links the user's skills and the session's into one folder under `parent`,
-/// for `TBH_USER_SKILLS_HOME`, which replaces only `~/.agents/skills`.
-///
-/// The folder is named after what it links, so sessions with the same skills
-/// share it and none reads one half built.
-///
-/// Takes the `user`'s skills folder, the session's skill `roots` and `parent`,
-/// and returns the folder. The first of a name wins, the user's before all.
-///
-/// # Errors
-///
-/// Why a folder couldn't be read or the links made.
-pub(crate) async fn merged_skills(
-    user: Option<&Path>,
-    roots: &[PathBuf],
-    parent: &Path,
-) -> io::Result<PathBuf> {
-    static BUILDS: AtomicU64 = AtomicU64::new(0);
-    let mut skills = BTreeMap::new();
-    for folder in user.into_iter().chain(roots.iter().map(PathBuf::as_path)) {
-        for (name, path) in skills_in(folder).await? {
-            skills.entry(name).or_insert(path);
-        }
-    }
-    let mut hasher = DefaultHasher::new();
-    skills.hash(&mut hasher);
-    let merged = parent.join(format!("{:016x}", hasher.finish()));
-    if tokio::fs::try_exists(&merged).await? {
-        return Ok(merged);
-    }
-    let build = merged.with_extension(format!(
-        "part{}-{}",
-        std::process::id(),
-        BUILDS.fetch_add(1, Ordering::Relaxed)
-    ));
-    tokio::fs::create_dir_all(&build).await?;
-    for (name, path) in &skills {
-        tokio::fs::symlink(path, build.join(name)).await?;
-    }
-    if let Err(error) = tokio::fs::rename(&build, &merged).await {
-        tokio::fs::remove_dir_all(&build).await?;
-        if !tokio::fs::try_exists(&merged).await? {
-            return Err(error);
-        }
-    }
-    Ok(merged)
+    with_model(params, settings)
 }
 
 #[cfg(test)]

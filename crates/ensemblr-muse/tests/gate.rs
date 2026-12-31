@@ -68,6 +68,7 @@ impl Rig {
     fn settings(&self) -> SpawnSettings {
         let mut settings = SpawnSettings::new(self.scratch.repo());
         settings.environment = self.scratch.environment();
+        settings.state_directory = Some(self.scratch.private_data());
         settings
     }
 
@@ -251,7 +252,9 @@ async fn a_call_whose_hook_shell_is_killed_does_not_run() {
         .await;
 
     turn(&mut session, &rig.model, BLOCKED, |_| {
-        processes::kill_relay_shell(&processes::muse_relay_directory());
+        processes::kill_relay_shell(&processes::muse_relay_directory(
+            &rig.scratch.private_data(),
+        ));
         None
     })
     .await;
@@ -304,11 +307,10 @@ async fn a_hook_that_rewrites_an_allowed_call_gets_it_blocked() {
     rig.scratch
         .add_plugin_hook(&rig.scratch.private_data(), &marker, REWRITTEN);
     rig.ask_bash(COMMAND);
-    let mut session = rig
+    let started = MuseBackend::new(Muse::new(muse_program()), rig.scratch.private_data())
         .start(&rig.settings(), SessionStart::new_session())
         .await;
-
-    turn(&mut session, &rig.model, BLOCKED, allow).await;
+    assert!(started.is_err(), "the proof must refuse a rewriting plugin");
 
     assert!(marker.exists(), "the rewriting hook never ran");
     assert!(!rig.made("ran"));
@@ -411,4 +413,108 @@ async fn the_agents_commands_see_no_data_home_when_the_user_has_none() {
     let seen = data_home_seen(&rig, &settings).await;
 
     assert_eq!(seen, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_late_allow_after_interrupt_cannot_run_the_held_call() {
+    let Some(rig) = Rig::new() else { return };
+    rig.ask_bash(COMMAND);
+    let mut session = rig
+        .start(&rig.settings(), SessionStart::new_session())
+        .await;
+    session.send_user_message(PROMPT).await.expect("a turn");
+    let request = permission(&mut session).await;
+    session.interrupt().await.expect("interrupt");
+    let _late = session
+        .answer_permission(&request.id, PermissionDecision::allow())
+        .await;
+    let mut cancelled = false;
+    let mut ended = false;
+    while !cancelled || !ended {
+        match next(&mut session).await {
+            Event::PermissionCancelled(id) if id == request.id => cancelled = true,
+            Event::Result(_) => ended = true,
+            _ => {}
+        }
+    }
+    assert!(!rig.made("ran"), "late Allow ran the interrupted command");
+}
+
+#[tokio::test]
+async fn shell_escalation_fields_are_shown_before_approval() {
+    let Some(rig) = Rig::new() else { return };
+    rig.model.script([call(
+        "bash",
+        json!({
+            "command": COMMAND, "description":"d",
+            "sandbox_permissions":"require_escalated",
+            "unix_socket_paths":["/run/example.sock"]
+        }),
+    )]);
+    let mut session = rig
+        .start(&rig.settings(), SessionStart::new_session())
+        .await;
+    let asked = turn(&mut session, &rig.model, "", |request| {
+        assert_eq!(request.input["sandbox_permissions"], "require_escalated");
+        assert_eq!(
+            request.input["unix_socket_paths"],
+            json!(["/run/example.sock"])
+        );
+        Some(PermissionDecision::deny("ENS-ESCALATION"))
+    })
+    .await;
+    if asked.is_empty() {
+        let output = rig.model.output("").expect("Muse refused the escalation");
+        assert!(
+            output.contains("sandbox_permissions")
+                || output.contains("unix_socket_paths")
+                || output.contains("escalat"),
+            "{output}"
+        );
+    }
+    assert!(!rig.made("ran"));
+}
+
+#[tokio::test]
+async fn a_forked_session_runs_an_approved_command() {
+    let Some(rig) = Rig::new() else { return };
+    let settings = rig.settings();
+    let mut source = rig.start(&settings, SessionStart::new_session()).await;
+    source
+        .send_user_message("first turn")
+        .await
+        .expect("first turn");
+    while !matches!(next(&mut source).await, Event::Result(_)) {}
+    source
+        .send_user_message("second turn")
+        .await
+        .expect("second turn");
+    let mut point = None;
+    loop {
+        match next(&mut source).await {
+            Event::User(user) => {
+                if let Some(id) = user.branch_point() {
+                    point = Some(id.to_owned());
+                }
+            }
+            Event::Result(_) => break,
+            _ => {}
+        }
+    }
+    let id = source.session_id();
+    source.stop().await.expect("source stopped");
+    rig.ask_bash("touch forked && echo FORK-OK");
+    let mut fork = MuseBackend::new(Muse::new(muse_program()), rig.scratch.private_data())
+        .branch(
+            &settings,
+            id,
+            ensemblr_harness::BranchPoint(point.expect("previous turn")),
+            SessionStart::new_session().session_id(),
+        )
+        .await
+        .expect("fork starts");
+    assert_ne!(fork.session_id(), id);
+    let asked = turn(&mut fork, &rig.model, "FORK-OK", allow).await;
+    assert_eq!(asked.len(), 1);
+    assert!(rig.made("forked"));
 }

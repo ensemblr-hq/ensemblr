@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 use tokio::process::Command;
 
 use super::{
-    environment, fork_params, merged_skills, own_server_ready, resume_params, serve_arguments,
-    session_config, start_params, user_data_home,
+    environment, fork_params, own_server_ready, resume_params, serve_arguments, session_config,
+    start_params, user_data_home,
 };
 
 /// Settings for a session in `/work`.
@@ -227,13 +227,13 @@ fn start_resume_and_fork_carry_what_muse_takes() {
             "modelId": "muse-spark-1.3", "excludeItems": true, "config": {}})
     );
     assert_eq!(
-        fork_params(id, "c3", Some(json!({"turnId": "t"})), json!({})),
-        json!({"commandId": "c3", "sessionId": id.to_string(), "excludeItems": true,
+        fork_params(&settings, id, "c3", Some(json!({"turnId": "t"})), json!({})),
+        json!({"commandId": "c3", "modelId": "muse-spark-1.3", "sessionId": id.to_string(), "excludeItems": true,
             "cutPoint": {"turnId": "t"}, "config": {}})
     );
     assert_eq!(
-        fork_params(id, "c4", None, json!({})),
-        json!({"commandId": "c4", "sessionId": id.to_string(), "excludeItems": true,
+        fork_params(&settings, id, "c4", None, json!({})),
+        json!({"commandId": "c4", "modelId": "muse-spark-1.3", "sessionId": id.to_string(), "excludeItems": true,
             "config": {}})
     );
 }
@@ -264,35 +264,6 @@ async fn an_mcp_configuration_that_would_lose_a_server_refuses_the_start() {
             "{config}"
         );
     }
-}
-
-#[tokio::test]
-async fn merged_skills_keep_the_users_and_add_the_sessions() {
-    let scratch = tempfile::tempdir().expect("scratch");
-    let user = scratch.path().join("user");
-    let root = scratch.path().join("plugin/skills");
-    for (folder, name) in [
-        (&user, "theirs"),
-        (&user, "both"),
-        (&root, "ours"),
-        (&root, "both"),
-    ] {
-        std::fs::create_dir_all(folder.join(name)).expect("skill");
-    }
-
-    let parent = scratch.path().join("merged");
-    let merged = merged_skills(Some(&user), std::slice::from_ref(&root), &parent)
-        .await
-        .expect("merged");
-    let again = merged_skills(Some(&user), std::slice::from_ref(&root), &parent)
-        .await
-        .expect("merged again");
-
-    assert_eq!(merged, again);
-    let target = |name: &str| std::fs::read_link(merged.join(name)).expect("link");
-    assert_eq!(target("theirs"), user.join("theirs"));
-    assert_eq!(target("both"), user.join("both"));
-    assert_eq!(target("ours"), root.join("ours"));
 }
 
 /// A server list or inventory holding `rows`.

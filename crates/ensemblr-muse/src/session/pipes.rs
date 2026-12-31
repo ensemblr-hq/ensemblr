@@ -62,8 +62,7 @@ impl MuseSession {
             .ok_or(SessionError::Exited)?
             .insert(id, sender);
         let forget = Forget::new(Arc::clone(&self.waiting), id);
-        self.process
-            .send(crate::wire::request(id, method, params))?;
+        self.send_line(crate::wire::request(id, method, params))?;
         Ok(async move {
             let _forget = forget;
             await_reply(answer, timeout).await?
@@ -81,11 +80,12 @@ impl MuseSession {
         tokio::pin!(reply);
         loop {
             tokio::select! {
-                answer = &mut reply => return answer,
+                biased;
                 frame = self.incoming.recv() => {
                     let Some(frame) = frame else { return reply.await; };
                     self.receive(frame)?;
                 }
+                answer = &mut reply => return answer,
                 event = self.gate.next_event() => self.ready.push_back(event),
             }
         }
