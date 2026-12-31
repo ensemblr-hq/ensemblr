@@ -103,6 +103,8 @@ mod tests {
     use crate::request::Request;
     use crate::response::Response;
 
+    /// Returns defaults with most fields away from their usual values, for the
+    /// wire round-trip tests.
     fn defaults() -> NewTaskDefaults {
         NewTaskDefaults {
             access: AccessLevel::HomeAccess,

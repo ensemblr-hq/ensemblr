@@ -269,6 +269,8 @@ mod tests {
 
     use super::{DefaultsChange, apply, confirmation, level_rows, switched_off, switched_off_note};
 
+    /// New-Task defaults at `access` with `grants`, asking before each action
+    /// and following the last choice. Returns them with everything else unset.
     fn defaults(access: AccessLevel, grants: Vec<Grant>) -> NewTaskDefaults {
         NewTaskDefaults {
             access,

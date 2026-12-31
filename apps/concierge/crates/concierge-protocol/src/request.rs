@@ -397,7 +397,7 @@ pub enum Request {
         /// The Task.
         #[serde(with = "wire::id")]
         task: TaskId,
-        /// The Harness's word: `claude-code`, `codex` or `pi`.
+        /// The Harness's word: `claude-code`, `codex`, `pi` or `muse`.
         #[serde(with = "wire::harness")]
         harness: Harness,
     },

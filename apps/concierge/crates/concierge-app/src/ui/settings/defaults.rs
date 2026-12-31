@@ -443,14 +443,18 @@ impl DefaultsPane {
 }
 
 impl Render for DefaultsPane {
+    /// Draws the Defaults pane from its model into `window`, reading `cx`.
+    /// Returns the sections, or the waiting state until the defaults arrive.
+    ///
+    /// Its controls are locked while the daemon isn't ready, and while Claude
+    /// uses the computer: the daemon refuses every change then, since Claude's
+    /// pointer could make one.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let model = self.model.read(cx);
         let Some(defaults) = model.shown().cloned() else {
             return sections().child(waiting(&self.model, &WAITING, cx));
         };
         let app = model.app().read(cx);
-        // The daemon refuses every change while Claude uses the computer:
-        // its pointer could make one.
         let held_back = app.new_work_held_back();
         let locked = held_back || *app.connection() != Connection::Ready;
         let refusal = model.refusal().map(str::to_owned);

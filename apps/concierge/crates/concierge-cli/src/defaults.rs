@@ -249,6 +249,7 @@ mod tests {
     use crate::Switch;
     use crate::automation::GrantName;
 
+    /// Returns the stored new-Task defaults the tests start from.
     fn current() -> NewTaskDefaults {
         NewTaskDefaults {
             access: AccessLevel::FolderAccess,

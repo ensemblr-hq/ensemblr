@@ -302,6 +302,8 @@ fn render_quick_panel(mode: ThemeMode, path: &Path) {
     super::save(&image, path);
 }
 
+/// Renders the Setup screen's scenes, at each window size listed, to
+/// snapshot images. Takes nothing and returns nothing.
 #[cfg_attr(test, test)]
 #[cfg_attr(
     test,
