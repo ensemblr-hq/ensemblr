@@ -267,6 +267,7 @@ impl AppState {
         let places = edit(&mut self.environments);
         self.dial_entries(&places, cx);
         self.environments_changed();
+        self.watch_away(cx);
         self.persist_environments();
         for id in before {
             self.forget_orphaned_secrets(id, cx);

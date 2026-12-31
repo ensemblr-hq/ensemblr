@@ -15,14 +15,14 @@ use serde::de::DeserializeOwned;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, oneshot, watch};
-use tokio::task::JoinHandle;
+use tokio::task::{AbortHandle, JoinHandle};
 
 use crate::frame::{FrameError, read_message, write_message};
 
 mod pulse;
 
 pub use pulse::Pulse;
-use pulse::Watched;
+use pulse::{Paced, Question, Watched};
 
 /// How many updates a subscription holds before its reader falls too far
 /// behind. Past that the subscription is dropped and opened again, as the
@@ -189,7 +189,7 @@ impl<P: Protocol> Connection<P> {
         R: AsyncRead + Unpin + Send + 'static,
         W: AsyncWrite + Unpin + Send + 'static,
     {
-        Self::launch(writer, |_| reader)
+        Self::launch(writer, |_, _| reader)
     }
 
     /// [`Self::start`], for a daemon that can go silent without closing the
@@ -201,17 +201,20 @@ impl<P: Protocol> Connection<P> {
         R: AsyncRead + Unpin + Send + 'static,
         W: AsyncWrite + Unpin + Send + 'static,
     {
-        Self::launch(writer, |outgoing| {
-            let outgoing = outgoing.clone();
-            Watched::new(reader, pulse, move |request| {
-                let _closed = outgoing.send(outgoing.next_id(), request);
+        Self::launch(writer, |outgoing, question| {
+            let (outgoing, asking) = (outgoing.clone(), Arc::clone(question));
+            Watched::new(reader, pulse, Arc::clone(question), move |request| {
+                let id = outgoing.next_id();
+                asking.ask(id);
+                let _closed = outgoing.send(id, request);
             })
         })
     }
 
     /// Starts the writer on `writer`, and the reader on what `reader` makes
-    /// of the queue the writer empties.
-    fn launch<R, W>(writer: W, reader: impl FnOnce(&Outgoing<P>) -> R) -> Self
+    /// of the queue the writer empties and of what the writer says of a
+    /// question in it.
+    fn launch<R, W>(writer: W, reader: impl FnOnce(&Outgoing<P>, &Arc<Question>) -> R) -> Self
     where
         R: AsyncRead + Unpin + Send + 'static,
         W: AsyncWrite + Unpin + Send + 'static,
@@ -222,12 +225,23 @@ impl<P: Protocol> Connection<P> {
             frames,
             next_id: Arc::new(AtomicU64::new(1)),
         };
-        let reader = reader(&outgoing);
-        let writer = tokio::spawn(write::<P, W>(writer, queued, Arc::clone(&routes)));
+        let question = Arc::<Question>::default();
+        let reader = reader(&outgoing, &question);
+        let writer = tokio::spawn(write::<P, W>(
+            Paced { writer, question },
+            queued,
+            Arc::clone(&routes),
+        ));
         let (ended, gone) = watch::channel(false);
         Self {
+            reader: tokio::spawn(route(
+                reader,
+                Arc::clone(&routes),
+                outgoing.clone(),
+                writer.abort_handle(),
+                ended,
+            )),
             writer,
-            reader: tokio::spawn(route(reader, Arc::clone(&routes), outgoing.clone(), ended)),
             outgoing,
             routes,
             gone,
@@ -515,15 +529,15 @@ async fn receive<P: Protocol>(
 }
 
 /// Writes queued frames, one whole frame at a time, until every sender is
-/// gone or the socket fails.
+/// gone or the socket fails. Says when a question went out.
 async fn write<P: Protocol, W: AsyncWrite + Unpin>(
-    mut writer: W,
+    mut writer: Paced<W>,
     mut queued: mpsc::UnboundedReceiver<(u64, P::ClientFrame)>,
     routes: Arc<Mutex<Routes<P>>>,
 ) {
     while let Some((id, frame)) = queued.recv().await {
         match write_message(&mut writer, &frame).await {
-            Ok(()) => {}
+            Ok(()) => writer.question.sent(id),
             // Nothing of it went out, so only this request fails.
             Err(error @ (FrameError::BadLength { .. } | FrameError::Unwritable(_))) => {
                 tracing::warn!(%error, id, "a request couldn't be framed; failing it");
@@ -544,10 +558,13 @@ async fn write<P: Protocol, W: AsyncWrite + Unpin>(
 
 /// Reads `reader` into `routes`, sending overflow withdrawals through `outgoing`.
 /// Retires only the named route on Ended and signals `ended` when the connection closes.
+/// It ends `writer` first: whoever waited was told the connection dropped, so
+/// nothing still queued may leave after that.
 async fn route<P: Protocol, R: AsyncRead + Unpin>(
     mut reader: R,
     routes: Arc<Mutex<Routes<P>>>,
     outgoing: Outgoing<P>,
+    writer: AbortHandle,
     ended: watch::Sender<bool>,
 ) {
     loop {
@@ -586,6 +603,7 @@ async fn route<P: Protocol, R: AsyncRead + Unpin>(
         }
     }
     close(&routes);
+    writer.abort();
     ended.send_replace(true);
 }
 

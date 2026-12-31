@@ -6,9 +6,9 @@ A Machine that falls asleep closes no connection. Over the Fleet nothing checked
 
 ## Decision
 
-**The client asks a quiet daemon for a sign of life.** On a connection to another Machine, once nothing has arrived for 15 seconds, the client sends `Status`. If nothing arrives in the 25 seconds after that, the connection ends as if the daemon had hung up, and every subscription and request on it learns so. Any byte counts, not only the answer, because a large frame on a slow link holds back the answer behind it. The code is `Pulse` in `ensemblr-socket`. A `Dial` says through `can_go_silent` whether its route needs it, and every route does except the daemon's own socket on this Machine. Concierge's app only talks to the daemon on its own Machine, so it doesn't use `Pulse`.
+**The client asks a quiet daemon for a sign of life.** On a connection to another Machine, once nothing has arrived for 15 seconds, the client sends `Status`. If nothing arrives in the 25 seconds after that, the connection ends as if the daemon had hung up, and every subscription and request on it learns so. Any byte counts, not only the answer, because a large frame on a slow link holds back the answer behind it. The 25 seconds start when the question has gone out: a part of an upload or a Move is 4 to 8 MB, and on a slow link it leaves for minutes with the question queued behind it. What is sent after the question buys no time, or someone typing into a terminal of a sleeping Machine would keep it connected. The code is `Pulse` in `ensemblr-socket`. A `Dial` says through `can_go_silent` whether its route needs it, and every route does except the daemon's own socket on this Machine. Concierge's app only talks to the daemon on its own Machine, so it doesn't use `Pulse`.
 
-**The open Workspace closes 10 seconds after its Machine is gone**, and the Workspace view shows the welcome screen. The Board, History, Issues and Settings stay. The app keeps the Workspace's chat tabs and unsent messages, and doesn't open it again by itself. A Workspace on this computer stays open while its daemon is away, because that daemon is only restarting or updating.
+**The open Workspace closes 10 seconds after its Machine is gone**, and the Workspace view shows the welcome screen. The Board, History, Issues and Settings stay. A Machine removed from the Fleet that has no SSH route counts as gone too. The app keeps the Workspace's chat tabs and unsent messages, and doesn't open it again by itself. A Workspace on this computer stays open while its daemon is away, because that daemon is only restarting or updating.
 
 ## Considered options
 
@@ -20,4 +20,5 @@ A Machine that falls asleep closes no connection. Over the Fleet nothing checked
 
 - An idle connection to another Machine carries one small request every 15 seconds.
 - A Machine whose network is down for 40 seconds counts as gone, and is dialed again as before.
+- A connection that ended writes nothing more. A request still queued on it, whose caller was told that the connection dropped, doesn't leave when the Machine wakes.
 - Over SSH the client notices before `ssh`'s own `ServerAliveInterval` does. That setting stays, because it ends the `ssh` process.

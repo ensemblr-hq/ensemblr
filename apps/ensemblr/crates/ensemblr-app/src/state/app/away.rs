@@ -19,7 +19,7 @@ impl AppState {
     /// away, and ends it once the Environment is back or another's Workspace
     /// is open. This computer's own Workspaces never wait: they stay while its
     /// daemon restarts. `cx` runs the wait.
-    pub(super) fn watch_away(&mut self, cx: &mut Context<'_, Self>) {
+    pub(in crate::state) fn watch_away(&mut self, cx: &mut Context<'_, Self>) {
         let away = self.selected.map(|open| open.env).filter(|env| {
             *env != self.environments.own_key()
                 && self

@@ -1,6 +1,8 @@
 //! The chat tabs across an Environment switch, and while their Machine is
 //! away.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use ensemblr_client::{SessionState, SessionSummary, WorkspacesEvent};
@@ -15,6 +17,7 @@ use crate::model::chat::draft::Draft;
 use crate::model::workspaces::testing::{project, workspace, workspace_id};
 use crate::state::app::tests::{remote, remote_session};
 use crate::state::app::{AppState, Feed};
+use crate::state::chat::composer::ComposerEvent;
 use crate::state::chat::timeline::tests::{feed, view};
 use crate::state::environments::Slot;
 
@@ -155,6 +158,18 @@ fn a_machine_back_in_time_leaves_the_same_tab_in_front(cx: &mut TestAppContext) 
 #[gpui::test]
 fn a_message_refused_while_the_machine_is_away_comes_back_to_its_composer(cx: &mut TestAppContext) {
     let (app, tabs) = open_afar(cx);
+    let composer = tabs
+        .read_with(cx, |tabs, _| tabs.composer().cloned())
+        .expect("the Session's composer");
+    let back = Rc::new(RefCell::new(Vec::new()));
+    let taken = Rc::clone(&back);
+    let _listening = cx.update(|cx| {
+        cx.subscribe(&composer, move |_, event: &ComposerEvent, _| {
+            if let ComposerEvent::GiveBack(message) = event {
+                taken.borrow_mut().push(message.clone());
+            }
+        })
+    });
     disconnect(&app, 1, cx);
 
     app.update(cx, |app, cx| {
@@ -164,9 +179,8 @@ fn a_message_refused_while_the_machine_is_away_comes_back_to_its_composer(cx: &m
     });
     cx.run_until_parked();
 
-    assert!(app.read_with(cx, |app, _| app.chat().given_back.is_empty()));
-    let problem = tabs.read_with(cx, |tabs, cx| {
-        let composer = tabs.composer().expect("the Session's composer").read(cx);
+    assert_eq!(*back.borrow(), [Message::text("lost on the way")]);
+    let problem = composer.read_with(cx, |composer, _| {
         composer.problem().map(ToString::to_string)
     });
     assert_eq!(problem.as_deref(), Some("no connection"));
@@ -191,6 +205,40 @@ fn an_archived_copy_elsewhere_changes_no_tab_while_the_machine_is_away(cx: &mut 
     disconnect(&app, 9, cx);
 
     assert_eq!(in_front(&tabs, cx).0, Some(tab(2)));
+}
+
+/// A Workspace with no Session left has one New chat tab nobody asked for,
+/// while the Machine it moved from still lists the Session it had there.
+#[gpui::test]
+fn an_archived_copys_session_leaves_the_automatic_tab_alone(cx: &mut TestAppContext) {
+    let app = cx.new(|_| AppState::two_environments());
+    let mut copy = workspace(101, 1, "theirs");
+    copy.lifecycle = Lifecycle::Archived;
+    app.update(cx, |app, cx| {
+        app.select(workspace_id(101), cx);
+        let copied = Feed::Event(WorkspacesEvent::WorkspaceChanged(copy));
+        app.receive_from(Slot::Own, copied, cx);
+    });
+    let tabs = cx.new(|cx| TabsModel::new(workspace_id(101), app.clone(), cx));
+    let automatic = tabs.read_with(cx, |tabs, _| tabs.active());
+    assert!(matches!(automatic, Some(TabKey::Draft(_))));
+
+    disconnect(&app, 1, cx);
+    app.update(cx, |app, cx| {
+        let sessions = Feed::Event(WorkspacesEvent::SessionsChanged(vec![session(1)]));
+        app.receive_from(Slot::Own, sessions, cx);
+    });
+    cx.run_until_parked();
+
+    let kept = app.read_with(cx, |app, _| {
+        let tabs = &app.chat().workspaces[&workspace_id(101)];
+        tabs.drafts
+            .iter()
+            .copied()
+            .map(TabKey::Draft)
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(kept, Vec::from_iter(automatic));
 }
 
 #[gpui::test]
