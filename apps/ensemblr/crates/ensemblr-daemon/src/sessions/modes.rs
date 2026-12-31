@@ -170,8 +170,8 @@ pub(crate) fn read_facts(shared: &Shared, session: SessionId) -> Option<Facts> {
     let policy = shared.state.user_config().policy;
     let trusted = match harness {
         HarnessId::Pi => policy.pi_read_only_tools,
+        HarnessId::Muse | HarnessId::Codex => Vec::new(),
         HarnessId::ClaudeCode | HarnessId::Fake => policy.claude_read_only_tools,
-        HarnessId::Codex => Vec::new(),
     };
     Some(Facts {
         modes,

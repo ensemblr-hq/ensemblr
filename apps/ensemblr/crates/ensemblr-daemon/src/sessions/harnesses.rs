@@ -41,7 +41,12 @@ use crate::shared::Shared;
 use crate::state::lock;
 
 /// The Harnesses the daemon looks for, in the order it offers them.
-const REAL: [HarnessId; 3] = [HarnessId::ClaudeCode, HarnessId::Codex, HarnessId::Pi];
+const REAL: [HarnessId; 4] = [
+    HarnessId::ClaudeCode,
+    HarnessId::Codex,
+    HarnessId::Pi,
+    HarnessId::Muse,
+];
 
 /// How long finding a Harness, reading its version and its sign-in take
 /// at most: a slow login shell and three slow answers.

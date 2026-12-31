@@ -53,6 +53,7 @@ const fn runtime(harness: HarnessId) -> &'static str {
         HarnessId::ClaudeCode => "claude",
         HarnessId::Codex => "codex",
         HarnessId::Pi => "pi",
+        HarnessId::Muse => "muse",
         HarnessId::Fake => "fake",
     }
 }
@@ -60,7 +61,7 @@ const fn runtime(harness: HarnessId) -> &'static str {
 /// What a runtime calls its thinking dial.
 const fn axis(harness: HarnessId) -> &'static str {
     match harness {
-        HarnessId::Pi => "thinking",
+        HarnessId::Pi | HarnessId::Muse => "thinking",
         HarnessId::ClaudeCode | HarnessId::Codex | HarnessId::Fake => "effort",
     }
 }

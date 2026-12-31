@@ -156,6 +156,7 @@ const fn cask(harness: HarnessId) -> &'static str {
         HarnessId::ClaudeCode => "claude-code",
         HarnessId::Codex => "codex",
         HarnessId::Pi => "pi",
+        HarnessId::Muse => "muse",
         HarnessId::Fake => "fake",
     }
 }

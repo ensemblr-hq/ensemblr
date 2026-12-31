@@ -215,6 +215,11 @@ pub(crate) async fn ready_harnesses(shared: &Shared) -> Vec<Harness> {
     .collect()
 }
 
+/// Reports Muse as missing for the foundation build, using `shared` for restart state.
+pub(crate) fn check_muse(shared: &Shared) -> HarnessCheck {
+    missing(shared, Harness::Muse, ensemblr_muse::OLDEST_SUPPORTED)
+}
+
 /// `harness`, which this Machine doesn't have, or which the daemon found
 /// after it started and restarts to use.
 fn missing(shared: &Shared, harness: Harness, oldest: CliVersion) -> HarnessCheck {

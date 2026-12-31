@@ -26,6 +26,7 @@ impl Harnesses {
     /// Finds and probes every Harness, keeps the catalogue, and tells the
     /// hub (`Hub::put_harnesses`). The daemon runs it in the background as
     /// it starts, and `ProbeHarnesses` runs it again.
+    /// Starts are boxed so their large futures do not enlarge every request.
     pub(crate) async fn probe(&self, shared: &Arc<Shared>) {
         let _probing = self.probing.lock().await;
         if lock(&self.found).is_empty() {
@@ -36,12 +37,11 @@ impl Harnesses {
         shared.live.hub.put_harnesses(self.infos());
         let config = shared.state.user_config();
         let home = home();
-        // Boxed: a Harness's start is a large future, which every request's
-        // would otherwise carry.
         tokio::join!(
             Box::pin(self.probe_one(shared, HarnessId::ClaudeCode, &config, &home)),
             Box::pin(self.probe_one(shared, HarnessId::Codex, &config, &home)),
             Box::pin(self.probe_one(shared, HarnessId::Pi, &config, &home)),
+            Box::pin(self.probe_one(shared, HarnessId::Muse, &config, &home)),
         );
     }
 

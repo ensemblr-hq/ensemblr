@@ -41,6 +41,7 @@ struct Servers {
 
 /// What `harness` will load for a Session in `worktree`, as far as the
 /// repository says. A file that is missing or doesn't parse names nothing.
+/// Codex loads its own settings; Pi uses the servers Ensemblr supplies.
 pub(crate) fn listed(harness: HarnessId, worktree: &Path) -> Vec<Listed> {
     match harness {
         HarnessId::ClaudeCode | HarnessId::Fake => {
@@ -48,9 +49,7 @@ pub(crate) fn listed(harness: HarnessId, worktree: &Path) -> Vec<Listed> {
                 .map(|text| claude(&text))
                 .unwrap_or_default()
         }
-        // Codex's servers are in the user's own settings; Pi's are the ones
-        // Ensemblr hands it.
-        HarnessId::Codex | HarnessId::Pi => Vec::new(),
+        HarnessId::Codex | HarnessId::Pi | HarnessId::Muse => Vec::new(),
     }
 }
 

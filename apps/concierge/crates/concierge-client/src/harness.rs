@@ -24,7 +24,7 @@ pub const fn sign_in_terminal(harness: Harness) -> Option<&'static str> {
     match harness {
         Harness::ClaudeCode => Some("claude auth login"),
         Harness::Codex => Some("codex login"),
-        Harness::Pi => None,
+        Harness::Pi | Harness::Muse => None,
     }
 }
 
@@ -36,6 +36,7 @@ pub const fn sign_in_step(harness: Harness) -> &'static str {
         Harness::ClaudeCode => "run claude auth login in a terminal",
         Harness::Codex => "run codex login in a terminal",
         Harness::Pi => "add a provider in Pi, for example with /login in pi",
+        Harness::Muse => "run muse login in a terminal",
     }
 }
 
@@ -53,7 +54,7 @@ pub const fn install_runs(harness: Harness, way: InstallWay) -> &'static str {
             "Installs the claude-code cask with Homebrew"
         }
         (Harness::Codex, InstallWay::Homebrew) => "Installs the codex cask with Homebrew",
-        (Harness::Pi, _) => "",
+        (Harness::Pi | Harness::Muse, _) => "",
     }
 }
 
@@ -65,7 +66,7 @@ pub const fn sign_in_runs(harness: Harness) -> &'static str {
     match harness {
         Harness::ClaudeCode => "Opens Claude Code's sign-in in your browser",
         Harness::Codex => "Opens Codex's sign-in in your browser",
-        Harness::Pi => "",
+        Harness::Pi | Harness::Muse => "",
     }
 }
 

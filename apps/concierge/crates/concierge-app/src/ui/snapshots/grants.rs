@@ -174,7 +174,7 @@ fn render_pickers(mode: ThemeMode, during_session: bool, harness: Harness, path:
                     .collect(),
             ),
         ),
-        Harness::Codex | Harness::Pi => (Vec::new(), GrantStatuses::default()),
+        Harness::Codex | Harness::Pi | Harness::Muse => (Vec::new(), GrantStatuses::default()),
     };
     cx.update(|cx| {
         Theme::change(mode, None, cx);

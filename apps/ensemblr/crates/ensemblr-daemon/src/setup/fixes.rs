@@ -140,7 +140,7 @@ const fn vendor(harness: HarnessId) -> Option<&'static Vendor> {
         HarnessId::ClaudeCode => Some(&CLAUDE),
         HarnessId::Codex => Some(&CODEX),
         HarnessId::Pi => Some(&PI),
-        HarnessId::Fake => None,
+        HarnessId::Muse | HarnessId::Fake => None,
     }
 }
 
@@ -242,7 +242,7 @@ fn install_plan(harness: HarnessId) -> Option<(&'static InstallPlan, &'static st
     match harness {
         HarnessId::ClaudeCode => Some((&ensemblr_claude::INSTALL_PLAN, "Anthropic's installer")),
         HarnessId::Codex => Some((&ensemblr_codex::INSTALL_PLAN, "OpenAI's installer")),
-        HarnessId::Pi | HarnessId::Fake => None,
+        HarnessId::Pi | HarnessId::Muse | HarnessId::Fake => None,
     }
 }
 

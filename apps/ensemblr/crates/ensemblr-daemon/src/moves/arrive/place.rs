@@ -32,6 +32,9 @@ const TEMPORARY: &str = ".ensemblr-move.";
 ///   the rollout of that thread that is here, else its date directory from
 ///   the thread's id.
 /// - Pi: relative to the Session's directory.
+///
+/// Only this conversation's files are accepted: a Claude entry may also hold
+/// earlier conversations from the same worktree.
 pub(super) fn destination(
     homes: &Homes,
     harness: HarnessId,
@@ -41,8 +44,6 @@ pub(super) fn destination(
 ) -> Option<(PathBuf, PathBuf)> {
     match harness {
         HarnessId::ClaudeCode => {
-            // Only this conversation's own files, as the source packs them:
-            // the entry may hold other conversations of an earlier worktree.
             let own = relative == format!("{id}.jsonl")
                 || relative
                     .strip_prefix(&id.to_string())
@@ -58,7 +59,7 @@ pub(super) fn destination(
             let directory = ensemblr_pi::session_directory(&homes.pi, id);
             Some((directory.join(relative), homes.pi.join(SESSIONS)))
         }
-        HarnessId::Fake => None,
+        HarnessId::Muse | HarnessId::Fake => None,
     }
 }
 

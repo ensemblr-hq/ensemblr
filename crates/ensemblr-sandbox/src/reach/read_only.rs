@@ -80,6 +80,7 @@ impl Builder {
                 .chain(places.codex_state.clone())
                 .collect(),
             Harness::Pi => vec![self.pi_home(places)],
+            Harness::Muse => Vec::new(),
         }
     }
 

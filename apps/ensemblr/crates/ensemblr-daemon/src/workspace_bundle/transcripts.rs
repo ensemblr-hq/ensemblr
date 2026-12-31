@@ -48,7 +48,7 @@ pub(super) fn files_of(
             Ok(file_of(&path, &name)?.into_iter().collect())
         }
         HarnessId::Pi => Ok(walk(&ensemblr_pi::session_directory(&homes.pi, id), "")?.files),
-        HarnessId::Fake => Ok(Vec::new()),
+        HarnessId::Muse | HarnessId::Fake => Ok(Vec::new()),
     }
 }
 

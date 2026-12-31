@@ -15,11 +15,16 @@ use ensemblr_base::describe;
 
 impl Shared {
     /// What the latest session on `harness` offered.
-    pub(crate) const fn offered_by(&self, harness: Harness) -> &Offered {
+    pub(crate) fn offered_by(&self, harness: Harness) -> &Offered {
         match harness {
             Harness::ClaudeCode => &self.offered,
             Harness::Codex => &self.codex_offered,
             Harness::Pi => &self.pi_offered,
+            Harness::Muse => {
+                static EMPTY: std::sync::LazyLock<Offered> =
+                    std::sync::LazyLock::new(Offered::default);
+                &EMPTY
+            }
         }
     }
 
@@ -30,6 +35,7 @@ impl Shared {
             Harness::ClaudeCode => self.backend.clone().map(HarnessBackend::ClaudeCode),
             Harness::Codex => self.codex.clone().map(HarnessBackend::Codex),
             Harness::Pi => self.pi.clone().map(HarnessBackend::Pi),
+            Harness::Muse => None,
         }
     }
 
@@ -40,6 +46,7 @@ impl Shared {
             Harness::ClaudeCode => self.backend.is_some(),
             Harness::Codex => self.codex.is_some(),
             Harness::Pi => self.pi.is_some(),
+            Harness::Muse => false,
         }
     }
 
@@ -68,6 +75,7 @@ impl Shared {
             Harness::ClaudeCode => self.backend.as_ref().map(|backend| backend.cli().program()),
             Harness::Codex => self.codex.as_ref().map(|backend| backend.codex().program()),
             Harness::Pi => self.pi.as_ref().map(|backend| backend.pi().program()),
+            Harness::Muse => None,
         }
     }
 

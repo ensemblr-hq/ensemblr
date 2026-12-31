@@ -17,6 +17,7 @@ const STOP_VERSION: CliVersion = CliVersion::new(2, 1, 296);
 pub(super) fn support(version: Option<CliVersion>) -> SessionCapabilities {
     let activity = version.is_some_and(|version| version >= ACTIVITY_VERSION);
     SessionCapabilities {
+        goal_budget: false,
         goal: GoalCapability::None,
         stop_background: version.is_some_and(|version| version >= STOP_VERSION),
         read_output: activity,

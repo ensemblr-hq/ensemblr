@@ -82,6 +82,7 @@ pub(crate) fn harness(harness: HarnessId) -> &'static str {
         HarnessId::ClaudeCode => tr("sidebar-harness-claude-code"),
         HarnessId::Codex => tr("sidebar-harness-codex"),
         HarnessId::Pi => tr("sidebar-harness-pi"),
+        HarnessId::Muse => "Muse Code",
         HarnessId::Fake => tr("sidebar-harness-fake"),
     }
 }

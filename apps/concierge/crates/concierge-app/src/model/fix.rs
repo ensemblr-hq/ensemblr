@@ -161,6 +161,7 @@ pub(crate) const fn setup_guide(harness: Harness) -> &'static str {
         Harness::ClaudeCode => "https://code.claude.com/docs/en/setup",
         Harness::Codex => "https://developers.openai.com/codex/cli",
         Harness::Pi => PI_DOCS,
+        Harness::Muse => "https://dev.meta.ai/docs/muse-code",
     }
 }
 

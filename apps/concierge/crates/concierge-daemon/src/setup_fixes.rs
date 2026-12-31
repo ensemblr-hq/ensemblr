@@ -253,7 +253,7 @@ const fn plan(harness: Harness) -> Option<&'static InstallPlan> {
     match harness {
         Harness::ClaudeCode => Some(&ensemblr_claude::INSTALL_PLAN),
         Harness::Codex => Some(&ensemblr_codex::INSTALL_PLAN),
-        Harness::Pi => None,
+        Harness::Pi | Harness::Muse => None,
     }
 }
 
@@ -379,7 +379,7 @@ impl Registry {
             FixAction::SignIn { method } => match harness {
                 Harness::ClaudeCode => self.sign_in_claude(method).await,
                 Harness::Codex => self.sign_in_codex().await,
-                Harness::Pi => Err(Failure::new(FailureKind::Unsupported, NO_FIX)),
+                Harness::Pi | Harness::Muse => Err(Failure::new(FailureKind::Unsupported, NO_FIX)),
             },
             FixAction::StopSignIn => {
                 let shared = Arc::clone(&self.shared);
@@ -391,7 +391,7 @@ impl Registry {
                         to_the_end(async move { shared.setup_fixes.stop_codex_sign_in().await })
                             .await;
                     }
-                    Harness::Pi => {}
+                    Harness::Pi | Harness::Muse => {}
                 }
                 Ok(())
             }

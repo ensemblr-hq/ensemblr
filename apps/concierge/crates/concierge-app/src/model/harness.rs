@@ -265,11 +265,13 @@ mod tests {
     }
 
     #[test]
+    /// Checks that the picker cycles every offered Harness and handles missing choices.
     fn the_quick_panels_picker_moves_round_the_installed_harnesses() {
         let both = &Harness::ALL[..];
         assert_eq!(next_harness(Harness::ClaudeCode, both), Harness::Codex);
         assert_eq!(next_harness(Harness::Codex, both), Harness::Pi);
-        assert_eq!(next_harness(Harness::Pi, both), Harness::ClaudeCode);
+        assert_eq!(next_harness(Harness::Pi, both), Harness::Muse);
+        assert_eq!(next_harness(Harness::Muse, both), Harness::ClaudeCode);
         assert_eq!(
             next_harness(Harness::Codex, &[Harness::ClaudeCode]),
             Harness::ClaudeCode

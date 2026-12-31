@@ -110,9 +110,13 @@ pub use question::{
 };
 pub use record::first_json_record;
 pub use settings::{
-    PermissionMode, SKILLS_DIRECTORY, SessionStart, SettingSource, SpawnSettings, Wrapper,
-    apply_environment, wrapped_command,
+    ContributorMode, PermissionMode, SKILLS_DIRECTORY, SessionStart, SettingSource, SpawnSettings,
+    Wrapper, apply_environment, wrapped_command,
 };
 pub use stop_hold::{STOPPED, StopHold, StopStep};
 pub use translate::{Outbox, Output, RequestIds, Turns, collect, deliver, try_collect};
 pub use version::{CliVersion, ParseVersionError};
+
+mod hook_relay;
+pub mod rpc;
+pub use hook_relay::{HookCall, HookRelay};

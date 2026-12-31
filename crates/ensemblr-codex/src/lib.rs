@@ -44,7 +44,7 @@ mod options;
 mod rollouts;
 mod session;
 mod translate;
-mod wire;
+use ensemblr_harness::rpc as wire;
 
 pub use codex::{Codex, OLDEST_SUPPORTED, SIGN_IN_TIMEOUT, TESTED_VERSIONS};
 pub use install::{INSTALL_PLAN, install};

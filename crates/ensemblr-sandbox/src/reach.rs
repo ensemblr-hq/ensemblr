@@ -214,6 +214,7 @@ impl Reach {
             Harness::ClaudeCode => builder.claude_state(places),
             Harness::Codex => builder.codex_state(places),
             Harness::Pi => builder.pi_state(places),
+            Harness::Muse => {}
         }
         builder.hide_other_homes(places);
         for private in &places.private {

@@ -112,6 +112,7 @@ impl Service {
 
 /// The checks this daemon has, in the order the app shows them: the
 /// keyring on Linux only, the fake Harness only when it runs.
+/// Uses `config` to include the optional fake Harness and returns the check ids.
 fn order(config: &Config) -> Vec<CheckId> {
     let mut ids = vec![
         CheckId::Config,
@@ -129,7 +130,15 @@ fn order(config: &Config) -> Vec<CheckId> {
         CheckId::GlabInstalled,
         CheckId::GlabSignedIn,
     ]);
-    ids.extend([HarnessId::ClaudeCode, HarnessId::Codex, HarnessId::Pi].map(CheckId::Harness));
+    ids.extend(
+        [
+            HarnessId::ClaudeCode,
+            HarnessId::Codex,
+            HarnessId::Pi,
+            HarnessId::Muse,
+        ]
+        .map(CheckId::Harness),
+    );
     if config.fake.is_some() {
         ids.push(CheckId::Harness(HarnessId::Fake));
     }
