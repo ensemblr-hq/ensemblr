@@ -464,8 +464,9 @@ done
     }
 
     #[tokio::test]
+    /// Checks that an executable ending without an MSP answer produces a CLI error.
     async fn a_muse_that_ends_without_answering_is_an_error() {
-        let muse = Muse::new("/bin/echo".into());
+        let muse = Muse::new("echo".into());
 
         assert!(matches!(
             muse.signed_in().await,

@@ -138,12 +138,12 @@ fn files_holding(folder: &Path, needle: &str) -> Vec<String> {
 /// lets everything through and no wire hook is declared.
 ///
 /// Takes the scratch home, the model and the session's settings, and returns
-/// once the turn has ended.
+/// once the turn has ended and Muse has shut down cleanly.
 async fn turn(home: &Path, model: &FakeModel, settings: &SpawnSettings) {
     model.script([call("mcp__ensemblr__slow", json!({}))]);
     let backend = MuseBackend::new(Muse::new("muse".into()), home.join("data"));
     let arguments = config::serve_arguments(settings, "true", &[]);
-    let (_process, stdout, stdin) =
+    let (mut process, stdout, stdin) =
         start_process(&backend, settings, &home.join("data"), None, &arguments)
             .await
             .expect("muse serve");
@@ -194,6 +194,8 @@ async fn turn(home: &Path, model: &FakeModel, settings: &SpawnSettings) {
     })
     .await
     .expect("the turn ends");
+    let exit = process.stop().await.expect("Muse shuts down");
+    assert_eq!(exit.code, Some(0), "Muse shutdown: {exit:?}");
 }
 
 /// Settings whose one MCP server is ours at `url`, its token left as a
@@ -240,7 +242,11 @@ async fn the_installed_cli_sends_the_filled_token_and_writes_it_nowhere() {
         "the slow tool didn't answer"
     );
     assert!(
-        !files_holding(&home.join("data"), PROMPT).is_empty(),
+        files_holding(&home.join("data"), PROMPT)
+            .iter()
+            .any(|path| Path::new(path)
+                .file_name()
+                .is_some_and(|name| name == "session.jsonl")),
         "the session's log isn't where the search looks"
     );
     assert_eq!(files_holding(&home, &token), Vec::<String>::new());
