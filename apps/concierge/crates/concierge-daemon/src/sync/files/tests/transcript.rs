@@ -581,7 +581,7 @@ async fn a_pi_session_whose_header_has_no_usable_time_comes_down_under_the_epoch
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_muse_session_and_its_subagents_go_to_the_other_machine_and_back() {
-    let server = Server::start().await;
+    let server = Server::start_limited(Some(1600)).await;
     let (laptop, studio) = (
         Machine::start(&server, "Laptop").await,
         Machine::start(&server, "Studio").await,
@@ -602,11 +602,15 @@ async fn a_muse_session_and_its_subagents_go_to_the_other_machine_and_back() {
         )
     };
     let (session, subagent) = logs(&laptop);
-    write(&session, "{\"a\":1}\n");
-    write(&subagent, "{\"child\":1}\n");
+    let main = "{\"a\":1}\n".repeat(400);
+    let child_log = "{\"child\":1}\n".repeat(400);
+    write(&session, &main);
+    write(&subagent, &child_log);
 
     upload(&laptop.shared, &laptop.server, &task).await.unwrap();
     append(&session, "{\"a\":2}\n");
+    upload(&laptop.shared, &laptop.server, &task).await.unwrap();
+    append(&subagent, "{\"child\":2}\n");
     upload(&laptop.shared, &laptop.server, &task).await.unwrap();
     studio.take_from(&laptop).await;
     prepare(&studio.shared, &studio.server, &task)
@@ -616,13 +620,13 @@ async fn a_muse_session_and_its_subagents_go_to_the_other_machine_and_back() {
     let (restored, restored_child) = logs(&studio);
     assert_eq!(
         fs::read_to_string(&restored).unwrap(),
-        "{\"a\":1}\n{\"a\":2}\n"
+        format!("{main}{{\"a\":2}}\n")
     );
     assert_eq!(
         fs::read_to_string(&restored_child).unwrap(),
-        "{\"child\":1}\n"
+        format!("{child_log}{{\"child\":2}}\n")
     );
-    append(&restored_child, "{\"child\":2}\n");
+    append(&restored_child, "{\"child\":3}\n");
     upload(&studio.shared, &studio.server, &task).await.unwrap();
     laptop.take_from(&studio).await;
     prepare(&laptop.shared, &laptop.server, &task)
@@ -630,8 +634,134 @@ async fn a_muse_session_and_its_subagents_go_to_the_other_machine_and_back() {
         .unwrap();
     assert_eq!(
         fs::read_to_string(&subagent).unwrap(),
-        "{\"child\":1}\n{\"child\":2}\n"
+        format!("{child_log}{{\"child\":2}}\n{{\"child\":3}}\n")
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn muse_resets_empty_files_and_later_appends_without_duplicate_parts() {
+    let server = Server::start_limited(Some(1600)).await;
+    let laptop = Machine::start(&server, "Laptop").await;
+    let studio = Machine::start(&server, "Studio").await;
+    let task = chat(41).with_harness(Harness::Muse);
+    laptop.make(&task, None).await;
+    let folder = |machine: &Machine| {
+        machine
+            .shared
+            .layout
+            .muse_state(task.id())
+            .join("muse/sessions/2026/12/31")
+            .join(task.session().to_string())
+    };
+    let child = "subagent/0197b6a0-0000-7000-8000-000000000001/session.jsonl";
+    let source = folder(&laptop).join("session.jsonl");
+    write(&source, "");
+    upload(&laptop.shared, &laptop.server, &task).await.unwrap();
+    assert!(parts(&laptop, &task).await.is_none());
+    write(&source, "partial");
+    upload(&laptop.shared, &laptop.server, &task).await.unwrap();
+    assert!(parts(&laptop, &task).await.is_none());
+    let long = "{\"a\":1}\n".repeat(400);
+    write(&source, &long);
+    write(&folder(&laptop).join(child), &long);
+    upload(&laptop.shared, &laptop.server, &task).await.unwrap();
+    append(&source, "main\n");
+    upload(&laptop.shared, &laptop.server, &task).await.unwrap();
+    append(&folder(&laptop).join(child), "child\n");
+    upload(&laptop.shared, &laptop.server, &task).await.unwrap();
+    studio.take_from(&laptop).await;
+    prepare(&studio.shared, &studio.server, &task)
+        .await
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(folder(&studio).join("session.jsonl")).unwrap(),
+        format!("{long}main\n")
+    );
+    assert_eq!(
+        fs::read_to_string(folder(&studio).join(child)).unwrap(),
+        format!("{long}child\n")
+    );
+    for (writer, reader, content) in [
+        (&studio, &laptop, "short\n"),
+        (&laptop, &studio, ""),
+        (&studio, &laptop, "later\n"),
+    ] {
+        for name in ["session.jsonl", child] {
+            write(&folder(writer).join(name), content);
+        }
+        upload(&writer.shared, &writer.server, &task).await.unwrap();
+        reader.take_from(writer).await;
+        prepare(&reader.shared, &reader.server, &task)
+            .await
+            .unwrap();
+        let inodes = ["session.jsonl", child]
+            .map(|name| fs::metadata(folder(reader).join(name)).unwrap().ino());
+        let before = sequence(reader).await;
+        prepare(&reader.shared, &reader.server, &task)
+            .await
+            .unwrap();
+        upload(&reader.shared, &reader.server, &task).await.unwrap();
+        assert_eq!(sequence(reader).await, before);
+        assert_eq!(
+            inodes,
+            ["session.jsonl", child]
+                .map(|name| fs::metadata(folder(reader).join(name)).unwrap().ino())
+        );
+        prepare(&writer.shared, &writer.server, &task)
+            .await
+            .unwrap();
+        for machine in [writer, reader] {
+            for name in ["session.jsonl", child] {
+                assert_eq!(
+                    fs::read_to_string(folder(machine).join(name)).unwrap(),
+                    content
+                );
+            }
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn muse_oversized_child_does_not_discard_main_or_valid_siblings() {
+    let server = Server::start_limited(Some(1600)).await;
+    let laptop = Machine::start(&server, "Laptop").await;
+    let studio = Machine::start(&server, "Studio").await;
+    let task = chat(42).with_harness(Harness::Muse);
+    laptop.make(&task, None).await;
+    let folder = |machine: &Machine| {
+        machine
+            .shared
+            .layout
+            .muse_state(task.id())
+            .join("muse/sessions/2026/12/31")
+            .join(task.session().to_string())
+    };
+    let bad = "subagent/0197b6a0-0000-7000-8000-000000000001/session.jsonl";
+    let good = "subagent/0197b6a0-0000-7000-8000-000000000002/session.jsonl";
+    write(&folder(&laptop).join("session.jsonl"), "main\n");
+    write(
+        &folder(&laptop).join(bad),
+        &format!("{}\n", "x".repeat(4000)),
+    );
+    write(&folder(&laptop).join(good), "child\n");
+    upload(&laptop.shared, &laptop.server, &task).await.unwrap();
+    assert_eq!(parts(&laptop, &task).await.unwrap().parts.len(), 2);
+    let before = sequence(&laptop).await;
+    upload(&laptop.shared, &laptop.server, &task).await.unwrap();
+    assert_eq!(sequence(&laptop).await, before);
+    studio.take_from(&laptop).await;
+    prepare(&studio.shared, &studio.server, &task)
+        .await
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(folder(&studio).join("session.jsonl")).unwrap(),
+        "main\n"
+    );
+    assert_eq!(
+        fs::read_to_string(folder(&studio).join(good)).unwrap(),
+        "child\n"
+    );
+    assert!(!folder(&studio).join(bad).exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]
