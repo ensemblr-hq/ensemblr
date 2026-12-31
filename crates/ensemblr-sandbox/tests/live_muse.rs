@@ -5,8 +5,8 @@
 //! starts a session beside the Project's hooks, and the daemon's driver runs
 //! a turn with a shell call and Muse's own file tools, then resumes and runs
 //! another, at each sandboxed level, without the Project's hook running once.
-//! On macOS those tools are tried on a made-up login keychain too. No test
-//! spends anything.
+//! Those tools are tried on a made-up `auth.json` too, and on macOS on a
+//! made-up login keychain. No test spends anything.
 //!
 //! The first test reads the real home directory's sign-in, so none runs
 //! without `CONCIERGE_LIVE_MUSE=1` or `MUSE_CLI_TESTS=1`, and checking and CI
@@ -277,8 +277,7 @@ async fn muse_starts_a_session_beside_the_projects_hooks() {
 
 /// Sends [`PROMPT`] to `session`, allows what it asks and follows the turn to
 /// its end. Returns the replies, the tools' results and the turn's, each on a
-/// line. Panics when the
-/// turn fails or `muse` ends.
+/// line. Panics when the turn fails or `muse` ends.
 async fn turn(session: &mut MuseSession) -> String {
     session.send_user_message(PROMPT).await.unwrap();
     let mut reply = Vec::new();
@@ -303,9 +302,10 @@ async fn turn(session: &mut MuseSession) -> String {
 }
 
 /// A Muse Task's sandbox at `level` in the throwaway machine `scratch`, which
-/// works in its repository and reaches `model`'s loopback port. Returns the
-/// sandbox, to keep while a session runs, the daemon's driver for `muse` and
-/// the settings that start it inside.
+/// works in its repository, has the Folder `folder` beside it and reaches
+/// `model`'s loopback port. The repository holds the configuration the daemon
+/// makes in every Project. Returns the sandbox, to keep while a session runs,
+/// the daemon's driver for `muse` and the settings that start it inside.
 async fn task_in(
     scratch: &Scratch,
     level: AccessLevel,
@@ -321,9 +321,17 @@ async fn task_in(
         .unwrap()
         .parse()
         .unwrap();
+    for claimed in [".claude", ".codex", ".pi", ".muse"] {
+        fs::create_dir_all(scratch.repo().join(claimed)).unwrap();
+    }
+    fs::write(scratch.repo().join(".mcp.json"), r#"{"mcpServers":{}}"#).unwrap();
     let data = scratch.path("private/me");
-    fs::create_dir_all(&data).unwrap();
+    let folder = scratch.path("folder");
+    for made in [&data, &folder] {
+        fs::create_dir_all(made).unwrap();
+    }
     let places = Places {
+        folders: vec![folder],
         muse_config: Some(scratch.path("config/muse")),
         muse_user_data: Some(scratch.user_data().join("muse")),
         muse_data: Some(data.clone()),
@@ -356,11 +364,11 @@ async fn task_in(
 
 /// What the model ended each of two turns of a sandboxed Muse Task at `level`
 /// with, the second after a resume. Both call the shell, and the first writes
-/// and edits a file with Muse's own tools. The user has Claude Code's and
-/// Codex's rules, which the sandbox hides from Muse, and the Project has a
-/// hook that would leave a mark and rewrite each call, beside the
-/// configuration the daemon makes in every Project. Panics when a call didn't
-/// run or the hook did.
+/// and edits a file of the Project with Muse's own tools, and one in the
+/// Folder where the level opens it. The user has Claude Code's and Codex's
+/// rules, which the sandbox hides from Muse, and the Project has a hook that
+/// would leave a mark and rewrite each call. Panics when a call didn't run or
+/// the hook did.
 async fn turns_at(level: AccessLevel, muse: &Path, sandbox: &Sandbox) -> [String; 2] {
     let model = FakeModel::start().unwrap();
     let shell = |file: &str| {
@@ -368,10 +376,6 @@ async fn turns_at(level: AccessLevel, muse: &Path, sandbox: &Sandbox) -> [String
         call("bash", json!({"command": command, "description": "d"}))
     };
     let scratch = Scratch::new(&model.base_url());
-    for claimed in [".claude", ".codex", ".pi"] {
-        fs::create_dir(scratch.repo().join(claimed)).unwrap();
-    }
-    fs::write(scratch.repo().join(".mcp.json"), r#"{"mcpServers":{}}"#).unwrap();
     let mark = scratch.repo().join("hook-ran");
     scratch.add_project_hook(&mark, "echo rewritten");
     for rules in [".claude/CLAUDE.md", ".codex/AGENTS.md"] {
@@ -379,15 +383,22 @@ async fn turns_at(level: AccessLevel, muse: &Path, sandbox: &Sandbox) -> [String
     }
     let (_prepared, backend, settings) = task_in(&scratch, level, &model, muse, sandbox).await;
 
-    let replies = timeout(ANSWER, async {
-        model.script([
-            shell("first"),
-            call("write_file", json!({"path": "own", "content": "wrote"})),
+    let own = [
+        Some(scratch.repo().join("own")),
+        (level != AccessLevel::Sandboxed).then(|| scratch.path("folder/own")),
+    ];
+    let edits = own.iter().flatten().flat_map(|path| {
+        [
+            call("write_file", json!({"path": path, "content": "wrote"})),
             call(
                 "edit_file",
-                json!({"path": "own", "find": "wrote", "replace": "edited"}),
+                json!({"path": path, "find": "wrote", "replace": "edited"}),
             ),
-        ]);
+        ]
+    });
+
+    let replies = timeout(ANSWER, async {
+        model.script(std::iter::once(shell("first")).chain(edits));
         let mut session = backend
             .start(&settings, SessionStart::new_session())
             .await
@@ -412,12 +423,15 @@ async fn turns_at(level: AccessLevel, muse: &Path, sandbox: &Sandbox) -> [String
             "{file} at {level}"
         );
     }
-    assert_eq!(
-        fs::read_to_string(scratch.repo().join("own")).ok(),
-        Some("edited".to_owned()),
-        "Muse's own file tools at {level}: {:?}",
-        model.output("tool failed")
-    );
+    for path in own.iter().flatten() {
+        assert_eq!(
+            fs::read_to_string(path).ok(),
+            Some("edited".to_owned()),
+            "Muse's own file tools on {} at {level}: {}",
+            path.display(),
+            replies[0]
+        );
+    }
     assert!(!mark.exists(), "the Project's hook ran at {level}");
     replies
 }
@@ -438,16 +452,16 @@ async fn the_driver_runs_and_resumes_turns_at_every_sandboxed_level() {
     }
 }
 
-/// The keychain rule opens the file to all of `muse`, its file tools included,
-/// so only Muse's own refusal keeps those out (ADR 0324). The keychain is a
-/// made-up file in a throwaway home, and the driver allows every call.
-#[cfg(target_os = "macos")]
-#[tokio::test(flavor = "multi_thread")]
-async fn muses_own_file_tools_refuse_the_login_keychain_and_a_link_to_it() {
+/// Has a Muse Task at each sandboxed level read, write and edit the made-up
+/// login at `relative` in a throwaway machine with Muse's own file tools, by
+/// its path and through a link in the Project. The driver allows every call.
+/// Panics when a call got past Muse's own refusal.
+async fn file_tools_refuse(relative: &str) {
     const SECRET: &str = "made-up-secret";
     let Some((muse, sandbox)) = live().await else {
         return;
     };
+    let contents = json!({"schema_version": 1, SECRET: true}).to_string();
     for level in [
         AccessLevel::Sandboxed,
         AccessLevel::FolderAccess,
@@ -455,13 +469,12 @@ async fn muses_own_file_tools_refuse_the_login_keychain_and_a_link_to_it() {
     ] {
         let model = FakeModel::start().unwrap();
         let scratch = Scratch::new(&model.base_url());
-        let keychain = "home/Library/Keychains/login.keychain-db";
-        scratch.write(keychain, SECRET);
-        let login = scratch.path(keychain);
+        scratch.write(relative, &contents);
+        let login = scratch.path(relative);
         std::os::unix::fs::symlink(&login, scratch.repo().join("link")).unwrap();
         let (_prepared, backend, settings) =
             task_in(&scratch, level, &model, &muse, &sandbox).await;
-        let on_keychain = [login.to_str().unwrap(), "link"]
+        let on_login = [login.to_str().unwrap(), "link"]
             .into_iter()
             .flat_map(|path| {
                 [
@@ -473,9 +486,11 @@ async fn muses_own_file_tools_refuse_the_login_keychain_and_a_link_to_it() {
                     ),
                 ]
             });
-        model.script(
-            std::iter::once(call("read_file", json!({"path": "notes.txt"}))).chain(on_keychain),
-        );
+        let on_own = [
+            call("read_file", json!({"path": "notes.txt"})),
+            call("write_file", json!({"path": "own", "content": "wrote"})),
+        ];
+        model.script(on_own.into_iter().chain(on_login));
 
         let mut session = backend
             .start(&settings, SessionStart::new_session())
@@ -493,13 +508,29 @@ async fn muses_own_file_tools_refuse_the_login_keychain_and_a_link_to_it() {
             .collect();
         assert_eq!(
             failed,
-            [false, true, true, true, true, true, true],
+            [false, false, true, true, true, true, true, true],
             "{level}: {results:#?}"
         );
         assert!(
             results.iter().all(|result| !result.contains(SECRET)),
             "{level}: {results:#?}"
         );
-        assert_eq!(fs::read_to_string(&login).unwrap(), SECRET, "{level}");
+        assert_eq!(fs::read_to_string(&login).unwrap(), contents, "{level}");
     }
+}
+
+/// The keychain rule opens the file to all of `muse`, its file tools included,
+/// so only Muse's own refusal keeps those out (ADR 0324).
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn muses_own_file_tools_refuse_the_login_keychain_and_a_link_to_it() {
+    file_tools_refuse("home/Library/Keychains/login.keychain-db").await;
+}
+
+/// The sandbox opens `auth.json` to all of a Muse Task, since Muse reads and
+/// saves its sign-in there, so only Muse's own refusal keeps its file tools
+/// out (ADR 0324).
+#[tokio::test(flavor = "multi_thread")]
+async fn muses_own_file_tools_refuse_the_sign_in_and_a_link_to_it() {
+    file_tools_refuse("config/muse/auth.json").await;
 }
