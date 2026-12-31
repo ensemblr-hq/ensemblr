@@ -40,7 +40,7 @@ settings-rows-options-claude-subagent-mode-ensemblr = Ως καρτέλες συ
 settings-rows-options-claude-subagent-mode-native = Ως δικοί του του Claude Code
 
 # Contributor mode, a choice: whatever the user set in Muse Code itself.
-settings-rows-options-muse-contributor-mode-as-in-muse = Όπως έχει οριστεί στο Muse Code
+settings-rows-options-muse-contributor-mode-as-in-muse = Όπως στο Muse Code
 
 # Contributor mode, a choice: off.
 settings-rows-options-muse-contributor-mode-off = Ανενεργή

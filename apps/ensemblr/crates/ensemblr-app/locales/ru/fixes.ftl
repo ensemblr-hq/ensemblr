@@ -2,6 +2,9 @@
 
 # The main button of an Install. Keep it short.
 fixes-install = Установить
+
+# The main button of an install, when the program is there but too old.
+fixes-update = Обновить
 # The main button of a Sign-in. Keep it short.
 fixes-sign-in = Войти
 # The main button of a Sign-in the user already has. Keep it short.
@@ -72,7 +75,7 @@ fixes-says-sign-in-console = Использует аккаунт Anthropic Conso
 fixes-says-sign-in-harness = Открывает вход { $harness } в браузере
 
 # What Sign in does for Muse Code: a code shows here, and the user approves it on Meta's page.
-fixes-says-sign-in-muse = Показывает код, который нужно подтвердить на странице Meta
+fixes-says-sign-in-muse = Показывает код, который нужно ввести на странице Meta
 
 # The line over one GitLab host's sign-in command in Setup. $host is the host, such as gitlab.com.
 fixes-sign-in-host = Войти в { $host }

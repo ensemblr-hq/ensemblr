@@ -12,6 +12,8 @@ use crate::strings::{msg, tr, tr_with};
 
 /// The main button of an Install.
 pub(crate) const INSTALL: Msg = msg("fixes-install");
+/// The main button of an Install whose program is there but too old.
+pub(crate) const UPDATE: Msg = msg("fixes-update");
 /// The main button of a Sign-in.
 pub(crate) const SIGN_IN: Msg = msg("fixes-sign-in");
 /// The main button of a Sign-in the user already has.
@@ -46,10 +48,12 @@ pub(crate) fn second_choice(kind: FixKind, way: Way, from: &str) -> String {
     }
 }
 
-/// The main button.
+/// The main button; `again` when the program is there already, too old for an
+/// Install or signed in for a Sign-in.
 pub(crate) fn first_choice(kind: FixKind, again: bool) -> &'static str {
     match (kind, again) {
-        (FixKind::Install, _) => INSTALL.get(),
+        (FixKind::Install, true) => UPDATE.get(),
+        (FixKind::Install, false) => INSTALL.get(),
         (FixKind::SignIn, true) => SIGN_IN_AGAIN.get(),
         (FixKind::SignIn, false) => SIGN_IN.get(),
     }

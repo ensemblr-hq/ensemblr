@@ -242,7 +242,7 @@ fn harness_muse_code(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyVi
 }
 
 /// Returns the wizard with a Muse Code older than Ensemblr runs, in `chrome`
-/// and `window` through `cx`: which version it needs, and Install.
+/// and `window` through `cx`: which version it needs, and Update.
 fn harness_muse_too_old(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let state = CheckState::Failed(CheckProblem::Harness {
         problem: HarnessProblem::TooOld {
