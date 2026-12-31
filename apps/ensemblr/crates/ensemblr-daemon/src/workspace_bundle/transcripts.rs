@@ -93,8 +93,8 @@ mod tests {
         found.iter().map(|found| found.name.as_str()).collect()
     }
 
+    /// Verifies private root and child session logs are found for the requested Muse session.
     #[test]
-    #[ignore = "needs the Muse driver (package D1)"]
     fn a_muse_session_and_its_subagents_log_are_found() {
         let top = tempfile::tempdir().unwrap();
         let homes = homes(top.path());

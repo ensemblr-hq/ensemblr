@@ -16,6 +16,7 @@ def emit(message):
 pending=None
 goal=None
 child_pages=0
+approval_mode="allowAll"
 for line in sys.stdin:
     q=json.loads(line)
     assert q['jsonrpc']=='2.0'
@@ -25,12 +26,22 @@ for line in sys.stdin:
     if method=='silent': continue
     if method=='die': sys.exit(0)
     result=p
+    if method in ('session/start','session/resume','session/fork'):
+        approval_mode=p.get('config',{}).get('fakeApprovalMode','allowAll')
+    if method=='session/setApprovalMode':
+        result={'effectiveMode':{'mode':approval_mode}}
     if method=='turn/start':
         sid=p['sessionId']; turn=p['commandId']
         if p['input'][0]['text']=='late': time.sleep(0.05)
         if p['input'][0]['text']=='refuse':
             time.sleep(0.05)
             emit({'id':q['id'],'error':{'code':-32030,'message':'No turn accepted','data':{'kind':'commandRejected'}}})
+            continue
+        if p['input'][0]['text'] in ('accepted-only','completed-before-reply'):
+            actual='00000000-0000-7000-8000-000000000033'
+            if p['input'][0]['text']=='completed-before-reply':
+                emit({'method':'turn/completed','params':{'sessionId':sid,'turnId':actual,'terminal':'completed'}})
+            emit({'id':q['id'],'result':{'commandId':turn,'status':'accepted','turnId':actual}})
             continue
         emit({'method':'turn/started','params':{'sessionId':sid,'turnId':turn,'commandId':turn}})
         emit({'id':q['id'],'result':{'commandId':turn,'status':'accepted','turnId':turn}})
@@ -107,7 +118,10 @@ async fn fake() -> MuseSession {
         unread: Vec::new(),
         user_data_home: None,
     };
-    MuseSession::launched(launched, &SpawnSettings::new("/work/notes"), fresh_id())
+    let mut session =
+        MuseSession::launched(launched, &SpawnSettings::new("/work/notes"), fresh_id());
+    session.gate.set_session_id(&session.id.to_string());
+    session
 }
 
 #[tokio::test]
@@ -471,7 +485,7 @@ fn structured_missing_session_is_recognised() {
             .to_string(),
     ));
     assert!(session_not_found(&error));
-    assert!(!session_not_found(&not_built()));
+    assert!(!session_not_found(&StartError::NotLoggedIn));
 }
 
 #[tokio::test]
@@ -491,4 +505,63 @@ async fn rejected_steer_after_completion_does_not_make_a_second_result() {
         }
     }
     assert_eq!(results, 1);
+}
+
+#[tokio::test]
+async fn accepted_start_ids_register_without_notifications_but_late_replies_do_not_reopen() {
+    let mut session = fake().await;
+    session.send_user_message("accepted-only").await.unwrap();
+    assert_eq!(
+        session.turn.as_deref(),
+        Some("00000000-0000-7000-8000-000000000033")
+    );
+    session.turn = None;
+    session
+        .send_user_message("completed-before-reply")
+        .await
+        .unwrap();
+    assert!(session.turn.is_none());
+    session.begin_queued_turn("accepted-only");
+    let _ = tokio::time::timeout(Duration::from_millis(100), session.next_event()).await;
+    assert_eq!(
+        session.turn.as_deref(),
+        Some("00000000-0000-7000-8000-000000000033")
+    );
+    session.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_terminal_child_identity_cannot_be_revived_by_late_running_updates() {
+    let mut session = fake().await;
+    let child = "00000000-0000-7000-8000-000000000044";
+    let frame = |control: &str| {
+        json!({"method":"item/updated", "params":{
+        "item":{"kind":"subagent", "subagentId":"worker", "status":"inProgress",
+            "controlStatus":control, "childSessionId":child}}})
+    };
+    session.receive(frame("running")).unwrap();
+    assert!(!session.closed_children.contains(child));
+    session.receive(frame("resultReady")).unwrap();
+    assert!(session.closed_children.contains(child));
+    session.receive(frame("running")).unwrap();
+    assert!(session.closed_children.contains(child));
+    session.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn resumed_sessions_refuse_an_unapplied_approval_mode() {
+    let mut session = fake().await;
+    let id = fresh_id();
+    let error = session
+        .open_session(
+            &SpawnSettings::new("/work/notes"),
+            "session/resume",
+            json!({"sessionId":id.to_string(), "config":{"fakeApprovalMode":"default"}}),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(error, StartError::Handshake(SessionError::Refused(message)) if message.contains("approval mode"))
+    );
+    session.stop().await.unwrap();
 }

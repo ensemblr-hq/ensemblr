@@ -191,7 +191,6 @@ fn fake_codex(bin: &Path, signed_in: bool) -> PathBuf {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the Muse driver (packages D1 and D2)"]
 /// Checks what setup says of a `muse` that is too old, signed out or ready.
 async fn muse_reads_as_too_old_signed_out_or_ready() {
     let too_old = CheckState::Failed(CheckProblem::Harness {
