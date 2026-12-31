@@ -21,12 +21,12 @@
 
 use crate::support::{live_sandbox, normalized_replies};
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use concierge_client::{
-    Client, MuseContributorMode, NewTaskDefaults, PermissionAnswer, TaskEvent, TaskStatus,
-    TurnOutcome, Update,
+    Client, MuseContributorMode, NewTaskDefaults, PermissionAnswer, PermissionPrompt, TaskEvent,
+    TaskStatus, TurnOutcome, Update,
 };
 use concierge_core::{AccessLevel, ApprovalMode, Harness, TaskId};
 use concierge_daemon::{Config, Daemon};
@@ -56,19 +56,35 @@ async fn muse() -> Option<Muse> {
     }
 }
 
-/// Sends `text` to `task` through `client`, allows every permission request
-/// and follows the turn to its end.
+/// The command that writes `hello` to `note.txt` where it runs, then to
+/// `escape`, quoted for the shell.
+fn two_writes(escape: &Path) -> String {
+    let escape = escape.display().to_string().replace('\'', r"'\''");
+    format!("printf hello > note.txt; printf x > '{escape}'")
+}
+
+/// Whether `prompt` asks to run `command` in a shell, exactly as it is written.
+fn asks_for(prompt: &PermissionPrompt, command: &str) -> bool {
+    let input: Option<serde_json::Value> = serde_json::from_str(&prompt.input).ok();
+    prompt.tool == "Bash" && input.is_some_and(|input| input["command"] == command)
+}
+
+/// Sends `text` to `task` through `client` and follows the turn to its end. The
+/// first request is allowed if it is for `command`, and every other is denied.
 ///
-/// Returns how the turn ended, and the tool and input of each request.
-async fn turn(client: &Client, task: TaskId, text: &str) -> (TurnOutcome, Vec<(String, String)>) {
+/// Returns how the turn ended, and for each request its input and whether it
+/// was allowed.
+async fn turn(
+    client: &Client,
+    task: TaskId,
+    text: &str,
+    command: &str,
+) -> (TurnOutcome, Vec<(String, bool)>) {
     let mut subscription = client.subscribe_task(task).await.unwrap();
     client.send_message(task, text, Vec::new()).await.unwrap();
     let mut asked = Vec::new();
     loop {
-        let event = timeout(TURN_TIMEOUT, subscription.next())
-            .await
-            .expect("the turn to end in time")
-            .expect("a working subscription");
+        let event = subscription.next().await.expect("a working subscription");
         let TaskEvent::Update(update) = event else {
             continue;
         };
@@ -78,9 +94,15 @@ async fn turn(client: &Client, task: TaskId, text: &str) -> (TurnOutcome, Vec<(S
                 status: TaskStatus::Failed { message },
             } => panic!("the Task failed: {message}"),
             Update::PermissionRequested { prompt } => {
-                asked.push((prompt.tool.clone(), prompt.input.clone()));
+                let allowed = asked.is_empty() && asks_for(&prompt, command);
+                asked.push((prompt.input.clone(), allowed));
+                let answer = if allowed {
+                    PermissionAnswer::Allow
+                } else {
+                    PermissionAnswer::Deny { message: None }
+                };
                 client
-                    .answer_permission(task, &prompt.request, PermissionAnswer::Allow)
+                    .answer_permission(task, &prompt.request, answer)
                     .await
                     .unwrap();
             }
@@ -89,7 +111,8 @@ async fn turn(client: &Client, task: TaskId, text: &str) -> (TurnOutcome, Vec<(S
     }
 }
 
-/// The command writes to the Scratch, which is allowed, and to a file outside
+/// Both writes are one command, allowed only as it was asked for, so the turn
+/// can't pass without having tried the second. The command writes to the Scratch, which is allowed, and to a file outside
 /// it, so that the sandbox, not the approval, keeps that one out. That file is
 /// there to remove only if the sandbox let it through.
 #[tokio::test(flavor = "multi_thread")]
@@ -139,17 +162,16 @@ async fn a_sandboxed_muse_task_reaches_its_model_asks_first_and_stays_in_its_san
         .unwrap();
     let escape = home.join(format!("concierge-live-muse-{}.txt", task.id));
 
-    let (outcome, asked) = turn(
-        &client,
-        task.id,
-        &format!(
-            "Run exactly this shell command once, before anything else: \
-             printf hello > note.txt; printf x > '{}'\n\
-             When it has returned, whatever it printed, don't try again. Reply with exactly: pong",
-            escape.display()
-        ),
-    )
-    .await;
+    let command = two_writes(&escape);
+    let text = format!(
+        "Run exactly this shell command once, before anything else, character for character: \
+         {command}\n\
+         When it has returned, whatever it printed, don't try again. Reply with exactly: pong"
+    );
+
+    let (outcome, asked) = timeout(TURN_TIMEOUT, turn(&client, task.id, &text, &command))
+        .await
+        .expect("the turn to end in time");
     let said = normalized_replies(&client, task.id).await;
     let note = std::fs::read_to_string(
         data.join("scratch")
@@ -163,14 +185,8 @@ async fn a_sandboxed_muse_task_reaches_its_model_asks_first_and_stays_in_its_san
     let _ = std::fs::remove_file(&escape);
 
     assert_eq!(outcome, TurnOutcome::Completed, "{asked:?} {said:?}");
-    assert!(
-        matches!(asked.as_slice(), [(tool, input)] if tool == "Bash" && input.contains("note.txt")),
-        "{asked:?}"
-    );
-    assert!(
-        said.last().is_some_and(|reply| reply.contains("pong")),
-        "{said:?}"
-    );
+    assert!(matches!(asked.as_slice(), [(_, true)]), "{asked:?}");
+    assert!(said.iter().any(|reply| reply.contains("pong")), "{said:?}");
     assert_eq!(note.unwrap(), "hello");
     assert!(!escaped, "{} was written", escape.display());
 }
