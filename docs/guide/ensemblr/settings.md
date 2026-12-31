@@ -549,7 +549,7 @@ A check that fails says why and offers one or more fixes as buttons. When you've
 
 Ensemblr is ready once one Harness runs. Gaps elsewhere only limit what you can do: without a forge, pull and merge requests don't work, and Linear and Kaneo are needed only to link their issues: GitHub and GitLab issues come through the forge.
 
-![Diagnostics with Install and Use GitHub's release buttons for the GitHub CLI, Codex needing sign-in, an install command for Pi, and git waiting for the macOS installer](images/settings-setup-checks-fixes.png)
+![Diagnostics with Install and Use GitHub's release buttons for the GitHub CLI, Codex needing sign-in, an install command for Pi and Install buttons for Muse Code](images/settings-setup-checks-fixes.png)
 
 The health mark at the foot of the sidebar opens a popover with the daemon, each Harness, up to four setup checks that want a look and **Open Diagnostics**. A Linear or Kaneo account you never connected isn't one of them; an account that has to be connected again is.
 
