@@ -1,7 +1,7 @@
 //! The "Defaults for new Tasks" pane of Settings: the Access level,
 //! Approval mode, Grants, Harness, model and thinking level a new Task
-//! starts with, and whether switching a Task's level or mode makes it the
-//! default (ADR 0040). Each change saves at once; one that widens what
+//! starts with, whether switching a Task's level or mode makes it the
+//! default (ADR 0040), and Muse Code's Contributor mode where it's installed. Each change saves at once; one that widens what
 //! every new Task can do asks first.
 
 use concierge_client::NewTaskDefaults;
@@ -20,7 +20,7 @@ use crate::model::defaults::models::{
     CLAUDE_CODE_DEFAULT, THINKING_ROWS, chosen_level, model_choices,
 };
 use crate::model::defaults::{
-    APPROVAL_MODES, Confirmation, DefaultsChange, FOLLOW_NOTE, level_rows,
+    APPROVAL_MODES, Confirmation, DefaultsChange, FOLLOW_NOTE, MUSE_CONTRIBUTOR_MODES, level_rows,
 };
 use crate::model::grants::{HELD_BACK, LEVELS, grant_items};
 use crate::model::harness::{chosen_among, pick_detail};
@@ -383,6 +383,63 @@ impl DefaultsPane {
             cx,
         )
     }
+
+    /// Whether Muse Code's Tasks follow Muse's own Contributor mode setting
+    /// or turn it off, a row with a picker; none unless Muse Code is
+    /// installed.
+    fn contributor_group(
+        &self,
+        defaults: &NewTaskDefaults,
+        locked: bool,
+        cx: &Context<'_, Self>,
+    ) -> Option<AnyElement> {
+        if !self
+            .model
+            .read(cx)
+            .installed_harnesses()
+            .contains(&Harness::Muse)
+        {
+            return None;
+        }
+        let current = defaults.muse_contributor_mode;
+        let shown = MUSE_CONTRIBUTOR_MODES
+            .iter()
+            .find(|(mode, ..)| *mode == current)
+            .map_or("", |(_, label, _)| label.get());
+        let picks = MUSE_CONTRIBUTOR_MODES
+            .iter()
+            .map(|(mode, label, line)| Pick {
+                label: (*label).into(),
+                detail: (*line).into(),
+                checked: *mode == current,
+            })
+            .collect();
+        let pane = cx.entity().downgrade();
+        let mode_picker = picker(
+            "default-contributor-mode",
+            shown,
+            locked,
+            picks,
+            move |index, window, cx| {
+                if let Some((mode, ..)) = MUSE_CONTRIBUTOR_MODES.get(index) {
+                    choose(
+                        &pane,
+                        DefaultsChange::MuseContributorMode(*mode),
+                        window,
+                        cx,
+                    );
+                }
+            },
+        );
+        let rows = vec![row(
+            msg("settings-defaults-contributor"),
+            Some(msg("settings-defaults-contributor-line").into()),
+            mode_picker.into_any_element(),
+            None,
+            cx,
+        )];
+        Some(group(rows, cx).into_any_element())
+    }
 }
 
 impl Render for DefaultsPane {
@@ -413,6 +470,7 @@ impl Render for DefaultsPane {
             .child(self.grants_section(&defaults, locked, cx))
             .child(self.model_section(&defaults, locked, cx))
             .child(Self::follow_group(&defaults, locked, cx))
+            .children(self.contributor_group(&defaults, locked, cx))
     }
 }
 

@@ -194,7 +194,7 @@ fn the_shares_follow_the_totals_and_add_up_to_their_sum() {
         pi_sessions: 128,
         speech_models: 16,
         database: 32,
-        muse_sessions: 0,
+        muse_sessions: 256,
     };
     let shares = shares(&totals);
 
@@ -205,6 +205,7 @@ fn the_shares_follow_the_totals_and_add_up_to_their_sum() {
     assert_eq!(shares[3].label, "Claude Code sessions");
     assert_eq!(shares[4].label, "Codex sessions");
     assert_eq!(shares[5].label, "Pi sessions");
+    assert_eq!(shares[6].label, "Muse Code sessions");
     assert!((fraction(16, 64) - 0.25).abs() < f32::EPSILON);
     assert!(fraction(5, 0).abs() < f32::EPSILON);
 }

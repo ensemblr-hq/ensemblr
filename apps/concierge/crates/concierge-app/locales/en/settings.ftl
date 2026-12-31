@@ -113,7 +113,7 @@ settings-m-defaults-think-max-detail = Deepest
 settings-m-storage-intro = Your Tasks, and everything Concierge and its Tasks keep on this computer, deleted Tasks included. Files you remove here go to the trash.
 
 # Storage settings, line under the "Clean up deleted Tasks" button: what it takes and what it leaves.
-settings-m-storage-cleanup-line = Their Scratch, Claude Code, Codex and Pi session files. Files they made in your Folders or home directory stay: remove those one by one under Tasks.
+settings-m-storage-cleanup-line = Their Scratch and their agents' session files. Files they made in your Folders or home directory stay: remove those one by one under Tasks.
 
 # Storage settings, line above the list of Tasks.
 settings-m-storage-tasks-line = Every live Task, and each deleted Task that still has files on disk, with what it keeps. Check several to delete them together.
@@ -189,6 +189,9 @@ settings-m-storage-share-codex-sessions = Codex sessions
 
 # Storage totals bar legend: Pi session files.
 settings-m-storage-share-pi-sessions = Pi sessions
+
+# Storage totals bar legend: Muse Code session files.
+settings-m-storage-share-muse-sessions = Muse Code sessions
 
 # Storage totals bar legend: downloaded speech models.
 settings-m-storage-share-speech-models = Speech models
@@ -312,6 +315,9 @@ settings-m-storage-deletion-codex = its Codex session ({ $size })
 
 # Delete Task dialog, one thing that goes to the trash. { $size } is its size.
 settings-m-storage-deletion-pi = its Pi session ({ $size })
+
+# Part of the delete question: the Muse Code session. { $size } is its size, such as 48 KB.
+settings-m-storage-deletion-muse = its Muse Code session ({ $size })
 
 # Delete Task dialog text when no files go to the trash.
 settings-m-storage-deletion-nothing = Its conversation goes.
@@ -476,8 +482,8 @@ settings-m-shortcuts-hint-send = { $keys } to send
 # Quick panel hint under an answer. { $keys } is the key that sends.
 settings-m-shortcuts-hint-quick-panel = { $keys } asks · Esc closes
 
-# Skills section, text under the section title. Claude Code, Codex and Pi are the agents. Scratch is a Task's own folder.
-settings-m-skills-intro = Skills are instructions every agent loads when the job fits: Claude Code, Codex and Pi. They sync to your other Machines. Below Full access, a Task leaves new Skills in its Scratch for you to add.
+# Skills section, text under the section title. Scratch is a Task's own folder.
+settings-m-skills-intro = Skills are instructions every agent loads when the job fits. They sync to your other Machines. Below Full access, a Task leaves new Skills in its Scratch for you to add.
 
 # Skills section, line under the Concierge Skills title.
 settings-m-skills-concierge-line = New Tasks get the ones that are on, next to each agent's own.
@@ -741,7 +747,7 @@ settings-defaults-waiting-loading = Reading the defaults…
 settings-defaults-harness-line = The agent a new Task starts on. A Task can switch until its first message.
 
 # Defaults pane, under the model section's heading.
-settings-defaults-model-line = What a new Claude Code Task runs on, and how long it thinks before it answers. Codex and Pi Tasks start on their own defaults. A model that doesn't offer the chosen thinking level uses its closest one.
+settings-defaults-model-line = What a new Claude Code Task runs on, and how long it thinks before it answers. Tasks on other agents start on their own defaults. A model that doesn't offer the chosen thinking level uses its closest one.
 
 # Defaults pane, heading of the Access level section.
 settings-defaults-access-title = Access level
@@ -766,6 +772,24 @@ settings-defaults-model-fallback = The model a new Task starts on.
 
 # Defaults pane, label of the Model row.
 settings-defaults-model = Model
+
+# Defaults pane, label of the row for Muse Code's Contributor mode, a setting of Muse Code's own.
+settings-defaults-contributor = Contributor mode
+
+# Defaults pane, the Contributor mode row's description.
+settings-defaults-contributor-line = On a Muse subscription, Meta may train its models on your prompts, code and answers. You get more usage in return.
+
+# Defaults pane, Contributor mode: the choice that follows Muse Code's own setting.
+settings-defaults-contributor-as-in-muse = As set in Muse Code
+
+# Under that choice in the menu. /settings is a command in Muse Code; keep it.
+settings-defaults-contributor-as-in-muse-line = Follows the setting in Muse's own /settings.
+
+# Defaults pane, Contributor mode: the choice that turns it off for every Muse Code Task.
+settings-defaults-contributor-off = Off
+
+# Under that choice in the menu.
+settings-defaults-contributor-off-line = Meta doesn't train on what your Tasks send. Applies when a Task next starts.
 
 # Defaults pane, heading of the model and thinking level section.
 settings-defaults-model-title = Model and thinking level

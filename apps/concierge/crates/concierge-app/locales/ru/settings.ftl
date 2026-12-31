@@ -113,7 +113,7 @@ settings-m-defaults-think-max-detail = Глубже всего
 settings-m-storage-intro = Ваши задачи и всё, что Concierge и его задачи хранят на этом компьютере, включая удалённые задачи. Файлы, которые вы удаляете здесь, попадают в корзину.
 
 # Storage settings, line under the "Clean up deleted Tasks" button: what it takes and what it leaves.
-settings-m-storage-cleanup-line = Их черновики и файлы сессий Claude Code, Codex и Pi. Файлы, которые они создали в ваших папках или в домашней папке, остаются: удаляйте их по одному в разделе «Задачи».
+settings-m-storage-cleanup-line = Их черновики и файлы сессий их агентов. Файлы, которые они создали в ваших папках или в домашней папке, остаются: удаляйте их по одному в разделе «Задачи».
 
 # Storage settings, line above the list of Tasks.
 settings-m-storage-tasks-line = Все существующие задачи и каждая удалённая задача, у которой ещё есть файлы на диске, с тем, что она хранит. Отметьте несколько, чтобы удалить их вместе.
@@ -189,6 +189,9 @@ settings-m-storage-share-codex-sessions = Сессии Codex
 
 # Storage totals bar legend: Pi session files.
 settings-m-storage-share-pi-sessions = Сессии Pi
+
+# Storage totals bar legend: Muse Code session files.
+settings-m-storage-share-muse-sessions = Сессии Muse Code
 
 # Storage totals bar legend: downloaded speech models.
 settings-m-storage-share-speech-models = Речевые модели
@@ -325,6 +328,9 @@ settings-m-storage-deletion-codex = её сессия Codex ({ $size })
 
 # Delete Task dialog, one thing that goes to the trash. { $size } is its size.
 settings-m-storage-deletion-pi = её сессия Pi ({ $size })
+
+# Part of the delete question: the Muse Code session. { $size } is its size, such as 48 KB.
+settings-m-storage-deletion-muse = её сессия Muse Code ({ $size })
 
 # Delete Task dialog text when no files go to the trash.
 settings-m-storage-deletion-nothing = Её диалог исчезнет.
@@ -486,8 +492,8 @@ settings-m-shortcuts-hint-send = { $keys }: отправить
 # Quick panel hint under an answer. { $keys } is the key that sends.
 settings-m-shortcuts-hint-quick-panel = { $keys } — спросить · Esc — закрыть
 
-# Skills section, text under the section title. Claude Code, Codex and Pi are the agents. Scratch is a Task's own folder.
-settings-m-skills-intro = Навыки — это инструкции, которые каждый агент (Claude Code, Codex и Pi) загружает, когда они подходят к работе. Они синхронизируются с вашими другими системами. Ниже уровня «Полный доступ» задача оставляет новые навыки в своих черновиках, чтобы вы их добавили.
+# Skills section, text under the section title. Scratch is a Task's own folder.
+settings-m-skills-intro = Навыки — это инструкции, которые каждый агент загружает, когда они подходят к работе. Они синхронизируются с вашими другими системами. Ниже уровня «Полный доступ» задача оставляет новые навыки в своих черновиках, чтобы вы их добавили.
 
 # Skills section, line under the Concierge Skills title.
 settings-m-skills-concierge-line = Новые задачи получают включённые навыки наряду с собственными навыками каждого агента.
@@ -751,7 +757,7 @@ settings-defaults-waiting-loading = Читаю значения по умолч�
 settings-defaults-harness-line = Агент, на котором начинается новая задача. Задача может переключиться до первого сообщения.
 
 # Defaults pane, under the model section's heading.
-settings-defaults-model-line = На какой модели работает новая задача Claude Code и как долго она размышляет перед ответом. Задачи Codex и Pi начинаются с собственных значений по умолчанию. Если модель не предлагает выбранный уровень размышления, она использует ближайший.
+settings-defaults-model-line = На какой модели работает новая задача Claude Code и как долго она размышляет перед ответом. Задачи других агентов начинаются с собственных значений по умолчанию. Если модель не предлагает выбранный уровень размышления, она использует ближайший.
 
 # Defaults pane, heading of the Access level section.
 settings-defaults-access-title = Уровень доступа
@@ -776,6 +782,24 @@ settings-defaults-model-fallback = Модель, на которой начин�
 
 # Defaults pane, label of the Model row.
 settings-defaults-model = Модель
+
+# Defaults pane, label of the row for Muse Code's Contributor mode, a setting of Muse Code's own.
+settings-defaults-contributor = Режим Contributor
+
+# Defaults pane, the Contributor mode row's description.
+settings-defaults-contributor-line = С подпиской Muse компания Meta может обучать свои модели на ваших запросах, коде и ответах. Взамен вы получаете больший лимит.
+
+# Defaults pane, Contributor mode: the choice that follows Muse Code's own setting.
+settings-defaults-contributor-as-in-muse = Как задано в Muse Code
+
+# Under that choice in the menu. /settings is a command in Muse Code; keep it.
+settings-defaults-contributor-as-in-muse-line = Следует настройке в /settings самого Muse.
+
+# Defaults pane, Contributor mode: the choice that turns it off for every Muse Code Task.
+settings-defaults-contributor-off = Выключен
+
+# Under that choice in the menu.
+settings-defaults-contributor-off-line = Meta не обучает модели на том, что отправляют ваши задачи. Действует со следующего запуска задачи.
 
 # Defaults pane, heading of the model and thinking level section.
 settings-defaults-model-title = Модель и уровень размышления

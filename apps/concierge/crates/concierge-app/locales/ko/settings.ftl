@@ -113,7 +113,7 @@ settings-m-defaults-think-max-detail = 가장 깊게 생각
 settings-m-storage-intro = 삭제된 작업을 포함해 Concierge와 작업이 이 컴퓨터에 보관하는 데이터를 확인할 수 있어요. 여기서 제거한 파일은 휴지통으로 이동해요.
 
 # Storage settings, line under the "Clean up deleted Tasks" button: what it takes and what it leaves.
-settings-m-storage-cleanup-line = 작업 전용 공간과 Claude Code, Codex, Pi의 세션 파일을 정리해요. 작업에서 첨부 폴더나 홈 폴더에 만든 파일은 남아요. 작업 목록에서 하나씩 제거할 수 있어요.
+settings-m-storage-cleanup-line = 작업 전용 공간과 에이전트의 세션 파일을 정리해요. 작업에서 첨부 폴더나 홈 폴더에 만든 파일은 남아요. 작업 목록에서 하나씩 제거할 수 있어요.
 
 # Storage settings, line above the list of Tasks.
 settings-m-storage-tasks-line = 삭제하지 않은 모든 작업과 디스크에 파일이 남아 있는 삭제된 작업을 보관 데이터와 함께 표시해요. 여러 작업을 선택해 한꺼번에 삭제할 수 있어요.
@@ -189,6 +189,9 @@ settings-m-storage-share-codex-sessions = Codex 세션
 
 # Storage totals bar legend: Pi session files.
 settings-m-storage-share-pi-sessions = Pi 세션
+
+# Storage totals bar legend: Muse Code session files.
+settings-m-storage-share-muse-sessions = Muse Code 세션
 
 # Storage totals bar legend: downloaded speech models.
 settings-m-storage-share-speech-models = 음성 모델
@@ -290,6 +293,9 @@ settings-m-storage-deletion-codex = Codex 세션 ({ $size })
 
 # Delete Task dialog, one thing that goes to the trash. { $size } is its size.
 settings-m-storage-deletion-pi = Pi 세션 ({ $size })
+
+# Part of the delete question: the Muse Code session. { $size } is its size, such as 48 KB.
+settings-m-storage-deletion-muse = Muse Code 세션 ({ $size })
 
 # Delete Task dialog text when no files go to the trash.
 settings-m-storage-deletion-nothing = 대화가 삭제돼요.
@@ -451,8 +457,8 @@ settings-m-shortcuts-hint-send = { $keys }로 보내기
 # Quick panel hint under an answer. { $keys } is the key that sends.
 settings-m-shortcuts-hint-quick-panel = { $keys }로 질문 · Esc로 닫기
 
-# Skills section, text under the section title. Claude Code, Codex and Pi are the agents. Scratch is a Task's own folder.
-settings-m-skills-intro = 스킬은 작업에 맞을 때 Claude Code, Codex, Pi가 불러오는 지침이에요. 다른 기기와도 동기화돼요. 전체 접근보다 낮은 수준에서 만든 스킬은 작업 전용 공간에 저장되며 직접 추가할 수 있어요.
+# Skills section, text under the section title. Scratch is a Task's own folder.
+settings-m-skills-intro = 스킬은 작업에 맞을 때 모든 에이전트가 불러오는 지침이에요. 다른 기기와도 동기화돼요. 전체 접근보다 낮은 수준에서 만든 스킬은 작업 전용 공간에 저장되며 직접 추가할 수 있어요.
 
 # Skills section, line under the Concierge Skills title.
 settings-m-skills-concierge-line = 새 작업에서는 에이전트 자체 스킬과 함께 켜둔 Concierge 스킬을 사용해요.
@@ -716,7 +722,7 @@ settings-defaults-waiting-loading = 기본값을 읽는 중…
 settings-defaults-harness-line = 새 작업에 사용할 하네스예요. 첫 메시지를 보내기 전까지 바꿀 수 있어요.
 
 # Defaults pane, under the model section's heading.
-settings-defaults-model-line = 새 Claude Code 작업에서 사용할 모델과 응답 전 사고 수준이에요. Codex와 Pi 작업은 각자의 기본값으로 시작해요. 선택한 사고 수준을 지원하지 않는 모델에서는 가장 가까운 수준이 적용돼요.
+settings-defaults-model-line = 새 Claude Code 작업에서 사용할 모델과 응답 전 사고 수준이에요. 다른 에이전트의 작업은 각자의 기본값으로 시작해요. 선택한 사고 수준을 지원하지 않는 모델에서는 가장 가까운 수준이 적용돼요.
 
 # Defaults pane, heading of the Access level section.
 settings-defaults-access-title = 접근 수준
@@ -741,6 +747,24 @@ settings-defaults-model-fallback = 새 작업을 시작할 때 사용할 모델�
 
 # Defaults pane, label of the Model row.
 settings-defaults-model = 모델
+
+# Defaults pane, label of the row for Muse Code's Contributor mode, a setting of Muse Code's own.
+settings-defaults-contributor = Contributor 모드
+
+# Defaults pane, the Contributor mode row's description.
+settings-defaults-contributor-line = Muse 구독을 쓰면 Meta가 프롬프트, 코드, 답변을 모델 학습에 쓸 수 있어요. 대신 사용량 한도가 늘어나요.
+
+# Defaults pane, Contributor mode: the choice that follows Muse Code's own setting.
+settings-defaults-contributor-as-in-muse = Muse Code 설정대로
+
+# Under that choice in the menu. /settings is a command in Muse Code; keep it.
+settings-defaults-contributor-as-in-muse-line = Muse의 /settings에 있는 설정을 따라요.
+
+# Defaults pane, Contributor mode: the choice that turns it off for every Muse Code Task.
+settings-defaults-contributor-off = 끔
+
+# Under that choice in the menu.
+settings-defaults-contributor-off-line = 작업이 보내는 내용은 Meta가 학습에 쓰지 않아요. 다음에 작업을 시작할 때부터 적용돼요.
 
 # Defaults pane, heading of the model and thinking level section.
 settings-defaults-model-title = 모델 및 사고 수준

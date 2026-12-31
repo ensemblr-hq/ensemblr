@@ -38,17 +38,18 @@ const LEGEND_ENTRY_WIDTH: f32 = 220.;
 
 /// The colour of each kind, in the order of [`shares`]: hues apart enough
 /// to tell in light and dark, the brand's orange for Scratch, and the
-/// database in grey as the part no one cleans up.
-fn colors(cx: &App) -> [Hsla; 8] {
+/// database in grey as the part no one cleans up. Pi sessions take the gap
+/// between the amber and the teal, Muse Code sessions the one between the
+/// violet and the pink.
+fn colors(cx: &App) -> [Hsla; 9] {
     [
         brand(cx),
         hsla(44. / 360., 0.78, 0.55, 1.),
         cx.theme().info,
         hsla(162. / 360., 0.48, 0.42, 1.),
         hsla(340. / 360., 0.62, 0.58, 1.),
-        // Pi sessions: the widest gap on the hue wheel, between the amber
-        // and the teal, and far from the brand's orange.
         hsla(100. / 360., 0.5, 0.42, 1.),
+        hsla(303. / 360., 0.48, 0.5, 1.),
         hsla(266. / 360., 0.48, 0.62, 1.),
         cx.theme().muted_foreground.opacity(0.55),
     ]
@@ -115,8 +116,9 @@ fn note_drop(cx: &App) -> Pixels {
     (rise(FontWeight::SEMIBOLD, TOTAL) - rise(FontWeight::NORMAL, NOTE)) / 2.
 }
 
-/// The bar, each kind as wide as its share of `whole`.
-fn bar(shares: &[Share; 8], colors: &[Hsla; 8], whole: u64, cx: &App) -> impl IntoElement {
+/// The bar, each kind as wide as its share of `whole`, and at least a sliver
+/// so a small kind still shows.
+fn bar(shares: &[Share; 9], colors: &[Hsla; 9], whole: u64, cx: &App) -> impl IntoElement {
     h_flex()
         .w_full()
         .h(px(BAR_HEIGHT))
@@ -132,7 +134,6 @@ fn bar(shares: &[Share; 8], colors: &[Hsla; 8], whole: u64, cx: &App) -> impl In
                 .map(|(share, color)| {
                     div()
                         .h_full()
-                        // At least a sliver, so a small kind still shows.
                         .min_w(px(3.))
                         .w(relative(fraction(share.bytes, whole)))
                         .bg(*color)
@@ -141,7 +142,7 @@ fn bar(shares: &[Share; 8], colors: &[Hsla; 8], whole: u64, cx: &App) -> impl In
 }
 
 /// Each kind's dot, name and size, wrapping into columns.
-fn legend(shares: &[Share; 8], colors: &[Hsla; 8], cx: &App) -> impl IntoElement {
+fn legend(shares: &[Share; 9], colors: &[Hsla; 9], cx: &App) -> impl IntoElement {
     h_flex()
         .flex_wrap()
         .gap_x_4()
