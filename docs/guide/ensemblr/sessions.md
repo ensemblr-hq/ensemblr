@@ -423,7 +423,7 @@ A failed turn appears in the timeline as a failure row: a warning mark, one sent
 | --- | --- | --- |
 | Rate limit | The Harness **hit its plan's rate limit.** A counter shows **Resets in** a time. | **Continue**, and the **Continue at reset** switch |
 | Billing | **The provider account can't pay for this turn.** | **Continue** |
-| Not signed in | The Harness **isn't signed in.** For Pi, the row says to run `pi` in a terminal and type `/login`. For Muse Code, **Sign in** shows a code to approve on Meta's page. | **Sign in**, **Retry** |
+| Not signed in | The Harness **isn't signed in.** For Pi, the row says to run `pi` in a terminal and type `/login`. For Muse Code, **Sign in** shows a code to enter on Meta's page. | **Sign in**, **Retry** |
 | Refusal | **The model declined to answer.** | **Edit prompt** |
 | Crash | The Harness **stopped: its process exited with status** a number, or **was killed**. | **Retry**, **Open diagnostics** |
 | Lost connection, account blocked, other failure | The Harness lost its connection to the provider, the provider blocked the account, or **The turn failed.** | **Retry** |

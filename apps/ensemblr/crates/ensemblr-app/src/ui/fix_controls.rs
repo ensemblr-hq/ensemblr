@@ -70,7 +70,7 @@ fn controls_in(
             choices,
         } => Some(offer(*program, *kind, choices, (key, primary), extra, cx)),
         Plan::Terminal { hosts } => Some(terminal_hosts(hosts, key, cx)),
-        Plan::Run { run, copy } => Some(run_view(run, copy.as_deref(), key, cx)),
+        Plan::Run { run, copy, update } => Some(run_view(run, copy.as_deref(), *update, key, cx)),
     }
 }
 
@@ -189,8 +189,10 @@ fn says(text: &str, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// A run: going on, waiting on the user, or failed.
-fn run_view(run: &FixRun, copy: Option<&str>, key: &str, cx: &App) -> AnyElement {
+/// `run` as its row shows it: going on, waiting on the user, or failed, with
+/// `copy` the command to run by hand, `update` as [`words::working`] takes it
+/// and `key` naming the row.
+fn run_view(run: &FixRun, copy: Option<&str>, update: bool, key: &str, cx: &App) -> AnyElement {
     let program = run.program;
     let open = Prefs::get(cx).is_some_and(|prefs| prefs.setup.read(cx).details_open(program));
     let body = match &run.state {
@@ -203,7 +205,7 @@ fn run_view(run: &FixRun, copy: Option<&str>, key: &str, cx: &App) -> AnyElement
             failure(run, &said, lines, copy, key, cx)
         }
         RunState::Code { code, url } => waiting_on_code(run, code, url, key, cx),
-        RunState::Running | RunState::WaitingForBrowser => progress(run, key, cx),
+        RunState::Running | RunState::WaitingForBrowser => progress(run, update, key, cx),
     };
     v_flex()
         .gap_1()
@@ -236,9 +238,9 @@ const fn prints(run: &FixRun) -> bool {
     )
 }
 
-/// The working mark and what `run` waits for. A long line wraps beside its
-/// mark rather than past the card.
-fn waiting_line(run: &FixRun, cx: &App) -> AnyElement {
+/// The working mark and what `run` waits for, `update` as [`words::working`]
+/// takes it. A long line wraps beside its mark rather than past the card.
+fn waiting_line(run: &FixRun, update: bool, cx: &App) -> AnyElement {
     h_flex()
         .gap_2()
         .child(status_mark(Mark::Working, cx))
@@ -248,16 +250,17 @@ fn waiting_line(run: &FixRun, cx: &App) -> AnyElement {
                 .min_w_0()
                 .text_small()
                 .text_color(cx.theme().muted_foreground)
-                .child(words::working(run.program, run.kind, &run.state)),
+                .child(words::working(run.program, run.kind, &run.state, update)),
         )
         .into_any_element()
 }
 
-/// "Installing…" over the output's toggle on its own line, then Stop.
-fn progress(run: &FixRun, key: &str, cx: &App) -> AnyElement {
+/// "Installing…", or "Updating…" when `update`, over the output's toggle
+/// on its own line, then Stop.
+fn progress(run: &FixRun, update: bool, key: &str, cx: &App) -> AnyElement {
     v_flex()
         .gap_2()
-        .child(waiting_line(run, cx))
+        .child(waiting_line(run, update, cx))
         .when(prints(run), |column| {
             column.child(live_output(run, key, cx))
         })
@@ -271,7 +274,7 @@ fn waiting_on_code(run: &FixRun, code: &str, url: &str, key: &str, cx: &App) -> 
     let opened = url.to_owned();
     v_flex()
         .gap_2()
-        .child(waiting_line(run, cx))
+        .child(waiting_line(run, false, cx))
         .child(code_chip(
             SharedString::from(format!("{key}-code")),
             code.to_owned(),

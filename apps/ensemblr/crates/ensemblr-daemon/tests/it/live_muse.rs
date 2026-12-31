@@ -3,7 +3,8 @@
 //! test is ignored and skips unless `ENSEMBLR_LIVE_MUSE=1`; CI never runs it.
 //! The model is `ENSEMBLR_LIVE_MUSE_MODEL`, else Muse's cheapest, and every
 //! Session starts with Contributor mode off. A subscription allows few
-//! prompts, so the three tests send six together.
+//! prompts, so the three tests send six together, plus a title for each
+//! Session when only Muse is ready.
 #![expect(
     clippy::unwrap_used,
     reason = "the helpers outside the #[test] functions fail the test when muse misbehaves"

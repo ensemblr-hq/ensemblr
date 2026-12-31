@@ -99,13 +99,24 @@ pub(crate) use self::timeline::unused;
 
 /// What `app.providers.museContributorMode` says Muse Code may do with what a
 /// process sends, for every process Ensemblr starts: a Session, a title and
-/// the catalogue's probe.
-pub(crate) fn contributor_mode(shared: &Shared) -> ContributorMode {
+/// the catalogue's probe. With Workspace `layers`, any plain-variable
+/// opt-out wins before those layers are merged. `None` is for probes.
+pub(crate) fn contributor_mode(
+    shared: &Shared,
+    layers: Option<&crate::settings::LayerData>,
+) -> ContributorMode {
+    let opted_out = layers.is_some_and(|layers| {
+        launch::plain_variable_layers(layers)
+            .filter_map(|variables| variables.get("MUSE_CONTRIBUTOR_MODE"))
+            .any(|value| {
+                ["0", "off", "false", "no"].contains(&value.trim().to_ascii_lowercase().as_str())
+            })
+    });
     let as_in_muse = crate::user_config::resolved(shared)
         .into_iter()
         .find(|setting| setting.id == SettingId::MuseContributorMode)
         .is_some_and(|setting| setting.value.as_str() == Some("as_in_muse"));
-    if as_in_muse {
+    if as_in_muse && !opted_out {
         ContributorMode::AsInMuse
     } else {
         ContributorMode::Off

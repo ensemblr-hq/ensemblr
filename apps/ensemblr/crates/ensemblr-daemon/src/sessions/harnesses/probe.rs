@@ -172,7 +172,7 @@ impl Harnesses {
         home: &Path,
     ) {
         let settings = SpawnSettings {
-            contributor_mode: contributor_mode(shared),
+            contributor_mode: contributor_mode(shared, None),
             environment: without_inherited_ensemblr(),
             ..SpawnSettings::new(home)
         };

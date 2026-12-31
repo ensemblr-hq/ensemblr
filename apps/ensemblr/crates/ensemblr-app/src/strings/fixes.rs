@@ -59,8 +59,9 @@ pub(crate) fn first_choice(kind: FixKind, again: bool) -> &'static str {
     }
 }
 
-/// What the run says while it goes on.
-pub(crate) fn working(program: Program, kind: FixKind, state: &RunState) -> String {
+/// What the run of `kind` for `program` in `state` says while it goes on;
+/// `update` when its Install brings a program that is too old up to date.
+pub(crate) fn working(program: Program, kind: FixKind, state: &RunState, update: bool) -> String {
     match (kind, state) {
         (_, RunState::Failed { message, why, .. }) => {
             ensemblr_ui::claude_sign_in::said(message, why.as_ref())
@@ -68,6 +69,7 @@ pub(crate) fn working(program: Program, kind: FixKind, state: &RunState) -> Stri
         (FixKind::Install, _) if program == Program::Git => {
             tr("fixes-working-git-installer").to_owned()
         }
+        (FixKind::Install, _) if update => tr("fixes-working-updating").to_owned(),
         (FixKind::Install, _) => tr("fixes-working-installing").to_owned(),
         (FixKind::SignIn, RunState::Running) => tr("fixes-working-starting-sign-in").to_owned(),
         (FixKind::SignIn, RunState::WaitingForBrowser) => match program {

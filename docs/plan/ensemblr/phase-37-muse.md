@@ -2,7 +2,7 @@
 
 - Linear: [PS-526](https://linear.app/soldunov-dev/issue/PS-526)
 - Depends on: [phase 12](phase-12-control-layer.md), [phase 19](phase-19-environments-and-the-fleet.md), [phase 20](phase-20-install-and-sign-in.md), [phase 36](phase-36-shared-memory.md)
-- ADRs: 0324, which amends 0087, 0089, 0110, 0121, 0235 and 0299
+- ADRs: 0324, which amends 0087, 0089, 0110, 0121, 0235, 0296 and 0299
 - Crates: `ensemblr-muse` (new), `ensemblr-harness`, `ensemblr-codex`, `ensemblr-base`, `ensemblr-ui`, `ensemblr-sandbox`, all of Ensemblr's and Concierge's own except the Sync server's
 - Protocol: version 106, Concierge's 58. `EVENT_FORMAT` and both stores' `user_version`: unchanged.
 
@@ -33,10 +33,10 @@ Open:
 
 - The driver: one test per recorded fixture, and a scripted `muse` for starts, deaths and timeouts.
 - The gate: the real CLI against a local fake model, with a file that must not exist after a refusal. Killed shell, rewriting hook, a plugin's hook, a hooks file added between two starts, a child's call, a working folder reached through a link. Set `MUSE_CLI_TESTS=1`.
-- Both daemons: a scripted `muse` through setup, a Session or Task, resume and the policy tables. Ensemblr's also covers the device-code sign-in, a refused write and control call in Plan Mode, and Contributor mode on the Session's, the title's and the model list's processes. Moving a Muse Session is covered by the path tests alone, not by a scripted daemon Move.
+- Both daemons: a scripted `muse` through setup, a Session or Task, resume and the policy tables. Ensemblr's also covers the device-code sign-in, a refused write and an allowed control call in Plan Mode, and Contributor mode on the Session's, the title's and the model list's processes. Moving a Muse Session is covered by the path tests alone, not by a scripted daemon Move.
 - The sandbox: escape tests for Muse's login and data, the keychain, the linked Skills, another Task's folder and a planted `.muse`.
 - The apps: the catalogue test in eleven languages, and scenes at the smallest window.
-- Live, opt-in, on the user's plan: at most eight prompts, Contributor mode off (`just test-live-muse`, `just ensemblr-test-live-muse`).
+- Live, opt-in, on the user's plan: Ensemblr's `just ensemblr-test-live-muse` sends six prompts, plus a title for each Session when only Muse is ready. Concierge's `just test-live-muse` sends one prompt. Both run with Contributor mode off.
 
 ## Known limits
 

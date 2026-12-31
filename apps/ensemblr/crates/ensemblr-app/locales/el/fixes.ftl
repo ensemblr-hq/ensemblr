@@ -35,6 +35,8 @@ fixes-use-from = Χρήση του { $from }
 fixes-working-git-installer = Αναμονή για το πρόγραμμα εγκατάστασης του macOS. Ολοκληρώστε το στο παράθυρο που άνοιξε.
 # What an install run says while it goes on.
 fixes-working-installing = Εγκατάσταση…
+# What an update of a program that is too old says while it goes on.
+fixes-working-updating = Ενημέρωση…
 # What a sign-in run says before the browser opens.
 fixes-working-starting-sign-in = Έναρξη σύνδεσης…
 # What a sign-in run says while it waits for the browser.
@@ -74,7 +76,7 @@ fixes-says-sign-in-console = Χρησιμοποιεί λογαριασμό Anthr
 # The line under a way's buttons: a Harness's sign-in. $harness is its name.
 fixes-says-sign-in-harness = Ανοίγει τη σύνδεση του { $harness } στον browser σας
 
-# What Sign in does for Muse Code: a code shows here, and the user approves it on Meta's page.
+# What Sign in does for Muse Code: a code shows here, and the user enters it on Meta's page.
 fixes-says-sign-in-muse = Εμφανίζει έναν κωδικό που εισάγετε στη σελίδα της Meta
 
 # The line over one GitLab host's sign-in command in Setup. $host is the host, such as gitlab.com.

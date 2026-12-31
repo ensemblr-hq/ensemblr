@@ -1,6 +1,8 @@
 //! Installing Muse Code on macOS: the vendor's own script, or the `muse-code`
 //! cask.
 
+use std::path::Path;
+
 use ensemblr_harness::{
     ChildRun, InstallContext, InstallError, InstallPlan, InstallWay, LineSink, start_install,
 };
@@ -13,6 +15,23 @@ pub const INSTALL_PLAN: InstallPlan = InstallPlan {
     script_env: &[],
     cask: "muse-code",
 };
+
+/// Returns the update way for `program`, its resolved executable path:
+/// Homebrew's cask under `Caskroom/muse-code`, otherwise Meta's installer.
+#[must_use]
+pub fn update_way(program: &Path) -> InstallWay {
+    if program.ancestors().any(|path| {
+        path.file_name().is_some_and(|name| name == "muse-code")
+            && path
+                .parent()
+                .and_then(Path::file_name)
+                .is_some_and(|name| name == "Caskroom")
+    }) {
+        InstallWay::Homebrew
+    } else {
+        InstallWay::Script
+    }
+}
 
 /// Starts Muse's Install the way `way` says, in `context`, and returns the
 /// run, which ends when the installer does. `on_line` hears what it prints.
@@ -36,7 +55,7 @@ mod tests {
 
     use ensemblr_harness::{InstallContext, InstallWay};
 
-    use super::{INSTALL_PLAN, install};
+    use super::{INSTALL_PLAN, install, update_way};
 
     #[test]
     fn the_two_ways_are_the_ones_meta_documents() {
@@ -48,6 +67,23 @@ mod tests {
             INSTALL_PLAN.command_line(InstallWay::Homebrew),
             "brew install --cask muse-code"
         );
+    }
+
+    #[test]
+    fn updates_follow_the_resolved_programs_installer() {
+        for path in [
+            "/opt/homebrew/Caskroom/muse-code/1.4.0/muse",
+            "/usr/local/Caskroom/muse-code/1.4.0/muse",
+        ] {
+            assert_eq!(update_way(std::path::Path::new(path)), InstallWay::Homebrew);
+        }
+        for path in [
+            "/home/user/.local/bin/muse",
+            "/opt/homebrew/bin/muse",
+            "/x/Caskroom/other/muse",
+        ] {
+            assert_eq!(update_way(std::path::Path::new(path)), InstallWay::Script);
+        }
     }
 
     #[tokio::test]

@@ -169,7 +169,7 @@ pub(super) fn harness(harness: HarnessId, info: Option<&HarnessInfo>, offer: Off
         ..Outcome::failed(CheckProblem::Harness { problem }, fixes)
     };
     let vendor = vendor(harness);
-    let install = || install_fixes(harness, vendor, offer);
+    let install = || install_fixes(harness, vendor, offer, info.program.as_deref());
     match &info.readiness {
         Readiness::Ready { version, fit } => {
             let found = if *fit == VersionFit::Newer {
@@ -228,8 +228,14 @@ pub(super) fn harness(harness: HarnessId, info: Option<&HarnessInfo>, offer: Off
 
 /// A Harness's install fixes: on macOS the Install the daemon runs, for
 /// Claude Code, Codex and Muse Code; the command to copy and the page; and picking
-/// the program by hand.
-fn install_fixes(harness: HarnessId, vendor: Option<&Vendor>, offer: Offer) -> Vec<Fix> {
+/// the program by hand. `program` identifies a Muse install so its own way
+/// comes first when updating it.
+fn install_fixes(
+    harness: HarnessId,
+    vendor: Option<&Vendor>,
+    offer: Offer,
+    program: Option<&std::path::Path>,
+) -> Vec<Fix> {
     let Some(vendor) = vendor else {
         return Vec::new();
     };
@@ -247,10 +253,23 @@ fn install_fixes(harness: HarnessId, vendor: Option<&Vendor>, offer: Offer) -> V
                 "Homebrew",
             ));
         }
+        if harness == HarnessId::Muse
+            && program.is_some_and(|path| {
+                let resolved = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+                ensemblr_muse::update_way(&resolved) == InstallWay::Homebrew
+            })
+        {
+            ways.reverse();
+        }
+        let copy = if ways[0].way == Way::Homebrew {
+            ways[0].runs.clone()
+        } else {
+            vendor.install.to_owned()
+        };
         fixes.push(Fix::Install {
             program: Program::Harness(harness),
             ways,
-            copy: vendor.install.to_owned(),
+            copy,
         });
     } else {
         fixes.push(Fix::Copy {
@@ -441,6 +460,35 @@ mod tests {
         );
 
         assert!(matches!(&outcome.fixes[0], Fix::Copy { .. }));
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_muse_update_uses_the_installed_programs_way_first() {
+        let directory = tempfile::tempdir().unwrap();
+        let installed = directory.path().join("Caskroom/muse-code/1.4.0/muse");
+        std::fs::create_dir_all(installed.parent().unwrap()).unwrap();
+        std::fs::write(&installed, "").unwrap();
+        let link = directory.path().join("muse");
+        std::os::unix::fs::symlink(&installed, &link).unwrap();
+        for (program, expected) in [
+            (link, Way::Homebrew),
+            (directory.path().join("vendor/muse"), Way::Vendor),
+        ] {
+            let found = HarnessInfo {
+                program: Some(program),
+                ..info(
+                    HarnessId::Muse,
+                    Readiness::TooOld {
+                        version: "1.4.0".to_owned(),
+                        needed: "1.5.5".to_owned(),
+                    },
+                )
+            };
+            let outcome = harness(HarnessId::Muse, Some(&found), Offer { brew: true });
+            assert!(matches!(&outcome.fixes[0], Fix::Install { ways, copy, .. }
+                    if ways[0].way == expected && copy == &ways[0].runs));
+        }
     }
 
     #[test]

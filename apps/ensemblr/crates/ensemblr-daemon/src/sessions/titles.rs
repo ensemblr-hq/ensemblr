@@ -64,7 +64,7 @@ pub(super) fn generate(
     let task = tokio::spawn(async move {
         let shared = asking;
         for ask in asks {
-            match ask_once(&shared, &ask, &prompt).await {
+            match ask_once(&shared, workspace, &ask, &prompt).await {
                 Ok(name) => {
                     super::naming::rename_if(&shared, workspace, session, &provisional, &name);
                     if names_workspace
@@ -140,19 +140,26 @@ fn own(shared: &Shared, session: SessionId) -> Option<Ask> {
 
 /// Asks `ask`'s model for a title from `prompt`. Every tool call reaches the
 /// gate, which [`run`] refuses, and a Codex whose hook can't run isn't
-/// asked.
-async fn ask_once(shared: &Shared, ask: &Ask, prompt: &str) -> Result<String, String> {
+/// asked. `workspace` supplies the plain-variable Contributor mode opt-outs.
+async fn ask_once(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    ask: &Ask,
+    prompt: &str,
+) -> Result<String, String> {
     let backend = shared
         .sessions
         .harnesses
         .backend(ask.harness)
         .ok_or("its Harness doesn't run here")?;
     let folder = folder(shared).await?;
+    let layers = crate::settings::workspace_layers(shared, workspace)
+        .map_err(|failure| failure.to_string())?;
     let settings = SpawnSettings {
         native_memory: !crate::memory::on(shared).map_err(|failure| failure.to_string())?,
         model: ask.model.clone(),
         effort: ask.thinking,
-        contributor_mode: super::contributor_mode(shared),
+        contributor_mode: super::contributor_mode(shared, Some(&layers)),
         environment: super::harnesses::without_inherited_ensemblr(),
         gate_tool_calls: true,
         gate_fails_closed: true,

@@ -29,8 +29,9 @@ struct Scripted {
 }
 
 impl Scripted {
-    /// Builds the fixture for the config.json value `contributor`.
-    fn new(contributor: &str) -> Self {
+    /// Builds the fixture for `contributor`, with an optional user environment
+    /// opt-out in config.json when `user_opt_out` is true.
+    fn new(contributor: &str, user_opt_out: bool) -> Self {
         let fixture = Fixture::new();
         fixture.write_settings(
             "[environment_variables]\nMUSE_CONTRIBUTOR_MODE = \"1\"\nSCRIPTED_LAYER = \"committed\"",
@@ -45,6 +46,9 @@ impl Scripted {
         let file = fixture.places.config_file();
         let mut config: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
         config["app"]["providers"]["museContributorMode"] = contributor.into();
+        if user_opt_out {
+            config["environment"] = serde_json::json!({"MUSE_CONTRIBUTOR_MODE": "0"});
+        }
         fs::write(&file, config.to_string()).unwrap();
         Self { fixture, state }
     }
@@ -142,10 +146,12 @@ fn compacted(entries: &[TimelineEntry]) -> bool {
 /// write and control call in Plan Mode, `/compact` sent under AFK's preamble
 /// while a turn works, the answer after it, a restart and a resume. Then checks
 /// what each kind of process was started with: `off` must hold the flag, and
-/// anything else must leave it out. No process may get the committed
-/// `MUSE_CONTRIBUTOR_MODE`, though the Session's gets the committed layer.
-async fn session_and_its_processes(contributor: &str) {
-    let scripted = Scripted::new(contributor);
+/// anything else follows the inherited opt-out and `user_opt_out`. No process
+/// may get the committed `MUSE_CONTRIBUTOR_MODE`, though the Session's gets
+/// the committed layer. `user_opt_out` applies to the Session and title only,
+/// as the catalogue probe has no Workspace layers.
+async fn session_and_its_processes(contributor: &str, user_opt_out: bool) {
+    let scripted = Scripted::new(contributor, user_opt_out);
     let (daemon, client) = scripted.start().await;
     let session = open(&client, &scripted.fixture, "first").await;
     let first = live::settle(&client, session).await;
@@ -218,7 +224,12 @@ async fn session_and_its_processes(contributor: &str) {
             assert_ne!(environment[1], "1", "{command_line}");
             assert_eq!(
                 command_line.contains("--contributor-mode off"),
-                contributor == "off",
+                contributor == "off"
+                    || std::env::var("MUSE_CONTRIBUTOR_MODE").is_ok_and(|value| {
+                        ["0", "off", "false", "no"]
+                            .contains(&value.trim().to_ascii_lowercase().as_str())
+                    })
+                    || (user_opt_out && !is_catalogue(record)),
                 "{command_line}"
             );
         }
@@ -227,10 +238,15 @@ async fn session_and_its_processes(contributor: &str) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_muse_session_with_contributor_mode_off_says_so_to_every_process() {
-    session_and_its_processes("off").await;
+    session_and_its_processes("off", false).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_muse_session_as_set_in_muse_leaves_contributor_mode_to_muse() {
-    session_and_its_processes("as_in_muse").await;
+    session_and_its_processes("as_in_muse", false).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_users_opt_out_survives_a_committed_opt_in_for_session_and_title() {
+    session_and_its_processes("as_in_muse", true).await;
 }

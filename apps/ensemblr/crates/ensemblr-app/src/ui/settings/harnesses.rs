@@ -157,7 +157,9 @@ impl HarnessesPane {
             .as_ref()
             .map_or(Readiness::Unprobed, |info| info.readiness.clone());
         let version = match &readiness {
-            Readiness::Ready { version, .. } => Some(version.clone()),
+            Readiness::Ready { version, .. } | Readiness::TooOld { version, .. } => {
+                Some(version.clone())
+            }
             _ => None,
         };
         let program = info
