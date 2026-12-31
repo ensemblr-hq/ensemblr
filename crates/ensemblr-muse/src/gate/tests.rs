@@ -510,3 +510,32 @@ async fn relay_calls_require_registered_turns_and_the_actual_parent_session() {
     .await;
     assert!(!exit_pumping(&mut gate, child).await);
 }
+
+#[tokio::test]
+async fn permission_uses_d1_canonical_input_but_wire_requires_the_original_arguments() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut gate = gate(dir.path(), true);
+    let original = json!({"path":"relative.txt", "offset":5});
+    let child = tool(&gate, "read_file", original.clone(), ROOT).await;
+    let asked = permission(&mut gate).await;
+    assert_eq!(asked.tool_name, "Read");
+    assert_eq!(
+        asked.input,
+        json!({"file_path":"/work/relative.txt", "offset":5})
+    );
+    assert!(gate.answer(
+        &asked.id,
+        &PermissionDecision::Allow {
+            updated_input: Some(asked.input.clone())
+        }
+    ));
+    assert!(exit(child).await);
+    assert_eq!(
+        gate.wire_request(&wire("read_file", &asked.input)),
+        last_word::deny(UNCHECKED)
+    );
+    assert_eq!(
+        gate.wire_request(&wire("read_file", &original)),
+        json!({"answer":"continue"})
+    );
+}
