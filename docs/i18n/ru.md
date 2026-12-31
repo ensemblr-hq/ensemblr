@@ -4,7 +4,7 @@ Source of truth for terms: Ensemblr 0.2's glossary (`.context/i18n/glossary-0.2.
 
 ## Product and company names (never translated)
 
-Ensemblr, Concierge, Claude, Claude Code, Codex, Pi, Linear, GitHub, Infisical, Homebrew, macOS, Linux, Nix, MCP, Context7. (0.2 rendered Concierge as «Консьерж»; this build keeps the product name Concierge.)
+Ensemblr, Concierge, Claude, Claude Code, Codex, Pi, Muse Code, Meta, Linear, GitHub, Infisical, Homebrew, macOS, Linux, Nix, MCP, Context7. (0.2 rendered Concierge as «Консьерж»; this build keeps the product name Concierge.)
 
 ## Core nouns
 

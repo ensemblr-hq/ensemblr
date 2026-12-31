@@ -1,6 +1,6 @@
 # 한국어 (ko) term table
 
-Use 해요체 in sentences and short nouns or verbs in controls. Use Arabic numerals with Korean counters and keep Fluent variables intact. Keep Ensemblr, Concierge, Claude, Claude Code, Codex, Pi, Linear, GitHub, Infisical, Homebrew, macOS, Linux and Git unchanged.
+Use 해요체 in sentences and short nouns or verbs in controls. Use Arabic numerals with Korean counters and keep Fluent variables intact. Keep Ensemblr, Concierge, Claude, Claude Code, Codex, Pi, Muse Code, Meta, Linear, GitHub, Infisical, Homebrew, macOS, Linux and Git unchanged.
 
 | English | 한국어 | Note |
 | --- | --- | --- |

@@ -17,8 +17,8 @@ pub struct ModelEntry {
     pub id: String,
     /// The Harness that runs it.
     pub harness: HarnessId,
-    /// Its provider, a code the app labels: `anthropic`, `openai`, or
-    /// Pi's provider.
+    /// Its provider, a code the app labels: `anthropic`, `openai`, `meta`,
+    /// or Pi's provider.
     pub provider: String,
     /// What the Harness calls it.
     pub display_name: String,
@@ -45,7 +45,8 @@ pub struct ProviderGroup {
 /// Every model the Ready Harnesses offer.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Catalogue {
-    /// By provider: `anthropic`, then `openai`, then Pi's in its order.
+    /// By provider: `anthropic`, then `openai`, then `meta`, then Pi's in its
+    /// order.
     pub groups: Vec<ProviderGroup>,
 }
 
@@ -65,8 +66,8 @@ pub fn harness_for_model(model: &str, catalogue: &Catalogue) -> Option<HarnessId
 }
 
 impl Catalogue {
-    /// `models` grouped by provider: `anthropic`, then `openai`, then the
-    /// others in the order they first come; each group's models in the
+    /// `models` grouped by provider: `anthropic`, then `openai`, then
+    /// `meta`, then the others in the order they first come; each group's models in the
     /// order they come.
     #[must_use]
     pub fn of(models: impl IntoIterator<Item = ModelEntry>) -> Self {

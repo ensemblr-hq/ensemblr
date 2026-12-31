@@ -382,6 +382,8 @@ async fn approves_a_write(
     assert!(worktree.join("approved.txt").exists());
 }
 
+/// Sets `workspace` to Read only, asks `session` through `client` for a file and
+/// checks that none appears in the Workspace's worktree, which `fixture` holds.
 pub(crate) async fn refuses_a_write(
     client: &Client,
     fixture: &Fixture,
@@ -455,6 +457,7 @@ pub(crate) async fn branches(
     );
 }
 
+/// Returns the live Workspace `workspace` as `client`'s daemon lists it.
 pub(crate) async fn summary_of(client: &Client, workspace: WorkspaceId) -> WorkspaceSummary {
     client
         .list_workspaces(None, false)

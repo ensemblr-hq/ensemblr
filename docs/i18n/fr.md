@@ -4,7 +4,7 @@ Table de référence pour Concierge et Ensemblr. Registre : « vous ». Boutons 
 menus à l'infinitif (« Enregistrer »). Sentence case partout. Espace
 insécable (U+00A0) avant `:` `;` `?` `!`, guillemets « … » avec espaces
 insécables fines (U+202F) à l'intérieur. Les noms de produits (Ensemblr,
-Concierge, Claude, Claude Code, Codex, Pi, Linear, GitHub, Infisical,
+Concierge, Claude, Claude Code, Codex, Pi, Muse Code, Meta, Linear, GitHub, Infisical,
 Homebrew, macOS, Linux) ne se traduisent pas.
 
 Genre : le terme est donné avec son article au besoin pour fixer l'accord.
@@ -27,7 +27,7 @@ Genre : le terme est donné avec son article au besoin pour fixer l'accord.
 | Environment | environnement | |
 | Fleet | flotte | |
 | Machine | machine | féminin |
-| Harness | harnais | l'agent CLI (Claude Code, Codex, Pi) |
+| Harness | harnais | l'agent CLI (Claude Code, Codex, Pi, Muse Code) |
 | Connector | connecteur | |
 | Ensemblr Bridge | Ensemblr Bridge | nom propre |
 | Bridge token | jeton Bridge | |

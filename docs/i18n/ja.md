@@ -2,7 +2,7 @@
 
 Register: です/ます in sentences; buttons, menu items and labels are short nouns or verbs (保存, 閉じる). Sentence case does not apply. Quotes 「…」, full-width 。、：？ in sentences. Put a half-width space around Latin names, numbers with units (2 KB) and `{ $variable }` placeables that hold names or paths (Ensemblr コネクタ, { $name } を削除); a count glued to its counter takes none ({ $count }件).
 
-Never translated: Ensemblr, Concierge, Claude, Claude Code, Codex, Pi, Linear, GitHub, Infisical, Homebrew, macOS, Linux, Git.
+Never translated: Ensemblr, Concierge, Claude, Claude Code, Codex, Pi, Muse Code, Meta, Linear, GitHub, Infisical, Homebrew, macOS, Linux, Git.
 
 | English | 日本語 | note |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ Never translated: Ensemblr, Concierge, Claude, Claude Code, Codex, Pi, Linear, G
 | Environment | 環境 | |
 | Fleet | フリート | |
 | Machine | マシン | |
-| Harness | ハーネス | the agent runtime (Claude Code, Codex, Pi) |
+| Harness | ハーネス | the agent runtime (Claude Code, Codex, Pi, Muse Code) |
 | Model | モデル | |
 | Thinking level | 思考レベル | as a label always 思考レベル, never bare 思考 |
 | Context window | コンテキストウィンドウ | |
