@@ -1,7 +1,7 @@
 //! Command-hook permission requests and the final wire-hook verdict.
 
 mod last_word;
-mod project_hooks;
+pub(crate) mod project_hooks;
 mod shell_env;
 #[cfg(test)]
 mod tests;
@@ -34,6 +34,8 @@ struct Held {
 /// Both hooks of one process, sharing once-only approvals of the original input.
 #[derive(Debug, Default)]
 pub(crate) struct Gate {
+    /// The repository hooks disabled for this process.
+    pub(crate) project_hooks: project_hooks::ProjectHooks,
     relay: Option<HookRelay>,
     worktree: PathBuf,
     session_id: Option<String>,
