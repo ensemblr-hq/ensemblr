@@ -261,11 +261,10 @@ fn install_fixes(
         {
             ways.reverse();
         }
-        let copy = if ways[0].way == Way::Homebrew {
-            ways[0].runs.clone()
-        } else {
-            vendor.install.to_owned()
-        };
+        let copy = ways
+            .first()
+            .filter(|way| way.way == Way::Homebrew)
+            .map_or_else(|| vendor.install.to_owned(), |way| way.runs.clone());
         fixes.push(Fix::Install {
             program: Program::Harness(harness),
             ways,

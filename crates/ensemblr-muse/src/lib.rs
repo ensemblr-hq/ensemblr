@@ -28,6 +28,7 @@ mod skills;
 mod translate;
 mod wire;
 
+pub use config::is_off;
 pub use files::{restored_file, session_files};
 pub use install::{INSTALL_PLAN, install, update_way};
 pub use muse::{Muse, OLDEST_SUPPORTED, SignInCode, TESTED_VERSIONS};

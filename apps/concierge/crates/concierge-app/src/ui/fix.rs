@@ -2,8 +2,8 @@
 //! for Settings' Diagnostics (ADR 0199): an Install, with a second way when
 //! Homebrew is found; a Sign-in, with the code to type on its page when it has
 //! one; the line under each button that names what runs and where it comes
-//! from; "Show details" with what the program printed; and, when a run failed, its last lines and the
-//! command to copy.
+//! from; "Show details" with what the program printed; and, when a run failed,
+//! its last lines and the command to copy.
 
 use concierge_client::claude::sign_in_command;
 use concierge_client::{InstallWay, SignInCode, SignInMethod};

@@ -565,7 +565,6 @@ fn the_trust_list_clears_only_what_nothing_else_knows_on_its_own_harness() {
         (&claude, "Workflow", Refuse(UNVOUCHED)),
         (&claude, "Skill", Pass),
         (&codex, "Skill", Refuse(UNVOUCHED)),
-        // A Pi extension's tool that only looks like a control tool.
         (&pi, "ensemblr_sync", Refuse(UNVOUCHED)),
         (&claude, "Write", Refuse(PLAN)),
         (&pi, "web_search", Pass),
