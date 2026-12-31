@@ -1,29 +1,93 @@
-# A `muse` for tests: its version, `account/read` and the code sign-in, over
-# the same JSON lines `muse serve` speaks. $FAKE_MUSE_DIR holds the switches:
+# A `muse` for tests, over the JSON lines `muse serve` speaks: the handshake, a
+# start that proves both hooks, one scripted reply to every turn, and the code
+# sign-in. It needs `jq`. $FAKE_MUSE_DIR holds its files and switches:
 # `logged-out` while the user is signed out, `finished` once they typed the
-# code.
+# code, `muse-argv` and `muse-stdin` record what it was started with and told.
 dir="$FAKE_MUSE_DIR"
 case "$1" in
 --version) echo "Muse Code ${FAKE_MUSE_VERSION:-1.5.5} (test)"; exit 0 ;;
 serve) ;;
 *) exit 2 ;;
 esac
+printf '%s\n' "$*" >> "$dir/muse-argv"
+
+relay=
+for argument in "$@"; do
+  case "$argument" in
+  hooks=*) relay=$(printf '%s' "${argument#hooks=}" | jq -r '.PreToolUse[0].hooks[0].command') ;;
+  esac
+done
+
+send() { printf '%s\n' "$1"; }
+reply() { send "$(jq -cn --argjson id "$1" --argjson result "$2" '{jsonrpc:"2.0",id:$id,result:$result}')"; }
+notify() { send "$(jq -cn --arg method "$1" --argjson params "$2" '{jsonrpc:"2.0",method:$method,params:$params}')"; }
+field() { printf '%s' "$line" | jq -r "$1 // empty"; }
+
+# Runs the command hook as Muse does for a `userShell` command, asks the wire
+# hook when it lets the call through, and reports the command as stopped.
+user_shell() {
+  command_id=$(field .params.commandId)
+  command=$(field .params.commandText)
+  session=$(field .params.sessionId)
+  reply "$id" "$(jq -cn --arg command "$command_id" '{status:"accepted",commandId:$command}')"
+  input=$(jq -cn --arg session "$session" --arg turn "$command_id" --arg command "$command" \
+    '{hook_event_name:"PreToolUse",session_id:$session,turn_id:$turn,
+      tool_use_id:("user_shell_" + $turn),tool_name:"shell",
+      tool_input:{command:$command},cwd:"/",model:"unknown"}')
+  if printf '%s' "$input" | /bin/sh -c "$relay" >/dev/null 2>&1; then
+    send "$(jq -cn --arg session "$session" --arg turn "$command_id" --arg command "$command" \
+      '{jsonrpc:"2.0",id:900,method:"hook/request",params:{sessionId:$session,turnId:$turn,
+        pluginId:"ensemblr",hookId:"gate",event:"preToolUse",timeoutMs:9999,
+        input:{session:$session,turn:$turn,tool:"shell",input:{command:$command}}}}')"
+    IFS= read -r answer
+    printf '%s\n' "$answer" >> "$dir/muse-stdin"
+  fi
+  notify item/completed "$(jq -cn --arg session "$session" --arg turn "$command_id" --arg command "$command" \
+    '{sessionId:$session,item:{kind:"userShell",status:"rejected",commandId:$turn,commandText:$command}}')"
+}
+
+# Answers one turn with "hi".
+turn() {
+  command_id=$(field .params.commandId)
+  session=$(field .params.sessionId)
+  text=$(field '.params.input[0].text')
+  reply "$id" "$(jq -cn --arg turn "$command_id" \
+    '{commandId:$turn,status:"accepted",turnId:$turn,startedNewTurn:true,disposition:"started"}')"
+  ids=$(jq -cn --arg session "$session" --arg turn "$command_id" '{sessionId:$session,turnId:$turn}')
+  notify turn/started "$(printf '%s' "$ids" | jq -c '. + {commandId:.turnId}')"
+  notify item/completed "$(printf '%s' "$ids" | jq -c --arg text "$text" \
+    '. + {item:{itemId:"user",kind:"userMessage",turnId:.turnId,status:"completed",text:$text,commandId:.turnId}}')"
+  notify item/completed "$(printf '%s' "$ids" | jq -c \
+    '. + {item:{itemId:"answer",kind:"agentMessage",turnId:.turnId,status:"completed",text:"hi",messagePhase:"finalAnswer"}}')"
+  notify turn/completed "$(printf '%s' "$ids" | jq -c '. + {terminal:"completed",durationMs:1}')"
+}
+
 while IFS= read -r line; do
-  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+  printf '%s\n' "$line" >> "$dir/muse-stdin"
+  id=$(printf '%s' "$line" | jq -c '.id // empty')
   [ -n "$id" ] || continue
   signed=accountLogin
   [ -f "$dir/logged-out" ] && signed=loggedOut
-  case "$line" in
-  *'"initialize"'*) result='{"serverInfo":{"name":"muse","version":"1.5.5"}}' ;;
-  *'"account/read"'*) result="{\"state\":\"$signed\"}" ;;
-  *'"account/loginStart"'*) result='{"userCode":"ABCD-1234","verificationUrl":"https://example.test/device"}' ;;
-  *) result='{}' ;;
-  esac
-  printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$result"
-  case "$line" in
-  *'"account/loginStart"'*)
+  case "$(field .method)" in
+  initialize)
+    reply "$id" "$(printf '%s' "$line" | jq -c \
+      '{serverInfo:{name:"muse",version:"1.5.5"},grantedCapabilities:(.params.capabilities.requestedCapabilities // [])}')" ;;
+  account/read) reply "$id" "{\"state\":\"$signed\"}" ;;
+  model/list) reply "$id" '{"providerId":"meta","models":[{"modelId":"muse-ember-1.0","displayLabel":"Muse Ember","contextLimit":100000,"isDefault":true}]}' ;;
+  account/loginStart)
+    reply "$id" '{"userCode":"ABCD-1234","verificationUrl":"https://example.test/device"}'
     while [ ! -f "$dir/finished" ]; do sleep 0.05; done
     rm -f "$dir/logged-out" "$dir/finished"
-    printf '%s\n' '{"jsonrpc":"2.0","method":"account/loginCompleted","params":{"outcome":"granted"}}' ;;
+    notify account/loginCompleted '{"outcome":"granted"}' ;;
+  session/start | session/resume)
+    session=$(field .params.sessionId)
+    reply "$id" "$(jq -cn --arg session "${session:-01900000-0000-7000-8000-000000000001}" '{session:{sessionId:$session}}')" ;;
+  hook/list) reply "$id" '{"hooks":[]}' ;;
+  mcpServer/list | mcpServer/readInventory) reply "$id" '{"servers":[]}' ;;
+  skill/list) reply "$id" '{"skills":[]}' ;;
+  session/setApprovalMode) reply "$id" '{"effectiveMode":{"mode":"allowAll"}}' ;;
+  session/userShell) user_shell ;;
+  turn/start) turn ;;
+  *) reply "$id" '{}' ;;
   esac
 done

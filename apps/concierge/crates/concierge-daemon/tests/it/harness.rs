@@ -225,6 +225,114 @@ fn with_codex() -> Harness {
     })
 }
 
+fn with_muse() -> Harness {
+    Harness::with(&Fake {
+        scenario: HANDSHAKE,
+        muse: true,
+        ..Fake::default()
+    })
+}
+
+/// A Muse Code Task at Full access, which starts no sandbox.
+async fn muse_task(client: &Client) -> TaskInfo {
+    client
+        .set_new_task_defaults(concierge_client::NewTaskDefaults {
+            harness: Some(TaskHarness::Muse),
+            access: AccessLevel::FullAccess,
+            ..client.new_task_defaults().await.unwrap().defaults
+        })
+        .await
+        .unwrap();
+    client
+        .create_task_with_defaults(None, Vec::new())
+        .await
+        .unwrap()
+}
+
+/// The frames of `method` the fake `muse` was told.
+fn muse_told(harness: &Harness, method: &str) -> Vec<serde_json::Value> {
+    fs::read_to_string(harness.directory.path().join("muse-stdin"))
+        .unwrap()
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .filter(|line| line["method"] == method)
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_muse_task_passes_the_start_up_checks_answers_and_resumes() {
+    let mut harness = with_muse();
+    let client = harness.client().await;
+    let task = muse_task(&client).await;
+
+    let first = turn(&client, task.id, "hello").await;
+    harness.stop().await;
+    harness.restart();
+    let client = harness.client().await;
+    let second = turn(&client, task.id, "again").await;
+
+    assert_eq!(
+        (first, second),
+        (TurnOutcome::Completed, TurnOutcome::Completed)
+    );
+    assert_eq!(replies(&client, task.id).await, ["hi", "hi"]);
+    let started = muse_told(&harness, "session/start")
+        .into_iter()
+        .find_map(|line| line["params"]["sessionId"].as_str().map(str::to_owned))
+        .unwrap();
+    let resumed: Vec<_> = muse_told(&harness, "session/resume")
+        .into_iter()
+        .filter_map(|line| line["params"]["sessionId"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(resumed, [started]);
+    assert!(
+        harness
+            .data()
+            .join("muse")
+            .join(task.id.to_string())
+            .is_dir()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn contributor_mode_off_reaches_the_next_start_of_a_muse_task() {
+    let harness = with_muse();
+    let client = harness.client().await;
+    let task = muse_task(&client).await;
+    let defaults = client.new_task_defaults().await.unwrap().defaults;
+    client
+        .set_new_task_defaults(concierge_client::NewTaskDefaults {
+            muse_contributor_mode: concierge_client::MuseContributorMode::Off,
+            ..defaults
+        })
+        .await
+        .unwrap();
+
+    turn(&client, task.id, "hello").await;
+
+    let argv = fs::read_to_string(harness.directory.path().join("muse-argv")).unwrap();
+    assert!(argv.contains("--contributor-mode off"), "{argv}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_muse_task_without_a_sign_in_says_how_to_sign_in() {
+    let harness = with_muse();
+    fs::write(harness.directory.path().join("logged-out"), "").unwrap();
+    let client = harness.client().await;
+    let task = muse_task(&client).await;
+
+    let outcome = turn(&client, task.id, "hello").await;
+
+    assert_eq!(
+        outcome,
+        TurnOutcome::Failed {
+            message: "Muse Code isn't signed in. Sign in under Settings, Diagnostics, or run \
+                      `muse login`, then send your message again."
+                .to_owned()
+        }
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_codex_task_runs_on_codex_and_resumes_the_thread_codex_picked() {
     let mut harness = with_codex();

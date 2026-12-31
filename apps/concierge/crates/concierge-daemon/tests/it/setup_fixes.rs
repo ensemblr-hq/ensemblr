@@ -194,7 +194,7 @@ impl Rig {
     }
 }
 
-/// The `muse` of [`Rig::muse`], whose switches are files in its directory.
+/// The fake `muse` of [`Rig::muse`].
 const FAKE_MUSE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/support/fake-muse");
 
 fn muse_of(check: &SetupCheck) -> &HarnessCheck {
