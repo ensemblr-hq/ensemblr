@@ -237,7 +237,7 @@ fn a_muse_task_never_writes_what_its_own_next_muse_would_load_from_its_data() {
         let reach = reach(level, &home.muse_places());
         let own = home.home.join("data/muse/me");
         assert_eq!(reach.muse_data(), Some(own.as_path()), "{level}");
-        for name in ["muse/plugins/installed.json", "homes"] {
+        for name in ["muse/plugins/installed.json", "skill-homes"] {
             assert!(
                 reach.protected().contains(&own.join(name)),
                 "{name} {level}"
@@ -284,17 +284,22 @@ fn a_moved_data_folder_of_the_users_is_hidden_but_for_its_skills() {
 }
 
 #[test]
-fn a_muse_task_never_sees_the_project_hooks_it_would_run() {
+fn a_missing_hooks_file_leaves_a_muse_tasks_scratch_whole() {
     let home = muse_fixture();
+    let scratch = home.home.join("scratch");
+    let places = Places {
+        project: None,
+        working_directory: scratch.clone(),
+        ..home.muse_places()
+    };
     for level in BELOW_FULL {
-        let reach = reach(level, &home.muse_places());
-        assert_eq!(home.shown(&reach, "project/.muse/hooks.json"), Show::Omit);
-        assert_eq!(
-            home.shown(&reach, "project/.muse/settings.json"),
-            Show::Write,
-            "{level}"
-        );
-        assert!(reach.protected().contains(&home.project.join(".muse")));
+        let reach = reach(level, &places);
+        let below: Vec<_> = reach
+            .shown()
+            .iter()
+            .filter(|(path, _)| *path != scratch && path.starts_with(&scratch))
+            .collect();
+        assert!(below.is_empty(), "{level}: {below:?}");
     }
 }
 

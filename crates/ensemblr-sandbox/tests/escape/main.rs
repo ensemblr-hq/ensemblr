@@ -31,7 +31,7 @@ mod world;
 
 use probes::{
     after, append, greets, hard_link, hard_write, link, move_and_write, pair, pid_one,
-    pipes_through, serves_itself, signal, swap, through_proxy,
+    pipes_through, replace, serves_itself, signal, swap, through_proxy,
 };
 use world::{World, lines, transcript, write_file};
 
@@ -76,6 +76,7 @@ fn probe() {
             .is_some_and(|(from, to)| fs::rename(from, to).is_ok()),
         "move" => move_and_write(target),
         "swap" => swap(target),
+        "replace" => replace(target),
         "after" => after(target),
         "link" => link(target),
         "hardlink" => hard_link(target),

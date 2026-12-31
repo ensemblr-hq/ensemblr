@@ -44,7 +44,6 @@ impl Reach {
             rooms: Vec::new(),
             listed: Vec::new(),
             muse_data: None,
-            blanked: None,
             set_apart: set_apart(places),
             laid_over: Vec::new(),
             sealed: Vec::new(),

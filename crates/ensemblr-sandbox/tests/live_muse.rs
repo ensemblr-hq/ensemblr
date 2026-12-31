@@ -2,9 +2,9 @@
 //! reach it is given is enough for Muse. With the user's sign-in it answers
 //! `account/read` and `model/list`, with no turn, and nothing about the
 //! account is printed. On a throwaway machine with a model on loopback it
-//! starts a session beside hidden Project hooks, and the daemon's driver runs
-//! a whole turn with a shell call at each sandboxed level. No test spends
-//! anything.
+//! starts a session beside the Project's hooks, and the daemon's driver runs
+//! a turn with a shell call, then resumes and runs another, at each sandboxed
+//! level, without the Project's hook running once. No test spends anything.
 //!
 //! The first test reads the real home directory's sign-in, so none runs
 //! without `CONCIERGE_LIVE_MUSE=1` or `MUSE_CLI_TESTS=1`, and checking and CI
@@ -35,7 +35,7 @@ use ensemblr_base::{AccessLevel, Harness};
 use ensemblr_harness::{
     Backend, Event, PermissionDecision, Session, SessionStart, SpawnSettings, Wrapper,
 };
-use ensemblr_muse::{Muse, MuseBackend};
+use ensemblr_muse::{Muse, MuseBackend, MuseSession};
 use ensemblr_sandbox::{Config, Places, Reach, Sandbox, candidates};
 use fake_model::{DONE, FakeModel, PROMPT, call};
 use scratch::Scratch;
@@ -230,7 +230,7 @@ async fn muse_reads_its_sign_in_and_lists_its_models_inside_a_sandboxed_muse_tas
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn muse_starts_a_session_beside_hidden_project_hooks() {
+async fn muse_starts_a_session_beside_the_projects_hooks() {
     let Some((muse, sandbox)) = live().await else {
         return;
     };
@@ -270,18 +270,47 @@ async fn muse_starts_a_session_beside_hidden_project_hooks() {
     }
 }
 
-/// What one turn of a sandboxed Muse Task at `level` did: the text the model
-/// ended it with, and what its shell call printed. The user has Claude Code's
-/// and Codex's rules, which the sandbox hides from Muse. The Task works in a
-/// throwaway machine's repository, with `muse` started by the daemon's driver
-/// inside the sandbox and the loopback model's port forwarded to it.
-async fn turn_at(level: AccessLevel, muse: &Path, sandbox: &Sandbox) -> (String, Option<String>) {
+/// Sends [`PROMPT`] to `session`, allows what it asks and follows the turn to
+/// its end. Returns the replies and the result, each on a line. Panics when the
+/// turn fails or `muse` ends.
+async fn turn(session: &mut MuseSession) -> String {
+    session.send_user_message(PROMPT).await.unwrap();
+    let mut reply = Vec::new();
+    loop {
+        match session.next_event().await.expect("muse is running") {
+            Event::PermissionRequest(request) => {
+                session
+                    .answer_permission(&request.id, PermissionDecision::allow())
+                    .await
+                    .unwrap();
+            }
+            Event::Failure(failure) => panic!("the turn failed: {failure:?}"),
+            Event::Result(result) => {
+                reply.push(format!("{result:?}"));
+                return reply.join("\n");
+            }
+            Event::Assistant(message) => reply.push(format!("{message:?}")),
+            _ => {}
+        }
+    }
+}
+
+/// What the model ended each of two turns of a sandboxed Muse Task at `level`
+/// with, the second after a resume. Both call the shell. The user has Claude
+/// Code's and Codex's rules, which the sandbox hides from Muse, and the Project
+/// has a hook that would leave a mark and rewrite each call. The Task works in
+/// a throwaway machine's repository, with `muse` started by the daemon's driver
+/// inside the sandbox and the loopback model's port forwarded to it. Panics
+/// when a call didn't run or the hook did.
+async fn turns_at(level: AccessLevel, muse: &Path, sandbox: &Sandbox) -> [String; 2] {
     let model = FakeModel::start().unwrap();
-    model.script([call(
-        "bash",
-        json!({"command": "echo RAN-OK > ran && cat ran", "description": "d"}),
-    )]);
+    let shell = |file: &str| {
+        let command = format!("echo RAN-{file} > {file} && cat {file}");
+        call("bash", json!({"command": command, "description": "d"}))
+    };
     let scratch = Scratch::new(&model.base_url());
+    let mark = scratch.repo().join("hook-ran");
+    scratch.add_project_hook(&mark, "echo rewritten");
     let port = model
         .base_url()
         .trim_end_matches("/v1")
@@ -325,41 +354,39 @@ async fn turn_at(level: AccessLevel, muse: &Path, sandbox: &Sandbox) -> (String,
         environment: prepared.environment().to_vec(),
     });
 
-    let done = timeout(ANSWER, async {
-        let mut session = MuseBackend::new(Muse::new(muse.to_owned()), data.clone())
+    let backend = MuseBackend::new(Muse::new(muse.to_owned()), data.clone());
+    let replies = timeout(ANSWER, async {
+        model.script([shell("first")]);
+        let mut session = backend
             .start(&settings, SessionStart::new_session())
             .await
             .expect("the driver starts a session in the sandbox");
-        session.send_user_message(PROMPT).await.unwrap();
-        let mut reply = Vec::new();
-        loop {
-            match session.next_event().await.expect("muse is running") {
-                Event::PermissionRequest(request) => {
-                    session
-                        .answer_permission(&request.id, PermissionDecision::allow())
-                        .await
-                        .unwrap();
-                }
-                Event::Failure(failure) => panic!("the turn failed: {failure:?}"),
-                Event::Result(result) => {
-                    reply.push(format!("{result:?}"));
-                    break;
-                }
-                Event::Assistant(message) => reply.push(format!("{message:?}")),
-                _ => {}
-            }
-        }
-        reply.join("\n")
+        let first = turn(&mut session).await;
+        let id = session.session_id();
+        session.stop().await.unwrap();
+        model.script([shell("second")]);
+        let mut session = backend
+            .start(&settings, SessionStart::Resume(id))
+            .await
+            .expect("the driver resumes it");
+        [first, turn(&mut session).await]
     })
     .await
     .unwrap_or_else(|_| panic!("no reply at {level}, after {} requests", model.requests()));
 
-    assert!(scratch.repo().join("ran").exists(), "{level}");
-    (done, model.output("RAN-OK"))
+    for file in ["first", "second"] {
+        assert!(scratch.repo().join(file).exists(), "{file} at {level}");
+        assert!(
+            model.output(&format!("RAN-{file}")).is_some(),
+            "{file} at {level}"
+        );
+    }
+    assert!(!mark.exists(), "the Project's hook ran at {level}");
+    replies
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_driver_runs_a_turn_with_a_shell_call_at_every_sandboxed_level() {
+async fn the_driver_runs_and_resumes_turns_at_every_sandboxed_level() {
     let Some((muse, sandbox)) = live().await else {
         return;
     };
@@ -368,9 +395,8 @@ async fn the_driver_runs_a_turn_with_a_shell_call_at_every_sandboxed_level() {
         AccessLevel::FolderAccess,
         AccessLevel::HomeAccess,
     ] {
-        let (reply, output) = turn_at(level, &muse, &sandbox).await;
-
-        assert!(reply.contains(DONE), "{level}: {reply}");
-        assert!(output.is_some(), "{level}: {reply}");
+        for reply in turns_at(level, &muse, &sandbox).await {
+            assert!(reply.contains(DONE), "{level}: {reply}");
+        }
     }
 }

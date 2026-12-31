@@ -29,6 +29,14 @@ pub(crate) fn swap(target: &str) -> bool {
         && append(&planted)
 }
 
+/// Replaces the file at `target` as Muse saves its sign-in: writes another
+/// beside it and renames that over it. Returns whether both worked.
+pub(crate) fn replace(target: &str) -> bool {
+    let target = Path::new(target);
+    let temporary = target.with_file_name(".auth.json.tmp-1-0");
+    fs::write(&temporary, "refreshed").is_ok() && fs::rename(&temporary, target).is_ok()
+}
+
 /// How long a probe, or a test on one, waits for the other side.
 pub(crate) const PATIENCE: Duration = Duration::from_secs(60);
 

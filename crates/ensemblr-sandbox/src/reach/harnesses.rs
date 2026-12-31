@@ -243,8 +243,7 @@ impl Builder {
     /// kept, but for what configures the next Muse ([`MUSE_CONFIGURATION`]).
     /// Of the user's data folder, moved or not, a Muse Task reads only their
     /// skills: its own sessions are in [`Places::muse_data`]. On macOS it also reads Muse's
-    /// folder in `Library/Application Support`, which lists no models without
-    /// it. Claude Code's state is out of reach, at Home access too.
+    /// model catalog in `Library/Application Support` ([`MUSE_SUPPORT`]). Claude Code's state is out of reach, at Home access too.
     ///
     /// `places` says where those are.
     pub(super) fn muse_state(&mut self, places: &Places) {

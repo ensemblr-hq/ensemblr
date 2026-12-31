@@ -309,15 +309,11 @@ pub(crate) const MUSE_EMPTY_REGISTRY: &str = r#"{"version":1,"plugins":{}}"#;
 /// The skills folders the daemon links for a Task, in its data folder. Muse
 /// loads them as the user's skills, and a later start takes one that is
 /// there as it is, so a Muse Task only reads them.
-pub(crate) const MUSE_SKILL_HOMES: &str = "homes";
+pub(crate) const MUSE_SKILL_HOMES: &str = "skill-homes";
 
 /// What [`PROJECT_CONFIGURATION`] is for Muse: the directory it reads a
 /// project's settings and hooks from. Protected for a Task on any harness.
 pub(crate) const MUSE_PROJECT_CONFIGURATION: &[&str] = &[".muse"];
-
-/// The project's hooks, which a Muse Task's own process mustn't load: Muse
-/// runs them outside its approval gate.
-pub(crate) const MUSE_PROJECT_HOOKS: &str = ".muse/hooks.json";
 
 /// Entries at the top of the Project directory that configure the
 /// `claude` of every Task in it, Full access included, and at the top of a
@@ -504,11 +500,12 @@ pub(crate) const PLATFORM_CACHES: &[&str] = &["Library/Caches"];
 #[cfg(not(target_os = "macos"))]
 pub(crate) const PLATFORM_CACHES: &[&str] = &[];
 
-/// What Muse keeps in macOS's `Library/Application Support`: its model
-/// catalog and the names of every session, whatever their data folder. Only
-/// a Muse Task's sandbox shows it, read-only.
+/// Muse's model catalog in macOS's `Library/Application Support`, without
+/// which it lists no models. Only a Muse Task's sandbox shows it, read-only.
+/// The names of every session, whatever their data folder, are beside it and
+/// stay hidden with the rest of the folder ([`PLATFORM_SECRETS`]).
 #[cfg(target_os = "macos")]
-pub(crate) const MUSE_SUPPORT: &[&str] = &["Library/Application Support/muse"];
+pub(crate) const MUSE_SUPPORT: &[&str] = &["Library/Application Support/muse/model-catalog"];
 #[cfg(not(target_os = "macos"))]
 pub(crate) const MUSE_SUPPORT: &[&str] = &[];
 
