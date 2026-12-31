@@ -21,6 +21,8 @@ pub(crate) enum Problem {
     NotExecutable,
     /// It ran, but said no version.
     VersionUnreadable,
+    /// Older than the oldest version Ensemblr runs.
+    TooOld,
     /// Not signed in.
     NotSignedIn,
     /// It offers no model Ensemblr may run.
@@ -107,7 +109,8 @@ pub(crate) const fn harness(info: &HarnessInfo) -> Phrase {
         Readiness::Unprobed => return Phrase::Checking,
         Readiness::NotInstalled => Problem::NotInstalled,
         Readiness::NotExecutable { .. } => Problem::NotExecutable,
-        Readiness::VersionUnreadable | Readiness::TooOld { .. } => Problem::VersionUnreadable,
+        Readiness::VersionUnreadable => Problem::VersionUnreadable,
+        Readiness::TooOld { .. } => Problem::TooOld,
         Readiness::NotSignedIn => Problem::NotSignedIn,
         Readiness::NoModels => Problem::NoModels,
         Readiness::ProbeTimedOut => Problem::TimedOut,

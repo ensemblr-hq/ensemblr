@@ -84,21 +84,16 @@ enum Line {
 /// The Harnesses whose models the catalogue lists, each a tab of the
 /// visibility list, in the order Setup names them.
 fn harnesses(catalogue: &Catalogue) -> Vec<HarnessId> {
-    [
-        HarnessId::ClaudeCode,
-        HarnessId::Codex,
-        HarnessId::Pi,
-        HarnessId::Fake,
-    ]
-    .into_iter()
-    .filter(|harness| {
-        catalogue
-            .groups
-            .iter()
-            .flat_map(|group| &group.models)
-            .any(|model| model.harness == *harness)
-    })
-    .collect()
+    HarnessId::ALL
+        .into_iter()
+        .filter(|harness| {
+            catalogue
+                .groups
+                .iter()
+                .flat_map(|group| &group.models)
+                .any(|model| model.harness == *harness)
+        })
+        .collect()
 }
 
 /// The visibility list's lines for `filter`, from `catalogue` and the ids

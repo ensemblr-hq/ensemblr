@@ -55,6 +55,8 @@ fixes-says-install-forge = { $forge ->
 fixes-says-install-harness-homebrew = Запускает cask { $cask } в Homebrew
 # The line under a way's buttons: Codex's own installer.
 fixes-says-install-codex = Запускает установщик OpenAI с chatgpt.com
+# What Install does for Muse Code: whose installer it runs, and from where.
+fixes-says-install-muse = Запускает установщик Meta с dev.meta.ai
 # The line under a way's buttons: Claude Code's own installer.
 fixes-says-install-claude-code = Запускает установщик Anthropic с claude.ai
 # The line under a way's buttons: another Harness's own installer. $harness is its name.
@@ -68,6 +70,9 @@ fixes-says-sign-in-forge = { $forge ->
 fixes-says-sign-in-console = Использует аккаунт Anthropic Console, а не подписку
 # The line under a way's buttons: a Harness's sign-in. $harness is its name.
 fixes-says-sign-in-harness = Открывает вход { $harness } в браузере
+
+# What Sign in does for Muse Code: a code shows here, and the user approves it on Meta's page.
+fixes-says-sign-in-muse = Показывает код, который нужно подтвердить на странице Meta
 
 # The line over one GitLab host's sign-in command in Setup. $host is the host, such as gitlab.com.
 fixes-sign-in-host = Войти в { $host }

@@ -39,6 +39,12 @@ settings-rows-options-claude-subagent-mode-ensemblr = Ensemblr のチャット�
 # The name of the "native" choice of the claude subagent mode setting.
 settings-rows-options-claude-subagent-mode-native = Claude Code 標準のものとして
 
+# Contributor mode, a choice: whatever the user set in Muse Code itself.
+settings-rows-options-muse-contributor-mode-as-in-muse = Muse Code の設定に従う
+
+# Contributor mode, a choice: off.
+settings-rows-options-muse-contributor-mode-off = オフ
+
 # The name of the "github-username" choice of the branch prefix source setting.
 settings-rows-options-branch-prefix-source-github-username = GitHub または GitLab のユーザー名
 
@@ -184,3 +190,9 @@ settings-rows-options-claude-subagent-mode-ensemblr-line = 各サブエージェ
 
 # The line under the "native" choice of the claude subagent mode setting.
 settings-rows-options-claude-subagent-mode-native-line = Claude Code が自身のセッション内で実行します。
+
+# The line under As set in Muse Code. /settings is a command typed in Muse Code.
+settings-rows-options-muse-contributor-mode-as-in-muse-line = Muse 側の /settings の設定に従います。
+
+# The line under Off.
+settings-rows-options-muse-contributor-mode-off-line = Ensemblr のセッションが送る内容を、Meta は学習に使いません。次のセッションから適用されます。

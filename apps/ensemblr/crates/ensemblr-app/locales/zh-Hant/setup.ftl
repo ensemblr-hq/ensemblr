@@ -130,6 +130,9 @@ setup-harness-problem-no-models = 目前沒有模型可供 Ensemblr 執行。
 setup-harness-problem-probe-timed-out = 未在時限內回應。
 setup-harness-problem-untested = Ensemblr 尚未測試過 { $version } 版。
 
+# A Harness older than Ensemblr can run, under its name. version: the oldest that works.
+setup-harness-problem-too-old = Ensemblr 需要 { $version } 或更新版本。
+
 # The managed folders, named, when there are none.
 setup-managed-none = 該資料夾
 # The managed folders, named, when there are two or more. $rest is the earlier names joined by commas, $last the final name.

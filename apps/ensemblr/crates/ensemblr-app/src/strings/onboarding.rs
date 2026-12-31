@@ -114,6 +114,10 @@ pub(crate) fn state(state: &CheckState) -> &'static str {
 /// What a Harness card says when its program isn't there.
 pub(crate) const NO_PROGRAM: Msg = msg("onboarding-no-program");
 
+/// Under Muse Code's card: Meta may train on what a subscription sends, and
+/// where to turn that off.
+pub(crate) const MUSE_TRAINING: Msg = msg("onboarding-muse-training");
+
 /// A fix's button.
 pub(crate) fn fix(fix: &Fix) -> &'static str {
     match fix {

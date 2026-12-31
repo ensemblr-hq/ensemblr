@@ -39,6 +39,12 @@ settings-rows-options-claude-subagent-mode-ensemblr = En pestañas de chat de En
 # The name of the "native" choice of the claude subagent mode setting.
 settings-rows-options-claude-subagent-mode-native = Dentro de Claude Code
 
+# Contributor mode, a choice: whatever the user set in Muse Code itself.
+settings-rows-options-muse-contributor-mode-as-in-muse = Según el ajuste de Muse Code
+
+# Contributor mode, a choice: off.
+settings-rows-options-muse-contributor-mode-off = Desactivado
+
 # The name of the "github-username" choice of the branch prefix source setting.
 settings-rows-options-branch-prefix-source-github-username = Tu nombre de usuario en GitHub o GitLab
 
@@ -184,3 +190,9 @@ settings-rows-options-claude-subagent-mode-ensemblr-line = Cada subagente tiene 
 
 # The line under the "native" choice of the claude subagent mode setting.
 settings-rows-options-claude-subagent-mode-native-line = Claude Code los ejecuta dentro de su sesión.
+
+# The line under As set in Muse Code. /settings is a command typed in Muse Code.
+settings-rows-options-muse-contributor-mode-as-in-muse-line = Sigue lo que indique /settings en el propio Muse.
+
+# The line under Off.
+settings-rows-options-muse-contributor-mode-off-line = Meta no entrena con lo que envían las sesiones de Ensemblr. Se aplica la próxima vez que se inicie una sesión.

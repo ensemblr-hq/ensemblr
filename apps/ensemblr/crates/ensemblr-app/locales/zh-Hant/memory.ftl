@@ -4,7 +4,7 @@
 memory-switch = 共用記憶
 
 # Under that label: what the switch does.
-memory-switch-line = Claude Code、Codex 與 Pi 在整個裝置群組中共用一份記憶。關閉後，各自改用自己的記憶。
+memory-switch-line = 所有代理程式執行工具在整個裝置群組中共用一份記憶。關閉後，各自改用自己的記憶。
 
 # Under the switch while it is off.
 memory-restart = 已在執行的對話會繼續使用它，直到重新啟動為止。

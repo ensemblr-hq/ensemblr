@@ -90,6 +90,18 @@ const LABELS: &[(S, Msg)] = &[
         msg("settings-rows-labels-pi-executable-path"),
     ),
     (
+        S::MuseReadOnlyTools,
+        msg("settings-rows-labels-muse-read-only-tools"),
+    ),
+    (
+        S::MuseContributorMode,
+        msg("settings-rows-labels-muse-contributor-mode"),
+    ),
+    (
+        S::MuseExecutablePath,
+        msg("settings-rows-labels-muse-executable-path"),
+    ),
+    (
         S::ClaudeReadOnlyTools,
         msg("settings-rows-labels-claude-read-only-tools"),
     ),
@@ -239,6 +251,10 @@ const DESCRIPTIONS: &[(S, Msg)] = &[
     (
         S::PermissionMode,
         msg("settings-rows-labels-permission-mode-description"),
+    ),
+    (
+        S::MuseContributorMode,
+        msg("settings-rows-labels-muse-contributor-mode-description"),
     ),
     (
         S::HiddenModels,
