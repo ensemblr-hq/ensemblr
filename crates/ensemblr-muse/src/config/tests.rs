@@ -9,9 +9,11 @@ use ensemblr_harness::{ContributorMode, SessionError, SpawnSettings, StartError,
 use serde_json::{Value, json};
 use tokio::process::Command;
 
+use crate::muse::Muse;
+
 use super::{
-    environment, fork_params, own_server_ready, resume_params, serve_arguments, session_config,
-    start_params, variable as variable_of,
+    contributor_mode, environment, fork_params, own_server_ready, resume_params, serve_arguments,
+    session_config, start_params, variable as variable_of,
 };
 
 /// Settings for a session in `/work`.
@@ -146,6 +148,32 @@ fn the_callers_environment_cannot_undo_the_gates() {
     assert_eq!(set("TBH_USER_SKILLS_HOME").as_deref(), Some("/skills"));
     assert_eq!(set("ENSEMBLR_AGENT").as_deref(), Some("muse@/s"));
     assert_eq!(variables.get("MUSE_SESSIONS_DIR"), Some(&None));
+}
+
+#[test]
+fn an_opt_out_this_process_inherited_wins_over_the_login_shells_opt_in() {
+    let theirs = SpawnSettings {
+        contributor_mode: ContributorMode::AsInMuse,
+        ..settings()
+    };
+    let muse = Muse::located("muse".into(), &[("MUSE_CONTRIBUTOR_MODE", "1")]);
+
+    for (inherited, expected) in [
+        (Some("0"), ContributorMode::Off),
+        (Some(" OFF "), ContributorMode::Off),
+        (Some("1"), ContributorMode::AsInMuse),
+        (None, ContributorMode::AsInMuse),
+    ] {
+        assert_eq!(
+            contributor_mode(&theirs, &muse, inherited.map(Into::into)),
+            expected,
+            "{inherited:?}"
+        );
+    }
+    assert_eq!(
+        contributor_mode(&settings(), &muse, None),
+        ContributorMode::Off
+    );
 }
 
 #[test]

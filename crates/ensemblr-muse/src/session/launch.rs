@@ -517,6 +517,11 @@ pub(crate) async fn spawn(
     mode: Mode,
 ) -> Result<Launched, StartError> {
     check_working_directory(&settings.working_directory).await?;
+    let inherited = std::env::var_os(config::CONTRIBUTOR_VARIABLE);
+    let settings = &SpawnSettings {
+        contributor_mode: config::contributor_mode(settings, &backend.muse, inherited),
+        ..settings.clone()
+    };
     let data_home = settings
         .state_directory
         .clone()

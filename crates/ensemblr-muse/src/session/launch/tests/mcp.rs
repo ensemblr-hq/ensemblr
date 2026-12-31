@@ -133,14 +133,16 @@ fn files_holding(folder: &Path, needle: &str) -> Vec<String> {
     found
 }
 
-/// Runs one turn that calls the server's slow tool, in a session started with
+/// Runs one turn that prints its environment to `env.txt`, as an approved
+/// command would, and calls the server's slow tool, in a session started with
 /// [`config::session_config`]'s own output. No hook gates it: the command hook
 /// lets everything through and no wire hook is declared.
 ///
 /// Takes the scratch home, the model and the session's settings, and returns
 /// once the turn has ended and Muse has shut down cleanly.
 async fn turn(home: &Path, model: &FakeModel, settings: &SpawnSettings) {
-    model.script([call("mcp__ensemblr__slow", json!({}))]);
+    let print = json!({"command": "env > env.txt", "description": "d"});
+    model.script([call("bash", print), call("mcp__ensemblr__slow", json!({}))]);
     let backend = MuseBackend::new(Muse::new("muse".into()), home.join("data"));
     let arguments = config::serve_arguments(settings, "true", &[]);
     let (mut process, stdout, stdin) =
@@ -204,14 +206,14 @@ async fn turn(home: &Path, model: &FakeModel, settings: &SpawnSettings) {
 /// Takes the home, the address, the token and the timeout.
 fn settings(home: &Path, url: &str, token: &str, timeout_ms: Option<u64>) -> SpawnSettings {
     let mut server = json!({"type": "http", "url": url,
-        "headers": {"Authorization": "Bearer ${MUSE_TEST_TOKEN}"}});
+        "headers": {"Authorization": "Bearer ${ENSEMBLR_CONTROL_TOKEN}"}});
     if let Some(timeout) = timeout_ms {
         server["timeout"] = timeout.into();
     }
     let mut settings = isolated(home, home);
     settings
         .environment
-        .push(("MUSE_TEST_TOKEN".into(), Some(token.into())));
+        .push(("ENSEMBLR_CONTROL_TOKEN".into(), Some(token.into())));
     settings.mcp_configs = vec![json!({"mcpServers": {"ensemblr": server}}).to_string()];
     settings
 }
@@ -249,6 +251,7 @@ async fn the_installed_cli_sends_the_filled_token_and_writes_it_nowhere() {
                 .is_some_and(|name| name == "session.jsonl")),
         "the session's log isn't where the search looks"
     );
+    assert!(home.join("env.txt").is_file(), "the command didn't run");
     assert_eq!(files_holding(&home, &token), Vec::<String>::new());
 }
 
@@ -265,5 +268,5 @@ async fn the_installed_cli_obeys_the_tool_timeout_it_is_given_in_seconds() {
 
     turn(&home, &model, &settings(&home, &url, "t", Some(1000))).await;
 
-    assert_eq!(model.output("").as_deref(), Some("tool timed out"));
+    assert_eq!(model.output("timed out").as_deref(), Some("tool timed out"));
 }
