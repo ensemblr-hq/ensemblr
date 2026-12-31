@@ -187,7 +187,7 @@ impl Actor {
                 self.failed_servers.clear();
                 self.connectors = match self.task.harness() {
                     Harness::ClaudeCode => connectors,
-                    Harness::Codex => connectors.refusing_denied(),
+                    Harness::Codex | Harness::Muse => connectors.refusing_denied(),
                     Harness::Pi => connectors.refusing_denied().naming_tools_as_pi(),
                 };
                 self.mcp_status = McpStatus::default();

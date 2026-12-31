@@ -116,6 +116,7 @@ pub(super) fn network(level: AccessLevel, harness: Harness, config: &Config) -> 
         Harness::ClaudeCode => &CLAUDE_HOSTS,
         Harness::Codex => &CODEX_HOSTS,
         Harness::Pi => &PI_HOSTS,
+        Harness::Muse => &[],
     };
     let hosts = |extra: &[&str]| -> Vec<HostPattern> {
         own.iter()

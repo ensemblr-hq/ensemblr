@@ -94,7 +94,7 @@ const fn executable(harness: HarnessId) -> Option<SettingId> {
         HarnessId::ClaudeCode => Some(SettingId::ClaudeExecutablePath),
         HarnessId::Codex => Some(SettingId::CodexExecutablePath),
         HarnessId::Pi => Some(SettingId::PiExecutablePath),
-        HarnessId::Fake => None,
+        HarnessId::Muse | HarnessId::Fake => None,
     }
 }
 
@@ -328,6 +328,7 @@ fn state(harness: HarnessId, readiness: &Readiness, cx: &App) -> AnyElement {
 }
 
 impl Render for HarnessesPane {
+    /// Renders the selected Harness settings into `window` using `cx`.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let mut sections = vec![self.tabs(cx), self.status(cx)];
         if executable(self.tab).is_some() {
@@ -339,7 +340,7 @@ impl Render for HarnessesPane {
         let tools = match self.tab {
             HarnessId::ClaudeCode => Some(SettingId::ClaudeReadOnlyTools),
             HarnessId::Pi => Some(SettingId::PiReadOnlyTools),
-            HarnessId::Codex | HarnessId::Fake => None,
+            HarnessId::Muse | HarnessId::Codex | HarnessId::Fake => None,
         };
         if self.tab == HarnessId::ClaudeCode {
             sections.push(self.form.group(GroupId::SubAgents, window, cx));

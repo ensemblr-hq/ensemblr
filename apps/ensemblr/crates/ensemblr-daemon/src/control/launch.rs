@@ -193,6 +193,7 @@ fn wire(
         .extend(stage::plugins(shared, caller.harness));
     let mut tools_file = None;
     match caller.harness {
+        HarnessId::Muse => {}
         HarnessId::ClaudeCode | HarnessId::Fake => {
             settings.mcp_configs.push(claude_config(&endpoint.url));
         }

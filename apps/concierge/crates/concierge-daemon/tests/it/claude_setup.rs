@@ -204,6 +204,7 @@ async fn the_setup_check_carries_codex_and_pi_beside_claude_code() {
         [
             (Harness::Codex, HarnessStatus::Missing, false),
             (Harness::Pi, HarnessStatus::Missing, false),
+            (Harness::Muse, HarnessStatus::Missing, false),
         ]
     );
 }

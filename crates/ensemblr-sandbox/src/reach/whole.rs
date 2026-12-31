@@ -118,6 +118,7 @@ impl Builder {
             Harness::ClaudeCode => self.claude_home(places),
             Harness::Codex => self.codex_home(places),
             Harness::Pi => self.pi_home(places),
+            Harness::Muse => return None,
         };
         fs::canonicalize(own)
             .ok()

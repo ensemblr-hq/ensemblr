@@ -80,6 +80,6 @@ async fn probe(shared: &Shared, harness: Harness) -> Result<Option<SessionOption
             Some(pi) => pi.offered(home).await.map(Some),
             None => Ok(None),
         },
-        Harness::ClaudeCode => Ok(None),
+        Harness::ClaudeCode | Harness::Muse => Ok(None),
     }
 }

@@ -106,7 +106,7 @@ pub(crate) fn fix_of(
             .iter()
             .find(|check| check.harness == Harness::Codex)
             .and_then(|check| codex_card(check).fix),
-        Harness::Pi => None,
+        Harness::Pi | Harness::Muse => None,
     }
 }
 

@@ -49,7 +49,7 @@ pub(crate) const fn runtime(harness: HarnessId) -> Option<&'static str> {
         HarnessId::ClaudeCode => Some("claude"),
         HarnessId::Codex => Some("codex"),
         HarnessId::Pi => Some("pi"),
-        HarnessId::Fake => None,
+        HarnessId::Muse | HarnessId::Fake => None,
     }
 }
 

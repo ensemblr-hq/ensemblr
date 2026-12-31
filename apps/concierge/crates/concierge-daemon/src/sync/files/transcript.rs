@@ -81,8 +81,18 @@ async fn locate(shared: &Shared, task: &Task) -> Result<Place, FilesError> {
     disk::blocking(move || place_in(&layout, &codex, &pi, &task)).await
 }
 
+/// Returns `task`'s transcript path and link boundary using `layout` and the
+/// supplied `codex_home` and `pi_home` state directories.
 fn place_in(layout: &Layout, codex_home: &Path, pi_home: &Path, task: &Task) -> Place {
     match task.harness() {
+        Harness::Muse => {
+            let root = layout.data().join("muse").join(task.id().to_string());
+            Place {
+                path: root.join("session.jsonl"),
+                root,
+            }
+        }
+
         Harness::ClaudeCode => {
             let entry = layout.claude_entry(&layout.working_directory(task));
             Place {

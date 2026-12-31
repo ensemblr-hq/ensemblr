@@ -165,7 +165,7 @@ impl ClaudeSetup {
                 .await
                 .map(|codex| codex.program().to_owned()),
             Harness::Pi => Pi::locate().await.map(|pi| pi.program().to_owned()),
-            Harness::ClaudeCode => return false,
+            Harness::Muse | Harness::ClaudeCode => return false,
         };
         match located {
             Ok(program) => {
@@ -198,6 +198,7 @@ impl ClaudeSetup {
                 .collect()
         };
         match harness {
+            Harness::Muse => false,
             Harness::ClaudeCode => {
                 let mut found = self.found.lock().await;
                 found.asked_login_shell = None;
@@ -334,7 +335,7 @@ impl Registry {
         );
         SetupCheck {
             claude,
-            harnesses: vec![codex, pi],
+            harnesses: vec![codex, pi, diagnostics::check_muse(&self.shared)],
         }
     }
 
@@ -494,6 +495,7 @@ const fn program_name(harness: Harness) -> &'static str {
         Harness::ClaudeCode => "claude",
         Harness::Codex => "codex",
         Harness::Pi => "pi",
+        Harness::Muse => "muse",
     }
 }
 

@@ -215,7 +215,7 @@ fn sign_in_ways(harness: HarnessId) -> Option<(Vec<Step>, &'static str)> {
     let copy = match harness {
         HarnessId::ClaudeCode => "claude auth login",
         HarnessId::Codex => "codex login",
-        HarnessId::Pi | HarnessId::Fake => return None,
+        HarnessId::Pi | HarnessId::Muse | HarnessId::Fake => return None,
     };
     Some((ways, copy))
 }

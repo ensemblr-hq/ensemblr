@@ -47,6 +47,7 @@ pub(super) struct Probed {
 }
 
 impl Probed {
+    /// Combines the supplied readiness and optional program into a probe result.
     fn not(readiness: Readiness, program: Option<Program>) -> Self {
         Self { readiness, program }
     }
@@ -61,7 +62,7 @@ pub(super) fn program_override(config: &UserConfig, harness: HarnessId) -> Optio
         HarnessId::ClaudeCode => layer.claude_executable_path.clone(),
         HarnessId::Codex => layer.codex_executable_path.clone(),
         HarnessId::Pi => layer.pi_executable_path.clone(),
-        HarnessId::Fake => None,
+        HarnessId::Muse | HarnessId::Fake => None,
     };
     config
         .repository_rules
@@ -102,6 +103,9 @@ pub(super) async fn probe(harness: HarnessId, at: Option<PathBuf>) -> Probed {
 
 /// The program at `at`, or on the login shell's `PATH`.
 async fn find(harness: HarnessId, at: Option<PathBuf>) -> Result<Program, Probed> {
+    if harness == HarnessId::Muse {
+        return Err(Probed::not(Readiness::NotInstalled, None));
+    }
     let Some(at) = at else {
         return locate(harness).await;
     };
@@ -110,24 +114,28 @@ async fn find(harness: HarnessId, at: Option<PathBuf>) -> Result<Program, Probed
             Err(Probed::not(Readiness::NotInstalled, None))
         }
         Ok(metadata) if metadata.is_file() && metadata.permissions().mode() & 0o111 != 0 => {
-            Ok(at_path(harness, at))
+            at_path(harness, at)
         }
         _ => Err(Probed::not(Readiness::NotExecutable { path: at }, None)),
     }
 }
 
-fn at_path(harness: HarnessId, at: PathBuf) -> Program {
-    match harness {
+/// Returns the program at `at` for `harness`, or missing for the Muse stub.
+fn at_path(harness: HarnessId, at: PathBuf) -> Result<Program, Probed> {
+    Ok(match harness {
+        HarnessId::Muse => return Err(Probed::not(Readiness::NotInstalled, None)),
         HarnessId::Codex => Program::Codex(Codex::at(at)),
         HarnessId::Pi => Program::Pi(Pi::at(at)),
         HarnessId::ClaudeCode | HarnessId::Fake => Program::Claude(Cli::at(at)),
-    }
+    })
 }
 
+/// Locates `harness` on PATH, returning missing for Muse.
 async fn locate(harness: HarnessId) -> Result<Program, Probed> {
     let located = match harness {
         HarnessId::Codex => Codex::locate().await.map(Program::Codex),
         HarnessId::Pi => Pi::locate().await.map(Program::Pi),
+        HarnessId::Muse => return Err(Probed::not(Readiness::NotInstalled, None)),
         HarnessId::ClaudeCode | HarnessId::Fake => Cli::locate().await.map(Program::Claude),
     };
     located.map_err(|error| {
@@ -226,6 +234,17 @@ mod tests {
         };
         let script = format!("case \"$1\" in --version) echo '{version}' ;; auth) {auth} ;; esac");
         program(directory, "claude", &script, true)
+    }
+
+    #[tokio::test]
+    async fn muse_stays_missing_even_with_an_executable_override() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = program(directory.path(), "muse", "exit 91", true);
+        for at in [None, Some(path)] {
+            let found = probe(HarnessId::Muse, at).await;
+            assert_eq!(found.readiness, Readiness::NotInstalled);
+            assert!(found.program.is_none());
+        }
     }
 
     #[tokio::test]

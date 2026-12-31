@@ -156,7 +156,7 @@ pub(crate) const fn status_page(harness: HarnessId) -> Option<&'static str> {
     match harness {
         HarnessId::ClaudeCode => Some(CLAUDE_STATUS_PAGE),
         HarnessId::Codex => Some(CODEX_STATUS_PAGE),
-        HarnessId::Pi | HarnessId::Fake => None,
+        HarnessId::Pi | HarnessId::Muse | HarnessId::Fake => None,
     }
 }
 

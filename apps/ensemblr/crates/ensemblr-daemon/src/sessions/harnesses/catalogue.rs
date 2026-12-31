@@ -60,6 +60,7 @@ fn provider(harness: HarnessId, option: &ModelOption) -> String {
             .or_else(|| option.value.split_once('/').map(|(provider, _)| provider))
             .unwrap_or_default()
             .to_owned(),
+        HarnessId::Muse => "meta".to_owned(),
         HarnessId::Fake => FAKE_PROVIDER.to_owned(),
     }
 }
@@ -77,7 +78,7 @@ fn window(harness: HarnessId, option: &ModelOption) -> Option<u64> {
             Some(context_window(model))
         }
         HarnessId::Pi => option.extra.get("contextWindow").and_then(Value::as_u64),
-        HarnessId::Codex | HarnessId::Fake => None,
+        HarnessId::Muse | HarnessId::Codex | HarnessId::Fake => None,
     }
 }
 

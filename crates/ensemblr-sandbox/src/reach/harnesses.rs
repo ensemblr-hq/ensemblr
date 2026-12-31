@@ -83,7 +83,7 @@ impl Builder {
                     self.guard_claude(&own);
                 }
             }
-            Harness::Pi => {}
+            Harness::Pi | Harness::Muse => {}
         }
     }
 
@@ -105,7 +105,7 @@ impl Builder {
                 CLAUDE_HOME,
             ),
             Harness::Codex => ([Some(self.codex_home(places)), None], CODEX_HOME),
-            Harness::Pi => return Vec::new(),
+            Harness::Pi | Harness::Muse => return Vec::new(),
         };
         homes
             .into_iter()
@@ -156,6 +156,7 @@ impl Builder {
             Harness::ClaudeCode => self.claude_home(places),
             Harness::Codex => self.codex_home(places),
             Harness::Pi => self.pi_home(places),
+            Harness::Muse => return,
         };
         let own = self
             .real(&own)

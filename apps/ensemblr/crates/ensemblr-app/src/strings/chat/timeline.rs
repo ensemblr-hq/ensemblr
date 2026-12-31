@@ -382,6 +382,7 @@ pub(crate) fn failure_next(failure: TurnFailure, agent: Option<HarnessId>) -> Op
             plain(tr("chat-timeline-next-line-continue-carries-on-or"))
         }
         TurnFailure::NotSignedIn => match agent {
+            Some(HarnessId::Muse) => plain("Muse Code"),
             Some(HarnessId::Pi) => plain(tr("chat-timeline-next-line-run-pi-in-a")),
             _ => plain(tr("chat-timeline-next-line-sign-in-then-retry")),
         },

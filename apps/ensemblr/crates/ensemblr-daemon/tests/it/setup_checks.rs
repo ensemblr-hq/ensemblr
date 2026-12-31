@@ -199,13 +199,15 @@ fn signed_out_claude(bin: &Path) -> PathBuf {
     )
 }
 
-const HARNESSES: [CheckId; 3] = [
+const HARNESSES: [CheckId; 4] = [
     CheckId::Harness(HarnessId::ClaudeCode),
     CheckId::Harness(HarnessId::Codex),
     CheckId::Harness(HarnessId::Pi),
+    CheckId::Harness(HarnessId::Muse),
 ];
 
 #[tokio::test(flavor = "multi_thread")]
+/// Checks that Codex makes setup ready while missing Harnesses stay optional.
 async fn only_codex_installed_reads_ready() {
     let directory = tempfile::tempdir().unwrap();
     let bin = directory.path().join("bin");
@@ -224,6 +226,15 @@ async fn only_codex_installed_reads_ready() {
     let codex = check(&report, HARNESSES[1]);
     assert!(codex.state.passes(), "{codex:?}");
     assert_eq!(codex.role, Role::OneOf);
+    let muse = check(&report, HARNESSES[3]);
+    assert_eq!(muse.role, Role::Optional);
+    assert_eq!(
+        muse.state,
+        CheckState::Failed(CheckProblem::Harness {
+            problem: HarnessProblem::NotInstalled
+        })
+    );
+    assert_eq!(muse.fixes, [] as [Fix; 0]);
     for other in [HARNESSES[0], HARNESSES[2]] {
         let other = check(&report, other);
         assert_eq!(other.role, Role::Optional, "{other:?}");

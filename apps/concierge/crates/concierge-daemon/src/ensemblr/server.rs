@@ -24,22 +24,19 @@ pub(super) fn entry(
     token: &str,
 ) -> (String, Vec<(OsString, Option<OsString>)>) {
     let server = match harness {
-        // Claude Code expands `${VAR}` in an `--mcp-config`'s headers.
+        Harness::Muse => return (String::new(), Vec::new()),
         Harness::ClaudeCode => json!({
             "type": "http",
             "url": mcp_url,
             "headers": {"Authorization": format!("Bearer ${{{TOKEN_VARIABLE}}}")},
             "timeout": CALL_TIMEOUT_SECONDS * 1_000,
         }),
-        // `ensemblr-codex` passes `bearer_token_env_var` through.
         Harness::Codex => json!({
             "type": "http",
             "url": mcp_url,
             "bearer_token_env_var": TOKEN_VARIABLE,
             "tool_timeout_sec": CALL_TIMEOUT_SECONDS,
         }),
-        // `ensemblr-pi` hands the configuration over in
-        // `CONCIERGE_PI_MCP_SERVERS`, never on the command line.
         Harness::Pi => json!({
             "type": "http",
             "url": mcp_url,
@@ -51,7 +48,7 @@ pub(super) fn entry(
         Harness::ClaudeCode | Harness::Codex => {
             vec![(TOKEN_VARIABLE.into(), Some(token.into()))]
         }
-        Harness::Pi => Vec::new(),
+        Harness::Pi | Harness::Muse => Vec::new(),
     };
     (config, environment)
 }
