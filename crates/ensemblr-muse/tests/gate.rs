@@ -434,6 +434,68 @@ async fn the_agents_commands_see_no_data_home_when_the_user_has_none() {
 }
 
 #[tokio::test]
+async fn a_command_for_a_shell_muse_doesnt_run_sees_the_users_data_home_too() {
+    let Some(rig) = Rig::new() else { return };
+    let quoted = "/tmp/it's a home";
+    for (home, expected) in [
+        (None, vec![]),
+        (Some(quoted), vec![format!("XDG_DATA_HOME={quoted}")]),
+    ] {
+        let mut settings = rig.settings();
+        settings
+            .environment
+            .push(("XDG_DATA_HOME".into(), home.map(Into::into)));
+        rig.model.script([call(
+            "bash",
+            json!({"command": "env > env.txt && echo ENV-OK", "description": "d", "shell": "fish"}),
+        )]);
+        let mut session = rig.start(&settings, SessionStart::new_session()).await;
+
+        turn(&mut session, &rig.model, "ENV-OK", allow).await;
+
+        let seen = fs::read_to_string(rig.scratch.repo().join("env.txt")).unwrap();
+        let seen: Vec<_> = seen
+            .lines()
+            .filter(|line| line.starts_with("XDG_DATA_HOME="))
+            .collect();
+        assert_eq!(seen, expected);
+        session.stop().await.expect("the process ends");
+    }
+}
+
+#[tokio::test]
+async fn an_approved_command_runs_in_the_folder_the_model_names() {
+    let Some(rig) = Rig::new() else { return };
+    fs::create_dir(rig.scratch.repo().join("sub")).unwrap();
+    rig.model.script([call(
+        "bash",
+        json!({"command": "touch here && echo RAN-OK", "description": "d", "workdir": "sub"}),
+    )]);
+    let mut session = rig
+        .start(&rig.settings(), SessionStart::new_session())
+        .await;
+
+    turn(&mut session, &rig.model, "", allow).await;
+
+    assert!(rig.made("sub/here"), "{:?}", rig.model.output(""));
+}
+
+#[tokio::test]
+async fn an_approved_command_runs_in_a_repository_reached_through_a_link() {
+    let Some(rig) = Rig::new() else { return };
+    let link = rig.scratch.path("linked");
+    std::os::unix::fs::symlink(rig.scratch.repo(), &link).unwrap();
+    rig.ask_bash(COMMAND);
+    let mut settings = rig.settings();
+    settings.working_directory = link;
+    let mut session = rig.start(&settings, SessionStart::new_session()).await;
+
+    turn(&mut session, &rig.model, "", allow).await;
+
+    assert!(rig.made("ran"), "{:?}", rig.model.output(""));
+}
+
+#[tokio::test]
 async fn a_late_allow_after_interrupt_cannot_run_the_held_call() {
     let Some(rig) = Rig::new() else { return };
     rig.ask_bash(COMMAND);
@@ -459,38 +521,27 @@ async fn a_late_allow_after_interrupt_cannot_run_the_held_call() {
 }
 
 #[tokio::test]
-async fn shell_escalation_fields_are_shown_before_approval() {
-    let Some(rig) = Rig::new() else { return };
-    rig.model.script([call(
-        "bash",
-        json!({
-            "command": COMMAND, "description":"d",
-            "sandbox_permissions":"require_escalated",
-            "unix_socket_paths":["/run/example.sock"]
-        }),
-    )]);
-    let mut session = rig
-        .start(&rig.settings(), SessionStart::new_session())
-        .await;
-    let asked = turn(&mut session, &rig.model, "", |request| {
-        assert_eq!(request.input["sandbox_permissions"], "require_escalated");
-        assert_eq!(
-            request.input["unix_socket_paths"],
-            json!(["/run/example.sock"])
-        );
-        Some(PermissionDecision::deny("ENS-ESCALATION"))
-    })
-    .await;
-    if asked.is_empty() {
-        let output = rig.model.output("").expect("Muse refused the escalation");
-        assert!(
-            output.contains("sandbox_permissions")
-                || output.contains("unix_socket_paths")
-                || output.contains("escalat"),
-            "{output}"
-        );
+async fn shell_escalation_fields_are_refused_before_approval() {
+    for (field, value) in [
+        ("sandbox_permissions", json!("require_escalated")),
+        ("unix_socket_paths", json!(["/run/example.sock"])),
+    ] {
+        let Some(rig) = Rig::new() else { return };
+        rig.model.script([call(
+            "bash",
+            json!({"command": COMMAND, "description": "d", field: value}),
+        )]);
+        let mut session = rig
+            .start(&rig.settings(), SessionStart::new_session())
+            .await;
+
+        let asked = turn(&mut session, &rig.model, "", allow).await;
+
+        assert!(asked.is_empty(), "{field}: {asked:?}");
+        let output = rig.model.output("").expect("a refusal");
+        assert!(output.contains(field), "{field}: {output}");
+        assert!(!rig.made("ran"), "{field}");
     }
-    assert!(!rig.made("ran"));
 }
 
 /// The names of the skills a session under `settings` offers.
