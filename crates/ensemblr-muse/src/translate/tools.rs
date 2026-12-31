@@ -239,22 +239,6 @@ mod tests {
                 json!({"file_path": "/work/notes-app/notes.txt"}),
             ),
             (
-                "search",
-                json!({"pattern": "x", "paths": ["src"]}),
-                "Grep",
-                json!({"pattern": "x", "path": "/work/notes-app/src"}),
-            ),
-            (
-                "search",
-                json!({"pattern": "x", "paths": ["src", "/etc"]}),
-                "Grep",
-                json!({
-                    "pattern": "x",
-                    "path": "/work/notes-app/src, /etc",
-                    "paths": ["/work/notes-app/src", "/etc"],
-                }),
-            ),
-            (
                 "monitor",
                 json!({"ws": {"url": "wss://example.test"}}),
                 "Monitor",
@@ -332,6 +316,30 @@ mod tests {
         ];
         for (tool, input, name, expected) in cases {
             assert_eq!(mapped(tool, &input), (name.to_owned(), expected), "{tool}");
+        }
+    }
+    #[test]
+    fn searches_keep_every_absolute_path_visible() {
+        let cases = [
+            (
+                "search",
+                json!({"pattern": "x", "paths": ["src"]}),
+                "Grep",
+                json!({"pattern": "x", "path": "/work/notes-app/src"}),
+            ),
+            (
+                "search",
+                json!({"pattern": "x", "paths": ["src", "/etc"]}),
+                "Grep",
+                json!({
+                    "pattern": "x",
+                    "path": "/work/notes-app/src, /etc",
+                    "paths": ["/work/notes-app/src", "/etc"],
+                }),
+            ),
+        ];
+        for (tool, input, name, expected) in cases {
+            assert_eq!(mapped(tool, &input), (name.to_owned(), expected));
         }
     }
 }

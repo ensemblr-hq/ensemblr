@@ -309,6 +309,7 @@ mod tests {
 
     use super::{commands, input_parts, merged_folder, user_skills_directory};
 
+    /// Writes a fixture skill named `name` below `folder`.
     fn skill(folder: &Path, name: &str) {
         fs::create_dir_all(folder).unwrap();
         fs::write(
@@ -318,6 +319,7 @@ mod tests {
         .unwrap();
     }
 
+    /// Returns the sorted entry names in `folder`.
     fn listed(folder: &Path) -> Vec<String> {
         let mut names: Vec<String> = fs::read_dir(folder)
             .unwrap()

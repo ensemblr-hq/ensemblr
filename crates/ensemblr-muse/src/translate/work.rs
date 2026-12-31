@@ -22,6 +22,10 @@ pub(crate) struct Child {
 
 /// What a `subagent` item has said so far.
 #[derive(Debug, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "MSP reports independent start, readiness, end and stop facts"
+)]
 struct Subagent {
     /// The task id: the item's `itemId`.
     task: String,

@@ -69,6 +69,7 @@ mod tests {
 
     use super::{command, error_reply, initialize_params, notification, reply, request};
 
+    /// Parses outgoing JSON `line` for protocol assertions.
     fn read(line: &str) -> Value {
         serde_json::from_str(line).unwrap()
     }

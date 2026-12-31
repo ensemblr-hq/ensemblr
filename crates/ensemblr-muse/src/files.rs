@@ -176,15 +176,18 @@ mod tests {
     const ID: &str = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e";
     const CHILD: &str = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6f";
 
+    /// Returns the fixture Session id.
     fn id() -> SessionId {
         ID.parse().unwrap()
     }
 
+    /// Creates a fixture log at `path`, making its parent folders.
     fn write(path: &Path) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, "{}\n").unwrap();
     }
 
+    /// Returns the collected fixture log paths relative to `data` sessions.
     fn relatives(data: &Path) -> Vec<PathBuf> {
         session_files(data, id())
             .unwrap()
