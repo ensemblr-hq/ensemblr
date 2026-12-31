@@ -74,7 +74,10 @@ setup-fix-says-install-muse = Führt das Installationsprogramm von Meta von dev.
 setup-fix-says-install-homebrew = Führt den Cask { $cask } von Homebrew aus
 
 # Under a sign-in button. $harness is Claude Code or Codex.
-setup-fix-says-sign-in-harness = Öffnet die Anmeldung von { $harness } im Browser
+# The card's heading names the agent already, and with the name here German wraps "Browser" onto a line of its own. The select only keeps the variable, which every language has to take.
+setup-fix-says-sign-in-harness = { $harness ->
+   *[other] Öffnet die Anmeldung im Browser
+}
 
 # Under Muse Code's sign-in button.
 setup-fix-says-sign-in-muse = Zeigt einen Code, den Sie auf der Seite von Meta eingeben
