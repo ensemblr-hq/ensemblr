@@ -76,6 +76,8 @@ async fn codex_app_server_lists_its_models_inside_a_sandboxed_codex_task() {
         codex_home: env::var_os("CODEX_HOME").map(PathBuf::from),
         codex_state: Some(state.clone()),
         pi_home: None,
+        muse_config: None,
+        muse_data: None,
         pi_session: None,
         pi_extension: None,
         memory: None,

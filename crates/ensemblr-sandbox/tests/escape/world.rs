@@ -151,6 +151,8 @@ impl World {
             codex_home: None,
             codex_state: None,
             pi_home: None,
+            muse_config: None,
+            muse_data: None,
             pi_session: None,
             pi_extension: None,
             memory: None,

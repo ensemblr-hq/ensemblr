@@ -54,6 +54,21 @@ pub struct Places {
     /// [`Places::private`] directory, and never write it. Any other Task's
     /// ignores it.
     pub pi_extension: Option<PathBuf>,
+    /// Where Muse keeps its configuration and login when the user moved it
+    /// from `~/.config/muse`: `$XDG_CONFIG_HOME/muse`, as their login shell
+    /// sets it. `None` means `~/.config/muse`. A Muse Task's sandbox shows
+    /// it, its configuration read-only; every other Task's hides it. A
+    /// relative path, or one that holds the home directory, or one at or
+    /// below startup or secret places other than Muse's own, is ignored.
+    pub muse_config: Option<PathBuf>,
+    /// The directory of the Task's own where a Muse Task keeps its data and
+    /// sessions: `<daemon data>/muse/<task id>`, which the daemon hands Muse
+    /// as `XDG_DATA_HOME` and makes first, at every level, since a missing
+    /// one isn't shown. A Muse Task's sandbox can write it, even inside a
+    /// [`Places::private`] directory, and no other Task's sees it or its
+    /// siblings. One that is a link, or whose parent is, is ignored, and any
+    /// other Task's ignores it.
+    pub muse_data: Option<PathBuf>,
     /// The Memory of the Task's Project, the daemon's directory every
     /// Harness reads and adds to (ADR 0090). A Task's sandbox can write
     /// it, even inside a [`Places::private`] directory, and no other

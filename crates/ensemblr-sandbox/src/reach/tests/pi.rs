@@ -39,6 +39,8 @@ impl Fixture {
     fn pi_places(&self) -> Places {
         Places {
             harness: Harness::Pi,
+            muse_config: None,
+            muse_data: None,
             pi_session: Some(self.home.join(".pi/agent/sessions/concierge-me")),
             ..self.places(None, vec![self.folder.clone()])
         }
@@ -104,6 +106,8 @@ fn a_pi_task_without_a_session_or_a_login_yet_can_make_only_pis_locks() {
     let reach = Fixture::reach_in(
         AccessLevel::Sandboxed,
         &Places {
+            muse_config: None,
+            muse_data: None,
             pi_session: None,
             ..home.pi_places()
         },
@@ -150,6 +154,8 @@ fn a_pi_session_that_is_a_link_or_outside_pis_sessions_is_ignored() {
         home.home.join(".pi/agent/sessions"),
     ] {
         let places = Places {
+            muse_config: None,
+            muse_data: None,
             pi_session: Some(session.clone()),
             ..home.pi_places()
         };
@@ -190,6 +196,8 @@ fn pis_home_follows_pi_coding_agent_dir_when_it_is_a_directory_apart() {
     ]);
     let places = Places {
         pi_home: Some(home.home.join("pi-home")),
+        muse_config: None,
+        muse_data: None,
         pi_session: Some(home.home.join("pi-home/sessions/concierge-me")),
         ..home.pi_places()
     };
