@@ -7,7 +7,23 @@ use super::{Translator, string, tools};
 
 /// The questions of one card waiting for the user.
 #[derive(Debug)]
-pub(super) struct Pending(Vec<Asked>);
+pub(super) struct Pending {
+    /// The card's questions, in order.
+    asked: Vec<Asked>,
+    /// The `outcome` Muse settles with once it takes the answer last built.
+    expected: Option<&'static str>,
+}
+
+impl Pending {
+    /// Records that the request `method` is about to answer this card.
+    pub(super) fn sent(&mut self, method: &str) {
+        self.expected = Some(if method == "userInput/cancel" {
+            "cancelled"
+        } else {
+            "answered"
+        });
+    }
+}
 
 /// What answering one question needs.
 #[derive(Debug)]
@@ -52,14 +68,24 @@ impl Translator {
                     == Some("multiple"),
             })
             .collect();
-        self.questions.insert(id, Pending(pending));
+        self.questions.insert(
+            id,
+            Pending {
+                asked: pending,
+                expected: None,
+            },
+        );
         out.push(Event::Question(request));
     }
 
-    /// Withdraws the card of a question Muse settled without us.
+    /// Withdraws the card of a question Muse settled without us. Muse may
+    /// say it settled before our own request's reply is handled.
     pub(super) fn settled(&mut self, params: &Value, out: &mut Vec<Event>) {
         let id = string(params, "userInputId");
-        if self.questions.remove(id).is_some() {
+        let outcome = params.get("outcome").and_then(Value::as_str);
+        if let Some(pending) = self.questions.remove(id)
+            && (pending.expected.is_none() || pending.expected != outcome)
+        {
             out.push(Event::PermissionCancelled(PermissionRequestId::new(
                 id.to_owned(),
             )));
@@ -104,7 +130,7 @@ pub(super) fn reply(pending: &Pending, decision: &PermissionDecision) -> (&'stat
         return ("userInput/cancel", json!({}));
     };
     let answers: Vec<Value> = pending
-        .0
+        .asked
         .iter()
         .filter_map(|asked| {
             let text = given.get(&asked.question)?.as_str()?;
@@ -121,7 +147,11 @@ pub(super) fn reply(pending: &Pending, decision: &PermissionDecision) -> (&'stat
     ("userInput/answer", json!({"answers": answers}))
 }
 
-/// One answer of a question: its picked labels, and what isn't one as free text.
+/// One answer of a question: its picked labels, else what was written as free
+/// text.
+///
+/// Muse takes exactly one of `selectedLabel`, `selectedLabels` and `freeText`,
+/// so text written beside picked labels goes in `note`, before any note.
 fn answer(asked: &Asked, text: &str, note: Option<&str>) -> Value {
     let Asked {
         id,
@@ -129,32 +159,51 @@ fn answer(asked: &Asked, text: &str, note: Option<&str>) -> Value {
         multiple,
         ..
     } = asked;
-    let multiple = *multiple;
     let mut answer = Map::new();
     answer.insert("questionId".to_owned(), id.clone().into());
-    if labels.iter().any(|label| label == text) {
-        let key = if multiple {
-            "selectedLabels"
-        } else {
-            "selectedLabel"
-        };
-        let value = if multiple { json!([text]) } else { json!(text) };
-        answer.insert(key.to_owned(), value);
-    } else if multiple {
-        let (picked, other): (Vec<&str>, Vec<&str>) = text
-            .split(", ")
-            .partition(|part| labels.iter().any(|label| label == part));
-        if !picked.is_empty() {
-            answer.insert("selectedLabels".to_owned(), json!(picked));
-        }
-        if !other.is_empty() {
-            answer.insert("freeText".to_owned(), other.join(", ").into());
-        }
+    let exact = labels.iter().any(|label| label == text);
+    let (picked, other) = match (*multiple, exact) {
+        (_, true) => (vec![text], ""),
+        (true, false) => split_labels(text, labels),
+        (false, false) => (Vec::new(), text),
+    };
+    let mut notes = Vec::new();
+    if picked.is_empty() {
+        answer.insert("freeText".to_owned(), other.into());
     } else {
-        answer.insert("freeText".to_owned(), text.into());
+        if *multiple {
+            answer.insert("selectedLabels".to_owned(), json!(picked));
+        } else {
+            answer.insert("selectedLabel".to_owned(), json!(text));
+        }
+        notes.extend((!other.is_empty()).then_some(other));
     }
-    if let Some(note) = note {
-        answer.insert("note".to_owned(), note.into());
+    notes.extend(note);
+    if !notes.is_empty() {
+        answer.insert("note".to_owned(), notes.join("\n").into());
     }
     Value::Object(answer)
+}
+
+/// Splits `text`, labels and then own text joined with ", ", into the known
+/// `labels` at its front and the rest. A label may itself contain ", ", so the
+/// longest label that fits wins.
+fn split_labels<'a>(text: &'a str, labels: &[String]) -> (Vec<&'a str>, &'a str) {
+    let mut picked = Vec::new();
+    let mut rest = text;
+    while let Some(length) = labels
+        .iter()
+        .filter(|label| {
+            rest.strip_prefix(label.as_str())
+                .is_some_and(|after| after.is_empty() || after.starts_with(", "))
+        })
+        .map(String::len)
+        .filter(|length| *length > 0)
+        .max()
+    {
+        let (label, after) = rest.split_at(length);
+        picked.push(label);
+        rest = after.strip_prefix(", ").unwrap_or(after);
+    }
+    (picked, rest)
 }

@@ -660,3 +660,71 @@ fn a_published_task_id_names_its_subagent() {
     assert_eq!(translator.subagent_id("task-a"), Some("a"));
     assert_eq!(translator.subagent_id("a"), None);
 }
+
+/// A translator holding one "pick several" card, `q`, under the id `u`.
+fn with_question() -> Translator {
+    let mut translator = translator("s");
+    translator.notification(
+        "userInput/requested",
+        &json!({"sessionId": "s", "userInputId": "u", "itemId": "i", "questions": [{
+            "id": "q1", "question": "q", "header": "h",
+            "selection": {"mode": "multiple"},
+            "options": [{"label": "Red, dark"}, {"label": "Blue"}],
+        }]}),
+    );
+    translator
+}
+
+/// The answers `translator` builds for card `u` when the user's reply reads
+/// `text`, with the note "note".
+fn answered(translator: &mut Translator, text: &str) -> Option<Value> {
+    let decision = PermissionDecision::Allow {
+        updated_input: Some(json!({
+            "answers": {"q": text},
+            "annotations": {"q": {"notes": "note"}},
+        })),
+    };
+    let id = ensemblr_harness::PermissionRequestId::new("u".to_owned());
+    let (_, params) = translator.answer(&id, &decision)?;
+    Some(params["answers"].clone())
+}
+
+#[test]
+fn own_text_beside_picked_labels_goes_in_the_note() {
+    assert_eq!(
+        answered(&mut with_question(), "Red, dark, Blue, and teal, too"),
+        Some(json!([{
+            "questionId": "q1",
+            "selectedLabels": ["Red, dark", "Blue"],
+            "note": "and teal, too\nnote",
+        }]))
+    );
+    assert_eq!(
+        answered(&mut with_question(), "Bluegreen"),
+        Some(json!([{"questionId": "q1", "freeText": "Bluegreen", "note": "note"}]))
+    );
+}
+
+#[test]
+fn a_question_stays_answerable_until_its_answer_is_acknowledged() {
+    let mut translator = with_question();
+    assert!(answered(&mut translator, "Blue").is_some());
+    assert!(answered(&mut translator, "Blue").is_some());
+    translator.acknowledge_answer(&ensemblr_harness::PermissionRequestId::new("u".to_owned()));
+    assert_eq!(answered(&mut translator, "Blue"), None);
+}
+
+#[test]
+fn settling_withdraws_the_card_only_when_our_answer_did_not_settle_it() {
+    let settled = json!({"sessionId": "s", "userInputId": "u", "outcome": "answered"});
+    let mut ours = with_question();
+    answered(&mut ours, "Blue");
+    assert_eq!(ours.notification("userInput/settled", &settled), []);
+    let mut theirs = with_question();
+    assert!(matches!(
+        theirs
+            .notification("userInput/settled", &settled)
+            .as_slice(),
+        [Event::PermissionCancelled(_)]
+    ));
+}

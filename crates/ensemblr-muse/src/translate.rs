@@ -250,19 +250,27 @@ impl Translator {
     }
 
     /// The request that answers the Question `id` with `decision`, without
-    /// its `commandId`, or `None` when `id` is no Question.
+    /// its `commandId`, or `None` when `id` is no Question. The Question
+    /// stays until [`Self::acknowledge_answer`], so a refused answer can be
+    /// corrected.
     pub(crate) fn answer(
         &mut self,
         id: &PermissionRequestId,
         decision: &PermissionDecision,
     ) -> Option<(&'static str, Value)> {
-        let pending = self.questions.remove(id.as_str())?;
-        let (method, mut params) = questions::reply(&pending, decision);
+        let pending = self.questions.get_mut(id.as_str())?;
+        let (method, mut params) = questions::reply(pending, decision);
+        pending.sent(method);
         if let Some(params) = params.as_object_mut() {
             params.insert("sessionId".to_owned(), json!(self.session));
             params.insert("userInputId".to_owned(), json!(id.as_str()));
         }
         Some((method, params))
+    }
+
+    /// Forgets the Question `id`: Muse accepted what [`Self::answer`] built.
+    pub(crate) fn acknowledge_answer(&mut self, id: &PermissionRequestId) {
+        self.questions.remove(id.as_str());
     }
 
     /// Routes a notification that isn't a token count.

@@ -13,6 +13,7 @@ const PLAIN_SHELLS: [&str; 3] = ["sh", "bash", "zsh"];
 /// own name, so the policy treats it as unknown.
 pub(crate) fn canonical(tool: &str, input: &Value, working_directory: &Path) -> (String, Value) {
     let path = |input: &Value| absolute(input.get("path"), working_directory);
+    let kept = |key: &str| input.get(key).filter(|value| !value.is_null()).cloned();
     let (name, mapped): (&str, Value) = match tool {
         "read_file" => (
             "Read",
@@ -22,13 +23,7 @@ pub(crate) fn canonical(tool: &str, input: &Value, working_directory: &Path) -> 
                 ("limit", input.get("limit").cloned()),
             ]),
         ),
-        "search" => (
-            "Grep",
-            object([
-                ("pattern", input.get("pattern").cloned()),
-                ("path", path(input)),
-            ]),
-        ),
+        "search" => ("Grep", search(input, working_directory)),
         "write_file" => (
             "Write",
             object([
@@ -42,6 +37,8 @@ pub(crate) fn canonical(tool: &str, input: &Value, working_directory: &Path) -> 
             object([
                 ("command", Some(command(input, working_directory).into())),
                 ("description", input.get("description").cloned()),
+                ("sandbox_permissions", kept("sandbox_permissions")),
+                ("unix_socket_paths", kept("unix_socket_paths")),
             ]),
         ),
         "bash_input" => return bash_input(input),
@@ -49,6 +46,7 @@ pub(crate) fn canonical(tool: &str, input: &Value, working_directory: &Path) -> 
             "Monitor",
             object([
                 ("command", input.get("command").cloned()),
+                ("ws", kept("ws")),
                 ("description", input.get("description").cloned()),
             ]),
         ),
@@ -61,7 +59,10 @@ pub(crate) fn canonical(tool: &str, input: &Value, working_directory: &Path) -> 
             object([
                 ("description", input.get("objective").cloned()),
                 ("prompt", input.get("objective").cloned()),
-                ("subagent_type", input.get("role").cloned()),
+                (
+                    "subagent_type",
+                    kept("subagent_type").or_else(|| kept("role")),
+                ),
             ]),
         ),
         "write_todos" => ("TodoWrite", input.clone()),
@@ -109,6 +110,25 @@ pub(super) fn ask_user_question(input: &Value) -> Value {
         })
         .collect();
     json!({"questions": questions})
+}
+
+/// A `search` call as `Grep`, every searched path made absolute. `path` names
+/// them all, which is what the timeline shows; several are also listed under
+/// `paths`.
+fn search(input: &Value, working_directory: &Path) -> Value {
+    let paths: Vec<String> = input
+        .get("paths")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|path| working_directory.join(path).to_string_lossy().into_owned())
+        .collect();
+    object([
+        ("pattern", input.get("pattern").cloned()),
+        ("path", (!paths.is_empty()).then(|| paths.join(", ").into())),
+        ("paths", (paths.len() > 1).then(|| json!(paths))),
+    ])
 }
 
 /// An `edit_file` call: one `Edit`, or a `MultiEdit` for `edits`.
@@ -217,6 +237,54 @@ mod tests {
                 json!({"path": "notes.txt"}),
                 "Read",
                 json!({"file_path": "/work/notes-app/notes.txt"}),
+            ),
+            (
+                "search",
+                json!({"pattern": "x", "paths": ["src"]}),
+                "Grep",
+                json!({"pattern": "x", "path": "/work/notes-app/src"}),
+            ),
+            (
+                "search",
+                json!({"pattern": "x", "paths": ["src", "/etc"]}),
+                "Grep",
+                json!({
+                    "pattern": "x",
+                    "path": "/work/notes-app/src, /etc",
+                    "paths": ["/work/notes-app/src", "/etc"],
+                }),
+            ),
+            (
+                "monitor",
+                json!({"ws": {"url": "wss://example.test"}}),
+                "Monitor",
+                json!({"ws": {"url": "wss://example.test"}}),
+            ),
+            (
+                "bash",
+                json!({
+                    "command": "ls",
+                    "sandbox_permissions": "require_escalated",
+                    "unix_socket_paths": ["/run/x.sock"],
+                }),
+                "Bash",
+                json!({
+                    "command": "ls",
+                    "sandbox_permissions": "require_escalated",
+                    "unix_socket_paths": ["/run/x.sock"],
+                }),
+            ),
+            (
+                "subagent_spawn",
+                json!({"objective": "o", "role": "r", "subagent_type": "t"}),
+                "Agent",
+                json!({"description": "o", "prompt": "o", "subagent_type": "t"}),
+            ),
+            (
+                "subagent_spawn",
+                json!({"objective": "o", "role": "r", "subagent_type": null}),
+                "Agent",
+                json!({"description": "o", "prompt": "o", "subagent_type": "r"}),
             ),
             (
                 "edit_file",
