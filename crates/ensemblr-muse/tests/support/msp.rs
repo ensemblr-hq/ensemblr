@@ -45,7 +45,7 @@ pub(crate) struct Msp {
 
 impl Msp {
     /// Starts `program serve --trust-workspace --disable-sandbox` with `flags`
-    /// in `cwd` and says `initialize` with `experimentalApi`.
+    /// in `cwd`, in a process group of its own as the driver does, and says `initialize` with `experimentalApi`.
     ///
     /// `environment` is applied to this process's own, the wire hooks are
     /// switched on, and `patience` bounds every wait. Returns the client and
@@ -69,6 +69,7 @@ impl Msp {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
+            .process_group(0)
             .kill_on_drop(true);
         for (name, value) in environment {
             match value {

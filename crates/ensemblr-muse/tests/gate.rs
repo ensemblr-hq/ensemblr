@@ -251,7 +251,7 @@ async fn a_call_whose_hook_shell_is_killed_does_not_run() {
         .await;
 
     turn(&mut session, &rig.model, BLOCKED, |_| {
-        assert_eq!(processes::kill_relay_shells(), 1);
+        processes::kill_relay_shell(&processes::muse_relay_directory());
         None
     })
     .await;

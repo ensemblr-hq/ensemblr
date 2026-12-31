@@ -1,4 +1,8 @@
-//! Finding and killing the shell of a relay hook, as an agent could.
+//! Finding and killing the shell of one relay hook, as an agent could.
+//!
+//! `muse` itself carries the relay's command in its `-c hooks=` argument, so a
+//! process counts as the hook only when it is a shell running that relay's
+//! directory.
 //!
 //! It needs only `std`, so another crate's tests can include it with
 //! `#[path]`.
@@ -6,24 +10,46 @@
 
 use std::process::Command;
 
-/// The word in the relay hook's command line.
+/// The word before the relay's directory in the hook's command line.
 const RELAY: &str = "ensemblr-gate";
 
-/// SIGKILLs the process group of every relay hook running below this test's
-/// process. Muse gives each hook a group of its own.
-///
-/// Returns how many groups it killed.
+/// The shells a hook's command line may run under.
+const SHELLS: [&str; 3] = ["sh", "bash", "dash"];
+
+/// One process, as `ps` lists it.
+#[derive(Debug, Clone)]
+struct Process {
+    pid: u32,
+    parent: u32,
+    group: u32,
+    command: String,
+}
+
+impl Process {
+    /// The file name of the program it was started as.
+    fn program(&self) -> &str {
+        let first = self.command.split_whitespace().next().unwrap_or_default();
+        first.rsplit('/').next().unwrap_or(first)
+    }
+
+    /// Whether it is a shell.
+    fn is_shell(&self) -> bool {
+        SHELLS.contains(&self.program())
+    }
+}
+
+/// This test's process group and every process below it.
 ///
 /// # Panics
 ///
-/// When `ps` or `kill` fails.
-pub(crate) fn kill_relay_shells() -> usize {
+/// When `ps` fails or doesn't list this process.
+fn descendants() -> (u32, Vec<Process>) {
     let listing = Command::new("ps")
-        .args(["-A", "-o", "pid=,ppid=,pgid=,command="])
+        .args(["-A", "-ww", "-o", "pid=,ppid=,pgid=,command="])
         .output()
         .expect("ps");
-    let listing = String::from_utf8_lossy(&listing.stdout);
-    let rows: Vec<(u32, u32, u32, &str)> = listing
+    assert!(listing.status.success(), "ps: {listing:?}");
+    let all: Vec<Process> = String::from_utf8_lossy(&listing.stdout)
         .lines()
         .filter_map(|line| {
             let mut rest = line.trim_start();
@@ -32,30 +58,101 @@ pub(crate) fn kill_relay_shells() -> usize {
                 rest = tail.trim_start();
                 word.parse::<u32>().ok()
             };
-            Some((number()?, number()?, number()?, rest))
+            let (pid, parent, group) = (number()?, number()?, number()?);
+            Some(Process {
+                pid,
+                parent,
+                group,
+                command: rest.to_owned(),
+            })
         })
         .collect();
-    let parent = |pid: u32| rows.iter().find(|row| row.0 == pid).map(|row| row.1);
     let ours = std::process::id();
-    let below_us = |pid: u32| {
-        std::iter::successors(parent(pid), |pid| parent(*pid))
-            .take(rows.len())
-            .any(|ancestor| ancestor == ours)
+    let parent = |pid: u32| {
+        all.iter()
+            .find(|process| process.pid == pid)
+            .map(|process| process.parent)
     };
-    let own_group = rows.iter().find(|row| row.0 == ours).map(|row| row.2);
-    let mut groups: Vec<u32> = rows
+    let own_group = all
         .iter()
-        .filter(|row| row.3.contains(RELAY) && Some(row.2) != own_group && below_us(row.0))
-        .map(|row| row.2)
+        .find(|process| process.pid == ours)
+        .expect("this process in ps")
+        .group;
+    let below = all
+        .iter()
+        .filter(|process| {
+            std::iter::successors(parent(process.pid), |pid| parent(*pid))
+                .take(all.len())
+                .any(|ancestor| ancestor == ours)
+        })
+        .cloned()
+        .collect();
+    (own_group, below)
+}
+
+/// The relay directory quoted in `command`: a `HookRelay::command`, or a
+/// command line holding one.
+pub(crate) fn relay_directory(command: &str) -> Option<&str> {
+    let (_, rest) = command.split_once(&format!("{RELAY} '"))?;
+    rest.split_once('\'').map(|(directory, _)| directory)
+}
+
+/// The relay directory in the arguments of the `muse` below this test.
+///
+/// # Panics
+///
+/// When no `muse` names one, or two name different ones.
+pub(crate) fn muse_relay_directory() -> String {
+    let (_, processes) = descendants();
+    let mut directories: Vec<&str> = processes
+        .iter()
+        .filter(|process| !process.is_shell())
+        .filter_map(|process| relay_directory(&process.command))
+        .collect();
+    directories.sort_unstable();
+    directories.dedup();
+    let [directory] = directories[..] else {
+        panic!("not one relay below this test: {directories:?}");
+    };
+    directory.to_owned()
+}
+
+/// SIGKILLs the process group of the hook shells running the relay in
+/// `directory`. Muse gives each hook a group of its own.
+///
+/// # Panics
+///
+/// Before signalling anything, unless exactly one group below this test holds
+/// such a shell and that group holds neither this test nor a `muse`. Also when
+/// `kill` fails.
+pub(crate) fn kill_relay_shell(directory: &str) {
+    let (own_group, processes) = descendants();
+    let running = [
+        format!("{RELAY} {directory} "),
+        format!("{RELAY} '{directory}' "),
+    ];
+    let mut groups: Vec<u32> = processes
+        .iter()
+        .filter(|process| {
+            process.is_shell() && running.iter().any(|words| process.command.contains(words))
+        })
+        .map(|process| process.group)
         .collect();
     groups.sort_unstable();
     groups.dedup();
-    for group in &groups {
-        let status = Command::new("/bin/sh")
-            .args(["-c", &format!("kill -9 -{group}")])
-            .status()
-            .expect("kill");
-        assert!(status.success(), "kill -9 -{group}: {status}");
-    }
-    groups.len()
+    let [group] = groups[..] else {
+        panic!("not one hook group for {directory}: {groups:?} in {processes:#?}");
+    };
+    assert_ne!(group, own_group, "the hook shares this test's group");
+    assert!(
+        !processes
+            .iter()
+            .any(|process| process.group == group && process.program().starts_with("muse")),
+        "the hook shares muse's group: {processes:#?}"
+    );
+    let status = Command::new("/bin/sh")
+        .args(["-c", &format!("kill -9 -{group}")])
+        .status()
+        .expect("kill");
+    assert!(status.success(), "kill -9 -{group}: {status}");
 }

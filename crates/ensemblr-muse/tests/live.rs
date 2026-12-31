@@ -11,7 +11,9 @@
 )]
 
 use std::ffi::{OsStr, OsString};
+use std::os::unix::process::CommandExt as _;
 use std::path::Path;
+use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use ensemblr_harness::{HookRelay, PermissionDecision};
@@ -186,7 +188,8 @@ async fn gated_turn(
     relay_does: impl Fn(&Value) -> Relay,
 ) -> Vec<Value> {
     let mut relay = HookRelay::open(Some(&scratch.path("")), "relay").unwrap();
-    let hooks = command_line_hooks(&relay.command(), off);
+    let command = relay.command();
+    let hooks = command_line_hooks(&command, off);
     let (mut msp, session) = start_session(
         scratch,
         &["-c".as_ref(), hooks.as_ref()],
@@ -214,7 +217,11 @@ async fn gated_turn(
                         Relay::Deny(message) => {
                             assert!(relay.answer(&held.id, &PermissionDecision::deny(message)));
                         }
-                        Relay::Kill => assert_eq!(processes::kill_relay_shells(), 1),
+                        Relay::Kill => {
+                            let directory = processes::relay_directory(&command).unwrap();
+                            assert_eq!(processes::muse_relay_directory(), directory);
+                            processes::kill_relay_shell(directory);
+                        }
                         Relay::Hold => {
                             sleep(HOLD).await;
                             assert!(!scratch.path("repo/ran").exists(), "ran while held");
@@ -475,11 +482,22 @@ async fn a_relay_denial_holds_whatever_the_wire_hook_answers_or_fails_to() {
     }
 }
 
+/// A shell waiting as another relay's hook would, in a group of its own.
+fn bystander() -> Child {
+    Command::new("/bin/sh")
+        .args(["-c", "read line", "ensemblr-gate", "/another/relay", "1"])
+        .stdin(Stdio::piped())
+        .process_group(0)
+        .spawn()
+        .unwrap()
+}
+
 #[tokio::test]
 async fn a_killed_hook_shell_lets_the_call_run_unless_the_wire_hook_denies_it() {
     if !cli_tests() {
         return;
     }
+    let mut bystander = bystander();
     assert_eq!(
         one_call(Relay::Kill, Wire::Absent, Rewriter::Nothing).await,
         (true, false),
@@ -489,6 +507,12 @@ async fn a_killed_hook_shell_lets_the_call_run_unless_the_wire_hook_denies_it() 
         one_call(Relay::Kill, Wire::Deny, Rewriter::Nothing).await,
         (false, false)
     );
+    assert!(
+        bystander.try_wait().unwrap().is_none(),
+        "another relay's shell was killed"
+    );
+    drop(bystander.stdin.take());
+    bystander.wait().unwrap();
 }
 
 #[tokio::test]
