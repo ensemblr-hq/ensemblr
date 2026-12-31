@@ -110,22 +110,26 @@ pub(crate) fn entry<'a>(
         .find(|(candidate, _)| candidate == name)
 }
 
-/// The user's own `XDG_DATA_HOME`, which the agent's commands get back.
+/// The variable `name` as a process of the session would have it without the
+/// driver's own changes, such as the `XDG_DATA_HOME` the agent's commands get
+/// back.
 ///
-/// Takes the session's `settings` and the value this process `inherited`, and
-/// returns what a command would have seen without the private folder.
-pub(crate) fn user_data_home(
+/// Takes the session's `settings`, the `name` and the value
+/// [`Muse::variable`](crate::Muse::variable) `inherited` for it. The caller's
+/// word comes first, then the wrapper's.
+pub(crate) fn variable(
     settings: &SpawnSettings,
+    name: &str,
     inherited: Option<OsString>,
 ) -> Option<OsString> {
-    if let Some((_, value)) = entry(&settings.environment, "XDG_DATA_HOME") {
+    if let Some((_, value)) = entry(&settings.environment, name) {
         return value.clone();
     }
     settings
         .wrapper
         .iter()
         .flat_map(|wrapper| &wrapper.environment)
-        .find(|(name, _)| name == "XDG_DATA_HOME")
+        .find(|(known, _)| known == name)
         .map(|(_, value)| value.clone())
         .or(inherited)
 }

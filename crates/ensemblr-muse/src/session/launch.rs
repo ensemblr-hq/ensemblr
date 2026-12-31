@@ -21,7 +21,7 @@ use std::time::Duration;
 use ensemblr_harness::rpc::{self, Incoming};
 use ensemblr_harness::{
     CliVersion, HarnessProcess, HookRelay, Lines, Session, SessionError, SpawnSettings, StartError,
-    check_working_directory, wrapped_command,
+    check_working_directory,
 };
 use serde_json::{Value, json};
 use tokio::io::AsyncRead;
@@ -35,7 +35,7 @@ use super::{MuseBackend, MuseSession};
 use crate::config::{self, refused};
 use crate::gate::Gate;
 use crate::gate::project_hooks::ProjectHooks;
-use crate::muse::OLDEST_SUPPORTED;
+use crate::muse::{Muse, OLDEST_SUPPORTED};
 
 /// How long a new process gets to answer `initialize`.
 const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -308,7 +308,8 @@ async fn declare_wire_hook<R: AsyncRead + Unpin>(
 }
 
 /// Starts `muse serve` with `arguments` in a process group of its own, with the
-/// environment the gate depends on.
+/// user's login environment, as their terminal and the sign-in have it, and what
+/// the gate depends on.
 ///
 /// Takes the backend, the settings, the private data folder, the merged skills
 /// folder and the arguments.
@@ -335,7 +336,7 @@ async fn start_process(
         program: program.to_owned(),
         source,
     };
-    let mut command = wrapped_command(program, &[], settings.wrapper.as_ref(), &[]);
+    let mut command = backend.muse.command_through(settings.wrapper.as_ref());
     command
         .args(arguments)
         .current_dir(&settings.working_directory)
@@ -445,23 +446,21 @@ async fn proof_folder(data_home: &Path) -> Result<PathBuf, StartError> {
 /// The folder `TBH_USER_SKILLS_HOME` names, when the session brings skills of
 /// its own: they are linked beside the user's.
 ///
-/// Takes the settings and the private data folder.
+/// Takes the user's `muse`, the settings and the private data folder.
 ///
 /// # Errors
 ///
 /// [`StartError::SessionDirectory`] when the links couldn't be made.
 async fn skills_home(
+    muse: &Muse,
     settings: &SpawnSettings,
     data_home: &Path,
 ) -> Result<Option<PathBuf>, StartError> {
     if settings.skills.is_empty() {
         return Ok(None);
     }
-    let inherited = |name: &str| {
-        config::entry(&settings.environment, name)
-            .map_or_else(|| std::env::var_os(name), |(_, value)| value.clone())
-    };
-    let user = crate::skills::user_skills_directory(inherited("XDG_DATA_HOME"), inherited("HOME"));
+    let theirs = |name: &str| config::variable(settings, name, muse.variable(name));
+    let user = crate::skills::user_skills_directory(theirs("XDG_DATA_HOME"), theirs("HOME"));
     let roots = settings.skill_roots();
     let factory = ensemblr_harness::factory_files(&settings.skills);
     let data = data_home.to_owned();
@@ -528,7 +527,7 @@ pub(crate) async fn spawn(
             path: data_home.clone(),
             source,
         })?;
-    let skills_home = skills_home(settings, &data_home).await?;
+    let skills_home = skills_home(&backend.muse, settings, &data_home).await?;
     let project_hooks = discover(backend, settings, &data_home).await?;
     let mut relay = HookRelay::open(settings.state_directory.as_deref(), "ensemblr-muse-")
         .map_err(|source| StartError::Spawn {
@@ -548,7 +547,12 @@ pub(crate) async fn spawn(
     if let Err(error) = check_process(&mut handshake, &mut relay, &data_home, mode).await {
         return Err(explain(&mut process, error).await);
     }
-    let user_data_home = config::user_data_home(settings, std::env::var_os("XDG_DATA_HOME"));
+    let data_variable = "XDG_DATA_HOME";
+    let user_data_home = config::variable(
+        settings,
+        data_variable,
+        backend.muse.variable(data_variable),
+    );
     let mut gate = Gate::new(relay, settings, user_data_home.clone());
     gate.project_hooks = project_hooks;
     Ok(Launched {
