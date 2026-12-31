@@ -20,12 +20,15 @@ use ensemblr_harness::{HookRelay, PermissionDecision};
 use serde_json::{Value, json};
 use tokio::time::{sleep, timeout};
 
+#[expect(dead_code, reason = "each test binary uses its own part")]
 #[path = "support/fake_model.rs"]
 mod fake_model;
 #[path = "support/msp.rs"]
 mod msp;
+#[expect(dead_code, reason = "each test binary uses its own part")]
 #[path = "support/processes.rs"]
 mod processes;
+#[expect(dead_code, reason = "each test binary uses its own part")]
 #[path = "support/scratch.rs"]
 mod scratch;
 

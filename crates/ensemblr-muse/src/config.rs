@@ -12,6 +12,7 @@ use serde_json::{Map, Value, json};
 use tokio::process::Command;
 
 use crate::muse::Muse;
+use crate::wire::with;
 
 /// The MCP server each app adds for its own agents.
 pub(crate) const OWN_SERVER: &str = "ensemblr";
@@ -58,11 +59,11 @@ pub(crate) fn serve_arguments(
         {"type": "command", "command": hook_command, "timeout": TOOL_GATE_TIMEOUT.as_secs()}
     ]}]});
     if !switched_off.is_empty() {
-        hooks["state"] = switched_off
+        let state: Map<_, _> = switched_off
             .iter()
             .map(|key| (key.clone(), json!({"enabled": false})))
-            .collect::<Map<_, _>>()
-            .into();
+            .collect();
+        hooks = with(hooks, "state", state);
     }
     let mut arguments: Vec<String> = ["serve", "--trust-workspace", "--disable-sandbox"]
         .map(str::to_owned)
@@ -132,8 +133,8 @@ fn is_the_callers((name, value): &(OsString, Option<OsString>)) -> bool {
 /// ([`is_the_callers`]), then the ones the gate and the private data folder
 /// depend on, so that no other value replaces them.
 ///
-/// Takes the `command`, the session's `settings`, the private `data_home` and,
-/// when the session has skills of its own, the merged `skills_home`.
+/// Takes the `command`, the session's `settings`, the private `data_home` and
+/// `skills_home`, the folder Muse reads the user's skills from, when one is known.
 pub(crate) fn environment(
     command: &mut Command,
     settings: &SpawnSettings,
@@ -268,7 +269,7 @@ pub(crate) async fn session_config(settings: &SpawnSettings) -> Result<Value, St
     }
     let mut config = json!({"mcpServers": servers});
     if let Some(prompt) = &settings.append_system_prompt {
-        config["developerPrompt"] = prompt.as_str().into();
+        config = with(config, "developerPrompt", prompt.as_str());
     }
     Ok(config)
 }
@@ -283,12 +284,10 @@ pub(crate) async fn session_config(settings: &SpawnSettings) -> Result<Value, St
 fn expand(text: &str, variables: &[(OsString, Option<OsString>)]) -> String {
     let mut filled = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(start) = rest.find("${") {
-        let Some(length) = rest[start..].find('}') else {
+    while let Some((before, reference)) = rest.split_once("${") {
+        let Some((inner, after)) = reference.split_once('}') else {
             break;
         };
-        let reference = &rest[start..=start + length];
-        let inner = &reference[2..reference.len() - 1];
         let (name, default) = match inner.split_once(":-") {
             Some((name, default)) => (name, Some(default)),
             None => (inner, None),
@@ -296,9 +295,12 @@ fn expand(text: &str, variables: &[(OsString, Option<OsString>)]) -> String {
         let value = entry(variables, name)
             .and_then(|(_, value)| value.as_deref())
             .and_then(OsStr::to_str);
-        filled.push_str(&rest[..start]);
-        filled.push_str(value.or(default).unwrap_or(reference));
-        rest = &rest[start + reference.len()..];
+        filled.push_str(before);
+        match value.or(default) {
+            Some(value) => filled.push_str(value),
+            None => filled.extend(["${", inner, "}"]),
+        }
+        rest = after;
     }
     filled.push_str(rest);
     filled
@@ -353,6 +355,69 @@ fn string_map(
         .ok_or("has an `env` or `headers` that isn't a map of strings")
 }
 
+/// The text of `server`'s `key`, with its references filled from `variables`.
+fn text(
+    server: &Map<String, Value>,
+    key: &str,
+    variables: &[(OsString, Option<OsString>)],
+) -> Option<Value> {
+    let text = server.get(key)?.as_str()?;
+    Some(expand(text, variables).into())
+}
+
+/// What Muse takes for a `server` it runs as a program, with the agent's mark
+/// from `variables` in its environment.
+///
+/// # Errors
+///
+/// What is wrong with the entry, to follow its name.
+fn stdio_server(
+    server: &Map<String, Value>,
+    variables: &[(OsString, Option<OsString>)],
+) -> Result<Map<String, Value>, &'static str> {
+    let command = text(server, "command", variables).ok_or("has no `command`")?;
+    let mut muse = Map::from_iter([
+        ("transport".to_owned(), "stdio".into()),
+        ("command".to_owned(), command),
+    ]);
+    if let Some(arguments) = server.get("args") {
+        muse.insert("args".to_owned(), strings(arguments, variables)?);
+    }
+    let mut environment = match server.get("env") {
+        Some(environment) => string_map(environment, variables)?,
+        None => Map::new(),
+    };
+    let mark = entry(variables, AGENT_MARK).and_then(|(_, value)| value.as_deref());
+    if let Some(mark) = mark.and_then(OsStr::to_str) {
+        environment.insert(AGENT_MARK.to_owned(), mark.into());
+    }
+    if !environment.is_empty() {
+        muse.insert("env".to_owned(), environment.into());
+    }
+    Ok(muse)
+}
+
+/// What Muse takes for a `server` it reaches over HTTP, with its references
+/// filled from `variables`.
+///
+/// # Errors
+///
+/// What is wrong with the entry, to follow its name.
+fn http_server(
+    server: &Map<String, Value>,
+    variables: &[(OsString, Option<OsString>)],
+) -> Result<Map<String, Value>, &'static str> {
+    let url = text(server, "url", variables).ok_or("has no `url`")?;
+    let mut muse = Map::from_iter([
+        ("transport".to_owned(), "streamableHttp".into()),
+        ("url".to_owned(), url),
+    ]);
+    if let Some(headers) = server.get("headers") {
+        muse.insert("headers".to_owned(), string_map(headers, variables)?.into());
+    }
+    Ok(muse)
+}
+
 /// One server of Claude Code's `mcpServers` shape as Muse's `session/start`
 /// takes it.
 ///
@@ -373,47 +438,19 @@ fn muse_server(
         None => None,
         Some(kind) => Some(kind.as_str().ok_or("has a `type` that isn't text")?),
     };
-    let text = |key: &str| {
-        server
-            .get(key)
-            .and_then(Value::as_str)
-            .map(|text| Value::from(expand(text, variables)))
-    };
     let stdio = matches!(kind, Some("stdio")) || kind.is_none() && server.contains_key("command");
-    let mut muse = Map::new();
-    if stdio {
-        muse.insert("transport".to_owned(), "stdio".into());
-        muse.insert(
-            "command".to_owned(),
-            text("command").ok_or("has no `command`")?,
-        );
-        if let Some(arguments) = server.get("args") {
-            muse.insert("args".to_owned(), strings(arguments, variables)?);
-        }
-        let mut environment = match server.get("env") {
-            Some(environment) => string_map(environment, variables)?,
-            None => Map::new(),
-        };
-        let mark = entry(variables, AGENT_MARK).and_then(|(_, value)| value.as_deref());
-        if let Some(mark) = mark.and_then(OsStr::to_str) {
-            environment.insert(AGENT_MARK.to_owned(), mark.into());
-        }
-        if !environment.is_empty() {
-            muse.insert("env".to_owned(), environment.into());
-        }
-    } else if matches!(kind, Some("http")) || kind.is_none() && server.contains_key("url") {
-        muse.insert("transport".to_owned(), "streamableHttp".into());
-        muse.insert("url".to_owned(), text("url").ok_or("has no `url`")?);
-        if let Some(headers) = server.get("headers") {
-            muse.insert("headers".to_owned(), string_map(headers, variables)?.into());
-        }
+    let http = matches!(kind, Some("http")) || kind.is_none() && server.contains_key("url");
+    let mut muse = if stdio {
+        stdio_server(server, variables)?
+    } else if http {
+        http_server(server, variables)?
     } else if kind.is_none() {
         return Err("has neither a `command` nor a `url`");
     } else if name == OWN_SERVER {
         return Err("uses a transport Muse doesn't have");
     } else {
         return Ok(None);
-    }
+    };
     let seconds = server
         .get("tool_timeout_sec")
         .and_then(Value::as_u64)
@@ -498,22 +535,14 @@ pub(crate) fn own_server_ready(
     }
 }
 
-/// Adds [`session_config`]'s `config` to `params`.
-///
-/// Takes both and returns the parameters.
-fn with_config(mut params: Value, config: Value) -> Value {
-    params["config"] = config;
-    params
-}
-
 /// Adds the model a session asks for to `params`.
 ///
 /// Takes the parameters and the settings, and returns the parameters.
-fn with_model(mut params: Value, settings: &SpawnSettings) -> Value {
-    if let Some(model) = &settings.model {
-        params["modelId"] = model.as_str().into();
+fn with_model(params: Value, settings: &SpawnSettings) -> Value {
+    match &settings.model {
+        Some(model) => with(params, "modelId", model.as_str()),
+        None => params,
     }
-    params
 }
 
 /// `session/start`'s parameters. Muse asks nothing itself (`allowAll`): both
@@ -533,7 +562,7 @@ pub(crate) fn start_params(
         "approvalMode": "allowAll",
         "workspaceRoot": settings.working_directory.to_string_lossy(),
     });
-    with_model(with_config(params, config), settings)
+    with_model(with(params, "config", config), settings)
 }
 
 /// `session/resume`'s parameters, which replay nothing.
@@ -552,7 +581,7 @@ pub(crate) fn resume_params(
         "workspaceRoot": settings.working_directory.to_string_lossy(),
         "excludeItems": true,
     });
-    with_model(with_config(params, config), settings)
+    with_model(with(params, "config", config), settings)
 }
 
 /// `session/fork`'s parameters.
@@ -571,9 +600,9 @@ pub(crate) fn fork_params(
         "sessionId": source.to_string(),
         "excludeItems": true,
     });
-    let mut params = with_config(params, config);
+    let mut params = with(params, "config", config);
     if let Some(cut_point) = cut_point {
-        params["cutPoint"] = cut_point;
+        params = with(params, "cutPoint", cut_point);
     }
     with_model(params, settings)
 }

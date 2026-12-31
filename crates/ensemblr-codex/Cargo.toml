@@ -22,9 +22,9 @@ nix = { workspace = true, features = ["fs"] }
 # The gate's relay is read relative to a held directory, following no link.
 rustix = { workspace = true, features = ["fs"] }
 sha2.workspace = true
-tempfile.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 # Takes away the process's files in the gate's tests.
 rustix = { workspace = true, features = ["fs", "process"] }
 # As Concierge's build has it, so the hook's trust hash is tested there too.

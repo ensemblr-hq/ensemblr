@@ -1,6 +1,5 @@
 //! A bare MSP client over `muse serve`'s stdio, for tests of what the driver
 //! rests on. It knows no driver type.
-#![allow(dead_code, reason = "each test binary uses its own part")]
 
 use std::collections::VecDeque;
 use std::ffi::OsStr;

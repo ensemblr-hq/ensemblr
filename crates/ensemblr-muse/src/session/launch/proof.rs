@@ -160,7 +160,13 @@ impl Run<'_> {
                 let accepted = outcome.map_err(|error| {
                     unproven(&format!("it refused the command: {}", error.message))
                 })?;
-                if accepted["status"] != "accepted" || accepted["commandId"] != self.command_id {
+                if accepted
+                    .get("status")
+                    .is_none_or(|status| status != "accepted")
+                    || accepted
+                        .get("commandId")
+                        .is_none_or(|id| *id != self.command_id)
+                {
                     return Err(unproven("its acceptance didn't identify the test command"));
                 }
                 self.accepted = true;
@@ -169,9 +175,11 @@ impl Run<'_> {
                 self.wire_request(handshake, &id, &params)?;
             }
             Some(Incoming::Notification { method, params })
-                if params["sessionId"] == self.session =>
+                if params
+                    .get("sessionId")
+                    .is_some_and(|id| *id == self.session) =>
             {
-                let item = &params["item"];
+                let item = params.get("item").unwrap_or(&Value::Null);
                 if method == "item/completed"
                     && item["kind"] == "userShell"
                     && item["commandId"] == self.command_id
@@ -266,8 +274,9 @@ pub(super) async fn prove<R: AsyncRead + Unpin>(
         prove_once(handshake, relay, &session, &command, relay_allows, timeout).await?;
     }
     handshake.unread.retain(|message| {
-        let params = &message["params"];
-        params["sessionId"] != session && params["session"]["sessionId"] != session
+        ["/params/sessionId", "/params/session/sessionId"]
+            .iter()
+            .all(|path| message.pointer(path).is_none_or(|id| *id != session))
     });
     Ok(())
 }

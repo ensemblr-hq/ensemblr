@@ -16,6 +16,8 @@ use ensemblr_harness::SlashCommand;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use crate::wire::with;
+
 /// The file that makes a folder a skill.
 const SKILL: &str = "SKILL.md";
 
@@ -191,7 +193,9 @@ fn digest(entries: &BTreeMap<String, Source>) -> String {
             }
         }
     }
-    ensemblr_base::hex::encode(&hasher.finalize()[..16])
+    let mut digest = ensemblr_base::hex::encode(&hasher.finalize());
+    digest.truncate(32);
+    digest
 }
 
 /// Writes `entries` into the empty folder `directory`.
@@ -295,7 +299,7 @@ pub(crate) fn input_parts(text: &str, known: &[SlashCommand]) -> Value {
     };
     let mut part = json!({"type": "skill", "selector": skill.name});
     if !arguments.is_empty() {
-        part["arguments"] = arguments.into();
+        part = with(part, "arguments", arguments);
     }
     json!([part])
 }
