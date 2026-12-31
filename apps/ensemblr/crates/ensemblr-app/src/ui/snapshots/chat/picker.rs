@@ -23,6 +23,7 @@ const DRAFT: u32 = 9_101;
 pub(super) fn scenes() -> Vec<Scene> {
     vec![
         scene("picker-harness", harness),
+        scene("picker-harness-muse", harness_muse),
         scene("picker-favorites-empty", favorites_empty),
         scene("picker-favorites", favorites),
         scene("picker-search", search),
@@ -162,6 +163,19 @@ fn starred(picker: &mut ModelPicker, keys: &[&str], cx: &mut Context<'_, ModelPi
 /// One Harness's tab, the current model checked and highlighted.
 fn harness(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     picker_scene(chrome, window, cx, |_, _, _| {})
+}
+
+/// Returns the scene of Muse Code's tab open on its current model, in
+/// `chrome` and `window` through `cx`.
+fn harness_muse(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    on_draft(
+        Some("muse/spark"),
+        Some(ThinkingLevel::High),
+        chrome,
+        window,
+        cx,
+        |composer, window, cx| open(composer, window, cx, |_, _, _| {}),
+    )
 }
 
 /// Favorites with nothing starred.
