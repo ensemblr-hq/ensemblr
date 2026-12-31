@@ -74,7 +74,7 @@ fn replay(name: &str) -> Replayed {
         if result.get("usage").is_some() {
             events.extend(translator.usage(result));
         }
-        if let (Some(method), true) = (method, message.get("id").is_none()) {
+        if let (Some(method), true) = (method, method != Some("hook/request")) {
             events.extend(translator.notification(method, params));
             if method == "userInput/requested" {
                 let id = ensemblr_harness::PermissionRequestId::new(
@@ -728,3 +728,6 @@ fn settling_withdraws_the_card_only_when_our_answer_did_not_settle_it() {
         [Event::PermissionCancelled(_)]
     ));
 }
+
+#[path = "regressions.rs"]
+mod regressions;

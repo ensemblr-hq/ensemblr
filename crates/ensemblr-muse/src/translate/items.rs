@@ -61,9 +61,14 @@ impl Translator {
             }
             "reasoning" => self.thought(item, None, out),
             "toolCall" => self.call_completed(item, None, out),
-            "compaction" => compacted(item, &self.session, out),
+            "compaction" => {
+                if !matches!(string(item, "outcome"), "failed" | "cancelled" | "noop") {
+                    self.used = item.get("tokensAfter").and_then(Value::as_u64);
+                }
+                compacted(item, &self.session, out);
+            }
             "subagent" => self.subagent(item, out),
-            "subagentResult" => self.subagent_result(item),
+            "subagentResult" => self.subagent_result(item, out),
             "backgroundTerminalCompletion" => self.background_completion(item, out),
             "hookRun" | "skillRead" | "reminderChild" | "toolCallArguments" => {}
             _ => out.push(Event::Unknown(item.clone())),
@@ -152,12 +157,16 @@ impl Translator {
             return;
         };
         let sent = self.sent.remove(at);
-        let mut event = build::replay(&self.session, &sent.text);
+        out.push(self.kept_replay(&sent.text));
+    }
+
+    /// Replays kept `text` with the current previous model turn as its branch point.
+    pub(super) fn kept_replay(&self, text: &str) -> Event {
+        let mut event = build::replay(&self.session, text);
         if let (Event::User(user), Some(turn)) = (&mut event, &self.previous_turn) {
-            user.extra
-                .insert(BRANCH_POINT.to_owned(), json!(turn.clone()));
+            user.extra.insert(BRANCH_POINT.to_owned(), json!(turn));
         }
-        out.push(event);
+        event
     }
 
     /// A finished thought, if it says anything.
@@ -243,14 +252,16 @@ fn compacted(item: &Value, session: &str, out: &mut Vec<Event>) {
         _ => {
             let mut extra = Map::new();
             extra.insert("session_id".to_owned(), json!(session));
+            let mut metadata = Map::new();
             for (key, field) in [
                 ("tokensBefore", "pre_tokens"),
                 ("tokensAfter", "post_tokens"),
             ] {
                 if let Some(tokens) = item.get(key) {
-                    extra.insert(field.to_owned(), tokens.clone());
+                    metadata.insert(field.to_owned(), tokens.clone());
                 }
             }
+            extra.insert("compact_metadata".to_owned(), Value::Object(metadata));
             Event::System(SystemMessage {
                 subtype: "compact_boundary".to_owned(),
                 extra,
