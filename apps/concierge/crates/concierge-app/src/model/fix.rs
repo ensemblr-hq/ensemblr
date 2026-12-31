@@ -3,7 +3,9 @@
 //! Settings' Diagnostics both show it, so it is one model.
 
 use concierge_client::claude::sign_in_command;
-use concierge_client::{Fixes, InstallProgress, InstallWay, SignInMethod, SignInProgress};
+use concierge_client::{
+    Fixes, InstallProgress, InstallWay, SignInCode, SignInMethod, SignInProgress,
+};
 use concierge_core::Harness;
 use ensemblr_ui::claude_sign_in;
 
@@ -69,6 +71,8 @@ pub(crate) enum Fix {
         method: SignInMethod,
         /// What it printed so far, for "Show details".
         lines: Vec<String>,
+        /// The code to type on the sign-in's page, once it has one.
+        code: Option<SignInCode>,
     },
 }
 
@@ -106,10 +110,15 @@ pub(crate) fn fix(
             },
         }),
         Stage::LoggedOut => Some(match sign_in {
-            Some(SignInProgress::Waiting { method, lines, .. }) => Fix::SigningIn {
+            Some(SignInProgress::Waiting {
+                method,
+                lines,
+                code,
+            }) => Fix::SigningIn {
                 harness,
                 method: *method,
                 lines: lines.clone(),
+                code: code.clone(),
             },
             failed => Fix::SignIn {
                 harness,
@@ -167,7 +176,9 @@ pub(crate) const fn setup_guide(harness: Harness) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use concierge_client::{Fixes, InstallProgress, InstallWay, SignInMethod, SignInProgress};
+    use concierge_client::{
+        Fixes, InstallProgress, InstallWay, SignInCode, SignInMethod, SignInProgress,
+    };
     use concierge_core::Harness;
 
     use super::{Fix, Stage, fix};
@@ -259,6 +270,31 @@ mod tests {
             panic!("a failed sign-in offers Sign in again, with why");
         };
         assert_eq!(failure.command, "codex login");
+    }
+
+    #[test]
+    fn a_sign_in_with_a_code_carries_it_and_its_page() {
+        let code = SignInCode {
+            code: "WXYZ-1234".to_owned(),
+            url: "https://auth.meta.com/device".to_owned(),
+        };
+        let waiting = SignInProgress::Waiting {
+            method: SignInMethod::DeviceCode,
+            lines: Vec::new(),
+            code: Some(code.clone()),
+        };
+
+        let offered = fix(
+            Harness::Muse,
+            Stage::LoggedOut,
+            &Fixes::default(),
+            Some(&waiting),
+        );
+
+        assert!(matches!(
+            offered,
+            Some(Fix::SigningIn { code: Some(shown), .. }) if shown == code
+        ));
     }
 
     #[test]

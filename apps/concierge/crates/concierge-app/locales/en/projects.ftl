@@ -77,7 +77,7 @@ projects-instructions-empty = No Instructions yet. Write down how the agent shou
 # The Instructions section's heading.
 projects-instructions-heading = Instructions
 # The line under the Instructions heading. Keep CLAUDE.md as it is.
-projects-instructions-line = Every agent follows these in every Task of this Project: Claude Code, Codex and Pi. They're the Project's CLAUDE.md.
+projects-instructions-line = Every agent follows these in every Task of this Project. They're the Project's CLAUDE.md.
 # The button that opens the Instructions in the user's editor.
 projects-edit-in-editor = Edit in editor
 # The Memory section's heading.
@@ -191,7 +191,7 @@ projects-summary = { $folders ->
 # What the Memory section says when nothing is remembered yet.
 projects-memory-empty = Nothing yet. Tasks in this Project save what they learn here as they work, and every agent reads it.
 # What the Memory section says under its title.
-projects-memory-line = What Tasks in this Project remember, whichever agent ran them. Claude Code, Codex and Pi all read it and add to it.
+projects-memory-line = What Tasks in this Project remember, whichever agent ran them. Every agent reads it and adds to it.
 # The question before deleting a Memory file. $name is the file's name.
 projects-memory-delete-question = Delete “{ $name }” from the Memory?
 # What deleting a Memory file takes with it.

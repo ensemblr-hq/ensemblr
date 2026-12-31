@@ -71,6 +71,17 @@ fn session(task: TaskId, size: u64, live: bool) -> StorageItem {
     }
 }
 
+/// The state directory of `task`'s Muse Code session, `size` bytes, which the
+/// Task still uses.
+fn muse_session(task: TaskId, size: u64) -> StorageItem {
+    item(
+        format!("{DATA}/muse/{task}"),
+        StorageItemKind::Muse,
+        size,
+        false,
+    )
+}
+
 fn output(path: &str, change: OutputChange, size: u64) -> StorageItem {
     let kind = StorageItemKind::Output {
         change,
@@ -173,7 +184,7 @@ fn tasks(now: u64) -> Vec<TaskStorage> {
                 OutputChange::Changed,
                 3_100,
             ),
-            session(task_id(4), 88_000, true),
+            muse_session(task_id(4), 88_000),
         ],
     );
     vec![
@@ -224,7 +235,7 @@ pub(super) fn report(now: u64) -> StorageReport {
             pi_sessions: 0,
             speech_models: 606_000_000,
             database: 18_350_080,
-            muse_sessions: 0,
+            muse_sessions: 88_000,
         },
         tasks: tasks(now),
         hidden_deleted_tasks: 41,

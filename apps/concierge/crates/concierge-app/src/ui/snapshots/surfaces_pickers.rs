@@ -7,7 +7,7 @@
 use std::path::Path;
 
 use concierge_client::{AccountThing, ConciergeSkill, SkillsList};
-use concierge_core::{AccountChoice, Harness};
+use concierge_core::AccountChoice;
 use gpui_component::ThemeMode;
 
 use super::settings::{self, Scene as Settings};
@@ -24,6 +24,8 @@ enum Scene {
     Model,
     Harness,
     Thinking,
+    /// Settings' Contributor mode for Muse Code's Tasks.
+    Contributor,
     DefaultAccount,
     StorageProject,
     SkillAccount,
@@ -120,20 +122,8 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 .update(|cx| app.update(cx, crate::state::app::AppState::toggle_sidebar));
             opened
         }
-        Scene::Model | Scene::Harness | Scene::Thinking => {
-            let mut opened = settings::open(Settings::Defaults, mode);
-            if matches!(scene, Scene::Harness) {
-                let main = opened.main.clone();
-                opened.cx.update(|cx| {
-                    let settings = main.read(cx).settings_view().cloned().unwrap();
-                    let model = settings.read(cx).defaults_model().cloned().unwrap();
-                    model.update(cx, |model, cx| {
-                        model.harnesses_loaded(Harness::ALL.to_vec(), cx);
-                    });
-                });
-            }
-            opened
-        }
+        Scene::Model | Scene::Thinking => settings::open(Settings::Defaults, mode),
+        Scene::Harness | Scene::Contributor => settings::open(Settings::DefaultsEveryHarness, mode),
         Scene::DefaultAccount => settings::open(Settings::AccountsSeveral, mode),
         Scene::StorageProject => settings::open(Settings::Storage, mode),
         Scene::SkillAccount => open_skills(mode, true),
@@ -146,6 +136,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         Scene::Model => opened.click_probed("default-model"),
         Scene::Harness => opened.click_probed("default-harness"),
         Scene::Thinking => opened.click_probed("default-thinking"),
+        Scene::Contributor => opened.click_probed("default-contributor-mode"),
         Scene::DefaultAccount => opened.click(987., 177.),
         Scene::StorageProject => opened.click_probed("storage-project"),
         Scene::SkillAccount => opened.click_probed("skill-account"),
@@ -162,6 +153,7 @@ pub(super) fn render_the_pickers() {
             (Scene::Model, "surface-defaults-model-picker"),
             (Scene::Harness, "surface-defaults-harness-picker"),
             (Scene::Thinking, "surface-defaults-thinking-picker"),
+            (Scene::Contributor, "surface-defaults-contributor-picker"),
             (Scene::DefaultAccount, "surface-default-account-picker"),
             (Scene::StorageProject, "surface-storage-project-picker"),
             (Scene::SkillAccount, "surface-skill-account-picker"),

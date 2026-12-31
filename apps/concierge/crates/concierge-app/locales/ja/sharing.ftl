@@ -27,8 +27,8 @@ sharing-typing-many = { $first } ほか{ $count }人が入力中…
 # The Collaborators button's tooltip and the panel's heading.
 sharing-collaborators = 共同編集者
 
-# What the panel says to the Account that started the Task. Claude Code, Codex and Pi are product names.
-sharing-owner-note = 同期サーバー上のユーザーを招待できます。招待した人のメッセージは、それぞれ自分のマシンで、自分の Claude Code、Codex、Pi とそのサインインを使って実行されます。
+# What the panel says to the Account that started the Task.
+sharing-owner-note = 同期サーバー上のユーザーを招待できます。招待した人のメッセージは、それぞれ自分のマシンで、自分のエージェントとそのサインインを使って実行されます。
 
 # What the panel says where the Collaborators would be, with none yet.
 sharing-no-collaborators = このタスクには、まだほかに誰もいません。

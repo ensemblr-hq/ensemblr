@@ -77,7 +77,7 @@ projects-instructions-empty = Nessuna istruzione. Scrivi come deve lavorare l’
 # The Instructions section's heading.
 projects-instructions-heading = Istruzioni
 # The line under the Instructions heading. Keep CLAUDE.md as it is.
-projects-instructions-line = Claude Code, Codex e Pi seguono queste istruzioni in tutte le attività del progetto. Sono contenute nel file CLAUDE.md del progetto.
+projects-instructions-line = Tutti gli agenti seguono queste istruzioni in tutte le attività del progetto. Sono contenute nel file CLAUDE.md del progetto.
 # The button that opens the Instructions in the user's editor.
 projects-edit-in-editor = Modifica nell’editor
 # The Memory section's heading.
@@ -194,7 +194,7 @@ projects-summary = { $folders ->
 # What the Memory section says when nothing is remembered yet.
 projects-memory-empty = Memoria vuota. Le attività del progetto salvano qui ciò che apprendono e ogni agente può leggerlo.
 # What the Memory section says under its title.
-projects-memory-line = Ciò che ricordano le attività del progetto, indipendentemente dall’agente. Claude Code, Codex e Pi possono leggere e aggiornare questa memoria.
+projects-memory-line = Ciò che ricordano le attività del progetto, indipendentemente dall’agente. Tutti gli agenti possono leggere e aggiornare questa memoria.
 # The question before deleting a Memory file. $name is the file's name.
 projects-memory-delete-question = Eliminare «{ $name }» dalla memoria?
 # What deleting a Memory file takes with it.

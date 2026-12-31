@@ -1,10 +1,10 @@
 use concierge_client::{
     AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, Fixes, HarnessCheck, HarnessStatus,
-    InstallProgress, InstallWay, SignInMethod, SignInProgress,
+    InstallProgress, InstallWay, SignInCode, SignInMethod, SignInProgress,
 };
 use concierge_core::Harness;
 
-use super::{Mark, Setup, setup};
+use super::{Mark, Setup, fix_of, setup};
 use crate::model::fix::Fix;
 use crate::model::status::Connection;
 
@@ -48,6 +48,7 @@ fn nothing_installed() -> Vec<HarnessCheck> {
     vec![
         other(Harness::Codex, HarnessStatus::Missing),
         other(Harness::Pi, HarnessStatus::Missing),
+        other(Harness::Muse, HarnessStatus::Missing),
     ]
 }
 
@@ -101,13 +102,14 @@ fn an_unreachable_daemon_hides_the_screen_but_a_restart_keeps_it() {
 }
 
 #[test]
-fn no_harness_at_all_shows_both_cards_with_an_install_each() {
+fn no_harness_at_all_shows_every_card_with_an_install_each() {
     let screen = shown(&check(ClaudeStatus::Missing), &nothing_installed()).unwrap();
 
-    let [claude, codex] = screen.cards;
-    assert_eq!(claude.harness, Harness::ClaudeCode);
-    assert_eq!(codex.harness, Harness::Codex);
-    for card in [&claude, &codex] {
+    assert_eq!(
+        screen.cards.each_ref().map(|card| card.harness),
+        [Harness::ClaudeCode, Harness::Codex, Harness::Muse]
+    );
+    for card in &screen.cards {
         assert_eq!(card.mark, Mark::Problem);
         assert_eq!(card.status, "Not installed");
         assert!(matches!(card.fix, Some(Fix::Install { .. })));
@@ -121,7 +123,7 @@ fn a_mac_offers_the_installs_the_daemon_listed_and_linux_offers_none() {
 
     let screen = shown(&claude, &nothing_installed()).unwrap();
 
-    let [on_mac, on_linux] = screen.cards;
+    let [on_mac, on_linux, _] = screen.cards;
     assert!(matches!(
         on_mac.fix,
         Some(Fix::Install { ways, .. }) if ways == [InstallWay::Vendor, InstallWay::Homebrew]
@@ -149,7 +151,7 @@ fn a_running_install_waits_and_a_failed_one_says_why() {
 
     let screen = shown(&claude, &[codex]).unwrap();
 
-    let [claude, codex] = screen.cards;
+    let [claude, codex, _] = screen.cards;
     assert_eq!(claude.mark, Mark::Waiting);
     assert!(matches!(claude.fix, Some(Fix::Installing { .. })));
     assert!(matches!(
@@ -169,7 +171,7 @@ fn a_signed_out_claude_offers_the_console_and_codex_does_not() {
     )
     .unwrap();
 
-    let [claude, codex] = screen.cards;
+    let [claude, codex, _] = screen.cards;
     assert_eq!(claude.status, "Not signed in");
     assert_eq!(claude.detail.as_deref(), Some("Version 2.1.296"));
     assert!(matches!(
@@ -193,7 +195,7 @@ fn a_sign_in_in_the_browser_waits_for_it() {
 
     let screen = shown(&check(ClaudeStatus::LoggedOut), &[codex]).unwrap();
 
-    let [_, codex] = screen.cards;
+    let [_, codex, _] = screen.cards;
     assert_eq!(codex.mark, Mark::Waiting);
     assert!(matches!(
         codex.fix,
@@ -205,6 +207,42 @@ fn a_sign_in_in_the_browser_waits_for_it() {
 }
 
 #[test]
+fn a_muse_sign_in_shows_the_code_to_enter() {
+    let mut muse = other(Harness::Muse, HarnessStatus::LoggedOut);
+    muse.sign_in = Some(SignInProgress::Waiting {
+        method: SignInMethod::DeviceCode,
+        lines: Vec::new(),
+        code: Some(SignInCode {
+            code: "WXYZ-1234".to_owned(),
+            url: "https://auth.meta.com/device".to_owned(),
+        }),
+    });
+    let harnesses = [muse];
+
+    let screen = shown(&check(ClaudeStatus::Missing), &harnesses).unwrap();
+
+    let [_, codex, muse] = screen.cards;
+    assert_eq!(codex.status, "Not installed");
+    assert_eq!(muse.mark, Mark::Waiting);
+    assert!(matches!(
+        &muse.fix,
+        Some(Fix::SigningIn { code: Some(code), .. }) if code.code == "WXYZ-1234"
+    ));
+    assert_eq!(
+        fix_of(Harness::Muse, None, &harnesses),
+        muse.fix,
+        "Diagnostics offers what the card does"
+    );
+}
+
+#[test]
+fn a_ready_muse_alone_opens_the_main_window() {
+    let ready = other(Harness::Muse, HarnessStatus::Ready);
+
+    assert_eq!(shown(&check(ClaudeStatus::Missing), &[ready]), None);
+}
+
+#[test]
 fn a_claude_found_after_the_start_waits_for_the_restart() {
     let mut found = check(ClaudeStatus::Missing);
     found.restarting = true;
@@ -212,7 +250,7 @@ fn a_claude_found_after_the_start_waits_for_the_restart() {
     let screen = shown(&found, &nothing_installed()).unwrap();
 
     assert_eq!(screen.restarting, Some(Harness::ClaudeCode));
-    let [claude, _] = screen.cards;
+    let [claude, ..] = screen.cards;
     assert_eq!(claude.mark, Mark::Waiting);
     assert_eq!(claude.fix, None);
 }

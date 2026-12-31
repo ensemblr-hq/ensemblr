@@ -1,4 +1,4 @@
-## Setup: the cards for Claude Code and Codex, installing and signing in, and Computer use's prompt and overlay.
+## Setup: the cards for Claude Code, Codex and Muse Code, installing and signing in, and Computer use's prompt and overlay.
 
 # Status on a harness card: found, but Concierge has to restart to check it.
 setup-status-found = 찾음
@@ -21,11 +21,20 @@ setup-detail-checks-after-restart = Concierge를 다시 시작한 후 확인해�
 # Detail on a harness card. $version is a version number such as 2.1.296.
 setup-detail-version = 버전 { $version }
 
-# Shown while an install runs. $harness is Claude Code or Codex.
+# Shown while an install runs. $harness is Claude Code, Codex or Muse Code.
 setup-fix-installing = { $harness } 설치 중…
 
 # Shown while signing in happens in the browser.
 setup-fix-finish-signing-in = 브라우저에서 로그인을 완료하세요.
+
+# Shown for a moment while a sign-in with a code asks for that code.
+setup-fix-getting-code = 로그인 코드를 가져오는 중…
+
+# Over the one-time code of a sign-in. The page opens with the button under it.
+setup-fix-enter-code = 페이지에 이 코드를 입력해 주세요
+
+# Button that opens the page that takes the code, in the browser.
+setup-fix-open-page = 페이지 열기
 
 # Headline when an install failed.
 setup-fix-install-failed = 설치를 완료하지 못했어요.
@@ -36,7 +45,7 @@ setup-fix-install = 설치
 # Second install button. It says only how it differs from the first.
 setup-fix-use-homebrew = Homebrew 사용
 
-# Where no install button is offered. $harness is Claude Code or Codex.
+# Where no install button is offered. $harness is Claude Code, Codex or Muse Code.
 setup-fix-guide = { $harness } 설치 방법은 여러 가지예요. 가이드에 따라 설치하면 Concierge에서 계속 진행할 수 있어요.
 
 # Button that opens the setup guide in the browser.

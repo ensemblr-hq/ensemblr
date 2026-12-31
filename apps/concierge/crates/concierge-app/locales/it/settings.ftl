@@ -113,7 +113,7 @@ settings-m-defaults-think-max-detail = Il più approfondito
 settings-m-storage-intro = Le attività e tutto ciò che Concierge e le sue attività conservano su questo computer, comprese le attività eliminate. I file rimossi da qui finiscono nel cestino.
 
 # Storage settings, line under the "Clean up deleted Tasks" button: what it takes and what it leaves.
-settings-m-storage-cleanup-line = Le bozze e i file di sessione di Claude Code, Codex e Pi. I file creati nelle tue cartelle o nella cartella personale rimangono. Rimuovili uno per uno in «Attività».
+settings-m-storage-cleanup-line = Le bozze e i file di sessione dei loro agenti. I file creati nelle tue cartelle o nella cartella personale rimangono. Rimuovili uno per uno in «Attività».
 
 # Storage settings, line above the list of Tasks.
 settings-m-storage-tasks-line = Tutte le attività attive e quelle eliminate che hanno ancora file sul disco, con i dati che conservano. Selezionane più di una per eliminarle insieme.
@@ -189,6 +189,9 @@ settings-m-storage-share-codex-sessions = Sessioni Codex
 
 # Storage totals bar legend: Pi session files.
 settings-m-storage-share-pi-sessions = Sessioni Pi
+
+# Storage totals bar legend: Muse Code session files.
+settings-m-storage-share-muse-sessions = Sessioni Muse Code
 
 # Storage totals bar legend: downloaded speech models.
 settings-m-storage-share-speech-models = Modelli vocali
@@ -312,6 +315,9 @@ settings-m-storage-deletion-codex = la sessione Codex ({ $size })
 
 # Delete Task dialog, one thing that goes to the trash. { $size } is its size.
 settings-m-storage-deletion-pi = la sessione Pi ({ $size })
+
+# Part of the delete question: the Muse Code session. { $size } is its size, such as 48 KB.
+settings-m-storage-deletion-muse = la sessione Muse Code ({ $size })
 
 # Delete Task dialog text when no files go to the trash.
 settings-m-storage-deletion-nothing = La conversazione verrà eliminata.
@@ -475,8 +481,8 @@ settings-m-shortcuts-hint-send = { $keys } per inviare
 # Quick panel hint under an answer. { $keys } is the key that sends.
 settings-m-shortcuts-hint-quick-panel = { $keys } invia la domanda · Esc chiude
 
-# Skills section, text under the section title. Claude Code, Codex and Pi are the agents. Scratch is a Task's own folder.
-settings-m-skills-intro = Le competenze sono istruzioni che Claude Code, Codex e Pi caricano quando sono pertinenti. Si sincronizzano con le altre macchine. Al di sotto dell’accesso completo, le attività salvano le nuove competenze nelle bozze perché tu possa aggiungerle.
+# Skills section, text under the section title. Scratch is a Task's own folder.
+settings-m-skills-intro = Le competenze sono istruzioni che tutti gli agenti caricano quando sono pertinenti. Si sincronizzano con le altre macchine. Al di sotto dell’accesso completo, le attività salvano le nuove competenze nelle bozze perché tu possa aggiungerle.
 
 # Skills section, line under the Concierge Skills title.
 settings-m-skills-concierge-line = Le nuove attività ricevono le competenze attive oltre a quelle del proprio agente.
@@ -743,7 +749,7 @@ settings-defaults-waiting-loading = Lettura delle impostazioni predefinite…
 settings-defaults-harness-line = L’agente usato dalle nuove attività. Puoi cambiarlo fino al primo messaggio dell’attività.
 
 # Defaults pane, under the model section's heading.
-settings-defaults-model-line = Modello e livello di ragionamento delle nuove attività di Claude Code. Le attività di Codex e Pi partono con le rispettive impostazioni predefinite. Se il modello non offre il livello scelto, usa quello più vicino.
+settings-defaults-model-line = Modello e livello di ragionamento delle nuove attività di Claude Code. Le attività degli altri agenti partono con le rispettive impostazioni predefinite. Se il modello non offre il livello scelto, usa quello più vicino.
 
 # Defaults pane, heading of the Access level section.
 settings-defaults-access-title = Livello di accesso
@@ -768,6 +774,24 @@ settings-defaults-model-fallback = Il modello con cui parte una nuova attività.
 
 # Defaults pane, label of the Model row.
 settings-defaults-model = Modello
+
+# Defaults pane, label of the row for Muse Code's Contributor mode, a setting of Muse Code's own.
+settings-defaults-contributor = Modalità Contributor
+
+# Defaults pane, the Contributor mode row's description.
+settings-defaults-contributor-line = Con un abbonamento a Muse, Meta può addestrare i suoi modelli con i tuoi prompt, il codice e le risposte. In cambio ottieni più utilizzo.
+
+# Defaults pane, Contributor mode: the choice that follows Muse Code's own setting.
+settings-defaults-contributor-as-in-muse = Come in Muse Code
+
+# Under that choice in the menu. /settings is a command in Muse Code; keep it.
+settings-defaults-contributor-as-in-muse-line = Segue l’impostazione di /settings in Muse.
+
+# Defaults pane, Contributor mode: the choice that turns it off for every Muse Code Task.
+settings-defaults-contributor-off = Disattivata
+
+# Under that choice in the menu.
+settings-defaults-contributor-off-line = Meta non usa per l’addestramento ciò che inviano le tue attività. Vale dal prossimo avvio di un’attività.
 
 # Defaults pane, heading of the model and thinking level section.
 settings-defaults-model-title = Modello e livello di ragionamento

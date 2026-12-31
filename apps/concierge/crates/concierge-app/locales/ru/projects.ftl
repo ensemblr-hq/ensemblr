@@ -77,7 +77,7 @@ projects-instructions-empty = Инструкций пока нет. Опишит
 # The Instructions section's heading.
 projects-instructions-heading = Инструкции
 # The line under the Instructions heading. Keep CLAUDE.md as it is.
-projects-instructions-line = Им следуют все агенты в каждой задаче этого проекта: Claude Code, Codex и Pi. Это файл CLAUDE.md проекта.
+projects-instructions-line = Им следуют все агенты в каждой задаче этого проекта. Это файл CLAUDE.md проекта.
 # The button that opens the Instructions in the user's editor.
 projects-edit-in-editor = Изменить в редакторе
 # The Memory section's heading.
@@ -181,7 +181,7 @@ projects-tab-ensemblr = Ensemblr
 # What the Memory section says when nothing is remembered yet.
 projects-memory-empty = Пока пусто. Задачи этого проекта сохраняют здесь то, что узнают по ходу работы, и все агенты это читают.
 # What the Memory section says under its title.
-projects-memory-line = То, что запоминают задачи этого проекта, какой бы агент их ни выполнял. Claude Code, Codex и Pi читают это и дополняют.
+projects-memory-line = То, что запоминают задачи этого проекта, какой бы агент их ни выполнял. Все агенты читают это и дополняют.
 # The question before deleting a Memory file. $name is the file's name.
 projects-memory-delete-question = Удалить «{ $name }» из памяти?
 # What deleting a Memory file takes with it.

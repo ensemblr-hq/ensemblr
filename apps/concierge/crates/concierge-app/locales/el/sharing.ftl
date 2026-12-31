@@ -27,8 +27,8 @@ sharing-typing-many = Ο { $first } και { $count } ακόμα πληκτρο�
 # The Collaborators button's tooltip and the panel's heading.
 sharing-collaborators = Συνεργάτες
 
-# What the panel says to the Account that started the Task. Claude Code, Codex and Pi are product names.
-sharing-owner-note = Προσκαλέστε άτομα στον διακομιστή συγχρονισμού σας. Κάθε μήνυμά τους εκτελείται στο δικό τους μηχάνημα, με τη δική τους εγκατάσταση του Claude Code, του Codex ή του Pi και τη σύνδεσή της.
+# What the panel says to the Account that started the Task.
+sharing-owner-note = Προσκαλέστε άτομα στον διακομιστή συγχρονισμού σας. Κάθε μήνυμά τους εκτελείται στο δικό τους μηχάνημα, με τον δικό τους πράκτορα και τη σύνδεσή του.
 
 # What the panel says where the Collaborators would be, with none yet.
 sharing-no-collaborators = Κανείς άλλος δεν συμμετέχει ακόμα σε αυτήν την εργασία.

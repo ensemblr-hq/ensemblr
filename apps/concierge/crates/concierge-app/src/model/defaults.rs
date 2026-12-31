@@ -7,7 +7,7 @@
 //! machine can't sandbox. The pane greys out what it would refuse and says
 //! why, and still shows its refusal when it does.
 
-use concierge_client::NewTaskDefaults;
+use concierge_client::{MuseContributorMode, NewTaskDefaults};
 use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, ThinkingLevel};
 use ensemblr_lang::Msg;
 
@@ -40,6 +40,8 @@ pub(crate) enum DefaultsChange {
     Thinking(Option<ThinkingLevel>),
     /// New Tasks run on this Harness.
     Harness(Harness),
+    /// Muse Code's Tasks do this about Contributor mode.
+    MuseContributorMode(MuseContributorMode),
 }
 
 /// The defaults `change` turns `from` into. A level that doesn't permit a
@@ -89,6 +91,10 @@ pub(crate) fn apply(from: &NewTaskDefaults, change: DefaultsChange) -> NewTaskDe
             harness: Some(harness),
             ..from.clone()
         },
+        DefaultsChange::MuseContributorMode(muse_contributor_mode) => NewTaskDefaults {
+            muse_contributor_mode,
+            ..from.clone()
+        },
     }
 }
 
@@ -124,8 +130,8 @@ pub(crate) struct Confirmation {
 
 /// The question `change` asks first, when it widens what every new Task
 /// can do: Full access, Auto, or a Grant switched on. Lowering never asks,
-/// and neither does a model, thinking level or Harness, which reach nothing
-/// new.
+/// and neither does a model, thinking level, Harness or Contributor mode,
+/// which reach nothing new.
 pub(crate) fn confirmation(
     from: &NewTaskDefaults,
     change: &DefaultsChange,
@@ -176,7 +182,8 @@ pub(crate) fn confirmation(
         | DefaultsChange::Follow(_)
         | DefaultsChange::Model(_)
         | DefaultsChange::Thinking(_)
-        | DefaultsChange::Harness(_) => None,
+        | DefaultsChange::Harness(_)
+        | DefaultsChange::MuseContributorMode(_) => None,
     }
 }
 
@@ -240,9 +247,24 @@ pub(crate) const APPROVAL_MODES: [(ApprovalMode, Msg); 3] = [
     ),
 ];
 
+/// What Muse Code's Tasks can do about Contributor mode: each choice, its
+/// label and what it means, in the order the pane offers them.
+pub(crate) const MUSE_CONTRIBUTOR_MODES: [(MuseContributorMode, Msg, Msg); 2] = [
+    (
+        MuseContributorMode::AsInMuse,
+        msg("settings-defaults-contributor-as-in-muse"),
+        msg("settings-defaults-contributor-as-in-muse-line"),
+    ),
+    (
+        MuseContributorMode::Off,
+        msg("settings-defaults-contributor-off"),
+        msg("settings-defaults-contributor-off-line"),
+    ),
+];
+
 #[cfg(test)]
 mod tests {
-    use concierge_client::NewTaskDefaults;
+    use concierge_client::{MuseContributorMode, NewTaskDefaults};
     use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
 
     use super::{DefaultsChange, apply, confirmation, level_rows, switched_off, switched_off_note};
@@ -257,8 +279,23 @@ mod tests {
             thinking_level: None,
             harness: None,
             account: None,
-            muse_contributor_mode: concierge_client::MuseContributorMode::default(),
+            muse_contributor_mode: MuseContributorMode::default(),
         }
+    }
+
+    #[test]
+    fn contributor_mode_changes_alone_and_never_asks() {
+        let from = defaults(AccessLevel::FolderAccess, vec![Grant::BrowserControl]);
+        let off = DefaultsChange::MuseContributorMode(MuseContributorMode::Off);
+
+        assert_eq!(confirmation(&from, &off), None);
+        assert_eq!(
+            apply(&from, off),
+            NewTaskDefaults {
+                muse_contributor_mode: MuseContributorMode::Off,
+                ..from
+            }
+        );
     }
 
     #[test]

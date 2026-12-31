@@ -60,6 +60,7 @@ pub(super) fn item_row(item: &StorageItem, row: &ItemRow<'_>, cx: &App) -> AnyEl
             | StorageItemKind::ClaudeCode
             | StorageItemKind::Codex
             | StorageItemKind::Pi
+            | StorageItemKind::Muse
     );
     let title = if named_by_id {
         kind_label(item).to_owned()

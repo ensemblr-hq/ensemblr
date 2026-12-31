@@ -27,8 +27,8 @@ sharing-typing-many = { $first } 和其他 { $count } 人正在輸入…
 # The Collaborators button's tooltip and the panel's heading.
 sharing-collaborators = 協作者
 
-# What the panel says to the Account that started the Task. Claude Code, Codex and Pi are product names.
-sharing-owner-note = 邀請同一部同步伺服器上的成員。每位成員的訊息會在自己的裝置上執行，使用各自安裝並登入的 Claude Code、Codex 或 Pi。
+# What the panel says to the Account that started the Task.
+sharing-owner-note = 邀請同一部同步伺服器上的成員。每位成員的訊息會在自己的裝置上執行，使用各自安裝並登入的代理程式。
 
 # What the panel says where the Collaborators would be, with none yet.
 sharing-no-collaborators = 此任務尚無其他協作者。
