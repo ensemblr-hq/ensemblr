@@ -32,10 +32,11 @@ enum Fault {
     BothHooksDropped,
     MissingWireHook,
     RejectedWithoutWireHook,
-    MalformedWireRequest,
     NoAnswer,
     CommandHookDenialIgnored,
     ReplaysTheFirstRejection,
+    ReplyField(&'static str, Tamper),
+    CompletionField(&'static str, Tamper),
     /// The command hook's input has the field at this JSON pointer tampered
     /// with.
     CommandHookField(&'static str, Tamper),
@@ -142,10 +143,14 @@ impl Fake {
 
     /// Answers one `session/userShell` for `command` as the fault has it.
     ///
-    /// Takes the request's id and the command.
+    /// Takes the request id, command id and shell command, and sends their reply and completion.
     async fn user_shell(&mut self, id: &Value, command_id: &Value, command: &Value) {
-        self.say(json!({"id": id, "result": {"status": "accepted"}}))
-            .await;
+        let mut reply =
+            json!({"id": id, "result": {"status": "accepted", "commandId": command_id}});
+        if let Fault::ReplyField(pointer, how) = self.fault {
+            tamper(&mut reply, pointer, how);
+        }
+        self.say(reply).await;
         if self.fault == Fault::NoAnswer {
             return;
         }
@@ -175,8 +180,11 @@ impl Fake {
             ran = false;
         }
         let status = if ran { "completed" } else { "rejected" };
-        let completed = json!({"method": "item/completed", "params": {"sessionId": PROBE,
-            "item": {"kind": "userShell", "status": status, "commandId": command_id}}});
+        let mut completed = json!({"method": "item/completed", "params": {"sessionId": PROBE,
+            "item": {"kind": "userShell", "status": status, "commandId": command_id, "commandText": command}}});
+        if let Fault::CompletionField(pointer, how) = self.fault {
+            tamper(&mut completed, pointer, how);
+        }
         self.first.get_or_insert_with(|| completed.clone());
         self.say(completed).await;
     }
@@ -255,6 +263,23 @@ async fn both_hooks_shown_to_stop_the_call_pass_and_only_others_messages_are_kep
         unread,
         [json!({"method": "session/branchChanged", "params": {}})]
     );
+}
+
+#[tokio::test]
+async fn malformed_acceptance_and_completion_refuse_the_start() {
+    for how in [Tamper::Omitted, Tamper::Wrong] {
+        for fault in [
+            Fault::ReplyField("/result/status", how),
+            Fault::ReplyField("/result/commandId", how),
+            Fault::CompletionField("/params/item/commandText", how),
+        ] {
+            let (outcome, _) = proof(fault, PATIENCE).await;
+            assert!(
+                refusal(outcome).contains("can't start"),
+                "{fault:?} was accepted"
+            );
+        }
+    }
 }
 
 #[tokio::test]

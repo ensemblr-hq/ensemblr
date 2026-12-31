@@ -114,19 +114,20 @@ fn serve_mcp() -> (String, Seen) {
 /// Takes the folder and the text, and returns the files' paths.
 fn files_holding(folder: &Path, needle: &str) -> Vec<String> {
     let mut found = Vec::new();
-    for entry in std::fs::read_dir(folder).expect("folder").flatten() {
+    for entry in std::fs::read_dir(folder).expect("folder") {
+        let entry = entry.expect("readable directory entry");
         let path = entry.path();
         let kind = entry.file_type().expect("kind");
         if kind.is_dir() {
             found.extend(files_holding(&path, needle));
-        } else if kind.is_file()
-            && std::fs::read(&path).is_ok_and(|bytes| {
-                bytes
-                    .windows(needle.len())
-                    .any(|window| window == needle.as_bytes())
-            })
-        {
-            found.push(path.display().to_string());
+        } else if kind.is_file() {
+            let bytes = std::fs::read(&path).expect("readable file for token scan");
+            if bytes
+                .windows(needle.len())
+                .any(|window| window == needle.as_bytes())
+            {
+                found.push(path.display().to_string());
+            }
         }
     }
     found

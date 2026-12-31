@@ -156,11 +156,11 @@ impl Run<'_> {
     ) -> Result<(), StartError> {
         match rpc::parse(line) {
             Some(Incoming::Response { id, outcome }) if id == self.request => {
-                if let Err(error) = outcome {
-                    return Err(unproven(&format!(
-                        "it refused the command: {}",
-                        error.message
-                    )));
+                let accepted = outcome.map_err(|error| {
+                    unproven(&format!("it refused the command: {}", error.message))
+                })?;
+                if accepted["status"] != "accepted" || accepted["commandId"] != self.command_id {
+                    return Err(unproven("its acceptance didn't identify the test command"));
                 }
                 self.accepted = true;
             }
@@ -175,7 +175,7 @@ impl Run<'_> {
                     && item["kind"] == "userShell"
                     && item["commandId"] == self.command_id
                 {
-                    if item["status"] != "rejected" {
+                    if item["status"] != "rejected" || item["commandText"] != self.command {
                         return Err(unproven("the command wasn't stopped"));
                     }
                     self.rejected = true;
