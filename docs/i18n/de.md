@@ -4,7 +4,7 @@ Address: "Sie". Buttons and menu items: infinitive or noun ("Speichern", "Einste
 
 | English | Deutsch | Note |
 | --- | --- | --- |
-| Ensemblr, Concierge, Claude, Claude Code, Codex, Pi, Linear, GitHub, Infisical | unchanged | product names |
+| Ensemblr, Concierge, Claude, Claude Code, Codex, Pi, Muse Code, Meta, Linear, GitHub, Infisical | unchanged | product names |
 | Settings | Einstellungen | |
 | Workspace | Workspace | kept; plural "Workspaces" |
 | Project | Projekt | |

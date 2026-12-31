@@ -161,7 +161,7 @@ impl Harnesses {
     }
 
     /// Lists `backend`'s models in the home directory, and updates readiness
-    /// for `harness`. Claude Code and Codex can still open a known model or
+    /// for `harness`. Claude Code, Codex and Muse Code can still open a known model or
     /// resume a conversation when discovery fails. Pi needs an eligible model.
     async fn list_models(
         &self,

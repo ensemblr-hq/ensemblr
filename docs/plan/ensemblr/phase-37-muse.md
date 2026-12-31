@@ -33,7 +33,7 @@ Open:
 
 - The driver: one test per recorded fixture, and a scripted `muse` for starts, deaths and timeouts.
 - The gate: the real CLI against a local fake model, with a file that must not exist after a refusal. Killed shell, rewriting hook, a plugin's hook, a hooks file added between two starts, a child's call, a working folder reached through a link. Set `MUSE_CLI_TESTS=1`.
-- Both daemons: a fake `muse` through setup, a Session or Task, resume, a Move or Sync, and the policy tables.
+- Both daemons: a scripted `muse` through setup, a Session or Task, resume and the policy tables. Ensemblr's also covers the device-code sign-in, a refused write and control call in Plan Mode, and Contributor mode on the Session's, the title's and the model list's processes. Moving a Muse Session is covered by the path tests alone, not by a scripted daemon Move.
 - The sandbox: escape tests for Muse's login and data, another Task's folder and a planted `.muse`.
 - The apps: the catalogue test in eleven languages, and scenes at the smallest window.
 - Live, opt-in, on the user's plan: at most eight prompts, Contributor mode off (`just test-live-muse`, `just ensemblr-test-live-muse`).

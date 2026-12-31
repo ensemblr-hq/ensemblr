@@ -49,9 +49,11 @@ const CODEX: SessionCapabilities = SessionCapabilities {
     interrupt_spares_background: true,
 };
 
-/// What a Muse Code Session offers: Codex's, without a token budget.
+/// What a Muse Code Session offers: Codex's, without a token budget, and an
+/// interrupt that stops its background work too.
 const MUSE: SessionCapabilities = SessionCapabilities {
     goal_budget: false,
+    interrupt_spares_background: false,
     ..CODEX
 };
 

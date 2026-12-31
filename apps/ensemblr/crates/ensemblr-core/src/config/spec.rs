@@ -395,7 +395,7 @@ pub const SPECS: &[Spec] = &[
     ),
     spec(
         S::MuseContributorMode,
-        Choice(&["off", "as_in_muse"]),
+        Choice(&["as_in_muse", "off"]),
         || json!("as_in_muse"),
         Read,
     ),

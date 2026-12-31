@@ -230,7 +230,7 @@ Every tool call from every Harness (Claude Code, Codex, Pi and Muse Code) goes t
 3. **Connectors set to Off** are refused.
 4. **A file tool's write into a linked directory or, from a Child worktree, another worktree** is refused.
 5. **Plan Mode's own tools.** Entering Plan Mode is refused. Submitting a plan is accepted only from a planning Session's main agent.
-6. **Other agents started from a shell** are refused: a command such as `codex exec`, `claude -p`, `pi -p` or `muse exec` (`muse serve` and `muse acp` too). An agent starts another agent as an Ensemblr Session, where you can see, steer and stop it.
+6. **Other agents started from a shell** are refused: a command such as `codex exec`, `claude -p`, `pi -p` or `muse exec` (`muse serve`, `muse acp` and `muse attach`, which bridges to a running Muse Code session, too). An agent starts another agent as an Ensemblr Session, where you can see, steer and stop it.
 7. **Plan Mode and Read only:** a write (except Plan Mode's scratch files), a command that isn't provably read-only and an unvouched tool are refused.
 8. **AFK:** questions and the commands under [Never merges](#never-merges) are refused.
 9. **The compute queue:** a heavy command is refused with an instruction to use the queue.

@@ -47,8 +47,8 @@ pub(super) fn entries(harness: HarnessId, options: &SessionOptions) -> Vec<Model
         .collect()
 }
 
-/// A model's provider: `anthropic` for Claude Code, `openai` for Codex, the
-/// one Pi names for Pi's.
+/// A model's provider: `anthropic` for Claude Code, `openai` for Codex,
+/// `meta` for Muse Code, the one Pi names for Pi's.
 fn provider(harness: HarnessId, option: &ModelOption) -> String {
     match harness {
         HarnessId::ClaudeCode => ANTHROPIC.to_owned(),
@@ -135,8 +135,8 @@ pub(super) fn keeping_defaults(
 }
 
 /// Asks `backend` which models it offers, in `settings`' directory, without
-/// sending a message: Codex and Pi list them, Claude Code answers its
-/// handshake with them.
+/// sending a message: Codex, Pi and Muse Code list them, Claude Code answers
+/// its handshake with them.
 pub(super) async fn offered(
     backend: &HarnessBackend,
     settings: &SpawnSettings,

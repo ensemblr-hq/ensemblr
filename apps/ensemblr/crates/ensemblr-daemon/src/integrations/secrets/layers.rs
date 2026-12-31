@@ -3,7 +3,7 @@
 //! Every terminal, run and setup script and compute-queue
 //! job gets them through `terminals::env`, resolved as it launches; a
 //! native chat's launch (`sessions::launch`) never calls this, so Claude
-//! Code, Codex and Pi get neither (Ensemblr 0.2's ADR 0051). Each value is
+//! Code, Codex, Pi and Muse Code get none (Ensemblr 0.2's ADR 0051). Each value is
 //! remembered in the redaction set as it goes into an environment.
 
 use ensemblr_core::{ProjectId, WorkspaceId};

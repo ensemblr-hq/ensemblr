@@ -25,7 +25,7 @@
 | Canceled | 已取消 |  |
 | Move | 移动 |  |
 | Workspace bundle | 工作区包 |  |
-| Harness | 智能体程序 | 指 Claude Code、Codex 或 Pi |
+| Harness | 智能体程序 | 指 Claude Code、Codex、Pi 或 Muse Code |
 | Session | 会话 |  |
 | Chat tab | 聊天标签页 |  |
 | Tab group | 标签页组 |  |

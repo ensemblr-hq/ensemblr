@@ -1,6 +1,6 @@
 //! A Harness CLI started from an agent's shell (ADR 0235): `codex exec`,
 //! `codex e`, `codex review`, `claude -p` or `--print`, `pi -p`, `--print` or
-//! `--mode`, `muse exec`, `serve` or `acp`. An agent starts another agent only as an Ensemblr Session, where
+//! `--mode`, `muse exec`, `serve`, `acp` or `attach`. An agent starts another agent only as an Ensemblr Session, where
 //! the user sees it, steers it and stops it, and where the gate, AFK and the
 //! compute queue reach it. Programs are matched by basename, behind the
 //! wrappers `env`, `timeout`, `sudo` and the rest, and inside `bash -c`,
@@ -149,8 +149,8 @@ fn codex(args: &[&str]) -> Option<&'static str> {
     None
 }
 
-/// The label of `muse <args>` when it runs an agent: `exec`, `serve` or
-/// `acp`, unless it only asks for help. A bare `muse`, `login` and the other
+/// The label of `muse <args>` when it runs or drives an agent: `exec`,
+/// `serve`, `acp` or `attach`, unless it only asks for help. A bare `muse`, `login` and the other
 /// subcommands pass.
 fn muse(args: &[&str]) -> Option<&'static str> {
     let mut words = args.iter().peekable();
@@ -168,6 +168,7 @@ fn muse(args: &[&str]) -> Option<&'static str> {
                 "exec" => Some("muse exec"),
                 "serve" => Some("muse serve"),
                 "acp" => Some("muse acp"),
+                "attach" => Some("muse attach"),
                 _ => None,
             };
         }

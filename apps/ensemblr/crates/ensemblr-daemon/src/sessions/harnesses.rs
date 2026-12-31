@@ -203,7 +203,8 @@ impl Harnesses {
 
     /// The Harness and model a Session opens on: `model`'s, else
     /// config.json's `app.models.defaultModel`'s while its Harness runs,
-    /// else the first Ready Harness's default in the order Claude Code, Codex, Pi (ADR 0110).
+    /// else the first Ready Harness's default in the order Claude Code, Codex, Pi,
+    /// Muse Code (ADR 0110).
     /// `thinking` likewise falls back to `app.models.defaultThinkingLevel`,
     /// and moves to the closest level the model offers.
     ///

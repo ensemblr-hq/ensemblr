@@ -24,7 +24,7 @@ use crate::shared::Shared;
 
 /// Claude Code's ask rules: every tool that writes or runs something asks,
 /// even past a user's allow rule (deny > ask > allow), so the daemon
-/// decides each by the Workspace's mode. Codex and Pi ignore them.
+/// decides each by the Workspace's mode. The other Harnesses ignore them.
 ///
 /// `Bash` isn't among them: a rule for it stops every skill that runs a
 /// command while it loads, so the gate's hooks make its calls ask instead

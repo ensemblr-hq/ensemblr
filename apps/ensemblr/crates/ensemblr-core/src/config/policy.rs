@@ -43,7 +43,6 @@ impl PolicyConfig {
                 .pointer("/app/general/caffeinateWhileRunning")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
-            // `Skill` too: trusting it lets skills load while classifying (ADR 0170).
             claude_read_only_tools: names(&providers["claudeReadOnlyTools"], vouchable_mcp_tool),
             muse_read_only_tools: names(&providers["museReadOnlyTools"], vouchable_mcp_tool),
             pi_read_only_tools: names(&providers["piReadOnlyTools"], |name| {
@@ -55,7 +54,7 @@ impl PolicyConfig {
 }
 
 /// Whether a Claude Code or Muse Code trust list may name `name`: an MCP
-/// tool, or `Skill`.
+/// tool, or `Skill`, whose trust lets skills load while classifying (ADR 0170).
 fn vouchable_mcp_tool(name: &str) -> bool {
     name.starts_with("mcp__") || name == "Skill"
 }

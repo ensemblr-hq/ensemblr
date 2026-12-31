@@ -261,7 +261,7 @@
 						},
 						"museContributorMode": {
 							"type": "string",
-							"enum": ["off", "as_in_muse"],
+							"enum": ["as_in_muse", "off"],
 							"default": "as_in_muse",
 							"description": "`off` keeps what Ensemblr's Muse Code Sessions send out of Meta's training; `as_in_muse` follows Muse Code's own setting. Agents can read this but cannot change it."
 						}

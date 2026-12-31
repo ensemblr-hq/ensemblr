@@ -16,7 +16,7 @@
 | Work file | 工作檔案 | |
 | Attachment | 附件 | |
 | Mention | 提及 | |
-| Harness | 代理程式執行工具 | Claude Code, Codex, Pi |
+| Harness | 代理程式執行工具 | Claude Code, Codex, Pi, Muse Code |
 | Model | 模型 | |
 | Thinking level | 思考程度 | |
 | Context window | 上下文視窗 | |
