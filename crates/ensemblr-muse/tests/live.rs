@@ -232,6 +232,7 @@ async fn gated_turn(
                 }
                 message = msp.next_message() => {
                     if message["method"] == "hook/request" {
+                        assert_paired_hook(&message, &session, &asked);
                         if let Some(answer) = wire.answer(&message) {
                             msp.answer(&message, &answer).await;
                         }
@@ -248,6 +249,25 @@ async fn gated_turn(
     .await
     .expect("the turn");
     asked
+}
+
+/// Verifies `message` belongs to our wire hook under `parent` and matches a measured relay turn in `asked`.
+fn assert_paired_hook(message: &Value, parent: &Value, asked: &[Value]) {
+    let params = &message["params"];
+    assert_eq!(&params["sessionId"], parent);
+    assert_eq!(params["input"]["session"], params["sessionId"]);
+    assert_eq!(params["pluginId"], "ensemblr");
+    assert_eq!(params["hookId"], "gate");
+    assert_eq!(params["event"], "preToolUse");
+    assert_eq!(params["input"]["turn"], params["turnId"]);
+    assert!(
+        asked
+            .iter()
+            .any(|relay| relay["session_id"] == params["sessionId"]
+                && relay["turn_id"] == params["turnId"]
+                && relay["tool_name"] == params["input"]["tool"]),
+        "wire request had no paired relay session/turn/tool: {message}"
+    );
 }
 
 /// Runs one [`COMMAND`] through [`gated_turn`] with `rewriter` in place.
@@ -406,6 +426,16 @@ async fn the_relay_holds_an_mcp_call_and_a_childs_call() {
     )
     .await;
 
+    let spawn = asked
+        .iter()
+        .find(|call| call["tool_name"] == "subagent_spawn")
+        .unwrap();
+    let child = asked
+        .iter()
+        .find(|call| call["tool_name"] == "bash")
+        .unwrap();
+    assert_eq!(spawn["session_id"], child["session_id"]);
+    assert_ne!(spawn["turn_id"], child["turn_id"]);
     assert!(scratch.path("mcp-allowed").exists(), "{asked:?}");
     assert!(!scratch.path("mcp-denied").exists());
     assert!(!scratch.path("repo/child").exists());
@@ -714,4 +744,43 @@ async fn the_proof_command_completes_when_the_wire_hook_does_not_answer() {
         seen.status, "completed",
         "it fails open, so the proof refuses on this status: {seen:?}"
     );
+}
+
+#[tokio::test]
+async fn allowed_child_hooks_pair_parent_session_and_child_turn() {
+    if !cli_tests() {
+        return;
+    }
+    let model = FakeModel::start().unwrap();
+    let scratch = Scratch::new(&model.base_url());
+    model.script([call(
+        "subagent_spawn",
+        json!({"command_id":"scope-example", "role":"worker",
+        "objective":format!("{} inspect", fake_model::CHILD_OBJECTIVE)}),
+    )]);
+    model.child_script([call(
+        "bash",
+        json!({"command":"touch child-scope && echo CHILD-SCOPE", "description":"Example"}),
+    )]);
+    let asked = gated_turn(
+        &model,
+        &scratch,
+        &Wire::Continue,
+        &[],
+        json!({}),
+        "CHILD-SCOPE",
+        |_| Relay::Allow,
+    )
+    .await;
+    let spawn = asked
+        .iter()
+        .find(|call| call["tool_name"] == "subagent_spawn")
+        .unwrap();
+    let child = asked
+        .iter()
+        .find(|call| call["tool_name"] == "bash")
+        .unwrap();
+    assert_eq!(spawn["session_id"], child["session_id"]);
+    assert_ne!(spawn["turn_id"], child["turn_id"]);
+    assert!(scratch.path("repo/child-scope").exists());
 }

@@ -1,6 +1,7 @@
 use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::paths::Places;
+use ensemblr_harness::ContributorMode;
 use ensemblr_protocol::Failure;
 use ensemblr_protocol::settings::SettingsFailure;
 use serde_json::json;
@@ -120,10 +121,38 @@ async fn an_agent_cant_change_the_compute_queue() {
         SettingId::QueueEnabled,
         SettingId::ClaudeReadOnlyTools,
         SettingId::PiReadOnlyTools,
+        SettingId::MuseReadOnlyTools,
+        SettingId::MuseContributorMode,
         SettingId::Environment,
     ] {
         assert!(!super::agent_may_write(id), "{id:?}");
     }
+    shared.close();
+}
+
+#[tokio::test]
+async fn contributor_mode_follows_muse_code_until_the_user_turns_it_off() {
+    let temp = tempfile::tempdir().unwrap();
+    let places = Places::under(temp.path());
+    let file = places.config_file();
+    std::fs::create_dir_all(&places.config_dir).unwrap();
+    let shared = Shared::open(Config {
+        harnesses: false,
+        ..Config::new(places)
+    })
+    .unwrap();
+
+    let untouched = crate::sessions::contributor_mode(&shared);
+    std::fs::write(
+        &file,
+        r#"{"app": {"providers": {"museContributorMode": "off"}}}"#,
+    )
+    .unwrap();
+    super::reload(&shared);
+    let turned_off = crate::sessions::contributor_mode(&shared);
+
+    assert_eq!(untouched, ContributorMode::AsInMuse);
+    assert_eq!(turned_off, ContributorMode::Off);
     shared.close();
 }
 

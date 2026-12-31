@@ -64,6 +64,7 @@ async fn target(top: &Path) -> (Arc<Shared>, ProjectId, PathBuf, Homes) {
         home: top.join("home"),
         codex: top.join("codex"),
         pi: top.join("pi"),
+        muse: top.join("muse"),
     };
     let config = Config {
         gh: top.join("no-gh"),
@@ -230,6 +231,7 @@ fn package_of(
             home: top.join("source-home"),
             codex: top.join("source-codex"),
             pi: top.join("source-pi"),
+            muse: top.join("source-muse"),
         };
         let worktree = top.join("source");
         let entry = ensemblr_sandbox::claude_projects_entry(&homes.home, &worktree);

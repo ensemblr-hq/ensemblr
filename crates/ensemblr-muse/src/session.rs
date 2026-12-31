@@ -1,40 +1,65 @@
-//! [`MuseBackend`]: the [`Backend`] over the user's `muse serve`.
+//! The Muse backend and running Session.
 
 mod activity;
+#[expect(
+    dead_code,
+    clippy::unused_async,
+    reason = "D2 launch stubs preserve their API"
+)]
 pub(crate) mod launch;
 mod mcp;
 mod pipes;
 mod subagents;
 
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use ensemblr_base::{SessionId, ThinkingLevel};
+use ensemblr_base::{Model, SessionId, ThinkingLevel};
 use ensemblr_harness::{
-    Backend, Event, Exit, GroupLedger, PendingMcpStatus, PendingTitle, PermissionDecision,
+    Backend, BranchPoint, Event, Exit, GroupLedger, HarnessProcess, Outbox,
+    PendingBackgroundOutput, PendingMcpStatus, PendingTitle, PermissionDecision,
     PermissionRequestId, Session, SessionCapabilities, SessionError, SessionOptions, SessionStart,
-    SpawnSettings, StartError,
+    SpawnSettings, StartError, check_working_directory,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 
-use crate::gate::Gate;
-use crate::muse::Muse;
+use crate::{gate::Gate, muse::Muse, translate::Translator};
 
-/// The refusal every start answers with until the driver is built.
-const NOT_BUILT: &str = "Muse Code support isn't built yet";
+/// Deadline for ordinary MSP commands.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// Deadline for opening a session and its MCP servers.
+const OPEN_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// The [`Backend`] over the user's `muse`: one `muse serve` per session.
+/// Generates a `UUIDv7` Session id for commands and new sessions.
+fn fresh_id() -> SessionId {
+    SessionId::from_uuid(uuid::Uuid::now_v7())
+}
+
+/// Preserves a supplied v7 `id`, replacing other versions with a fresh Muse-compatible id.
+fn new_id(id: SessionId) -> SessionId {
+    if id.uuid().get_version_num() == 7 {
+        id
+    } else {
+        fresh_id()
+    }
+}
+
+/// The backend over one `muse serve` per Session.
 #[derive(Debug, Clone)]
 pub struct MuseBackend {
     muse: Muse,
+    #[expect(dead_code, reason = "D2 launch reads the private data directory")]
     data: PathBuf,
+    #[expect(dead_code, reason = "D2 launch registers process groups")]
     ledger: Option<Arc<dyn GroupLedger>>,
 }
 
 impl MuseBackend {
-    /// A backend that runs `muse`. `data` is the private data folder used
-    /// when a launch names none.
+    /// Creates a backend over `muse`, using `data` unless settings override it.
     #[must_use]
     pub const fn new(muse: Muse, data: PathBuf) -> Self {
         Self {
@@ -44,185 +69,651 @@ impl MuseBackend {
         }
     }
 
-    /// Tells `ledger` about the process group of every `muse` it starts, and
-    /// returns the backend.
+    /// Returns this backend with process groups reported to `ledger`.
     #[must_use]
-    pub fn with_ledger(mut self, ledger: Arc<dyn GroupLedger>) -> Self {
-        self.ledger = Some(ledger);
-        self
+    pub fn with_ledger(self, ledger: Arc<dyn GroupLedger>) -> Self {
+        Self {
+            ledger: Some(ledger),
+            ..self
+        }
     }
 
-    /// The `muse` it runs.
+    /// Returns the CLI this backend runs.
     #[must_use]
     pub const fn muse(&self) -> &Muse {
         &self.muse
     }
 
-    /// What a session started with `settings` would offer.
+    /// Lists options using `settings`, without spending a model turn.
     ///
     /// # Errors
-    ///
-    /// [`StartError::Handshake`] until this is built.
+    /// Returns process, handshake or sign-in errors when the catalogue cannot be read.
     pub async fn offered_with(
         &self,
         settings: &SpawnSettings,
     ) -> Result<SessionOptions, StartError> {
-        let _ = settings;
-        Err(not_built())
+        check_working_directory(&settings.working_directory).await?;
+        let launched = launch::spawn(self, settings, launch::Mode::Options).await?;
+        let mut session = MuseSession::launched(launched, settings, fresh_id());
+        session.catalogue().await?;
+        let options = session.options.clone();
+        session.stop().await.map_err(StartError::Handshake)?;
+        Ok(options)
+    }
+
+    /// Opens `method` with `params` under `settings` and verifies both hooks.
+    async fn open(
+        &self,
+        settings: &SpawnSettings,
+        id: SessionId,
+        method: &str,
+        params: Value,
+    ) -> Result<MuseSession, StartError> {
+        check_working_directory(&settings.working_directory).await?;
+        let launched = launch::spawn(self, settings, launch::Mode::Session).await?;
+        let mut session = MuseSession::launched(launched, settings, id);
+        session.catalogue().await?;
+        session.open_session(settings, method, params).await?;
+        launch::check_hooks(&mut session).await?;
+        session.load_skills().await?;
+        if let Some(level) = settings.effort {
+            session
+                .set_thinking_level(level)
+                .await
+                .map_err(StartError::Handshake)?;
+        }
+        let usage = session
+            .call("usage/read", json!({}), REQUEST_TIMEOUT)
+            .await
+            .map_err(StartError::Handshake)?;
+        session.ready.extend(session.translator.usage(&usage));
+        Ok(session)
     }
 }
 
-/// The start error of a driver that isn't built yet.
+/// Keeps F's launch refusal available until D2 replaces its stub.
 fn not_built() -> StartError {
-    StartError::Handshake(SessionError::Refused(NOT_BUILT.to_owned()))
+    StartError::Handshake(SessionError::Refused(
+        "Muse Code support isn't built yet".into(),
+    ))
 }
 
-/// Whether `error` is Muse saying it has no session to resume. Never, until
-/// resuming is built.
+/// Returns whether `error` explicitly reports a missing resumed session.
 #[must_use]
 pub fn session_not_found(error: &StartError) -> bool {
-    let _ = error;
-    false
+    matches!(error, StartError::Handshake(SessionError::Refused(text)) if text.contains("sessionNotFound"))
 }
 
 impl Backend for MuseBackend {
     type Session = MuseSession;
 
-    /// Refuses `settings` and `start` until the driver is built.
+    /// Starts or resumes `start` with `settings`, returning a verified Session.
     async fn start(
         &self,
         settings: &SpawnSettings,
         start: SessionStart,
     ) -> Result<MuseSession, StartError> {
-        let _ = (settings, start);
-        Err(not_built())
+        let (method, id) = match start {
+            SessionStart::New(id) => ("session/start", new_id(id)),
+            SessionStart::Resume(id) => ("session/resume", id),
+        };
+        self.open(settings, id, method, json!({"commandId":fresh_id().to_string(),"sessionId":id.to_string(),"workspaceRoot":settings.working_directory,"approvalMode":"allowAll","excludeItems":true})).await
+    }
+
+    /// Forks `from` through `at` under `settings`, returning the server's fork id.
+    async fn branch(
+        &self,
+        settings: &SpawnSettings,
+        from: SessionId,
+        at: BranchPoint,
+        new: SessionId,
+    ) -> Result<MuseSession, StartError> {
+        self.open(settings, new, "session/fork", json!({"sessionId":from.to_string(),"cutPoint":{"lastTurnId":at.0},"workspaceRoot":settings.working_directory,"approvalMode":"allowAll","excludeItems":true})).await
     }
 }
 
-/// One running `muse serve` holding one session.
-#[derive(Debug)]
+/// A detached correlated RPC reply retained across event poll cancellation.
+type Reply = std::pin::Pin<Box<dyn Future<Output = Result<Value, SessionError>> + Send>>;
+/// One detached child page and the identity needed to deliver it.
+type PageReply = std::pin::Pin<
+    Box<dyn Future<Output = (crate::translate::Child, Result<Value, SessionError>)> + Send>,
+>;
+
+/// A process and its correlated requests, translated events and turn queue.
 pub struct MuseSession {
-    gate: Gate,
     id: SessionId,
     options: SessionOptions,
+    process: HarnessProcess,
+    gate: Gate,
+    next_id: u64,
+    incoming: mpsc::UnboundedReceiver<Value>,
+    waiting: Arc<Mutex<pipes::Waiting>>,
+    reader: JoinHandle<()>,
+    ready: VecDeque<Event>,
+    translator: Translator,
+    resume_cursor: Option<String>,
+    turn: Option<String>,
+    turn_reply: Option<Reply>,
+    turn_command: Option<String>,
+    child_results: HashSet<String>,
+    page_reply: Option<PageReply>,
+    queued: Vec<String>,
+    ended: bool,
+    goal_scanning: bool,
+    goal_cursor: Option<String>,
+    goal_pages: u8,
+    goal_reply: Option<Reply>,
+    opening: bool,
+    deferred: Vec<Value>,
+    children: subagents::Children,
 }
 
 impl MuseSession {
-    /// Sends the request `method` with `params` and returns its result,
-    /// waiting up to `timeout`.
-    ///
-    /// # Errors
-    ///
-    /// [`SessionError::Exited`] until requests are built.
-    pub(crate) async fn call(
+    /// Attaches `launched` to `id` and `settings`, preserving handshake frames in order.
+    fn launched(launched: launch::Launched, settings: &SpawnSettings, id: SessionId) -> Self {
+        let (send, incoming) = mpsc::unbounded_channel();
+        for frame in launched.unread {
+            let _ = send.send(frame);
+        }
+        let waiting = Arc::new(Mutex::new(Some(HashMap::new())));
+        let reader = tokio::spawn(pipes::read_stdout(
+            launched.stdout,
+            send,
+            Arc::clone(&waiting),
+        ));
+        Self {
+            id,
+            options: SessionOptions::default(),
+            process: launched.process,
+            gate: launched.gate,
+            next_id: launched.next_id,
+            incoming,
+            waiting,
+            reader,
+            ready: VecDeque::new(),
+            translator: Translator::new(
+                id.to_string(),
+                settings.working_directory.clone(),
+                String::new(),
+            ),
+            resume_cursor: None,
+            turn: None,
+            turn_reply: None,
+            turn_command: None,
+            child_results: HashSet::new(),
+            page_reply: None,
+            queued: Vec::new(),
+            ended: false,
+            goal_scanning: false,
+            goal_cursor: None,
+            goal_pages: 0,
+            goal_reply: None,
+            opening: false,
+            deferred: Vec::new(),
+            children: subagents::Children::new(settings.native_subagents),
+        }
+    }
+
+    /// Opens `method` with `params` under `settings`, then applies identity and replay bounds.
+    async fn open_session(
         &mut self,
+        settings: &SpawnSettings,
         method: &str,
         params: Value,
-        timeout: Duration,
-    ) -> Result<Value, SessionError> {
-        let _ = (method, params, timeout);
-        Err(SessionError::Exited)
+    ) -> Result<(), StartError> {
+        self.opening = true;
+        let mut params = params;
+        params["config"] = mcp::config(settings).await;
+        if let Some(model) = &settings.model {
+            params["modelId"] = json!(model);
+        }
+        let result = self
+            .call(method, params, OPEN_TIMEOUT)
+            .await
+            .map_err(StartError::Handshake)?;
+        let named = result
+            .get("sessionId")
+            .or_else(|| result.pointer("/session/sessionId"))
+            .and_then(Value::as_str);
+        if let Some(named) = named {
+            self.id = named.parse().map_err(|_| {
+                StartError::Handshake(SessionError::Refused(
+                    "Muse returned an invalid session id".into(),
+                ))
+            })?;
+            self.translator = Translator::new(
+                self.id.to_string(),
+                settings.working_directory.clone(),
+                ensemblr_harness::default_model(&self.options.models)
+                    .unwrap_or_default()
+                    .to_owned(),
+            );
+        }
+        self.resume_cursor = (method != "session/start")
+            .then(|| {
+                result
+                    .get("viewCursor")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            })
+            .flatten();
+        if let Some(model) = result.pointer("/session/modelId").and_then(Value::as_str) {
+            self.translator.set_model(model.to_owned());
+        }
+        self.translator.set_previous_turn(
+            result
+                .pointer("/lastTurn/turnId")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        );
+        self.opening = false;
+        for frame in std::mem::take(&mut self.deferred) {
+            self.receive(frame).map_err(StartError::Handshake)?;
+        }
+        let queued = self.incoming.len();
+        for _ in 0..queued {
+            if let Ok(frame) = self.incoming.try_recv() {
+                self.receive(frame).map_err(StartError::Handshake)?;
+            }
+        }
+        self.goal_scanning = method != "session/start" && self.goal_pages == 0;
+        Ok(())
+    }
+
+    /// Reads the account and models, refusing a logged-out account.
+    async fn catalogue(&mut self) -> Result<(), StartError> {
+        let account = self
+            .call("account/read", json!({}), REQUEST_TIMEOUT)
+            .await
+            .map_err(StartError::Handshake)?;
+        if account.to_string().contains("loggedOut") {
+            return Err(StartError::NotLoggedIn);
+        }
+        let models = self
+            .call("model/list", json!({}), REQUEST_TIMEOUT)
+            .await
+            .map_err(StartError::Handshake)?;
+        self.options = crate::options::models(&models);
+        self.translator.set_model(
+            ensemblr_harness::default_model(&self.options.models)
+                .unwrap_or_default()
+                .to_owned(),
+        );
+        Ok(())
+    }
+
+    /// Lists skills and updates the offered slash commands.
+    async fn load_skills(&mut self) -> Result<(), StartError> {
+        let skills = self
+            .call(
+                "skill/list",
+                json!({"sessionId":self.id.to_string()}),
+                REQUEST_TIMEOUT,
+            )
+            .await
+            .map_err(StartError::Handshake)?;
+        self.options.commands = crate::skills::commands(&skills);
+        Ok(())
+    }
+
+    /// Translates notification `method` with `params` into queued events.
+    fn translate_notification(&mut self, method: &str, params: &Value) {
+        self.ready
+            .extend(self.translator.notification(method, params));
+        self.sync_children();
+    }
+
+    /// Processes a frame, answering wire hooks before translating notifications.
+    fn receive(&mut self, frame: Value) -> Result<(), SessionError> {
+        let Some(method) = frame.get("method").and_then(Value::as_str) else {
+            return Ok(());
+        };
+        let params = frame.get("params").cloned().unwrap_or(Value::Null);
+        if method == "hook/request" {
+            let result = self.gate.wire_request(&params);
+            return self.process.send(crate::wire::reply(&frame["id"], result));
+        }
+        if self.opening {
+            self.deferred.push(frame);
+            return Ok(());
+        }
+        if params
+            .get("sessionId")
+            .and_then(Value::as_str)
+            .is_some_and(|id| id != self.id.to_string())
+        {
+            return Ok(());
+        }
+        if let Some(cursor) = params.get("viewCursor").and_then(Value::as_str)
+            && self.resume_cursor.as_deref().is_some_and(|floor| {
+                subagents::cursor_sequence(cursor)
+                    .zip(subagents::cursor_sequence(floor))
+                    .is_some_and(|(cursor, floor)| cursor <= floor)
+            })
+        {
+            return Ok(());
+        }
+        if method == "turn/started" {
+            self.turn = params
+                .pointer("/turn/turnId")
+                .or_else(|| params.get("turnId"))
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+        }
+
+        if params.pointer("/item/kind").and_then(Value::as_str) == Some("subagentResult")
+            && let Some(id) = params.pointer("/item/subagentId").and_then(Value::as_str)
+        {
+            self.child_results.insert(id.to_owned());
+        }
+        if method == "session/goalChanged" {
+            self.goal_scanning = false;
+            self.goal_reply = None;
+            self.goal_pages = 8;
+        }
+        self.translate_notification(method, &params);
+        if method == "turn/completed" {
+            self.turn = None;
+        }
+        Ok(())
+    }
+
+    /// Starts queued `text` without an await, preserving its reply across cancelled polls.
+    fn begin_queued_turn(&mut self, text: &str) {
+        let command = crate::wire::command_id();
+        self.translator.turn_sent(command.clone(), text.to_owned());
+        self.turn = Some(command.clone());
+        self.turn_command = Some(command.clone());
+        let params = json!({"sessionId":self.id.to_string(),"commandId":command,"input":crate::skills::input_parts(text, &self.options.commands)});
+        match self.request("turn/start", params, REQUEST_TIMEOUT) {
+            Ok(reply) => self.turn_reply = Some(Box::pin(reply)),
+            Err(error) => {
+                self.turn = None;
+                self.ready
+                    .extend(self.translator.turn_rejected(&command, &error.to_string()));
+            }
+        }
+    }
+
+    /// Starts a turn on `text`, reserving its command id before awaiting acceptance.
+    async fn start_turn(&mut self, text: &str) -> Result<(), SessionError> {
+        let command = fresh_id().to_string();
+        self.turn = Some(command.clone());
+        self.translator.turn_sent(command.clone(), text.to_owned());
+        let result = self.call("turn/start", json!({"sessionId":self.id.to_string(),"commandId":command,"input":crate::skills::input_parts(text, &self.options.commands)}), REQUEST_TIMEOUT).await;
+        if let Err(SessionError::Refused(error)) = &result {
+            self.turn = None;
+            self.ready
+                .extend(self.translator.turn_rejected(&command, error));
+        }
+        result.map(|_| ()).map_err(SessionError::after_write)
+    }
+}
+
+impl Outbox for MuseSession {
+    /// Returns the queue of events not consumed by the caller.
+    fn ready(&mut self) -> &mut VecDeque<Event> {
+        &mut self.ready
+    }
+    /// Writes `message` as one MSP line.
+    fn send_value(&self, message: &Value) -> Result<(), SessionError> {
+        self.process.send(message.to_string())
     }
 }
 
 #[async_trait::async_trait]
 impl Session for MuseSession {
-    /// The session's id.
+    /// Returns this session's server-selected id.
     fn session_id(&self) -> SessionId {
         self.id
     }
-
-    /// Always `None`: no process is read yet.
+    /// Returns the next event, polling children only while work is running.
     async fn next_event(&mut self) -> Option<Event> {
-        None
+        loop {
+            if let Some(event) = self.ready.pop_front() {
+                return Some(event);
+            }
+            if self.ended {
+                return None;
+            }
+            if self.turn.is_none() && self.turn_reply.is_none() && !self.queued.is_empty() {
+                let text = std::mem::take(&mut self.queued).join("\n");
+                self.begin_queued_turn(&text);
+                continue;
+            }
+            self.request_goal_page();
+            let child_deadline = if self.page_reply.is_none() {
+                self.children.deadline()
+            } else {
+                None
+            };
+            tokio::select! {
+                goal = async { match self.goal_reply.as_mut() { Some(reply) => reply.await, None => std::future::pending().await } } => {
+                    self.goal_reply = None;
+                    let queued = self.incoming.len();
+                    for _ in 0..queued {
+                        if let Ok(frame) = self.incoming.try_recv() && let Err(error) = self.receive(frame) { tracing::warn!(%error,"Muse goal ordering failed"); }
+                    }
+                    self.finish_goal_page(goal);
+                }
+                answer = async { match self.turn_reply.as_mut() { Some(reply) => reply.await, None => std::future::pending().await } } => {
+                    self.turn_reply = None;
+                    let command = self.turn_command.take();
+                    if let Err(SessionError::Refused(error)) = answer && let Some(command) = command {
+                        self.ready.extend(self.translator.turn_rejected(&command, &error));
+                        if self.turn.as_ref() == Some(&command) { self.turn = None; }
+                    }
+                }
+                event = self.gate.next_event() => return Some(event),
+                frame = self.incoming.recv() => {
+                    if let Some(frame) = frame {
+                        if let Err(error) = self.receive(frame) { tracing::warn!(%error,"Muse event delivery failed"); }
+                    } else {
+                        self.ended = true;
+                        for text in std::mem::take(&mut self.queued) { self.ready.push_back(ensemblr_harness::build::untaken_replay(&self.id.to_string(), &text)); }
+                        self.ready.extend(self.translator.exited("Muse stdout closed"));
+                        self.ready.extend(self.gate.closed());
+                    }
+                }
+                page = async { match self.page_reply.as_mut() { Some(reply) => reply.await, None => std::future::pending().await } } => {
+                    self.page_reply = None;
+                    self.finish_page(&page.0, page.1);
+                }
+                () = ensemblr_harness::wait_until(child_deadline) => {
+                    self.poll_children();
+                }
+            }
+        }
     }
-
-    /// Refuses `text`: there is no process to take it.
+    /// Queues `text` behind a running turn, or starts one immediately.
     async fn send_user_message(&mut self, text: &str) -> Result<(), SessionError> {
-        let _ = text;
-        Err(SessionError::Exited)
+        if self.ended {
+            return Err(SessionError::Exited);
+        }
+        if text.trim() == "/compact" {
+            return self
+                .call(
+                    "session/compact",
+                    json!({"sessionId":self.id.to_string()}),
+                    OPEN_TIMEOUT,
+                )
+                .await
+                .map(|_| ());
+        }
+        if self.turn.is_some() {
+            self.queued.push(text.to_owned());
+            Ok(())
+        } else {
+            self.start_turn(text).await
+        }
     }
-
-    /// Refuses: there is no turn to interrupt.
+    /// Steers `text` into the current turn, refusing when the turn has ended.
+    async fn steer(&mut self, text: &str) -> Result<(), SessionError> {
+        let turn = self
+            .turn
+            .clone()
+            .ok_or_else(|| SessionError::Refused("The Muse turn has ended".into()))?;
+        let command = crate::wire::command_id();
+        self.translator.turn_sent(command.clone(), text.to_owned());
+        let answer = self.call("turn/steer", json!({"commandId":command,"sessionId":self.id.to_string(),"expectedTurnId":turn,"input":crate::skills::input_parts(text, &self.options.commands)}), REQUEST_TIMEOUT).await;
+        if matches!(&answer, Err(SessionError::Refused(_))) {
+            self.translator.forget_sent(&command);
+        }
+        answer.map(|_| ()).map_err(SessionError::after_write)
+    }
+    /// Returns an unavailable bundled Factory command in `text`.
+    fn unavailable_command<'a>(&self, text: &'a str) -> Option<&'a str> {
+        let command = ensemblr_harness::factory_command(text)?;
+        (!self
+            .options
+            .commands
+            .iter()
+            .any(|known| known.name == command))
+        .then_some(command)
+    }
+    /// Interrupts the current turn and discards queued messages.
     async fn interrupt(&mut self) -> Result<(), SessionError> {
-        Err(SessionError::Exited)
+        self.queued.clear();
+        let Some(turn) = self.turn.clone() else {
+            return Ok(());
+        };
+        self.translator.interrupt_sent();
+        self.call(
+            "turn/interrupt",
+            json!({"sessionId":self.id.to_string(),"turnId":turn}),
+            REQUEST_TIMEOUT,
+        )
+        .await
+        .map(|_| ())
     }
-
-    /// Refuses to stop `id`: there is no process.
+    /// Stops background task or child `id`.
     async fn stop_background(&mut self, id: &str) -> Result<(), SessionError> {
-        let _ = id;
-        Err(SessionError::Exited)
+        self.stop_work(id).await
     }
-
-    /// No activity operations yet.
+    /// Requests the bounded output tail of task `id` without holding the Session.
+    fn request_background_output(
+        &mut self,
+        id: &str,
+    ) -> Result<PendingBackgroundOutput, SessionError> {
+        self.output(id)
+    }
+    /// Applies goal `change`, refusing token budgets Muse does not support.
+    async fn change_goal(
+        &mut self,
+        change: ensemblr_harness::GoalChange,
+    ) -> Result<(), SessionError> {
+        self.goal(&change).await
+    }
+    /// Reports native goals and individually managed background work.
     fn capabilities(&self) -> SessionCapabilities {
-        SessionCapabilities::default()
+        SessionCapabilities {
+            goal: ensemblr_harness::GoalCapability::Native,
+            goal_budget: false,
+            stop_background: true,
+            read_output: true,
+            interrupt_spares_background: false,
+        }
     }
-
-    /// A denial's reason reaches the model as the blocked tool's result.
+    /// Reports that denials reach the model.
     fn refusal_reaches_model(&self) -> bool {
         true
     }
-
-    /// Always retired: no turn may start.
+    /// Reports whether stdout has ended.
     fn retired(&self) -> bool {
-        true
+        self.ended
     }
-
-    /// Refuses to switch to `model`: there is no process.
+    /// Sets `model` for future turns after validating its name.
     async fn set_model(&mut self, model: Option<&str>) -> Result<(), SessionError> {
-        let _ = model;
-        Err(SessionError::Exited)
+        if let Some(model) = model {
+            Model::new(model).map_err(|error| SessionError::InvalidModel(error.to_string()))?;
+        }
+        let selected = model
+            .or_else(|| ensemblr_harness::default_model(&self.options.models))
+            .ok_or_else(|| SessionError::Refused("Muse did not advertise a default model".into()))?
+            .to_owned();
+        self.call(
+            "session/setModel",
+            json!({"sessionId":self.id.to_string(),"model":{"modelId":selected}}),
+            REQUEST_TIMEOUT,
+        )
+        .await?;
+        self.translator.set_model(selected);
+        Ok(())
     }
-
-    /// Refuses to switch to `level`: there is no process.
+    /// Sets reasoning effort `level` for future turns.
     async fn set_thinking_level(&mut self, level: ThinkingLevel) -> Result<(), SessionError> {
-        let _ = level;
-        Err(SessionError::Exited)
+        self.call(
+            "session/setReasoningEffort",
+            json!({"sessionId":self.id.to_string(),"reasoningEffort":level.word()}),
+            REQUEST_TIMEOUT,
+        )
+        .await
+        .map(|_| ())
     }
-
-    /// The models and commands offered.
+    /// Returns the last advertised options.
     fn options(&self) -> &SessionOptions {
         &self.options
     }
-
-    /// Answers no title at once, whatever the `description`: Muse only makes
-    /// random names.
-    fn request_title(&mut self, description: &str) -> Result<PendingTitle, SessionError> {
-        let _ = description;
+    /// Returns no generated title for `description`: Muse only makes random names.
+    fn request_title(&mut self, _description: &str) -> Result<PendingTitle, SessionError> {
         Ok(Box::pin(std::future::ready(Ok(None))))
     }
-
-    /// Refuses: there is no process to ask.
+    /// Requests an independent inventory reply.
     fn request_mcp_status(&mut self) -> Result<PendingMcpStatus, SessionError> {
-        Err(SessionError::Exited)
+        self.mcp_status()
     }
-
-    /// Refuses `decision` on `request`: nothing is waiting.
+    /// Answers gate or question `request` with `decision`.
     async fn answer_permission(
         &mut self,
         request: &PermissionRequestId,
         decision: PermissionDecision,
     ) -> Result<(), SessionError> {
-        let _ = decision;
-        Err(SessionError::UnknownPermissionRequest(request.clone()))
+        if self.gate.answer(request, &decision) {
+            if matches!(
+                decision,
+                PermissionDecision::Deny {
+                    interrupt: true,
+                    ..
+                }
+            ) {
+                self.interrupt().await?;
+            }
+            return Ok(());
+        }
+        self.answer_question(request, decision).await
     }
-
-    /// Always: there is no process.
+    /// Reaps an exited process and returns whether it has ended.
     fn has_exited(&mut self) -> bool {
-        true
+        self.process.has_exited()
     }
-
-    /// Ends nothing and reports a clean end.
+    /// Closes stdin and waits for the process group to end.
     async fn stop(&mut self) -> Result<Exit, SessionError> {
-        Ok(Exit {
-            code: None,
-            stderr: String::new(),
-        })
+        self.process.stop().await
     }
-
-    /// As [`Session::stop`].
+    /// Terminates the process group and waits for it to end.
     async fn terminate(&mut self) -> Result<Exit, SessionError> {
-        self.stop().await
+        self.process.terminate().await
     }
 }
+
+impl std::fmt::Debug for MuseSession {
+    /// Formats the Session identity without exposing pending request payloads.
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("MuseSession")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Drop for MuseSession {
+    /// Stops the stdout task when the Session is dropped.
+    fn drop(&mut self) {
+        self.reader.abort();
+        ensemblr_harness::lock(&self.waiting).take();
+    }
+}
+
+#[cfg(test)]
+#[path = "fake_muse.rs"]
+mod tests;

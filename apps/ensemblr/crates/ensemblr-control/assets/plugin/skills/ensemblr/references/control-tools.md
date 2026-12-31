@@ -1,6 +1,6 @@
 # Ensemblr's control tools
 
-Tools are written bare here; Claude Code and Codex prefix each with `mcp__ensemblr__`. Your own tool list is the truth about which you hold.
+Tools are written bare here; Claude Code, Codex and Muse Code prefix each with `mcp__ensemblr__`. Your own tool list is the truth about which you hold.
 
 ## By what they are for
 

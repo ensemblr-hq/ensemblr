@@ -24,10 +24,14 @@ impl Call {
         {
             return None;
         }
-        if matches!(tool, "bash" | "monitor") {
+        if tool == "bash" || (tool == "monitor" && input.get("command").is_some()) {
             text(input.get("command")?)?;
+        } else if tool == "monitor" {
+            text(input.get("ws")?)?;
         }
-        if let Some(workdir) = input.get("workdir") {
+        if tool == "bash"
+            && let Some(workdir) = input.get("workdir")
+        {
             text(workdir)?;
         }
         Some(Self {
@@ -44,7 +48,8 @@ impl Call {
         if self.input == other.input {
             return true;
         }
-        if self.input.get("workdir").is_some()
+        if self.tool != "bash"
+            || self.input.get("workdir").is_some()
             || other.input.get("workdir").and_then(Value::as_str) != worktree.to_str()
         {
             return false;
@@ -131,5 +136,34 @@ mod tests {
             &Call::parse(&json!("monitor"), &without.input).unwrap(),
             Path::new("/work")
         ));
+    }
+}
+
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+
+    #[test]
+    fn only_bash_can_gain_a_default_workdir() {
+        for tool in ["mcp__test__ping", "read_file", "monitor"] {
+            let original = Call::parse(&json!(tool), &json!({"command":"true"})).unwrap();
+            let changed =
+                Call::parse(&json!(tool), &json!({"command":"true", "workdir":"/work"})).unwrap();
+            assert!(!original.matches(&changed, Path::new("/work")));
+        }
+        for workdir in [Value::Null, json!(42), json!({"arbitrary":"argument"})] {
+            let input = json!({"workdir":workdir});
+            let original = Call::parse(&json!("mcp__test__ping"), &input).unwrap();
+            assert!(original.matches(&original, Path::new("/work")));
+        }
+    }
+
+    #[test]
+    fn monitor_supports_a_websocket_without_a_shell_command() {
+        let input = json!({"ws":"wss://example.test/events"});
+        let call = Call::parse(&json!("monitor"), &input).unwrap();
+        assert_eq!(call.input, input);
+        assert!(Call::parse(&json!("monitor"), &json!({})).is_none());
+        assert!(Call::parse(&json!("monitor"), &json!({"ws":42})).is_none());
     }
 }

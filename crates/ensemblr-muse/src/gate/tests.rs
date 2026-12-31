@@ -15,6 +15,9 @@ const ROOT: &str = "00000000-0000-7000-8000-000000000001";
 /// A child Session's made-up `UUIDv7` id.
 const CHILD: &str = "00000000-0000-7000-8000-000000000002";
 
+/// The root turn's made-up `UUIDv7` id.
+const TURN: &str = "00000000-0000-7000-8000-000000000003";
+
 /// Builds a gate under `directory` with optional native features, returning it ready for the root.
 fn gate(directory: &Path, native: bool) -> Gate {
     let relay = HookRelay::open(Some(directory), "muse-test").unwrap();
@@ -23,13 +26,25 @@ fn gate(directory: &Path, native: bool) -> Gate {
     settings.native_subagents = native;
     let mut gate = Gate::new(relay, &settings, None);
     gate.set_session_id(ROOT);
+    gate.turn_started(TURN);
+    if native {
+        gate.child_started(CHILD);
+    }
     gate
 }
 
 /// Creates a valid last-word request for `tool` and `input` under the root session.
 fn wire(tool: &str, input: &Value) -> Value {
-    json!({"sessionId":ROOT, "turnId":"turn", "event":"preToolUse",
-        "input":{"session":ROOT, "turn":"turn", "tool":tool,"input":input}})
+    json!({"sessionId":ROOT, "turnId":TURN, "event":"preToolUse", "pluginId":"ensemblr", "hookId":"gate",
+        "input":{"session":ROOT, "turn":TURN, "tool":tool,"input":input}})
+}
+
+/// Creates a last-word request for `tool` and `input` under the child turn.
+fn child_wire(tool: &str, input: &Value) -> Value {
+    let mut request = wire(tool, input);
+    request["turnId"] = json!(CHILD);
+    request["input"]["turn"] = json!(CHILD);
+    request
 }
 
 /// Posts raw `input` through `gate`'s real shell relay, returning its waiting process.
@@ -57,7 +72,9 @@ async fn post(gate: &Gate, input: Value) -> Child {
 async fn tool(gate: &Gate, tool: &str, input: Value, session: &str) -> Child {
     post(
         gate,
-        json!({"session_id":session,"tool_use_id":"use-1", "hook_event_name":"PreToolUse",
+        json!({"session_id": if session == CHILD { ROOT } else { session },
+        "turn_id": if session == CHILD { CHILD } else { TURN },
+        "tool_use_id":"use-1", "hook_event_name":"PreToolUse",
         "tool_name":tool,"tool_input":input}),
     )
     .await
@@ -72,6 +89,16 @@ async fn permission(gate: &mut Gate) -> PermissionRequest {
         Event::PermissionRequest(request) => request,
         other => panic!("expected permission, got {other:?}"),
     }
+}
+
+/// Pumps `gate` until automatic handling lets `child` exit, failing on an unexpected caller event.
+async fn exit_pumping(gate: &mut Gate, child: Child) -> bool {
+    time::timeout(Duration::from_secs(10), async {
+        tokio::select! {
+            output = child.wait_with_output() => output.unwrap().status.success(),
+            event = gate.next_event() => panic!("unexpected caller event while waiting for automatic decision: {event:?}"),
+        }
+    }).await.expect("automatic gate handling and child exit")
 }
 
 /// Collects `child`'s exit code within five seconds.
@@ -96,18 +123,21 @@ async fn permission_then_exact_original_once_only_and_default_workdir() {
     assert!(!gate.answer(&asked.id, &PermissionDecision::allow()));
     assert!(exit(shell).await);
     assert_eq!(
-        gate.wire_request(&wire("bash", &json!({"command":"false"}))),
+        gate.wire_request(&child_wire("bash", &json!({"command":"false"}))),
         last_word::deny(UNCHECKED)
     );
     assert_eq!(
-        gate.wire_request(&wire("monitor", &json!({"command":"true"}))),
+        gate.wire_request(&child_wire("monitor", &json!({"command":"true"}))),
         last_word::deny(UNCHECKED)
     );
     assert_eq!(
-        gate.wire_request(&wire("bash", &json!({"command":"true", "workdir":"/else"}))),
+        gate.wire_request(&child_wire(
+            "bash",
+            &json!({"command":"true", "workdir":"/else"})
+        )),
         last_word::deny(UNCHECKED)
     );
-    let request = wire("bash", &json!({"command":"true", "workdir":"/work"}));
+    let request = child_wire("bash", &json!({"command":"true", "workdir":"/work"}));
     assert_eq!(
         gate.wire_request(&request),
         json!({"answer":"rewrite", "input":{"command":"unset XDG_DATA_HOME\ntrue", "workdir":"/work"}})
@@ -162,6 +192,7 @@ async fn denial_interrupt_close_and_turn_boundary_drop_approvals() {
         gate.wire_request(&wire("read_file", &json!({"path":"file"}))),
         last_word::deny(UNCHECKED)
     );
+    gate.turn_started(TURN);
     let child = tool(&gate, "read_file", json!({"path":"file"}), ROOT).await;
     let asked = permission(&mut gate).await;
     let events = gate.closed();
@@ -183,6 +214,11 @@ async fn hold_timeout_cancels_and_cannot_be_approved() {
     gate.held.push(Held {
         id: id.clone(),
         call: Call::parse(&json!("read_file"), &json!({"path":"file"})).unwrap(),
+        scope: Scope {
+            session: ROOT.to_owned(),
+            turn: TURN.to_owned(),
+            agent_id: None,
+        },
         deadline: Instant::now() + TOOL_GATE_HOLD,
     });
     time::advance(TOOL_GATE_HOLD).await;
@@ -197,8 +233,14 @@ async fn malformed_wire_inputs_never_consume_or_bypass_an_allowance() {
     let dir = tempfile::tempdir().unwrap();
     let mut gate = gate(dir.path(), true);
     let request = wire("bash", &json!({"command":"true"}));
-    gate.allowed
-        .push(Call::parse(&json!("bash"), &json!({"command":"true"})).unwrap());
+    gate.allowed.push(Approved {
+        call: Call::parse(&json!("bash"), &json!({"command":"true"})).unwrap(),
+        scope: Scope {
+            session: ROOT.to_owned(),
+            turn: TURN.to_owned(),
+            agent_id: None,
+        },
+    });
     let mut wrong_event = request.clone();
     wrong_event["event"] = json!("postToolUse");
     let mut wrong_session = request.clone();
@@ -233,17 +275,12 @@ async fn native_tools_and_malformed_relay_calls_are_refused_before_permission() 
     for name in [
         "subagent_spawn",
         "workflow",
-        "memory_search",
-        "memory_update",
-        "memory_delete",
+        "read_memory",
+        "add_memory",
+        "edit_memory",
     ] {
         let child = tool(&gate, name, json!({}), ROOT).await;
-        assert!(
-            time::timeout(Duration::from_millis(100), gate.next_event())
-                .await
-                .is_err()
-        );
-        assert!(!exit(child).await);
+        assert!(!exit_pumping(&mut gate, child).await);
         assert_eq!(gate.wire_request(&wire(name, &json!({})))["answer"], "deny");
     }
     for input in [
@@ -252,12 +289,7 @@ async fn native_tools_and_malformed_relay_calls_are_refused_before_permission() 
         json!({"session_id":ROOT,"tool_use_id":"id","tool_name":"bash","tool_input":null}),
     ] {
         let child = post(&gate, input).await;
-        assert!(
-            time::timeout(Duration::from_millis(100), gate.next_event())
-                .await
-                .is_err()
-        );
-        assert!(!exit(child).await);
+        assert!(!exit_pumping(&mut gate, child).await);
     }
 }
 
@@ -285,13 +317,8 @@ async fn reminder_decisions_pass_both_hooks_once_without_a_permission_card() {
         CHILD,
     )
     .await;
-    assert!(
-        time::timeout(Duration::from_millis(100), gate.next_event())
-            .await
-            .is_err()
-    );
-    assert!(exit(child).await);
-    let request = wire("submit_reminder_decision", &json!({"decision":"skip"}));
+    assert!(exit_pumping(&mut gate, child).await);
+    let request = child_wire("submit_reminder_decision", &json!({"decision":"skip"}));
     assert_eq!(gate.wire_request(&request), json!({"answer":"continue"}));
     assert_eq!(gate.wire_request(&request), last_word::deny(UNCHECKED));
 }
@@ -318,12 +345,7 @@ async fn unexpected_child_and_invalid_session_ids_are_denied() {
     let mut gate = gate(dir.path(), false);
     for session in [CHILD, "not-a-uuid"] {
         let child = tool(&gate, "bash", json!({"command":"true"}), session).await;
-        assert!(
-            time::timeout(Duration::from_millis(100), gate.next_event())
-                .await
-                .is_err()
-        );
-        assert!(!exit(child).await);
+        assert!(!exit_pumping(&mut gate, child).await);
         assert_eq!(
             gate.wire_request(&wire("bash", &json!({"command":"true"}))),
             last_word::deny(UNCHECKED)
@@ -337,12 +359,7 @@ async fn questions_pass_both_hooks_without_a_second_permission_card() {
     let mut gate = gate(dir.path(), false);
     let input = json!({"questions":[{"question":"Which option?"}]});
     let child = tool(&gate, "request_user_input", input.clone(), ROOT).await;
-    assert!(
-        time::timeout(Duration::from_millis(100), gate.next_event())
-            .await
-            .is_err()
-    );
-    assert!(exit(child).await);
+    assert!(exit_pumping(&mut gate, child).await);
     assert_eq!(
         gate.wire_request(&wire("request_user_input", &input)),
         json!({"answer":"continue"})
@@ -363,4 +380,133 @@ async fn shared_memory_mcp_is_not_mistaken_for_native_memory() {
         gate.wire_request(&wire(name, &input)),
         json!({"answer":"continue"})
     );
+}
+
+#[tokio::test]
+async fn turn_end_cancels_a_held_root_request_before_a_late_allow() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut gate = gate(dir.path(), true);
+    let child = tool(&gate, "bash", json!({"command":"true"}), ROOT).await;
+    let asked = permission(&mut gate).await;
+    gate.turn_ended();
+    assert!(!gate.answer(&asked.id, &PermissionDecision::allow()));
+    assert!(matches!(gate.next_event().await, Event::PermissionCancelled(id) if id == asked.id));
+    assert!(!exit(child).await);
+}
+
+#[tokio::test]
+async fn an_allowance_never_matches_another_turn_or_hook_identity() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut gate = gate(dir.path(), true);
+    let child = tool(&gate, "read_file", json!({"path":"file"}), ROOT).await;
+    let asked = permission(&mut gate).await;
+    assert!(gate.answer(&asked.id, &PermissionDecision::allow()));
+    assert!(exit(child).await);
+    let request = wire("read_file", &json!({"path":"file"}));
+    for (field, value) in [
+        ("turnId", "other-turn"),
+        ("pluginId", "foreign"),
+        ("hookId", "foreign"),
+    ] {
+        let mut bad = request.clone();
+        bad[field] = json!(value);
+        if field == "turnId" {
+            bad["input"]["turn"] = json!(value);
+        }
+        assert_eq!(gate.wire_request(&bad), last_word::deny(UNCHECKED));
+    }
+    assert_eq!(gate.wire_request(&request), json!({"answer":"continue"}));
+}
+
+#[tokio::test]
+async fn websocket_monitor_continues_exactly_without_environment_rewrite() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut gate = gate(dir.path(), true);
+    let input = json!({"ws":"wss://example.test/events"});
+    let child = tool(&gate, "monitor", input.clone(), ROOT).await;
+    let asked = permission(&mut gate).await;
+    assert!(gate.answer(&asked.id, &PermissionDecision::allow()));
+    assert!(exit(child).await);
+    assert_eq!(
+        gate.wire_request(&wire("monitor", &input)),
+        json!({"answer":"continue"})
+    );
+}
+
+#[tokio::test]
+async fn live_child_requests_and_approvals_span_root_boundaries_then_end_with_the_child() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut gate = gate(dir.path(), true);
+    let child = tool(&gate, "read_file", json!({"path":"file"}), CHILD).await;
+    let asked = permission(&mut gate).await;
+    assert_eq!(asked.agent_id.as_deref(), Some(CHILD));
+    gate.turn_ended();
+    assert!(gate.answer(&asked.id, &PermissionDecision::allow()));
+    assert!(exit(child).await);
+    gate.turn_started(TURN);
+    assert_eq!(
+        gate.wire_request(&wire("read_file", &json!({"path":"file"}))),
+        last_word::deny(UNCHECKED)
+    );
+    assert_eq!(
+        gate.wire_request(&child_wire("read_file", &json!({"path":"file"}))),
+        json!({"answer":"continue"})
+    );
+    let child = tool(&gate, "read_file", json!({"path":"other"}), CHILD).await;
+    let asked = permission(&mut gate).await;
+    gate.child_ended(CHILD);
+    assert!(!gate.answer(&asked.id, &PermissionDecision::allow()));
+    assert!(matches!(gate.next_event().await, Event::PermissionCancelled(id) if id == asked.id));
+    assert!(!exit(child).await);
+    let child = tool(&gate, "read_file", json!({"path":"other"}), CHILD).await;
+    assert!(!exit_pumping(&mut gate, child).await);
+}
+
+#[tokio::test]
+async fn child_end_clears_an_unused_approval_and_session_replacement_cancels_every_held_scope() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut gate = gate(dir.path(), true);
+    let child = tool(&gate, "read_file", json!({"path":"file"}), CHILD).await;
+    let asked = permission(&mut gate).await;
+    assert!(gate.answer(&asked.id, &PermissionDecision::allow()));
+    assert!(exit(child).await);
+    gate.child_ended(CHILD);
+    assert_eq!(
+        gate.wire_request(&child_wire("read_file", &json!({"path":"file"}))),
+        last_word::deny(UNCHECKED)
+    );
+    gate.child_started(CHILD);
+    let root = tool(&gate, "bash", json!({"command":"root"}), ROOT).await;
+    let root_asked = permission(&mut gate).await;
+    let child = tool(&gate, "bash", json!({"command":"child"}), CHILD).await;
+    let child_asked = permission(&mut gate).await;
+    gate.set_session_id(ROOT);
+    for id in [&root_asked.id, &child_asked.id] {
+        assert!(!gate.answer(id, &PermissionDecision::allow()));
+        assert!(
+            matches!(gate.next_event().await, Event::PermissionCancelled(cancelled) if &cancelled == id)
+        );
+    }
+    assert!(!exit(root).await);
+    assert!(!exit(child).await);
+}
+
+#[tokio::test]
+async fn relay_calls_require_registered_turns_and_the_actual_parent_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut gate = gate(dir.path(), true);
+    gate.set_session_id(ROOT);
+    let child = tool(&gate, "bash", json!({"command":"true"}), ROOT).await;
+    assert!(!exit_pumping(&mut gate, child).await);
+    gate.turn_started(TURN);
+    let child = tool(&gate, "bash", json!({"command":"true"}), CHILD).await;
+    assert!(!exit_pumping(&mut gate, child).await);
+    gate.child_started(CHILD);
+    let child = post(
+        &gate,
+        json!({"session_id":CHILD,"turn_id":CHILD,"tool_use_id":"id",
+        "hook_event_name":"PreToolUse","tool_name":"bash","tool_input":{"command":"true"}}),
+    )
+    .await;
+    assert!(!exit_pumping(&mut gate, child).await);
 }

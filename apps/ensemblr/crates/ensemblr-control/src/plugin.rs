@@ -5,7 +5,7 @@
 //! the user's own setup (Ensemblr 0.2 ADR 0053).
 //!
 //! The skill names each control tool bare (`ensemblr_<name>`), as Pi holds
-//! them, and says that Claude Code and Codex prefix them; its
+//! them, and says that Claude Code, Codex and Muse Code prefix them; its
 //! `settings.toml` keys are held to `apps/ensemblr/schemas` by
 //! `tests/playbooks.rs`.
 

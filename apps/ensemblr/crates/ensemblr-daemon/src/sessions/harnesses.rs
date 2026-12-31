@@ -57,7 +57,7 @@ const READINESS_TIMEOUT: Duration = Duration::from_secs(90);
 const CATALOGUE_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// How long a request waits for the first probe to find an available
-/// backend. Claude Code and Codex can start after their program and sign-in
+/// backend. Claude Code, Codex and Muse Code can start after their program and sign-in
 /// checks. Pi also needs its model list.
 const PROBE_PATIENCE: Duration = Duration::from_secs(20);
 

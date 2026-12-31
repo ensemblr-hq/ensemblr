@@ -92,7 +92,8 @@ fn program(directory: &Path, name: &str, script: &str, mode: u32) -> PathBuf {
 }
 
 /// A daemon without the fake, whose config.json names `claude`, `codex`
-/// and `pi`, and which looks for them if `harnesses`.
+/// and `pi`, and the `muse` beside `claude`, and which looks for them if
+/// `harnesses`.
 fn naming(directory: &Path, [claude, codex, pi]: [&Path; 3], harnesses: bool) -> InProcess {
     let places = Places::under(directory);
     fs::create_dir_all(&places.config_dir).unwrap();
@@ -102,6 +103,7 @@ fn naming(directory: &Path, [claude, codex, pi]: [&Path; 3], harnesses: bool) ->
             "claudeExecutablePath": claude,
             "codexExecutablePath": codex,
             "piExecutablePath": pi,
+            "museExecutablePath": claude.with_file_name("muse"),
         },
     });
     fs::write(places.config_file(), config.to_string()).unwrap();
@@ -119,8 +121,9 @@ async fn a_daemon_configured_for_tests_starts_no_harness() {
     fs::create_dir_all(&bin).unwrap();
     let ran = directory.path().join("ran");
     let record = format!("echo \"$0 $*\" >> '{}'", ran.display());
-    let programs = ["claude", "codex", "pi"].map(|name| program(&bin, name, &record, 0o755));
-    let [claude, codex, pi] = &programs;
+    let programs =
+        ["claude", "codex", "pi", "muse"].map(|name| program(&bin, name, &record, 0o755));
+    let [claude, codex, pi, _muse] = &programs;
     let daemon = naming(&directory.path().join("a"), [claude, codex, pi], false);
 
     let found = harnesses(&daemon, Request::ProbeHarnesses).await;

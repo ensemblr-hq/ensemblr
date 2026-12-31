@@ -6,7 +6,7 @@ mod shell_env;
 #[cfg(test)]
 mod tests;
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -23,11 +23,27 @@ use last_word::{Call, UNCHECKED, text};
 /// Maximum unused approvals retained when a command hook is killed before its wire call.
 const MAX_ALLOWANCES: usize = 32;
 
+/// The measured parent session and turn identity of a relay call.
+#[derive(Debug, Clone)]
+struct Scope {
+    session: String,
+    turn: String,
+    agent_id: Option<String>,
+}
+
+/// One once-only allowance under its original relay identity.
+#[derive(Debug)]
+struct Approved {
+    call: Call,
+    scope: Scope,
+}
+
 /// A relay call held until its permission decision or deadline.
 #[derive(Debug)]
 struct Held {
     id: PermissionRequestId,
     call: Call,
+    scope: Scope,
     deadline: Instant,
 }
 
@@ -39,11 +55,13 @@ pub(crate) struct Gate {
     relay: Option<HookRelay>,
     worktree: PathBuf,
     session_id: Option<String>,
+    root_turn: Option<String>,
+    children: HashSet<String>,
     native_subagents: bool,
     native_memory: bool,
     user_data_home: Option<OsString>,
     held: Vec<Held>,
-    allowed: Vec<Call>,
+    allowed: Vec<Approved>,
     interrupt: bool,
     events: VecDeque<Event>,
 }
@@ -74,15 +92,56 @@ impl Gate {
         )
     }
 
-    /// Sets the root `id` after start, resume or fork and drops stale approvals.
+    /// Replaces the root `id`, denying every old held call and clearing turn identities.
     pub(crate) fn set_session_id(&mut self, id: &str) {
+        self.cancel_where(|_| true);
+        self.root_turn = None;
+        self.children.clear();
         self.session_id = id.parse::<SessionId>().ok().map(|id| id.to_string());
-        self.turn_ended();
     }
 
-    /// Clears unused approvals at a turn boundary; children retain their held requests.
+    /// Registers the active root turn `id`, cancelling requests from any previous root turn.
+    pub(crate) fn turn_started(&mut self, id: &str) {
+        if self.root_turn.as_deref() == Some(id) {
+            return;
+        }
+        self.turn_ended();
+        self.root_turn = id.parse::<SessionId>().ok().map(|id| id.to_string());
+    }
+
+    /// Cancels held root calls and approvals, preserving live child scopes across the boundary.
     pub(crate) fn turn_ended(&mut self) {
-        self.allowed.clear();
+        self.cancel_where(|scope| scope.agent_id.is_none());
+        self.root_turn = None;
+    }
+
+    /// Registers a child session `id`, which Muse also uses as that child's wire turn id.
+    pub(crate) fn child_started(&mut self, id: &str) {
+        if let Ok(id) = id.parse::<SessionId>() {
+            self.children.insert(id.to_string());
+        }
+    }
+
+    /// Cancels held calls and approvals for child `id`, queuing their cancellation events.
+    pub(crate) fn child_ended(&mut self, id: &str) {
+        self.children.remove(id);
+        self.cancel_where(|scope| scope.agent_id.as_deref() == Some(id));
+    }
+
+    /// Denies held calls whose scope satisfies `cancelled`, drops matching approvals and queues events.
+    fn cancel_where(&mut self, cancelled: impl Fn(&Scope) -> bool) {
+        for held in std::mem::take(&mut self.held) {
+            if cancelled(&held.scope) {
+                self.reply(
+                    &held.id,
+                    &PermissionDecision::deny("This call's turn has ended."),
+                );
+                self.events.push_back(Event::PermissionCancelled(held.id));
+            } else {
+                self.held.push(held);
+            }
+        }
+        self.allowed.retain(|approved| !cancelled(&approved.scope));
     }
 
     /// Returns and consumes whether an answered denial requested `turn/interrupt`.
@@ -135,20 +194,14 @@ impl Gate {
 
     /// Validates raw relay `hook`, denying invalid or disabled tools and returning a permission event.
     fn received(&mut self, hook: HookCall) -> Option<Event> {
-        if hook.input["hook_event_name"] != "PreToolUse" {
-            self.reply(&hook.id, &PermissionDecision::deny(UNCHECKED));
-            return None;
-        }
-        let parsed = Call::parse(&hook.input["tool_name"], &hook.input["tool_input"]);
-        let session = text(&hook.input["session_id"]).filter(|id| id.parse::<SessionId>().is_ok());
-        let tool_use_id = text(&hook.input["tool_use_id"]);
-        let (Some(call), Some(session), Some(tool_use_id), Some(root)) =
-            (parsed, session, tool_use_id, self.session_id.as_deref())
-        else {
+        let Some((call, scope, tool_use_id)) = self.validated(&hook.input) else {
             self.reply(&hook.id, &PermissionDecision::deny(UNCHECKED));
             return None;
         };
-        if !self.native_subagents && session != root && call.tool != "submit_reminder_decision" {
+        if !self.native_subagents
+            && scope.agent_id.is_some()
+            && call.tool != "submit_reminder_decision"
+        {
             self.reply(
                 &hook.id,
                 &PermissionDecision::deny("Sub-agents are off in this Session."),
@@ -171,28 +224,67 @@ impl Gate {
             call.tool.as_str(),
             "submit_reminder_decision" | "request_user_input"
         ) {
-            if self.allowed.len() < MAX_ALLOWANCES
-                && self.reply(&hook.id, &PermissionDecision::allow())
-            {
-                self.allowed.push(call);
-            } else {
-                self.reply(&hook.id, &PermissionDecision::deny(UNCHECKED));
-            }
+            self.allow_original(&hook.id, call, scope);
             return None;
         }
         let request = permission_request(
             &hook,
             &call,
             &self.worktree,
-            (session != root).then(|| session.to_owned()),
-            tool_use_id,
+            scope.agent_id.clone(),
+            &tool_use_id,
         );
         self.held.push(Held {
             id: hook.id,
             call,
+            scope,
             deadline: Instant::now() + remaining,
         });
         Some(Event::PermissionRequest(request))
+    }
+
+    /// Parses `PreToolUse` `input`, returning the original call, registered scope and tool-use id.
+    fn validated(&self, input: &Value) -> Option<(Call, Scope, String)> {
+        if input["hook_event_name"] != "PreToolUse" {
+            return None;
+        }
+        let call = Call::parse(&input["tool_name"], &input["tool_input"])?;
+        let scope = self.scope(input, &call)?;
+        let id = text(&input["tool_use_id"])?;
+        Some((call, scope, id.to_owned()))
+    }
+
+    /// Releases the relay `id` and records `call` under `scope`, or denies if allowances are full.
+    fn allow_original(&mut self, id: &PermissionRequestId, call: Call, scope: Scope) {
+        if self.allowed.len() >= MAX_ALLOWANCES {
+            self.reply(id, &PermissionDecision::deny(UNCHECKED));
+        } else if self.reply(id, &PermissionDecision::allow()) {
+            self.allowed.push(Approved { call, scope });
+        }
+    }
+
+    /// Validates parent session and turn from `input`, resolving `call` only within registered scopes.
+    /// A hidden reminder may submit its decision under its own otherwise unregistered turn.
+    fn scope(&self, input: &Value, call: &Call) -> Option<Scope> {
+        let parent = self.session_id.as_deref()?;
+        let session = text(&input["session_id"])?;
+        let turn = text(&input["turn_id"])?;
+        turn.parse::<SessionId>().ok()?;
+        if session != parent {
+            return None;
+        }
+        let agent_id = if self.root_turn.as_deref() == Some(turn) {
+            None
+        } else if self.children.contains(turn) || call.tool == "submit_reminder_decision" {
+            Some(turn.to_owned())
+        } else {
+            return None;
+        };
+        Some(Scope {
+            session: session.to_owned(),
+            turn: turn.to_owned(),
+            agent_id,
+        })
     }
 
     /// Returns a native-tool refusal for `call` when its feature is disabled.
@@ -200,8 +292,10 @@ impl Gate {
         if !self.native_subagents && matches!(call.tool.as_str(), "subagent_spawn" | "workflow") {
             Some("Sub-agents are off in this Session.")
         } else if !self.native_memory
-            && !call.tool.starts_with("mcp__")
-            && (call.tool.starts_with("memory_") || call.tool.ends_with("_memory"))
+            && matches!(
+                call.tool.as_str(),
+                "read_memory" | "add_memory" | "edit_memory"
+            )
         {
             Some("Native memory is off in this Session. Use shared memory instead.")
         } else {
@@ -218,7 +312,9 @@ impl Gate {
             return last_word::deny(UNCHECKED);
         };
         let input = &params["input"];
-        if params["event"] != "preToolUse"
+        if params["pluginId"] != "ensemblr"
+            || params["hookId"] != "gate"
+            || params["event"] != "preToolUse"
             || params["sessionId"].as_str() != Some(root)
             || input["session"].as_str() != Some(root)
             || text(&params["turnId"]).is_none()
@@ -232,15 +328,15 @@ impl Gate {
         if let Some(reason) = self.refusal(&call) {
             return last_word::deny(reason);
         }
-        let Some(index) = self
-            .allowed
-            .iter()
-            .position(|approved| approved.matches(&call, &self.worktree))
-        else {
+        let Some(index) = self.allowed.iter().position(|approved| {
+            approved.scope.session == root
+                && params["turnId"].as_str() == Some(approved.scope.turn.as_str())
+                && approved.call.matches(&call, &self.worktree)
+        }) else {
             return last_word::deny(UNCHECKED);
         };
         self.allowed.remove(index);
-        if matches!(call.tool.as_str(), "bash" | "monitor") {
+        if call.tool == "bash" || (call.tool == "monitor" && call.input.get("command").is_some()) {
             return shell_env::restore(&call.input, self.user_data_home.as_deref()).map_or_else(
                 || last_word::deny(UNCHECKED),
                 |input| last_word::allowed(Some(input)),
@@ -279,16 +375,15 @@ impl Gate {
                             &self.worktree,
                         )
                         .1
-                }) || self.allowed.len() >= MAX_ALLOWANCES
-                {
+                }) {
                     self.reply(
                         id,
                         &PermissionDecision::deny(
                             "This call could not be approved without changing its input.",
                         ),
                     );
-                } else if self.reply(id, &PermissionDecision::allow()) {
-                    self.allowed.push(held.call);
+                } else {
+                    self.allow_original(id, held.call, held.scope);
                 }
             }
             PermissionDecision::Deny { interrupt, .. } => {
@@ -318,6 +413,8 @@ impl Gate {
         self.relay.take();
         self.allowed.clear();
         self.session_id = None;
+        self.root_turn = None;
+        self.children.clear();
         self.events
             .drain(..)
             .chain(

@@ -46,6 +46,14 @@ pub enum Readiness {
     },
     /// It ran, but its version couldn't be read.
     VersionUnreadable,
+    /// The program is older than the oldest version that can run safely, so
+    /// no Session starts.
+    TooOld {
+        /// Its version.
+        version: String,
+        /// The oldest version that runs.
+        needed: String,
+    },
     /// It isn't signed in.
     NotSignedIn,
     /// It offers no model Ensemblr may run: Pi with only Anthropic's

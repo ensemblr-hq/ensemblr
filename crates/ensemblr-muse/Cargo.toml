@@ -13,12 +13,16 @@ async-trait.workspace = true
 ensemblr-base.workspace = true
 ensemblr-harness.workspace = true
 serde_json.workspace = true
+# The skills folder's name.
+sha2.workspace = true
+# Staged folders and the throwaway data folder of a probe.
+tempfile.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "process", "rt", "sync", "time"] }
 tracing.workspace = true
 uuid = { workspace = true, features = ["v7"] }
+uuid = { workspace = true, features = ["v7"] }
 
 [dev-dependencies]
-tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
 
 [lints]

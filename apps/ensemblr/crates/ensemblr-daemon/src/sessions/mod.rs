@@ -70,9 +70,11 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::permission::{PermissionMode, effective_mode};
 use ensemblr_core::{ProjectId, SessionId, SessionRecord, WorkspaceId};
+use ensemblr_harness::ContributorMode;
 use ensemblr_protocol::{Failure, Request, Response};
 use rusqlite::OptionalExtension as _;
 use tokio::sync::{mpsc, oneshot};
@@ -94,6 +96,21 @@ pub(crate) use self::open::{
     start_on,
 };
 pub(crate) use self::timeline::unused;
+
+/// What `app.providers.museContributorMode` says Muse Code may do with what a
+/// process sends, for every process Ensemblr starts: a Session, a title and
+/// the catalogue's probe.
+pub(crate) fn contributor_mode(shared: &Shared) -> ContributorMode {
+    let as_in_muse = crate::user_config::resolved(shared)
+        .into_iter()
+        .find(|setting| setting.id == SettingId::MuseContributorMode)
+        .is_some_and(|setting| setting.value.as_str() == Some("as_in_muse"));
+    if as_in_muse {
+        ContributorMode::AsInMuse
+    } else {
+        ContributorMode::Off
+    }
+}
 
 pub(crate) use self::actor::{
     Command,

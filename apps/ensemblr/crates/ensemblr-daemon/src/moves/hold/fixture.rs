@@ -56,6 +56,7 @@ impl Fixture {
             home: dir.path().join("home"),
             codex: dir.path().join("codex"),
             pi: dir.path().join("pi"),
+            muse: dir.path().join("muse"),
         };
         let shared = Shared::open(config).unwrap();
         let root = dir.path().join("repo");

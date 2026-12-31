@@ -5,8 +5,8 @@ Generated from the control layer's table by
 table, an argument's doc comment or a tool's description, then run
 `GOLDEN_UPDATE=1 cargo nextest run -p ensemblr-control --test reference`.
 
-Agents drive Ensemblr with these tools. Pi holds each tool as it is named here, and Claude Code
-and Codex hold it with the prefix `mcp__ensemblr__`. The eleven ops at the end have no tool: only
+Agents drive Ensemblr with these tools. Pi holds each tool as it is named here, and Claude Code,
+Codex and Muse Code hold it with the prefix `mcp__ensemblr__`. The eleven ops at the end have no tool: only
 `POST /invoke` serves them, and only the Ensemblr Bridge's token may call the last seven.
 
 Each tool lists:
@@ -105,7 +105,7 @@ Writes to the user's Concierge, with `reason` and `message` (at most 4000 charac
 
 Op `listModels`. Gate: read. Withheld from Leaves.
 
-Lists the models you may start a Session on: `{allowedRuntimes, callerRuntime, crossRuntimeDelegationEnabled, defaultModelId, models}`, each model `{id, runtime, vendor, displayName, roles, tier, thinkingLevels, thinkingAxis}`. `runtime` is the Harness (`claude`, `codex` or `pi`), not the company behind the model (`vendor`). The list holds only your Harness's models unless the user allowed delegating across Harnesses. `roles` are the advisory roles the user tagged the model for, `thinkingLevels` its ladder for `thinkingLevel`, and a `frontier` `tier` asks the user before a Session starts on it. Consult this catalogue before delegating: prefer the role-tagged models, justify departures, and choose thinking for the task instead of inheriting the highest level. Native delegation can use only the models and thinking controls its Harness supports.
+Lists the models you may start a Session on: `{allowedRuntimes, callerRuntime, crossRuntimeDelegationEnabled, defaultModelId, models}`, each model `{id, runtime, vendor, displayName, roles, tier, thinkingLevels, thinkingAxis}`. `runtime` is the Harness (`claude`, `codex`, `pi` or `muse`), not the company behind the model (`vendor`). The list holds only your Harness's models unless the user allowed delegating across Harnesses. `roles` are the advisory roles the user tagged the model for, `thinkingLevels` its ladder for `thinkingLevel`, and a `frontier` `tier` asks the user before a Session starts on it. Consult this catalogue before delegating: prefer the role-tagged models, justify departures, and choose thinking for the task instead of inheriting the highest level. Native delegation can use only the models and thinking controls its Harness supports.
 
 No arguments.
 

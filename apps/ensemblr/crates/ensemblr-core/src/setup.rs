@@ -129,6 +129,12 @@ pub enum HarnessProblem {
         /// Its version.
         version: String,
     },
+    /// Its version is older than any Ensemblr can run safely, so no Session
+    /// starts (Muse Code).
+    TooOld {
+        /// The oldest version that runs.
+        needed: String,
+    },
 }
 
 /// What a check found wrong, as a code (ADR 0115).

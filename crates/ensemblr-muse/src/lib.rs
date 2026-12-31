@@ -13,22 +13,18 @@
 //! - [`session_files`] and [`restored_file`] name the files a Session moves
 //!   between Machines with.
 
-#![expect(
-    dead_code,
-    clippy::unused_async,
-    clippy::unused_async_trait_impl,
-    reason = "the skeleton's signatures are final; their bodies are filled in next"
-)]
-
 mod config;
-#[cfg(test)]
-mod fake_muse;
 mod files;
+#[expect(clippy::unused_self, reason = "D2 gate stubs preserve their API")]
 mod gate;
 mod install;
 mod muse;
 mod options;
 mod session;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "D2 launch uses the merged skill home")
+)]
 mod skills;
 mod translate;
 mod wire;

@@ -21,6 +21,8 @@ pub struct PolicyConfig {
     /// names the user vouched for as read-only, and `Skill`; any other name
     /// is ignored.
     pub claude_read_only_tools: Vec<String>,
+    /// `app.providers.museReadOnlyTools`: the same list for Muse Code.
+    pub muse_read_only_tools: Vec<String>,
     /// `app.providers.piReadOnlyTools`: Pi tools the user vouched for. It
     /// never lifts `bash`, `edit` or `write`, and `powershell`, `mcp` and
     /// `mcpScript` are never trusted.
@@ -42,15 +44,20 @@ impl PolicyConfig {
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
             // `Skill` too: trusting it lets skills load while classifying (ADR 0170).
-            claude_read_only_tools: names(&providers["claudeReadOnlyTools"], |name| {
-                name.starts_with("mcp__") || name == "Skill"
-            }),
+            claude_read_only_tools: names(&providers["claudeReadOnlyTools"], vouchable_mcp_tool),
+            muse_read_only_tools: names(&providers["museReadOnlyTools"], vouchable_mcp_tool),
             pi_read_only_tools: names(&providers["piReadOnlyTools"], |name| {
                 !PI_NEVER_TRUSTED.contains(&name)
             }),
             compute_queue: queue(&app["computeQueue"]),
         }
     }
+}
+
+/// Whether a Claude Code or Muse Code trust list may name `name`: an MCP
+/// tool, or `Skill`.
+fn vouchable_mcp_tool(name: &str) -> bool {
+    name.starts_with("mcp__") || name == "Skill"
 }
 
 /// Pi tools a trust list never lifts or trusts (the schema's description
