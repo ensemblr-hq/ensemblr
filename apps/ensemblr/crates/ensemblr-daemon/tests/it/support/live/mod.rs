@@ -130,7 +130,7 @@ pub(crate) async fn smoke(harness: &Harness) {
 }
 
 /// Waits for the Harness's probe and checks that it runs.
-async fn ready(client: &Client, harness: HarnessId) {
+pub(crate) async fn ready(client: &Client, harness: HarnessId) {
     let infos = client.probe_harnesses().await.unwrap();
     let info = infos.iter().find(|info| info.harness == harness).unwrap();
     assert!(info.readiness.is_ready(), "{info:?}");
@@ -312,14 +312,14 @@ async fn timeline(client: &Client, session: SessionId) -> Vec<TimelineEntry> {
 }
 
 /// Waits for the initial turn of `session` and reads its timeline.
-async fn settle(client: &Client, session: SessionId) -> Vec<TimelineEntry> {
+pub(crate) async fn settle(client: &Client, session: SessionId) -> Vec<TimelineEntry> {
     let subscription = client.subscribe_session(session).await.unwrap();
     wait_for_turn(client, subscription, false, "initial reply", 0).await;
     timeline(client, session).await
 }
 
 /// Subscribes before sending `text` to `session`, then reads the finished turn.
-async fn exchange(
+pub(crate) async fn exchange(
     client: &Client,
     session: SessionId,
     step: &str,
@@ -382,7 +382,7 @@ async fn approves_a_write(
     assert!(worktree.join("approved.txt").exists());
 }
 
-async fn refuses_a_write(
+pub(crate) async fn refuses_a_write(
     client: &Client,
     fixture: &Fixture,
     workspace: WorkspaceId,
@@ -411,7 +411,7 @@ async fn refuses_a_write(
 
 /// Checks that the branch at the second prompt keeps the first exchange
 /// from `session` and omits the code word from `resumed`.
-async fn branches(client: &Client, session: SessionId, resumed: &[TimelineEntry], code_word: &str) {
+pub(crate) async fn branches(client: &Client, session: SessionId, resumed: &[TimelineEntry], code_word: &str) {
     let second = resumed
         .iter()
         .filter(|entry| matches!(entry.kind, EntryKind::UserPrompt { .. }))
@@ -450,7 +450,7 @@ async fn branches(client: &Client, session: SessionId, resumed: &[TimelineEntry]
     );
 }
 
-async fn summary_of(client: &Client, workspace: WorkspaceId) -> WorkspaceSummary {
+pub(crate) async fn summary_of(client: &Client, workspace: WorkspaceId) -> WorkspaceSummary {
     client
         .list_workspaces(None, false)
         .await

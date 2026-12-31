@@ -53,6 +53,7 @@ mod lifecycle_archive;
 mod links;
 mod live_claude;
 mod live_codex;
+mod live_muse;
 mod live_pi;
 mod memory;
 mod modes;
