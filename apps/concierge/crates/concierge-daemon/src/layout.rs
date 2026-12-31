@@ -50,6 +50,9 @@ const MEDIA: &str = "media";
 /// and logs.
 const CODEX_STATE: &str = "codex";
 
+/// The data directory's folder of Muse Code's private data folders.
+const MUSE_STATE: &str = "muse";
+
 /// The directory that holds Concierge's Pi extension (ADR 0089).
 const PI: &str = "pi";
 
@@ -314,6 +317,23 @@ impl Layout {
     /// returns it.
     pub(crate) async fn prepare_codex_state(&self, task: TaskId) -> io::Result<PathBuf> {
         prepared(self.codex_state(task)).await
+    }
+
+    /// `task`'s private Muse Code data folder, at every Access level: Muse
+    /// keeps the Task's session there.
+    pub(crate) fn muse_state(&self, task: TaskId) -> PathBuf {
+        self.muse_states().join(task.to_string())
+    }
+
+    /// The folder that holds every [`Layout::muse_state`].
+    pub(crate) fn muse_states(&self) -> PathBuf {
+        self.data.join(MUSE_STATE)
+    }
+
+    /// Makes `task`'s [`Layout::muse_state`] if it isn't there, and returns
+    /// it.
+    pub(crate) async fn prepare_muse_state(&self, task: TaskId) -> io::Result<PathBuf> {
+        prepared(self.muse_state(task)).await
     }
 
     /// Where Concierge's Pi extension is written, which every Pi Task

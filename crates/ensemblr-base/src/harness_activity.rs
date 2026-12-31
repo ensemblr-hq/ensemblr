@@ -239,13 +239,35 @@ pub enum GoalCapability {
 /// Activity operations the running Harness supports in this Session.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each capability is an independent operation a Harness supports"
+)]
 pub struct SessionCapabilities {
     /// How the goal can change.
     pub goal: GoalCapability,
+    /// The Harness accepts a token budget for its native goal.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub goal_budget: bool,
     /// The Harness can stop background tasks individually.
     pub stop_background: bool,
     /// The Harness can return background output tails.
     pub read_output: bool,
     /// Interrupting the turn leaves background work running.
     pub interrupt_spares_background: bool,
+}
+
+#[cfg(all(test, feature = "serde"))]
+mod tests {
+    #[test]
+    fn old_capabilities_keep_goal_budgets_disabled() {
+        let caps: super::SessionCapabilities = serde_json::from_value(serde_json::json!({
+            "goal": "native",
+            "stop_background": true,
+            "read_output": true,
+            "interrupt_spares_background": true
+        }))
+        .unwrap();
+        assert!(!caps.goal_budget);
+    }
 }

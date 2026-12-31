@@ -98,11 +98,13 @@ pub(crate) enum Consequence {
     Issues,
 }
 
-/// Every check of `report` for one of the three Harnesses, in their
-/// order; a Harness the report doesn't list yet is left out.
+/// Returns every Harness `report` checks with its check, in
+/// [`HarnessId::ALL`]'s order; one the report doesn't list yet is left out,
+/// and so is the test agent.
 pub(crate) fn harness_checks(report: &SetupReport) -> Vec<(HarnessId, &Check)> {
-    [HarnessId::ClaudeCode, HarnessId::Codex, HarnessId::Pi]
+    HarnessId::ALL
         .into_iter()
+        .filter(|harness| *harness != HarnessId::Fake)
         .filter_map(|harness| {
             report
                 .checks
@@ -322,7 +324,7 @@ pub(crate) mod testing {
     };
     use serde_json::Value;
 
-    use crate::model::fix_row::testing::{claude_install, codex_sign_in, gh_sign_in};
+    use crate::model::fix_row::testing::{claude_install, codex_sign_in, gh_sign_in, muse_install};
 
     /// Where Codex is installed in the fixtures.
     const CODEX: &str = "/home/sam/.local/bin/codex";
@@ -403,8 +405,8 @@ pub(crate) mod testing {
     }
 
     /// Returns the report of a Mac with no Harness ready: Claude Code not
-    /// installed, Codex signed out, Pi not installed; `gh` installed but
-    /// signed out; Linear not connected. Each fix is the one the daemon offers.
+    /// installed, Codex signed out, Pi and Muse Code not installed; `gh`
+    /// installed but signed out; Linear not connected. Each fix is the one the daemon offers.
     pub(crate) fn none_ready() -> SetupReport {
         SetupReport {
             ready: false,
@@ -440,6 +442,15 @@ pub(crate) mod testing {
                             command: "curl -fsSL https://pi.dev/install.sh | sh".to_owned(),
                         },
                         "https://pi.dev",
+                    ),
+                ),
+                failing(
+                    HarnessId::Muse,
+                    HarnessProblem::NotInstalled,
+                    installs(
+                        HarnessId::Muse,
+                        muse_install(),
+                        "https://dev.meta.ai/docs/muse-code",
                     ),
                 ),
                 check(CheckId::Git, CheckState::Passed),
@@ -495,8 +506,9 @@ mod tests {
     use super::testing::{self, all_but_linear, codex_only, none_ready};
     use super::{
         Consequence, Outcome, Start, Step, Wizard, forge_checks, forge_irrelevant, forge_optional,
-        forge_quiet, forge_ready, gate, optional, ready_forge,
+        forge_quiet, forge_ready, gate, harness_checks, optional, ready_forge,
     };
+    use crate::model::fix_row::testing::with;
 
     #[test]
     fn only_codex_ready_passes_the_harness_gate_and_dims_the_others() {
@@ -507,6 +519,28 @@ mod tests {
         assert!(optional(HarnessId::Pi, &report));
         assert!(!optional(HarnessId::Codex, &report));
         assert!(!optional(HarnessId::Codex, &none_ready()));
+    }
+
+    #[test]
+    fn muse_code_has_the_last_card_and_passes_the_step_alone() {
+        let muse = testing::ready(HarnessId::Muse, "1.5.5", "/Users/you/.local/bin/muse");
+        let report = with(none_ready(), vec![muse], Vec::new());
+        let cards: Vec<HarnessId> = harness_checks(&report)
+            .into_iter()
+            .map(|(harness, _)| harness)
+            .collect();
+
+        assert_eq!(
+            cards,
+            [
+                HarnessId::ClaudeCode,
+                HarnessId::Codex,
+                HarnessId::Pi,
+                HarnessId::Muse
+            ]
+        );
+        assert!(gate(Step::Harness, &report));
+        assert!(optional(HarnessId::Codex, &report));
     }
 
     #[test]

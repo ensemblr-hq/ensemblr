@@ -110,6 +110,10 @@ const GROUPS: &[(GroupId, Msg)] = &[
     (GroupId::Executable, msg("settings-rows-group-executable")),
     (GroupId::SubAgents, msg("settings-rows-group-sub-agents")),
     (
+        GroupId::ContributorMode,
+        msg("settings-rows-labels-muse-contributor-mode"),
+    ),
+    (
         GroupId::ReadOnlyTools,
         msg("settings-rows-group-read-only-tools"),
     ),
@@ -491,6 +495,7 @@ pub(crate) mod models {
         match id {
             "anthropic" => "Anthropic".to_owned(),
             "openai" => "OpenAI".to_owned(),
+            "meta" => "Meta".to_owned(),
             "google" => "Google".to_owned(),
             "mistral" => "Mistral".to_owned(),
             "xai" => "xAI".to_owned(),
@@ -547,6 +552,7 @@ pub(crate) mod harnesses {
                 fit: VersionFit::Older,
                 ..
             } => crate::strings::setup::UNTESTED.into(),
+            Readiness::TooOld { .. } => tr("setup-word-too-old"),
             Readiness::Ready { .. } => tr("settings-rows-harnesses-readiness-ready"),
             Readiness::Unprobed => tr("settings-rows-harnesses-readiness-checking"),
             Readiness::NotInstalled => tr("settings-rows-harnesses-readiness-not-installed"),

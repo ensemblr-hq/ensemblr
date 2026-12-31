@@ -113,7 +113,7 @@ settings-m-defaults-think-max-detail = Το βαθύτερο
 settings-m-storage-intro = Οι εργασίες σας και ό,τι κρατούν σε αυτόν τον υπολογιστή το Concierge και οι εργασίες του, μαζί με τις διαγραμμένες εργασίες. Τα αρχεία που αφαιρείτε εδώ πηγαίνουν στον κάδο απορριμμάτων.
 
 # Storage settings, line under the "Clean up deleted Tasks" button: what it takes and what it leaves.
-settings-m-storage-cleanup-line = Ο πρόχειρος χώρος τους και τα αρχεία συνεδριών των Claude Code, Codex και Pi. Τα αρχεία που δημιούργησαν στους φακέλους ή στον αρχικό φάκελό σας μένουν: αφαιρέστε τα ένα ένα στις Εργασίες.
+settings-m-storage-cleanup-line = Ο πρόχειρος χώρος τους και τα αρχεία συνεδριών των πρακτόρων τους. Τα αρχεία που δημιούργησαν στους φακέλους ή στον αρχικό φάκελό σας μένουν: αφαιρέστε τα ένα ένα στις Εργασίες.
 
 # Storage settings, line above the list of Tasks.
 settings-m-storage-tasks-line = Κάθε ενεργή εργασία και κάθε διαγραμμένη που έχει ακόμα αρχεία στον δίσκο, με ό,τι κρατά. Επιλέξτε πολλές για να τις διαγράψετε μαζί.
@@ -189,6 +189,9 @@ settings-m-storage-share-codex-sessions = Συνεδρίες Codex
 
 # Storage totals bar legend: Pi session files.
 settings-m-storage-share-pi-sessions = Συνεδρίες Pi
+
+# Storage totals bar legend: Muse Code session files.
+settings-m-storage-share-muse-sessions = Συνεδρίες Muse Code
 
 # Storage totals bar legend: downloaded speech models.
 settings-m-storage-share-speech-models = Μοντέλα ομιλίας
@@ -311,6 +314,9 @@ settings-m-storage-deletion-codex = η συνεδρία της στο Codex ({ $
 
 # Delete Task dialog, one thing that goes to the trash. { $size } is its size.
 settings-m-storage-deletion-pi = η συνεδρία της στο Pi ({ $size })
+
+# Part of the delete question: the Muse Code session. { $size } is its size, such as 48 KB.
+settings-m-storage-deletion-muse = η συνεδρία της στο Muse Code ({ $size })
 
 # Delete Task dialog text when no files go to the trash.
 settings-m-storage-deletion-nothing = Η συνομιλία της φεύγει.
@@ -473,8 +479,8 @@ settings-m-shortcuts-hint-send = { $keys } για αποστολή
 # Quick panel hint under an answer. { $keys } is the key that sends.
 settings-m-shortcuts-hint-quick-panel = { $keys } ρωτά · Esc κλείνει
 
-# Skills section, text under the section title. Claude Code, Codex and Pi are the agents. Scratch is a Task's own folder.
-settings-m-skills-intro = Οι δεξιότητες είναι οδηγίες που φορτώνει κάθε πράκτορας όταν ταιριάζουν στη δουλειά: Claude Code, Codex και Pi. Συγχρονίζονται με τα υπόλοιπα μηχανήματά σας. Κάτω από την Πλήρη πρόσβαση, μια εργασία αφήνει τις νέες δεξιότητες στον πρόχειρο χώρο της για να τις προσθέσετε.
+# Skills section, text under the section title. Scratch is a Task's own folder.
+settings-m-skills-intro = Οι δεξιότητες είναι οδηγίες που φορτώνει κάθε πράκτορας όταν ταιριάζουν στη δουλειά. Συγχρονίζονται με τα υπόλοιπα μηχανήματά σας. Κάτω από την Πλήρη πρόσβαση, μια εργασία αφήνει τις νέες δεξιότητες στον πρόχειρο χώρο της για να τις προσθέσετε.
 
 # Skills section, line under the Concierge Skills title.
 settings-m-skills-concierge-line = Οι νέες εργασίες παίρνουν όσες είναι ενεργές, δίπλα σε αυτές του κάθε πράκτορα.
@@ -737,7 +743,7 @@ settings-defaults-waiting-loading = Ανάγνωση των προεπιλογώ
 settings-defaults-harness-line = Ο πράκτορας με τον οποίο ξεκινά μια νέα εργασία. Μια εργασία μπορεί να αλλάξει μέχρι το πρώτο της μήνυμα.
 
 # Defaults pane, under the model section's heading.
-settings-defaults-model-line = Σε τι εκτελείται μια νέα εργασία Claude Code και πόσο σκέφτεται πριν απαντήσει. Οι εργασίες Codex και Pi ξεκινούν με τις δικές τους προεπιλογές. Ένα μοντέλο που δεν προσφέρει το επιλεγμένο επίπεδο σκέψης χρησιμοποιεί το πλησιέστερο.
+settings-defaults-model-line = Σε τι εκτελείται μια νέα εργασία Claude Code και πόσο σκέφτεται πριν απαντήσει. Οι εργασίες άλλων πρακτόρων ξεκινούν με τις δικές τους προεπιλογές. Ένα μοντέλο που δεν προσφέρει το επιλεγμένο επίπεδο σκέψης χρησιμοποιεί το πλησιέστερο.
 
 # Defaults pane, heading of the Access level section.
 settings-defaults-access-title = Επίπεδο πρόσβασης
@@ -762,6 +768,24 @@ settings-defaults-model-fallback = Το μοντέλο με το οποίο ξε
 
 # Defaults pane, label of the Model row.
 settings-defaults-model = Μοντέλο
+
+# Defaults pane, label of the row for Muse Code's Contributor mode, a setting of Muse Code's own.
+settings-defaults-contributor = Λειτουργία Contributor
+
+# Defaults pane, the Contributor mode row's description.
+settings-defaults-contributor-line = Με συνδρομή Muse, η Meta μπορεί να εκπαιδεύει μοντέλα με τα prompt, τον κώδικα και τις απαντήσεις σας. Σε αντάλλαγμα έχετε μεγαλύτερο όριο.
+
+# Defaults pane, Contributor mode: the choice that follows Muse Code's own setting.
+settings-defaults-contributor-as-in-muse = Όπως στο Muse Code
+
+# Under that choice in the menu. /settings is a command in Muse Code; keep it.
+settings-defaults-contributor-as-in-muse-line = Ακολουθεί τη ρύθμιση στο /settings του ίδιου του Muse.
+
+# Defaults pane, Contributor mode: the choice that turns it off for every Muse Code Task.
+settings-defaults-contributor-off = Ανενεργή
+
+# Under that choice in the menu.
+settings-defaults-contributor-off-line = Η Meta δεν εκπαιδεύει μοντέλα με όσα στέλνουν οι εργασίες σας. Ισχύει από την επόμενη εκκίνηση μιας εργασίας.
 
 # Defaults pane, heading of the model and thinking level section.
 settings-defaults-model-title = Μοντέλο και επίπεδο σκέψης

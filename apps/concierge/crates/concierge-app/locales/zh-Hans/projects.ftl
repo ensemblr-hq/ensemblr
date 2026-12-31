@@ -77,7 +77,7 @@ projects-instructions-empty = 暂无指令。写下智能体在此项目中的�
 # The Instructions section's heading.
 projects-instructions-heading = 指令
 # The line under the Instructions heading. Keep CLAUDE.md as it is.
-projects-instructions-line = Claude Code、Codex 和 Pi 都会在此项目的每个任务中遵循这些指令。指令保存在项目的 CLAUDE.md 中。
+projects-instructions-line = 所有智能体都会在此项目的每个任务中遵循这些指令。指令保存在项目的 CLAUDE.md 中。
 # The button that opens the Instructions in the user's editor.
 projects-edit-in-editor = 在编辑器中编辑
 # The Memory section's heading.
@@ -186,7 +186,7 @@ projects-summary = { $folders ->
 # What the Memory section says when nothing is remembered yet.
 projects-memory-empty = 暂无记忆。此项目中的任务会在这里保存工作中了解到的信息，供所有智能体读取。
 # What the Memory section says under its title.
-projects-memory-line = 此项目中各任务的记忆，可跨智能体使用。Claude Code、Codex 和 Pi 均可读取和补充。
+projects-memory-line = 此项目中各任务的记忆，可跨智能体使用。所有智能体均可读取和补充。
 # The question before deleting a Memory file. $name is the file's name.
 projects-memory-delete-question = 要从记忆中删除「{ $name }」吗？
 # What deleting a Memory file takes with it.

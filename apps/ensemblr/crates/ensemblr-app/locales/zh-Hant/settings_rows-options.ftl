@@ -39,6 +39,12 @@ settings-rows-options-claude-subagent-mode-ensemblr = 在 Ensemblr 聊天分頁�
 # The name of the "native" choice of the claude subagent mode setting.
 settings-rows-options-claude-subagent-mode-native = 由 Claude Code 執行
 
+# Contributor mode, a choice: whatever the user set in Muse Code itself.
+settings-rows-options-muse-contributor-mode-as-in-muse = 依 Muse Code 中的設定
+
+# Contributor mode, a choice: off.
+settings-rows-options-muse-contributor-mode-off = 關閉
+
 # The name of the "github-username" choice of the branch prefix source setting.
 settings-rows-options-branch-prefix-source-github-username = 你的 GitHub 或 GitLab 使用者名稱
 
@@ -184,3 +190,9 @@ settings-rows-options-claude-subagent-mode-ensemblr-line = 每個子代理程式
 
 # The line under the "native" choice of the claude subagent mode setting.
 settings-rows-options-claude-subagent-mode-native-line = Claude Code 會在自己的工作階段內執行子代理程式。
+
+# The line under As set in Muse Code. /settings is a command typed in Muse Code.
+settings-rows-options-muse-contributor-mode-as-in-muse-line = 沿用 Muse 本身 /settings 中的設定。
+
+# The line under Off.
+settings-rows-options-muse-contributor-mode-off-line = Meta 不會用 Ensemblr 工作階段傳送的內容進行訓練。下次啟動工作階段時生效。

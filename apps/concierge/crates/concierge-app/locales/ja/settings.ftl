@@ -113,7 +113,7 @@ settings-m-defaults-think-max-detail = 最も深く
 settings-m-storage-intro = あなたのタスクと、Concierge とそのタスクがこのコンピューターに保存しているすべてです（削除済みのタスクを含みます）。ここで削除したファイルはゴミ箱に移動します。
 
 # Storage settings, line under the "Clean up deleted Tasks" button: what it takes and what it leaves.
-settings-m-storage-cleanup-line = 対象は、作業用領域と、Claude Code、Codex、Pi のセッションファイルです。フォルダやホームディレクトリに作られたファイルは残ります。それらは「タスク」で 1 件ずつ削除してください。
+settings-m-storage-cleanup-line = 対象は、作業用領域と、エージェントのセッションファイルです。フォルダやホームディレクトリに作られたファイルは残ります。それらは「タスク」で 1 件ずつ削除してください。
 
 # Storage settings, line above the list of Tasks.
 settings-m-storage-tasks-line = 現在のタスクと、ディスク上にファイルが残っている削除済みのタスクを、保持しているものとともに表示します。複数を選ぶと、まとめて削除できます。
@@ -189,6 +189,9 @@ settings-m-storage-share-codex-sessions = Codex のセッション
 
 # Storage totals bar legend: Pi session files.
 settings-m-storage-share-pi-sessions = Pi のセッション
+
+# Storage totals bar legend: Muse Code session files.
+settings-m-storage-share-muse-sessions = Muse Code のセッション
 
 # Storage totals bar legend: downloaded speech models.
 settings-m-storage-share-speech-models = 音声モデル
@@ -302,6 +305,9 @@ settings-m-storage-deletion-codex = Codex のセッション（{ $size }）
 
 # Delete Task dialog, one thing that goes to the trash. { $size } is its size.
 settings-m-storage-deletion-pi = Pi のセッション（{ $size }）
+
+# Part of the delete question: the Muse Code session. { $size } is its size, such as 48 KB.
+settings-m-storage-deletion-muse = Muse Code のセッション（{ $size }）
 
 # Delete Task dialog text when no files go to the trash.
 settings-m-storage-deletion-nothing = 会話が削除されます。
@@ -463,8 +469,8 @@ settings-m-shortcuts-hint-send = { $keys } で送信
 # Quick panel hint under an answer. { $keys } is the key that sends.
 settings-m-shortcuts-hint-quick-panel = { $keys } で質問 · Esc で閉じる
 
-# Skills section, text under the section title. Claude Code, Codex and Pi are the agents. Scratch is a Task's own folder.
-settings-m-skills-intro = スキルは、作業内容に合うときに、Claude Code、Codex、Pi のどのエージェントでも読み込む指示です。ほかのマシンにも同期されます。フルアクセス未満では、タスクは新しいスキルを作業用領域に残すので、そこから追加してください。
+# Skills section, text under the section title. Scratch is a Task's own folder.
+settings-m-skills-intro = スキルは、作業内容に合うときに、どのエージェントでも読み込む指示です。ほかのマシンにも同期されます。フルアクセス未満では、タスクは新しいスキルを作業用領域に残すので、そこから追加してください。
 
 # Skills section, line under the Concierge Skills title.
 settings-m-skills-concierge-line = 新規タスクには、各エージェント自身のスキルに加えて、オンのスキルが渡されます。
@@ -728,7 +734,7 @@ settings-defaults-waiting-loading = デフォルトを読み込み中…
 settings-defaults-harness-line = 新規タスクで使うエージェントです。タスクは、最初のメッセージまで切り替えられます。
 
 # Defaults pane, under the model section's heading.
-settings-defaults-model-line = 新規の Claude Code タスクが実行するモデルと、回答前に考える長さです。Codex と Pi のタスクは、それぞれのデフォルトで始まります。選んだ思考レベルがないモデルでは、最も近いレベルが使われます。
+settings-defaults-model-line = 新規の Claude Code タスクが実行するモデルと、回答前に考える長さです。ほかのエージェントのタスクは、それぞれのデフォルトで始まります。選んだ思考レベルがないモデルでは、最も近いレベルが使われます。
 
 # Defaults pane, heading of the Access level section.
 settings-defaults-access-title = アクセスレベル
@@ -753,6 +759,24 @@ settings-defaults-model-fallback = 新規タスクが開始するモデルです
 
 # Defaults pane, label of the Model row.
 settings-defaults-model = モデル
+
+# Defaults pane, label of the row for Muse Code's Contributor mode, a setting of Muse Code's own.
+settings-defaults-contributor = Contributor モード
+
+# Defaults pane, the Contributor mode row's description.
+settings-defaults-contributor-line = Muse のサブスクリプションでは、Meta がプロンプト、コード、回答をモデルの学習に使うことがあります。その代わり、利用枠が増えます。
+
+# Defaults pane, Contributor mode: the choice that follows Muse Code's own setting.
+settings-defaults-contributor-as-in-muse = Muse Code の設定に従う
+
+# Under that choice in the menu. /settings is a command in Muse Code; keep it.
+settings-defaults-contributor-as-in-muse-line = Muse 側の /settings の設定に従います。
+
+# Defaults pane, Contributor mode: the choice that turns it off for every Muse Code Task.
+settings-defaults-contributor-off = オフ
+
+# Under that choice in the menu.
+settings-defaults-contributor-off-line = タスクが送る内容を、Meta は学習に使いません。次にタスクを開始したときから適用されます。
 
 # Defaults pane, heading of the model and thinking level section.
 settings-defaults-model-title = モデルと思考レベル

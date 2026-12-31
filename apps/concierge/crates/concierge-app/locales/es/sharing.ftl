@@ -27,8 +27,8 @@ sharing-typing-many = { $first } y { $count } más están escribiendo…
 # The Collaborators button's tooltip and the panel's heading.
 sharing-collaborators = Colaboradores
 
-# What the panel says to the Account that started the Task. Claude Code, Codex and Pi are product names.
-sharing-owner-note = Invita a personas de tu servidor de sincronización. Cada mensaje se ejecuta en el equipo de quien lo envía, con su instalación de Claude Code, Codex o Pi y su propia sesión.
+# What the panel says to the Account that started the Task.
+sharing-owner-note = Invita a personas de tu servidor de sincronización. Cada mensaje se ejecuta en el equipo de quien lo envía, con su propio agente y su propia sesión.
 
 # What the panel says where the Collaborators would be, with none yet.
 sharing-no-collaborators = Aún no hay nadie más en esta tarea.

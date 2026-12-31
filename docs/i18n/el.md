@@ -8,7 +8,7 @@ push, worktree, pull request, diff).
 
 | English | Ελληνικά | Note |
 | --- | --- | --- |
-| Ensemblr, Concierge, Claude, Claude Code, Codex, Pi, Linear, GitHub, Infisical | same | never translated |
+| Ensemblr, Concierge, Claude, Claude Code, Codex, Pi, Muse Code, Meta, Linear, GitHub, Infisical | same | never translated |
 | Workspace | Χώρος εργασίας | menu title: Χώρος |
 | Project | Έργο | both apps |
 | Repository | Αποθετήριο | |

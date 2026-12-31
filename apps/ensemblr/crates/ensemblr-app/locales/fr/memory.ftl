@@ -4,7 +4,7 @@
 memory-switch = Mémoire partagée
 
 # Under that label: what the switch does.
-memory-switch-line = Claude Code, Codex et Pi partagent une seule mémoire dans toute votre flotte. Si vous la désactivez, chacun reprend la sienne.
+memory-switch-line = Tous les harnais partagent une seule mémoire dans toute votre flotte. Si vous la désactivez, chacun reprend la sienne.
 
 # Under the switch while it is off.
 memory-restart = Les conversations déjà en cours continuent de l’utiliser jusqu’à leur redémarrage.

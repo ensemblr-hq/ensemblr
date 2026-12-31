@@ -19,20 +19,21 @@ use crate::claude_setup::gone;
 use crate::support::PATIENCE;
 use crate::support::until;
 use std::fs;
-use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 #[cfg(target_os = "macos")]
 use concierge_client::{ClaudeStatus, InstallProgress};
 use concierge_client::{
-    Client, FixAction, HarnessCheck, HarnessFix, HarnessStatus, InstallWay, SetupCheck,
+    Client, FixAction, HarnessCheck, HarnessFix, HarnessStatus, InstallWay, SetupCheck, SignInCode,
     SignInMethod, SignInProgress,
 };
 use concierge_core::Harness;
 use concierge_daemon::{ClaudeSearch, Config, Daemon};
 use ensemblr_codex::Codex;
 use ensemblr_harness::InstallContext;
+use ensemblr_muse::Muse;
 use tempfile::TempDir;
 use tokio::time::{sleep, timeout};
 
@@ -90,6 +91,22 @@ impl Rig {
     /// A daemon with `script` as what `curl` downloads, and a `sudo` that
     /// records being called. `brew` gives it Homebrew too.
     async fn start(curl: &str, brew: bool, codex: Option<&str>) -> Self {
+        Self::start_with(curl, brew, codex, None).await
+    }
+
+    /// A daemon with a fake `muse` whose user is signed out.
+    async fn muse() -> Self {
+        Self::start_with("exit 0", false, None, Some("installed/muse")).await
+    }
+
+    /// Starts a daemon in a temporary home and connects a client to it. `curl`
+    /// is the script `curl` downloads with, `brew` adds Homebrew, `codex` adds a
+    /// fake `codex` with that sign-in, and `muse` adds a signed-out fake `muse`
+    /// there, which the daemon finds through a link. Returns the rig.
+    ///
+    /// The daemon looks for `claude` where its installer puts it, so a check
+    /// finds it the moment the file is there.
+    async fn start_with(curl: &str, brew: bool, codex: Option<&str>, muse: Option<&str>) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path();
         fs::create_dir(root.join("home")).unwrap();
@@ -117,8 +134,6 @@ impl Rig {
             context = context.with_brew(root.join("brew-bin/brew"));
         }
         let socket = root.join("concierge").join("daemon.sock");
-        // The daemon looks for `claude` where its installer puts it, so a
-        // check finds it the moment the file is there.
         let mut config = Config::new(&socket, root, root.join("home"), None)
             .with_install_context(context)
             .with_claude_search(ClaudeSearch::At(root.join("home/.local/bin/claude")));
@@ -126,6 +141,20 @@ impl Rig {
             let program = root.join("codex");
             fake_codex(&program, login);
             config = config.with_codex(Codex::at(program));
+        }
+        if let Some(place) = muse {
+            fs::write(root.join("logged-out"), "").unwrap();
+            let program = root.join(place);
+            fs::create_dir_all(program.parent().unwrap()).unwrap();
+            executable(
+                &program,
+                &format!(
+                    "FAKE_MUSE_DIR='{}' exec /bin/sh '{FAKE_MUSE}' \"$@\"",
+                    root.display()
+                ),
+            );
+            symlink(program, root.join("muse")).unwrap();
+            config = config.with_muse(Muse::new(root.join("muse")));
         }
         let daemon = Daemon::start(config).unwrap();
         let client = Client::connect(&socket, "tests").await.unwrap();
@@ -170,6 +199,21 @@ impl Rig {
             .await
             .unwrap();
     }
+}
+
+/// The fake `muse` of [`Rig::muse`].
+const FAKE_MUSE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../../crates/ensemblr-fake-harness/scripts/fake-muse"
+);
+
+/// Returns Muse Code's entry in `check`, which must have one.
+fn muse_of(check: &SetupCheck) -> &HarnessCheck {
+    check
+        .harnesses
+        .iter()
+        .find(|check| check.harness == Harness::Muse)
+        .unwrap()
 }
 
 fn codex_of(check: &SetupCheck) -> &HarnessCheck {
@@ -379,6 +423,31 @@ async fn homebrew_is_a_second_way_and_runs_the_cask() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_muse_from_homebrew_is_updated_by_homebrew_first() {
+    for (place, ways) in [
+        (
+            "Caskroom/muse-code/1.4.0/muse",
+            [InstallWay::Homebrew, InstallWay::Vendor],
+        ),
+        (
+            "home/.local/share/muse/muse",
+            [InstallWay::Vendor, InstallWay::Homebrew],
+        ),
+    ] {
+        let rig = Rig::start_with("exit 0", true, None, Some(place)).await;
+
+        let check = rig.check().await;
+
+        assert_eq!(muse_of(&check).fixes.install_ways, ways, "{place}");
+        assert_eq!(
+            check.claude.fixes.install_ways,
+            [InstallWay::Vendor, InstallWay::Homebrew],
+            "{place}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn homebrew_is_refused_when_it_isnt_found() {
     let rig = Rig::start("exit 0", false, None).await;
 
@@ -511,9 +580,65 @@ async fn signing_in_to_codex_waits_for_the_browser_and_ends_when_codex_does() {
         Some(SignInProgress::Waiting {
             method: SignInMethod::Browser,
             lines: vec!["Starting local login server on http://localhost:1455".to_owned()],
+            code: None,
         })
     );
     assert_eq!(codex_of(&ready).sign_in, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_muse_sign_in_shows_the_code_and_the_page_and_ends_signed_in() {
+    let rig = Rig::muse().await;
+    assert_eq!(muse_of(&rig.check().await).status, HarnessStatus::LoggedOut);
+
+    rig.fix(
+        Harness::Muse,
+        FixAction::SignIn {
+            method: SignInMethod::DeviceCode,
+        },
+    )
+    .await;
+    let waiting = rig
+        .check_until(|check| {
+            matches!(
+                &muse_of(check).sign_in,
+                Some(SignInProgress::Waiting { code: Some(_), .. })
+            )
+        })
+        .await;
+    fs::write(rig.path("finished"), "").unwrap();
+    let ready = rig
+        .check_until(|check| muse_of(check).status == HarnessStatus::Ready)
+        .await;
+
+    assert_eq!(
+        muse_of(&waiting).sign_in,
+        Some(SignInProgress::Waiting {
+            method: SignInMethod::DeviceCode,
+            lines: Vec::new(),
+            code: Some(SignInCode {
+                code: "ABCD-1234".to_owned(),
+                url: "https://example.test/device".to_owned(),
+            }),
+        })
+    );
+    assert_eq!(muse_of(&ready).sign_in, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopped_muse_sign_in_is_forgotten() {
+    let rig = Rig::muse().await;
+    rig.fix(
+        Harness::Muse,
+        FixAction::SignIn {
+            method: SignInMethod::DeviceCode,
+        },
+    )
+    .await;
+
+    rig.fix(Harness::Muse, FixAction::StopSignIn).await;
+
+    assert_eq!(muse_of(&rig.check().await).sign_in, None);
 }
 
 #[tokio::test(flavor = "multi_thread")]

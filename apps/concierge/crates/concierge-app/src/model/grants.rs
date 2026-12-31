@@ -456,8 +456,8 @@ mod tests {
     }
 
     #[test]
-    fn browser_control_in_a_codex_or_pi_task_is_greyed_out_and_needs_claude_code() {
-        for harness in [Harness::Codex, Harness::Pi] {
+    fn browser_control_in_a_task_on_another_harness_is_greyed_out_and_needs_claude_code() {
+        for harness in [Harness::Codex, Harness::Pi, Harness::Muse] {
             for level in super::LEVELS {
                 let items = bar_by_harness(
                     grant_items(level, &[], &GrantStatuses::default(), harness),

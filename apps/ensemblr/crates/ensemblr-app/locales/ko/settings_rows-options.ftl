@@ -39,6 +39,12 @@ settings-rows-options-claude-subagent-mode-ensemblr = Ensemblr 채팅 탭으로
 # The name of the "native" choice of the claude subagent mode setting.
 settings-rows-options-claude-subagent-mode-native = Claude Code 내부에서
 
+# Contributor mode, a choice: whatever the user set in Muse Code itself.
+settings-rows-options-muse-contributor-mode-as-in-muse = Muse Code 설정대로
+
+# Contributor mode, a choice: off.
+settings-rows-options-muse-contributor-mode-off = 끔
+
 # The name of the "github-username" choice of the branch prefix source setting.
 settings-rows-options-branch-prefix-source-github-username = GitHub 또는 GitLab 사용자 이름
 
@@ -184,3 +190,9 @@ settings-rows-options-claude-subagent-mode-ensemblr-line = 하위 에이전트�
 
 # The line under the "native" choice of the claude subagent mode setting.
 settings-rows-options-claude-subagent-mode-native-line = Claude Code가 자체 세션 안에서 하위 에이전트를 실행해요.
+
+# The line under As set in Muse Code. /settings is a command typed in Muse Code.
+settings-rows-options-muse-contributor-mode-as-in-muse-line = Muse의 /settings에 있는 설정을 따라요.
+
+# The line under Off.
+settings-rows-options-muse-contributor-mode-off-line = Ensemblr 세션이 보내는 내용은 Meta가 학습에 쓰지 않아요. 다음에 세션을 시작할 때부터 적용돼요.

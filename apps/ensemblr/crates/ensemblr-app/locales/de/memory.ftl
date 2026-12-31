@@ -4,7 +4,7 @@
 memory-switch = Gemeinsames Gedächtnis
 
 # Under that label: what the switch does.
-memory-switch-line = Claude Code, Codex und Pi teilen sich in Ihrer Flotte ein Gedächtnis. Ist dies aus, nutzt jedes wieder sein eigenes.
+memory-switch-line = Alle Harnesses in Ihrer Flotte teilen ein Gedächtnis. Ist dies aus, nutzt jedes sein eigenes.
 
 # Under the switch while it is off.
 memory-restart = Bereits laufende Chats nutzen es bis zu ihrem Neustart weiter.

@@ -1495,6 +1495,7 @@ dependencies = [
  "ensemblr-harness",
  "ensemblr-host",
  "ensemblr-media",
+ "ensemblr-muse",
  "ensemblr-pi",
  "ensemblr-sandbox",
  "ensemblr-server",
@@ -2808,6 +2809,7 @@ dependencies = [
  "ensemblr-linear",
  "ensemblr-log",
  "ensemblr-media",
+ "ensemblr-muse",
  "ensemblr-pi",
  "ensemblr-policy",
  "ensemblr-protocol",
@@ -2927,6 +2929,7 @@ version = "0.3.7"
 dependencies = [
  "async-trait",
  "ensemblr-base",
+ "nix",
  "rustix",
  "serde",
  "serde_json",
@@ -3039,6 +3042,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ensemblr-muse"
+version = "0.3.7"
+dependencies = [
+ "async-trait",
+ "ensemblr-base",
+ "ensemblr-harness",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "ensemblr-oauth"
 version = "0.3.7"
 dependencies = [
@@ -3109,11 +3127,13 @@ dependencies = [
  "ensemblr-base",
  "ensemblr-codex",
  "ensemblr-harness",
+ "ensemblr-muse",
  "ensemblr-pi",
  "getrandom 0.4.3",
  "libc",
  "rustix",
  "seccompiler",
+ "security-framework",
  "serde",
  "serde_json",
  "subtle",

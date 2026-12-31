@@ -32,6 +32,9 @@ fn places(home: &Path) -> Places {
         codex_home: None,
         codex_state: None,
         pi_home: None,
+        muse_config: None,
+        muse_user_data: None,
+        muse_data: None,
         pi_session: None,
         pi_extension: None,
         memory: None,
@@ -88,6 +91,47 @@ fn full_access_binds_everything_as_it_is_and_only_read_only_folders_read_only() 
         "--",
     ]));
     assert_eq!(found, expected);
+}
+
+#[test]
+fn a_muse_task_gets_an_empty_home_when_the_sandbox_shows_nothing_of_it() {
+    let (_root, base) = world();
+    let hidden = base.join("hidden");
+    fs::create_dir_all(hidden.join(".ssh")).unwrap();
+    for (harness, made) in [
+        (Harness::Muse, true),
+        (Harness::ClaudeCode, false),
+        (Harness::Codex, false),
+    ] {
+        let places = Places {
+            home: hidden.clone(),
+            harness,
+            ..places(&base)
+        };
+        let reach = Reach::new(AccessLevel::Sandboxed, &places, &Config::default()).unwrap();
+
+        let mounts = mounts(&reach, false);
+
+        let home = Mount::Empty(hidden.clone());
+        assert_eq!(mounts.contains(&home), made, "{harness}: {mounts:?}");
+    }
+}
+
+#[test]
+fn a_muse_tasks_home_is_made_once_when_part_of_it_is_shown() {
+    let (_root, home) = world();
+    let places = Places {
+        harness: Harness::Muse,
+        ..places(&home)
+    };
+    let reach = Reach::new(AccessLevel::Sandboxed, &places, &Config::default()).unwrap();
+
+    let mounts = mounts(&reach, false);
+
+    let homes = mounts
+        .iter()
+        .filter(|mount| **mount == Mount::Empty(home.clone()));
+    assert_eq!(homes.count(), 1, "{mounts:?}");
 }
 
 #[test]
@@ -495,4 +539,28 @@ fn a_home_the_task_only_reads_is_built_unsealed_in_a_writable_folder() {
             "{harness:?}: {mounts:?}"
         );
     }
+}
+
+#[test]
+fn a_muse_task_at_full_access_gets_an_empty_folder_over_the_other_tasks_data() {
+    let (_root, home) = world();
+    let around = home.join("data/muse");
+    let own = around.join("me");
+    fs::create_dir_all(&own).unwrap();
+    fs::create_dir_all(around.join("other")).unwrap();
+    let places = Places {
+        harness: Harness::Muse,
+        muse_data: Some(own.clone()),
+        ..places(&home)
+    };
+    let reach = Reach::new(AccessLevel::FullAccess, &places, &Config::default()).unwrap();
+
+    let arguments = full_arguments(&reach, &places.working_directory);
+
+    let empty = position(&arguments, &words(&["--tmpfs", around.to_str().unwrap()]));
+    let bound = position(
+        &arguments,
+        &words(&["--bind", own.to_str().unwrap(), own.to_str().unwrap()]),
+    );
+    assert!(empty < bound, "{arguments:?}");
 }

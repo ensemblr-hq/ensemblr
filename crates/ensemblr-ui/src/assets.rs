@@ -43,6 +43,7 @@ const EXTRA: &[(&str, &[u8])] = &[
         include_bytes!("../assets/icons/codex.svg"),
     ),
     ("icons/pi.svg", include_bytes!("../assets/icons/pi.svg")),
+    ("icons/muse.svg", include_bytes!("../assets/icons/muse.svg")),
     (
         "icons/linear.svg",
         include_bytes!("../assets/icons/linear.svg"),

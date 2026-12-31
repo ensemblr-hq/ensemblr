@@ -10,8 +10,9 @@ use ensemblr_base::{AccessLevel, Harness};
 
 use super::{Builder, Reach, RootKind, Show, project_configuration, unlinked};
 use crate::lists::{
-    ATTACHMENTS, CLAUDE_HOME, CODEX_HOME, CODEX_PROJECT_CONFIGURATION, GIT, PI_HOME,
-    PI_PROJECT_CONFIGURATION, PROJECT_CONFIGURATION, PROTECTED,
+    ATTACHMENTS, CLAUDE_HOME, CODEX_HOME, CODEX_PROJECT_CONFIGURATION, GIT, MUSE_CONFIG,
+    MUSE_PROJECT_CONFIGURATION, PI_HOME, PI_PROJECT_CONFIGURATION, PROJECT_CONFIGURATION,
+    PROTECTED,
 };
 use crate::places::{Places, moved};
 use crate::tree::{self, Entry, Rules};
@@ -37,16 +38,22 @@ fn work(level: AccessLevel, places: &Places) -> Rules<bool> {
 /// The default homes of the Harnesses, and those a variable moved elsewhere,
 /// links resolved.
 fn harness_homes(places: &Places) -> (Vec<PathBuf>, Vec<PathBuf>) {
-    let defaults: Vec<PathBuf> = [CLAUDE_HOME, CODEX_HOME, PI_HOME]
+    let defaults: Vec<PathBuf> = [CLAUDE_HOME, CODEX_HOME, PI_HOME, MUSE_CONFIG]
         .iter()
         .filter_map(|name| fs::canonicalize(places.home.join(name)).ok())
         .collect();
-    let moved = [&places.claude_home, &places.codex_home, &places.pi_home]
-        .into_iter()
-        .filter_map(|value| moved(&places.home, value.as_deref()))
-        .filter_map(|home| fs::canonicalize(home).ok())
-        .filter(|home| !defaults.contains(home))
-        .collect();
+    let moved = [
+        &places.claude_home,
+        &places.codex_home,
+        &places.pi_home,
+        &places.muse_config,
+        &places.muse_user_data,
+    ]
+    .into_iter()
+    .filter_map(|value| moved(&places.home, value.as_deref()))
+    .filter_map(|home| fs::canonicalize(home).ok())
+    .filter(|home| !defaults.contains(home))
+    .collect();
     (defaults, moved)
 }
 
@@ -118,6 +125,7 @@ impl Builder {
             Harness::ClaudeCode => self.claude_home(places),
             Harness::Codex => self.codex_home(places),
             Harness::Pi => self.pi_home(places),
+            Harness::Muse => self.muse_config(places),
         };
         fs::canonicalize(own)
             .ok()
@@ -127,7 +135,7 @@ impl Builder {
     /// Protects the entries of [`PROTECTED`] at the top of each writable
     /// Folder and of the Project directory, a [`GIT`] there that's a file,
     /// the Project directory's [`PROJECT_CONFIGURATION`], and the Scratch's
-    /// own Claude Code, Codex and Pi settings and its [`ATTACHMENTS`], which
+    /// own Claude Code, Codex, Pi and Muse settings and its [`ATTACHMENTS`], which
     /// the daemon makes before the sandbox starts. Every harness's, whatever
     /// the Task runs on: a Claude Code Task could otherwise plant what a later
     /// Codex or Pi Task in the Project loads.
@@ -139,7 +147,8 @@ impl Builder {
             };
             let harnesses = CODEX_PROJECT_CONFIGURATION
                 .iter()
-                .chain(PI_PROJECT_CONFIGURATION);
+                .chain(PI_PROJECT_CONFIGURATION)
+                .chain(MUSE_PROJECT_CONFIGURATION);
             for relative in PROTECTED.iter().chain(harnesses) {
                 self.protect_entry(root.join(relative));
             }

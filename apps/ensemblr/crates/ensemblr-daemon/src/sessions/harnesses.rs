@@ -41,7 +41,12 @@ use crate::shared::Shared;
 use crate::state::lock;
 
 /// The Harnesses the daemon looks for, in the order it offers them.
-const REAL: [HarnessId; 3] = [HarnessId::ClaudeCode, HarnessId::Codex, HarnessId::Pi];
+const REAL: [HarnessId; 4] = [
+    HarnessId::ClaudeCode,
+    HarnessId::Codex,
+    HarnessId::Pi,
+    HarnessId::Muse,
+];
 
 /// How long finding a Harness, reading its version and its sign-in take
 /// at most: a slow login shell and three slow answers.
@@ -52,7 +57,7 @@ const READINESS_TIMEOUT: Duration = Duration::from_secs(90);
 const CATALOGUE_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// How long a request waits for the first probe to find an available
-/// backend. Claude Code and Codex can start after their program and sign-in
+/// backend. Claude Code, Codex and Muse Code can start after their program and sign-in
 /// checks. Pi also needs its model list.
 const PROBE_PATIENCE: Duration = Duration::from_secs(20);
 
@@ -198,7 +203,8 @@ impl Harnesses {
 
     /// The Harness and model a Session opens on: `model`'s, else
     /// config.json's `app.models.defaultModel`'s while its Harness runs,
-    /// else the first Ready Harness's default in the order Claude Code, Codex, Pi (ADR 0110).
+    /// else the first Ready Harness's default in the order Claude Code, Codex, Pi,
+    /// Muse Code (ADR 0110).
     /// `thinking` likewise falls back to `app.models.defaultThinkingLevel`,
     /// and moves to the closest level the model offers.
     ///

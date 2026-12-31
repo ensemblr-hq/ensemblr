@@ -20,7 +20,7 @@ const FOLDER_LEVELS: [AccessLevel; 2] = [AccessLevel::FolderAccess, AccessLevel:
 ///
 /// Returns the Project directory.
 fn prepared_project(world: &World) -> PathBuf {
-    for name in [".claude", ".codex", ".pi"] {
+    for name in [".claude", ".codex", ".pi", ".muse"] {
         fs::create_dir_all(world.project.join(name)).unwrap();
     }
     write_file(&world.project.join(".mcp.json"), "{\"mcpServers\":{}}\n");

@@ -16,14 +16,20 @@ pub const INSTRUCTIONS_MAX: usize = 500;
 pub const MESSAGE_MAX: usize = 1000;
 
 /// The Harnesses a default may come from, in the order they are asked:
-/// Claude Code's Haiku first, then Codex's small model, then Pi's.
-const ORDER: [HarnessId; 3] = [HarnessId::ClaudeCode, HarnessId::Codex, HarnessId::Pi];
+/// Claude Code's Haiku first, then Codex's small model, then Pi's, then
+/// Muse Code's.
+const ORDER: [HarnessId; 4] = [
+    HarnessId::ClaudeCode,
+    HarnessId::Codex,
+    HarnessId::Pi,
+    HarnessId::Muse,
+];
 
 /// The words a small model's id or name carries: the families each
 /// Harness reports for its quick, cheap models. Matched against the
 /// models a Harness reports, so a newer `gpt-7-luna` or Haiku is found
 /// without a change here.
-const SMALL: [&str; 6] = ["haiku", "luna", "mini", "nano", "flash", "lite"];
+const SMALL: [&str; 7] = ["haiku", "luna", "mini", "nano", "flash", "lite", "ember"];
 
 /// The model text generation runs on when the user picked none: the first
 /// small model of the first Harness in [`ORDER`] that offers one, from the

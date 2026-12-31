@@ -198,6 +198,7 @@ pub(crate) async fn world(name: &str, script: &str) -> (Fixture, InProcess, Work
             "claudeExecutablePath": bin.join("claude"),
             "codexExecutablePath": bin.join("codex"),
             "piExecutablePath": bin.join("pi"),
+            "museExecutablePath": bin.join("muse"),
         }
     });
     fs::write(config_path, config.to_string()).unwrap();

@@ -176,6 +176,8 @@ pub(crate) struct MainWindow {
     moving_window: bool,
     /// Where the sidebar's list is scrolled to.
     sidebar_scroll: gpui::ScrollHandle,
+    /// How far the Setup screen is scrolled, in a window too short for it.
+    setup_scroll: gpui::ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -203,6 +205,14 @@ impl MainWindow {
     /// A Main window on `app`, whose title band draws `snapshot_chrome` or,
     /// with none, the real `window`'s own. Subscribes through `cx` to what it
     /// shows, and returns it with the selected view open.
+    ///
+    /// The daemon doesn't tell the UI about Projects, Automations or Grants,
+    /// so another client's changes, or a portal that appeared, show up when
+    /// the user comes back to this window, as do Instructions changed in the
+    /// editor. A real window also follows the desktop between light and dark.
+    /// Closing it from the desktop asks first while the editor holds unsaved
+    /// edits, as the title bar's own button does. The Setup screen polls only
+    /// while a Main window is open.
     fn with_chrome(
         app: Entity<AppState>,
         snapshot_chrome: Option<Chrome>,
@@ -227,9 +237,6 @@ impl MainWindow {
                     this.search(cx);
                 }
             }),
-            // The daemon doesn't tell the UI about Projects, Automations or Grants, so
-            // another client's changes, or a portal that appeared, show up when
-            // the user comes back to this window.
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
                     this.app.update(cx, |app, cx| {
@@ -240,7 +247,6 @@ impl MainWindow {
                         app.check_grants(cx);
                         app.check_setup_on_return(cx);
                     });
-                    // The Instructions may have changed in the editor.
                     if let Some(project) = &this.project {
                         project.update(cx, ProjectView::refresh);
                     }
@@ -248,20 +254,16 @@ impl MainWindow {
             }),
         ];
         if snapshot_chrome.is_none() {
-            // Light or dark follows the desktop, and changes with it.
             subscriptions.push(window.observe_window_appearance(|window, cx| {
                 Theme::sync_system_appearance(Some(window), cx);
             }));
             Theme::sync_system_appearance(Some(window), cx);
         }
         window_frame::round(window, cx);
-        // Closing the window from the desktop asks first while the editor
-        // holds unsaved edits; the title bar's own button does the same.
         let closing = app.clone();
         window.on_window_should_close(cx, move |_, cx| {
             closing.update(cx, |app, cx| app.leave(Switch::CloseWindow, cx))
         });
-        // The Setup screen polls only while a Main window is open.
         app.update(cx, |app, cx| app.note_main_window(true, cx));
         cx.on_release(|this: &mut Self, cx| {
             this.app
@@ -287,6 +289,7 @@ impl MainWindow {
             renaming_automation: None,
             moving_window: false,
             sidebar_scroll: gpui::ScrollHandle::new(),
+            setup_scroll: gpui::ScrollHandle::new(),
             _subscriptions: subscriptions,
         };
         this.open_selected(window, cx);
@@ -837,9 +840,12 @@ impl Render for MainWindow {
         let sidebar_hidden = !app.sidebar_shown() || in_settings;
         let setup = app.setup();
         let body = match setup {
-            Some(setup) => {
-                panel(true, self.setup_screen(&setup, cx).into_any_element(), cx).into_any_element()
-            }
+            Some(setup) => panel(
+                true,
+                self.setup_screen(&setup, window, cx).into_any_element(),
+                cx,
+            )
+            .into_any_element(),
             None if in_settings && let Some(settings) = &self.settings => {
                 settings.clone().into_any_element()
             }

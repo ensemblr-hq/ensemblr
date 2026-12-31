@@ -22,7 +22,7 @@ use crate::control::launch::SERVER;
 pub(crate) const fn lock(harness: HarnessId) -> Option<ConnectorLock> {
     match harness {
         HarnessId::Codex => Some(ConnectorLock::HarnessSkipsGate),
-        HarnessId::ClaudeCode | HarnessId::Pi | HarnessId::Fake => None,
+        HarnessId::ClaudeCode | HarnessId::Pi | HarnessId::Muse | HarnessId::Fake => None,
     }
 }
 

@@ -36,7 +36,7 @@ const ROLES: [&str; 5] = ["sage", "coder", "builder", "grunt", "explorer"];
 
 /// The Harnesses a role assignment runs on: the schema's two, and Codex
 /// (phase 15 Q10).
-const RUNTIMES: [&str; 3] = ["pi", "claude", "codex"];
+const RUNTIMES: [&str; 4] = ["pi", "claude", "codex", "muse"];
 
 /// Whether `value` is one `id` takes, by its spec's kind.
 ///

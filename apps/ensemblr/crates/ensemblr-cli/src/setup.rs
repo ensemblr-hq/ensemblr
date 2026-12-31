@@ -215,10 +215,12 @@ fn fix_line(fix: &Fix) -> String {
     }
 }
 
+/// Returns the executable setting key for the supplied Harness.
 const fn program_key(harness: ensemblr_core::HarnessId) -> &'static str {
     match harness {
         ensemblr_core::HarnessId::Codex => "codex",
         ensemblr_core::HarnessId::Pi => "pi",
+        ensemblr_core::HarnessId::Muse => "muse",
         ensemblr_core::HarnessId::ClaudeCode | ensemblr_core::HarnessId::Fake => "claude",
     }
 }

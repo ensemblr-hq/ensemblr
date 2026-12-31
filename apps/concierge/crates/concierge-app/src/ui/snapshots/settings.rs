@@ -32,7 +32,7 @@ use concierge_client::{
     AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, ClientError, Diagnostics, Failure,
     FailureKind, Fixes, GrantAvailability, GrantStatus, HarnessCheck, HarnessStatus, InstallWay,
     LogSink, MediaSettings, ModelOption, NetworkSettings, NewTaskDefaults, ServerException,
-    SetupCheck, SignInMethod, SignInProgress, StorageKind, StorageUsage, Support,
+    SetupCheck, SignInCode, SignInMethod, SignInProgress, StorageKind, StorageUsage, Support,
 };
 use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, ThinkingLevel};
 use gpui::{Entity, px, size};
@@ -145,15 +145,23 @@ pub(super) enum Scene {
     Diagnostics,
     /// Diagnostics with Claude Code to install and Codex to sign in to.
     DiagnosticsFixes,
+    /// Diagnostics with a Muse Code too old to run, which offers its update.
+    DiagnosticsMuseTooOld,
+    /// Every Harness is installed, so the Harness row and Muse Code's
+    /// Contributor mode show.
+    DefaultsEveryHarness,
     About,
 }
 
 impl Scene {
+    /// Returns the Settings section this scene shows.
     const fn section(self) -> SettingsSection {
         match self {
             Self::General | Self::GeneralNix | Self::GeneralDictation => SettingsSection::General,
             Self::Hotkeys => SettingsSection::Hotkeys,
-            Self::Defaults | Self::Confirming | Self::ModelGone => SettingsSection::Defaults,
+            Self::Defaults | Self::DefaultsEveryHarness | Self::Confirming | Self::ModelGone => {
+                SettingsSection::Defaults
+            }
             Self::Account
             | Self::AccountRefused
             | Self::AccountCodeSent
@@ -187,7 +195,9 @@ impl Scene {
             | Self::StorageCleanup
             | Self::StorageEmpty
             | Self::StorageFailed => SettingsSection::Storage,
-            Self::Diagnostics | Self::DiagnosticsFixes => SettingsSection::Diagnostics,
+            Self::Diagnostics | Self::DiagnosticsFixes | Self::DiagnosticsMuseTooOld => {
+                SettingsSection::Diagnostics
+            }
             Self::About => SettingsSection::About,
         }
     }
@@ -214,8 +224,13 @@ impl Scene {
         }
         match self {
             Self::Hotkeys => 1180.,
-            Self::Diagnostics | Self::DiagnosticsFixes | Self::Network => 1720.,
-            Self::Defaults | Self::Confirming | Self::ModelGone => 1680.,
+            Self::Diagnostics
+            | Self::DiagnosticsFixes
+            | Self::DiagnosticsMuseTooOld
+            | Self::Network => 1880.,
+            Self::Defaults | Self::DefaultsEveryHarness | Self::Confirming | Self::ModelGone => {
+                1680.
+            }
             Self::General | Self::GeneralNix => 400.,
             Self::GeneralDictation => 750.,
             Self::NetworkReadOnly => 1240.,
@@ -260,6 +275,7 @@ impl Scene {
 
 const HOUR: u64 = 60 * 60 * 1000;
 
+/// Returns the new-Task defaults the Settings scenes show.
 fn defaults() -> NewTaskDefaults {
     NewTaskDefaults {
         access: AccessLevel::FolderAccess,
@@ -270,6 +286,7 @@ fn defaults() -> NewTaskDefaults {
         thinking_level: Some(ThinkingLevel::High),
         harness: None,
         account: None,
+        muse_contributor_mode: concierge_client::MuseContributorMode::default(),
     }
 }
 
@@ -385,8 +402,10 @@ fn grants() -> Vec<GrantStatus> {
     ]
 }
 
-/// What Diagnostics says in `scene`: Claude Code isn't installed and Codex
-/// is signed out in the one that offers fixes.
+/// What Diagnostics says in `scene`: Claude Code isn't installed, and Codex
+/// and Muse Code are signed out in the one that offers fixes. Pi works there:
+/// with no Harness ready, the Setup screen would show instead. Muse Code is
+/// older than Concierge can run in the scene of that name.
 fn diagnostics_for(scene: Scene) -> Diagnostics {
     let mut shown = diagnostics();
     if matches!(scene, Scene::DiagnosticsFixes) {
@@ -394,15 +413,31 @@ fn diagnostics_for(scene: Scene) -> Diagnostics {
         shown.claude.program = None;
         shown.claude.version = None;
         shown.claude.account = None;
-        if let Some(codex) = shown.harnesses.first_mut() {
-            codex.status = HarnessStatus::LoggedOut;
+        for check in &mut shown.harnesses {
+            if check.harness == Harness::Pi {
+                check.status = HarnessStatus::Ready;
+                check.program = Some(PathBuf::from("/home/me/.local/bin/pi"));
+                check.version = Some("1.3.0".to_owned());
+            } else {
+                check.status = HarnessStatus::LoggedOut;
+            }
+        }
+    }
+    if matches!(scene, Scene::DiagnosticsMuseTooOld) {
+        for check in &mut shown.harnesses {
+            if check.harness == Harness::Muse {
+                check.version = Some("1.4.0".to_owned());
+                check.outdated = true;
+                check.fixes.install_ways = vec![InstallWay::Vendor, InstallWay::Homebrew];
+            }
         }
     }
     shown
 }
 
 /// The Setup check behind the fixes Diagnostics offers: Claude Code can be
-/// installed, with Homebrew too, and Codex's sign-in waits for the browser.
+/// installed, with Homebrew too, Codex's sign-in waits for the browser and Muse
+/// Code's for its code.
 fn fixes_check() -> SetupCheck {
     let diagnostics = diagnostics_for(Scene::DiagnosticsFixes);
     let mut claude = diagnostics.claude;
@@ -410,17 +445,36 @@ fn fixes_check() -> SetupCheck {
         install_ways: vec![InstallWay::Vendor, InstallWay::Homebrew],
         install: None,
     };
-    let mut codex = diagnostics.harnesses.into_iter().next().unwrap();
-    codex.sign_in = Some(SignInProgress::Waiting {
-        method: SignInMethod::Browser,
-        lines: vec!["Starting local login server on http://localhost:1455.".to_owned()],
-    });
-    SetupCheck {
-        claude,
-        harnesses: vec![codex],
+    let mut harnesses = diagnostics.harnesses;
+    let waiting = |method, line: &str, code| {
+        Some(SignInProgress::Waiting {
+            method,
+            lines: vec![line.to_owned()],
+            code,
+        })
+    };
+    for check in &mut harnesses {
+        check.sign_in = match check.harness {
+            Harness::Codex => waiting(
+                SignInMethod::Browser,
+                "Starting local login server on http://localhost:1455.",
+                None,
+            ),
+            Harness::Muse => waiting(
+                SignInMethod::DeviceCode,
+                "Waiting for approval.",
+                Some(SignInCode {
+                    code: "WXYZ-1234".to_owned(),
+                    url: "https://auth.meta.com/device".to_owned(),
+                }),
+            ),
+            Harness::ClaudeCode | Harness::Pi => None,
+        };
     }
+    SetupCheck { claude, harnesses }
 }
 
+/// Returns the made-up daemon Diagnostics the Settings scenes show.
 fn diagnostics() -> Diagnostics {
     let data = PathBuf::from("/home/me/.local/share/concierge");
     Diagnostics {
@@ -465,6 +519,17 @@ fn diagnostics() -> Diagnostics {
                 program: None,
                 version: None,
                 oldest_supported: "1.3.0".to_owned(),
+                outdated: false,
+                sign_in: None,
+                fixes: Fixes::default(),
+                restarting: false,
+            },
+            HarnessCheck {
+                harness: Harness::Muse,
+                status: HarnessStatus::Ready,
+                program: Some(PathBuf::from("/home/me/.local/bin/muse")),
+                version: Some("1.5.5".to_owned()),
+                oldest_supported: "1.5.5".to_owned(),
                 outdated: false,
                 sign_in: None,
                 fixes: Fixes::default(),
@@ -641,6 +706,12 @@ fn fill_app(scene: Scene, app: &mut AppState, cx: &mut gpui::Context<'_, AppStat
     if matches!(scene, Scene::DiagnosticsFixes) {
         app.setup_checked(Ok(fixes_check()), cx);
     }
+    if matches!(scene, Scene::DiagnosticsMuseTooOld) {
+        let Diagnostics {
+            claude, harnesses, ..
+        } = diagnostics_for(scene);
+        app.setup_checked(Ok(SetupCheck { claude, harnesses }), cx);
+    }
 }
 
 /// Opens Settings on `scene`'s section, the way the user got there.
@@ -726,7 +797,12 @@ pub(super) fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
                 },
                 _ => defaults(),
             };
-            model.update(cx, |model, cx| model.loaded(shown, models(), cx));
+            model.update(cx, |model, cx| {
+                model.loaded(shown, models(), cx);
+                if matches!(scene, Scene::DefaultsEveryHarness) {
+                    model.harnesses_loaded(Harness::ALL.to_vec(), cx);
+                }
+            });
         }
         if let Some(model) = diagnostics_model {
             model.update(cx, |model, cx| model.loaded(diagnostics_for(scene), cx));
@@ -818,6 +894,8 @@ pub(super) fn render_settings_dictation() {
     super::render_scenes(&DICTATION_SHOTS, render_dictation);
 }
 
+/// Renders the Settings scenes to snapshot images. Takes nothing and
+/// returns nothing.
 #[cfg_attr(test, test)]
 #[cfg_attr(
     test,
@@ -830,6 +908,10 @@ pub(super) fn render_settings() {
             (Scene::GeneralNix, "settings-screen-general-nix"),
             (Scene::Hotkeys, "settings-screen-hotkeys"),
             (Scene::Defaults, "settings-screen-defaults"),
+            (
+                Scene::DefaultsEveryHarness,
+                "settings-screen-defaults-every-harness",
+            ),
             (Scene::Confirming, "settings-screen-defaults-confirm"),
             (Scene::ModelGone, "settings-screen-defaults-model-gone"),
             (Scene::Account, "settings-screen-account"),
@@ -906,6 +988,10 @@ pub(super) fn render_settings() {
             (Scene::StorageFailed, "settings-screen-storage-failed"),
             (Scene::Diagnostics, "settings-screen-diagnostics"),
             (Scene::DiagnosticsFixes, "settings-screen-diagnostics-fixes"),
+            (
+                Scene::DiagnosticsMuseTooOld,
+                "settings-screen-diagnostics-muse-too-old",
+            ),
             (Scene::About, "settings-screen-about"),
         ],
         render,

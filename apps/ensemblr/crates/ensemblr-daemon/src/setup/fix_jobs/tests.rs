@@ -1,11 +1,13 @@
 use std::time::Duration;
 
 use ensemblr_base::ClaudeSignInFailure;
-use ensemblr_harness::{ChildRun, RunOptions, locate_program};
+use ensemblr_core::HarnessId;
+use ensemblr_core::setup::{FixKind, Program, RunState, Way};
+use ensemblr_harness::{ChildRun, InstallWay, RunOptions, locate_program};
 use tokio::process::Command;
 use tokio::sync::oneshot;
 
-use super::{Ended, wait, wait_for, wait_for_git};
+use super::{Ended, Job, wait, wait_for, wait_for_git};
 
 #[tokio::test]
 async fn a_claude_no_search_finds_says_what_was_searched_as_data() {
@@ -101,4 +103,18 @@ async fn a_git_probe_that_hangs_lets_the_stop_win() {
     let ended = tokio::time::timeout(crate::PATIENCE, wait_for_git(&shared, &mut stop)).await;
 
     assert!(matches!(ended, Ok(Ended::Stopped)));
+}
+
+#[test]
+fn muse_code_installs_and_signs_in_by_its_own_jobs() {
+    let muse = Program::Harness(HarnessId::Muse);
+
+    assert_eq!(
+        Job::plan(muse, FixKind::Install, Way::Vendor, true),
+        Some(Job::HarnessInstall(HarnessId::Muse, InstallWay::Script))
+    );
+    assert_eq!(Job::plan(muse, FixKind::Install, Way::Vendor, false), None);
+    let sign_in = Job::plan(muse, FixKind::SignIn, Way::Vendor, false);
+    assert_eq!(sign_in, Some(Job::MuseSignIn));
+    assert_eq!(sign_in.map(Job::first_state), Some(RunState::Running));
 }

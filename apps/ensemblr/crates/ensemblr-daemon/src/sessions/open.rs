@@ -426,8 +426,8 @@ async fn begin(
 
 /// `lineage` with its delegation pinned for a Session on `harness` (ADR
 /// 0111, Q8): a root on Claude Code delegates as
-/// `app.providers.claudeSubagentMode` says when it opens, a root on Codex
-/// or Pi through Ensemblr, and every descendant through Ensemblr.
+/// `app.providers.claudeSubagentMode` says when it opens, a root on Codex,
+/// Pi or Muse Code through Ensemblr, and every descendant through Ensemblr.
 fn pinned(shared: &Shared, harness: HarnessId, lineage: Lineage) -> Lineage {
     let native = lineage.depth == 0
         && harness == HarnessId::ClaudeCode

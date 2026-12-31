@@ -24,6 +24,9 @@ pub(crate) struct Deletion {
     pub(crate) codex: Option<u64>,
     /// The bytes its Pi session directory takes, when it has one.
     pub(crate) pi: Option<u64>,
+    /// The bytes its Muse Code session and state directory take, when there
+    /// are any.
+    pub(crate) muse: Option<u64>,
     /// The files it created outside its Scratch that are still there and
     /// may go to the trash, by path. Files it changed, such as a
     /// `~/.bashrc` Claude edited, are never offered: they were the user's
@@ -32,6 +35,9 @@ pub(crate) struct Deletion {
 }
 
 impl Deletion {
+    /// What deleting `task` would take: the size of each kind of its data that
+    /// is still there, and the removable files it created outside its Scratch.
+    /// Returns them as a [`Deletion`].
     pub(crate) fn of(task: &TaskStorage) -> Self {
         let there = || task.items.iter().filter(|item| item.exists);
         let added = |kind: fn(&StorageItem) -> bool| {
@@ -46,6 +52,7 @@ impl Deletion {
             session: added(|item| matches!(item.kind, StorageItemKind::ClaudeCode)),
             codex: added(|item| matches!(item.kind, StorageItemKind::Codex)),
             pi: added(|item| matches!(item.kind, StorageItemKind::Pi)),
+            muse: added(|item| matches!(item.kind, StorageItemKind::Muse)),
             elsewhere: there()
                 .filter(|item| {
                     item.removable
@@ -91,6 +98,12 @@ pub(crate) fn description(deletion: Option<&Deletion>, note: Option<&str>) -> St
                 deletion.pi.map(|bytes| {
                     tr_with(
                         "settings-m-storage-deletion-pi",
+                        &[("size", size(bytes).into())],
+                    )
+                }),
+                deletion.muse.map(|bytes| {
+                    tr_with(
+                        "settings-m-storage-deletion-muse",
                         &[("size", size(bytes).into())],
                     )
                 }),
@@ -230,6 +243,17 @@ mod tests {
         assert_eq!(deletion.session, Some(48_000));
         let offered: Vec<_> = deletion.elsewhere.iter().map(|item| &item.path).collect();
         assert_eq!(offered, [Path::new("/home/ada/notes.md")]);
+    }
+
+    #[test]
+    fn a_muse_task_says_its_session_goes() {
+        let deletion = Deletion::of(&task(vec![
+            item("/m/1", StorageItemKind::Muse, true, 1_000),
+            item("/m/2", StorageItemKind::Muse, true, 1_100),
+        ]));
+
+        assert_eq!(deletion.muse, Some(2_100));
+        assert!(description(Some(&deletion), None).contains("its Muse Code session (2.1 KB)"));
     }
 
     #[test]

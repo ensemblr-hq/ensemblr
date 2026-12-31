@@ -27,6 +27,7 @@ pub(crate) enum GroupId {
     Delegation,
     Executable,
     SubAgents,
+    ContributorMode,
     ReadOnlyTools,
     YourVariables,
     Branches,
@@ -123,12 +124,18 @@ const HARNESSES: &[Group] = &[
             S::ClaudeExecutablePath,
             S::CodexExecutablePath,
             S::PiExecutablePath,
+            S::MuseExecutablePath,
         ],
     ),
     group(GroupId::SubAgents, &[S::ClaudeSubagentMode]),
+    group(GroupId::ContributorMode, &[S::MuseContributorMode]),
     group(
         GroupId::ReadOnlyTools,
-        &[S::ClaudeReadOnlyTools, S::PiReadOnlyTools],
+        &[
+            S::ClaudeReadOnlyTools,
+            S::PiReadOnlyTools,
+            S::MuseReadOnlyTools,
+        ],
     ),
 ];
 

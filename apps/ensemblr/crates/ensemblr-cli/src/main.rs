@@ -81,7 +81,7 @@ enum Command {
         #[command(subcommand)]
         command: WorkspaceCommand,
     },
-    /// Agent Sessions: a chat with Claude Code, Codex or Pi in a Workspace.
+    /// Agent Sessions: a chat with Claude Code, Codex, Pi or Muse Code in a Workspace.
     Session {
         #[command(subcommand)]
         command: SessionCommand,
@@ -92,7 +92,7 @@ enum Command {
         #[command(subcommand)]
         command: TerminalCommand,
     },
-    /// The Harnesses: Claude Code, Codex and Pi, and whether each runs.
+    /// The Harnesses: Claude Code, Codex, Pi and Muse Code, and whether each runs.
     Harness {
         #[command(subcommand)]
         command: ListCommand,

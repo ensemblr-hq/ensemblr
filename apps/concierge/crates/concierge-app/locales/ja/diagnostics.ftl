@@ -1,4 +1,4 @@
-## Settings > Diagnostics: the daemon, Claude Code, Codex and Pi, this machine, storage and logs.
+## Settings > Diagnostics: the daemon, the agents, this machine, storage and logs.
 
 # Line under the pane's top, beside the Refresh button.
 diagnostics-intro = Concierge、ハーネス、このマシンが現在報告している内容です。
@@ -74,7 +74,7 @@ diagnostics-section-machine = このマシン
 diagnostics-section-environment = 環境
 
 # Line under the Environment title.
-diagnostics-environment-line = Claude Code、Codex、Pi は、ログインシェルの環境で実行されます。診断には PATH だけが表示されます。
+diagnostics-environment-line = どのエージェントも、ログインシェルの環境で実行されます。診断には PATH だけが表示されます。
 
 # Row value when the daemon found no login shell PATH. PATH is the environment variable's name.
 diagnostics-path-none = デーモン自身の PATH です。ログインシェルの PATH は見つかりませんでした。
@@ -187,8 +187,11 @@ diagnostics-word-off = オフ
 # Reason: the version of Claude Code is too old. { $oldest } is the oldest supported version.
 diagnostics-too-old-claude = Concierge が対応する最も古いバージョン { $oldest } より古いバージョンです。「claude update」か、インストールしたときの方法で更新してください
 
-# Reason: the version of Codex or Pi is too old. { $oldest } is the oldest supported version.
+# Reason: the version of Codex, Pi or Muse Code is too old. { $oldest } is the oldest supported version.
 diagnostics-too-old-harness = Concierge が対応する最も古いバージョン { $oldest } より古いバージョンです。インストールしたときの方法で更新してください
+
+# The same, where the update is offered below. $oldest is the oldest version that works.
+diagnostics-too-old-updatable = Concierge が対応する最も古いバージョン { $oldest } より古いバージョンです
 
 # Reason under "Not installed". { $program } is the program's name, such as codex.
 diagnostics-not-installed-reason = { $program } が PATH に入ると、Concierge が検出します

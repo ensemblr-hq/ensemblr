@@ -77,7 +77,7 @@ projects-instructions-empty = 尚無指示。寫下代理程式在此專案中�
 # The Instructions section's heading.
 projects-instructions-heading = 指示
 # The line under the Instructions heading. Keep CLAUDE.md as it is.
-projects-instructions-line = Claude Code、Codex 和 Pi 都會在此專案的每個任務遵循這些指示。指示存放於專案的 CLAUDE.md。
+projects-instructions-line = 所有代理程式都會在此專案的每個任務遵循這些指示。指示存放於專案的 CLAUDE.md。
 # The button that opens the Instructions in the user's editor.
 projects-edit-in-editor = 在編輯器中編輯
 # The Memory section's heading.
@@ -177,7 +177,7 @@ projects-summary = { $folders } 個資料夾、{ $tasks } 個任務、{ $automat
 # What the Memory section says when nothing is remembered yet.
 projects-memory-empty = 目前沒有內容。此專案的任務會把工作中學到的內容儲存在這裡，供所有代理程式讀取。
 # What the Memory section says under its title.
-projects-memory-line = 此專案中的任務共用這些記憶。Claude Code、Codex 和 Pi 都能讀取和新增內容。
+projects-memory-line = 此專案中的任務共用這些記憶。所有代理程式都能讀取和新增內容。
 # The question before deleting a Memory file. $name is the file's name.
 projects-memory-delete-question = 要從記憶中刪除「{ $name }」嗎？
 # What deleting a Memory file takes with it.

@@ -18,6 +18,7 @@ use std::iter;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
+use ensemblr_base::Harness;
 use tokio::process::Command;
 
 use crate::proxy::{Proxy, ProxyError};
@@ -194,16 +195,42 @@ pub(crate) fn mounts(reach: &Reach, overlays: bool) -> Vec<Mount> {
         path: path.clone(),
         writable: false,
     }));
+    mounts.extend(muse_home(reach, &mounts));
     mounts.extend(seals);
     mounts.extend(reach.sealed().iter().cloned().map(Mount::Seal));
     mounts
 }
 
+/// An empty home directory for a Muse Task when `mounts` shows nothing of the
+/// user's, such as when all in it is hidden and Muse's configuration is
+/// elsewhere.
+///
+/// The home wouldn't exist in the sandbox then, and Muse 1.5.5 doesn't offer
+/// its model `write_file` and `edit_file` when `HOME` names no directory. It
+/// is the sandbox's own, as a home of which only a part is shown is.
+fn muse_home(reach: &Reach, mounts: &[Mount]) -> Option<Mount> {
+    let home = reach.home();
+    let there = mounts.iter().any(|mount| match mount {
+        Mount::Bind { path, .. } | Mount::Overlay(path) => {
+            path.starts_with(home) || home.starts_with(path)
+        }
+        Mount::Empty(path) | Mount::Link { path, .. } | Mount::Seal(path) => path.starts_with(home),
+    });
+    (reach.harness() == Harness::Muse && !there).then(|| Mount::Empty(home.to_owned()))
+}
+
 /// What the sandbox mounts over the whole file system at Full access: each
 /// read-only Folder's layer, with what it needs kept writable inside it,
-/// then the seals.
+/// an empty one over the other Muse Tasks' data folders, then the seals.
 fn full_mounts(reach: &Reach) -> Vec<Mount> {
     let (mut mounts, seals) = layered(reach, &[], false);
+    if let Some((around, own)) = reach.set_apart() {
+        mounts.push(Mount::Empty(around.to_owned()));
+        mounts.push(Mount::Bind {
+            path: own.to_owned(),
+            writable: true,
+        });
+    }
     mounts.extend(seals);
     mounts
 }

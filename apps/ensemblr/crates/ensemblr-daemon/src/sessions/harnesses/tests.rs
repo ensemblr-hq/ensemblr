@@ -215,6 +215,7 @@ fn the_catalogue_leaves_out_a_harness_that_doesnt_run() {
             (HarnessId::ClaudeCode, false, false),
             (HarnessId::Codex, true, true),
             (HarnessId::Pi, false, false),
+            (HarnessId::Muse, false, false),
         ]
     );
     assert_eq!(infos[2].readiness, Readiness::Unprobed);

@@ -27,8 +27,8 @@ sharing-typing-many = { $first } 님 외 { $count }명이 입력 중…
 # The Collaborators button's tooltip and the panel's heading.
 sharing-collaborators = 공동 작업자
 
-# What the panel says to the Account that started the Task. Claude Code, Codex and Pi are product names.
-sharing-owner-note = 같은 동기화 서버를 사용하는 사람을 초대하세요. 공동 작업자의 메시지는 각자 기기에 설치한 Claude Code, Codex 또는 Pi에서 각자의 로그인으로 실행돼요.
+# What the panel says to the Account that started the Task.
+sharing-owner-note = 같은 동기화 서버를 사용하는 사람을 초대하세요. 공동 작업자의 메시지는 각자 기기에 설치한 에이전트에서 각자의 로그인으로 실행돼요.
 
 # What the panel says where the Collaborators would be, with none yet.
 sharing-no-collaborators = 이 작업에는 아직 다른 공동 작업자가 없어요.

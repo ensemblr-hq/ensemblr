@@ -39,6 +39,7 @@ use concierge_protocol::frame::{read_message, write_message};
 use concierge_protocol::handshake::{Hello, HelloReply};
 use ensemblr_claude::Cli;
 use ensemblr_codex::Codex;
+use ensemblr_muse::Muse;
 use ensemblr_pi::Pi;
 use ensemblr_sandbox::{Sandbox, candidates};
 use serde_json::Value;
@@ -77,6 +78,12 @@ pub(crate) const OBEYS_THE_INTERRUPT: &str = r#"<
 const OTHER_ACCOUNT: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../../../crates/ensemblr-claude/tests/fixtures/resume-other-account.jsonl"
+);
+
+/// The fake `muse`, whose header says what it does.
+const FAKE_MUSE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../../crates/ensemblr-fake-harness/scripts/fake-muse"
 );
 
 /// Just enough of `codex app-server` for a Codex Task's turns; the file
@@ -247,6 +254,8 @@ pub(crate) struct Fake<'a> {
     pub(crate) gate_hold: Option<Duration>,
     /// The daemon has a fake `codex` too, so Codex Tasks run.
     pub(crate) codex: bool,
+    /// The daemon has the fake `muse` too, so Muse Code Tasks run.
+    pub(crate) muse: bool,
     /// The fake `codex` lists GitHub and Linear as apps of its account.
     pub(crate) codex_apps: bool,
     /// The daemon has a fake `pi` too, so Pi Tasks run.
@@ -345,6 +354,18 @@ fn write_fake_codex(directory: &Path, apps: bool) {
     fs::set_permissions(path("codex-program"), fs::Permissions::from_mode(0o755)).unwrap();
 }
 
+/// Writes `muse-program` in `directory`: the fake `muse` with its files there.
+/// Not `muse`, which is where Muse Code Tasks keep their data.
+fn write_fake_muse(directory: &Path) {
+    let wrapper = format!(
+        "#!/bin/sh\nFAKE_MUSE_DIR='{}'; export FAKE_MUSE_DIR\nexec /bin/sh '{FAKE_MUSE}' \"$@\"\n",
+        directory.display()
+    );
+    let program = directory.join("muse-program");
+    fs::write(&program, wrapper).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
 /// Writes the fake `codex` and `pi` in `directory`, each when `fake` asks
 /// for it.
 fn write_other_harnesses(directory: &Path, fake: &Fake<'_>) {
@@ -353,6 +374,9 @@ fn write_other_harnesses(directory: &Path, fake: &Fake<'_>) {
     }
     if fake.pi {
         write_fake_pi(directory);
+    }
+    if fake.muse {
+        write_fake_muse(directory);
     }
 }
 
@@ -416,6 +440,8 @@ pub(crate) struct Harness {
     /// Whether the daemon has the fake `codex`; change it before
     /// [`Harness::restart`] for a Machine with or without Codex.
     pub(crate) codex: bool,
+    /// Whether the daemon has the fake `muse`.
+    pub(crate) muse: bool,
     /// Whether the daemon has the fake `pi`; change it before
     /// [`Harness::restart`] for a Machine with or without Pi.
     pub(crate) pi: bool,
@@ -579,6 +605,7 @@ impl Harness {
             gate_hold: fake.gate_hold,
             codex: fake.codex,
             pi: fake.pi,
+            muse: fake.muse,
             ensemblr: fake.ensemblr.map(Path::to_owned),
             ensemblr_data_dir: fake.ensemblr_data_dir.map(Path::to_owned),
             ensemblr_root: fake.ensemblr_root.map(Path::to_owned),
@@ -640,6 +667,9 @@ impl Harness {
         }
         if self.pi {
             config = config.with_pi(Pi::at(self.directory.path().join("pi-program")));
+        }
+        if self.muse {
+            config = config.with_muse(Muse::new(self.directory.path().join("muse-program")));
         }
         if let Some(file) = &self.ensemblr {
             config = config.with_ensemblr(file);

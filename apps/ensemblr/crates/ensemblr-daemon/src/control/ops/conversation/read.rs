@@ -53,6 +53,7 @@ const fn runtime(harness: HarnessId) -> &'static str {
         HarnessId::ClaudeCode => "claude",
         HarnessId::Codex => "codex",
         HarnessId::Pi => "pi",
+        HarnessId::Muse => "muse",
         HarnessId::Fake => "fake",
     }
 }
@@ -61,7 +62,7 @@ const fn runtime(harness: HarnessId) -> &'static str {
 const fn axis(harness: HarnessId) -> &'static str {
     match harness {
         HarnessId::Pi => "thinking",
-        HarnessId::ClaudeCode | HarnessId::Codex | HarnessId::Fake => "effort",
+        HarnessId::ClaudeCode | HarnessId::Codex | HarnessId::Muse | HarnessId::Fake => "effort",
     }
 }
 

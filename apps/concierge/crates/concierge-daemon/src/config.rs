@@ -10,6 +10,7 @@ use concierge_computer_use::{Backend, KillSwitch};
 use concierge_protocol::LogSink;
 use ensemblr_claude::Cli;
 use ensemblr_codex::Codex;
+use ensemblr_muse::Muse;
 use ensemblr_pi::Pi;
 use ensemblr_sandbox::{Sandbox, Unavailable};
 use tokio::sync::broadcast;
@@ -38,6 +39,9 @@ pub struct Config {
     /// Tasks are then read-only here (ADR 0087). [`Config::new`] starts
     /// without one; [`Config::with_codex`] sets it.
     pub codex: Option<Codex>,
+    /// The user's `muse`, or `None` when it couldn't be found. Muse Tasks are
+    /// read-only without one; [`Config::with_muse`] sets it.
+    pub muse: Option<Muse>,
     /// The user's `pi`, or `None` when it couldn't be found. Pi Tasks are
     /// then read-only here (ADR 0089). [`Config::new`] starts without one;
     /// [`Config::with_pi`] sets it.
@@ -343,6 +347,7 @@ impl Config {
             home: home.into(),
             cli,
             codex: None,
+            muse: None,
             pi: None,
             claude_search: ClaudeSearch::default(),
             installs: InstallSetting::default(),
@@ -371,6 +376,15 @@ impl Config {
             ensemblr_root: None,
             ensemblr_renewal: None,
             ensemblr_memory_wait: None,
+        }
+    }
+
+    /// This configuration running Muse Code Tasks on `muse` (ADR 0324).
+    #[must_use]
+    pub fn with_muse(self, muse: Muse) -> Self {
+        Self {
+            muse: Some(muse),
+            ..self
         }
     }
 
@@ -631,6 +645,7 @@ impl fmt::Debug for Config {
             .field("home", &self.home)
             .field("cli", &self.cli)
             .field("codex", &self.codex)
+            .field("muse", &self.muse)
             .field("pi", &self.pi)
             .field("sandbox", &self.sandbox)
             .field("sandbox_settings", &self.sandbox_settings)

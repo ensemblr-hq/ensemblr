@@ -44,7 +44,13 @@ pub(super) struct ItemRow<'a> {
     pub(super) labelled: bool,
 }
 
-/// `item`'s row: an icon, the path over what it is, and its buttons.
+/// `item`'s row: an icon, its name and what it is, the path, and its
+/// buttons. `row` says how to draw it and `cx` gives the theme. Returns the
+/// element.
+///
+/// A Scratch or a session file is named by an id, so it leads with what it
+/// is and its id stays in its path; an Output names itself. The whole path,
+/// for inspecting and copying, is quieter under the rest.
 pub(super) fn item_row(item: &StorageItem, row: &ItemRow<'_>, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let icon = if item.directory {
@@ -52,14 +58,13 @@ pub(super) fn item_row(item: &StorageItem, row: &ItemRow<'_>, cx: &App) -> AnyEl
     } else {
         IconName::File
     };
-    // A Scratch or a session file is named by an id: it leads with what it
-    // is, and its id is in its path. An Output names itself.
     let named_by_id = matches!(
         item.kind,
         StorageItemKind::Scratch { .. }
             | StorageItemKind::ClaudeCode
             | StorageItemKind::Codex
             | StorageItemKind::Pi
+            | StorageItemKind::Muse
     );
     let title = if named_by_id {
         kind_label(item).to_owned()
@@ -82,8 +87,6 @@ pub(super) fn item_row(item: &StorageItem, row: &ItemRow<'_>, cx: &App) -> AnyEl
                 .pt_0p5()
                 .child(Icon::new(icon).small().text_color(theme.muted_foreground)),
         )
-        // Its name and what it is first; the whole path, for inspecting and
-        // copying, quieter under them.
         .child(
             v_flex()
                 .flex_1()

@@ -66,6 +66,9 @@ sidebar-harness-codex = Codex
 # A Harness's name. Case: pi.
 # Same as English.
 sidebar-harness-pi = Pi
+# Muse Code's name.
+# Same as English.
+sidebar-harness-muse = Muse Code
 # A Harness's name. Case: fake.
 sidebar-harness-fake = L'agent de test
 # What a mark says to a screen reader and in its tooltip. Case: idle.
@@ -141,6 +144,8 @@ sidebar-health-harness-not-installed = { $harness } non installé
 sidebar-health-harness-not-executable = { $harness } ne peut pas démarrer
 # The footer's phrase for a Harness with a problem: its name and what is wrong.
 sidebar-health-harness-version-unreadable = { $harness } n'a pas donné sa version
+# The footer's phrase: the Harness is older than Ensemblr can run. harness: its name.
+sidebar-health-harness-too-old = { $harness } est trop ancien
 # The footer's phrase for a Harness with a problem: its name and what is wrong.
 sidebar-health-harness-not-signed-in = { $harness } non connecté
 # The footer's phrase for a Harness with a problem: its name and what is wrong.
@@ -155,6 +160,8 @@ sidebar-line-state-not-installed = Non installé
 sidebar-line-state-not-executable = Ne peut pas démarrer
 # A popover line's state for a Harness with a problem.
 sidebar-line-state-version-unreadable = Version non donnée
+# A Harness's state beside its name: older than Ensemblr can run.
+sidebar-line-state-too-old = Trop ancien
 # A popover line's state for a Harness with a problem.
 sidebar-line-state-not-signed-in = Non connecté
 # A popover line's state for a Harness with a problem.

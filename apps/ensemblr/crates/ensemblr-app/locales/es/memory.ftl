@@ -4,7 +4,7 @@
 memory-switch = Memoria compartida
 
 # Under that label: what the switch does.
-memory-switch-line = Claude Code, Codex y Pi comparten una sola memoria en toda tu flota. Si la desactivas, cada uno vuelve a usar la suya.
+memory-switch-line = Todos los ejecutores comparten una sola memoria en toda tu flota. Si la desactivas, cada uno vuelve a usar la suya.
 
 # Under the switch while it is off.
 memory-restart = Los chats que ya están en marcha la siguen usando hasta que se reinician.

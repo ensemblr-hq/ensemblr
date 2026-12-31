@@ -86,6 +86,16 @@ const OPTIONS: &[(S, &str, Msg)] = &[
         msg("settings-rows-options-claude-subagent-mode-native"),
     ),
     (
+        S::MuseContributorMode,
+        "as_in_muse",
+        msg("settings-rows-options-muse-contributor-mode-as-in-muse"),
+    ),
+    (
+        S::MuseContributorMode,
+        "off",
+        msg("settings-rows-options-muse-contributor-mode-off"),
+    ),
+    (
         S::BranchPrefixSource,
         "github-username",
         msg("settings-rows-options-branch-prefix-source-github-username"),
@@ -339,6 +349,16 @@ const OPTION_LINES: &[(S, &str, Msg)] = &[
         S::ClaudeSubagentMode,
         "native",
         msg("settings-rows-options-claude-subagent-mode-native-line"),
+    ),
+    (
+        S::MuseContributorMode,
+        "as_in_muse",
+        msg("settings-rows-options-muse-contributor-mode-as-in-muse-line"),
+    ),
+    (
+        S::MuseContributorMode,
+        "off",
+        msg("settings-rows-options-muse-contributor-mode-off-line"),
     ),
 ];
 

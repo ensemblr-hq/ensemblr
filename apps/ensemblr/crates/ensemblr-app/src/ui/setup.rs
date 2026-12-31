@@ -577,6 +577,7 @@ const fn program_setting(harness: HarnessId) -> Option<SettingId> {
         HarnessId::ClaudeCode => Some(SettingId::ClaudeExecutablePath),
         HarnessId::Codex => Some(SettingId::CodexExecutablePath),
         HarnessId::Pi => Some(SettingId::PiExecutablePath),
+        HarnessId::Muse => Some(SettingId::MuseExecutablePath),
         HarnessId::Fake => None,
     }
 }

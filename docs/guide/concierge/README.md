@@ -4,7 +4,7 @@ Concierge gives Claude work outside code repositories: sorting invoices, plannin
 
 Concierge is a background service plus an app. The service (the daemon) runs the agents, keeps your history and runs Automations, so work continues when no window is open. The app is the window you look at and type in. It also puts an icon in the tray on Linux and in the menu bar on macOS, and it provides the Quick panel for asking a question from anywhere.
 
-Concierge doesn't hold Claude, Codex or Pi credentials. It drives the Claude Code, Codex or Pi program installed on your computer, so you need at least one of them installed and signed in.
+Concierge doesn't hold Claude, Codex, Pi or Muse credentials. It drives the Claude Code, Codex, Pi or Muse Code program installed on your computer, so you need at least one of them installed and signed in.
 
 What Concierge does:
 
@@ -26,24 +26,28 @@ The AppImage, the home-manager module and the macOS app set the background servi
 
 ### The Setup screen
 
-When no Harness is installed and signed in, Concierge shows the **Set up Concierge** screen in place of the sidebar and the open Task. It reads "Concierge needs one of Claude Code, Codex or Pi installed on this computer and signed in." One card each for Claude Code and Codex says where that Harness stands.
+When no Harness is ready to run a Task, Concierge shows the **Set up Concierge** screen in place of the sidebar and the open Task. It reads "Concierge needs one agent installed on this computer and signed in. Set one up below." One card each for Claude Code, Codex and Muse Code says where that Harness stands. Muse Code's card also says that Meta may train on what you send on a subscription.
 
-![The Setup screen on macOS, with Install and Use Homebrew on the Claude Code card and Install on the Codex card](images/readme-setup-screen.png)
+![The Setup screen on macOS, with cards for Claude Code, Codex and Muse Code](images/readme-setup-screen.png)
 
-A card shows one of these states: **Not installed**, **Not signed in**, **Signed in**, **Found** or **Unknown**. It also shows the version once it finds the program. What the card offers depends on the state and on your system.
+A card shows one of these states: **Not installed**, **Too old**, **Not signed in**, **Signed in**, **Found** or **Unknown**. It also shows the version once it finds the program. What the card offers depends on the state and on your system.
 
 **Not installed**
 
-- On macOS, **Install** runs the vendor's own installer (Anthropic's for Claude Code, OpenAI's for Codex). When Homebrew is on the computer, **Use Homebrew** installs the vendor's cask instead. Neither runs with `sudo`. While it runs the card says "Installing Claude Code…" and offers **Stop**, with **Show details** for what the installer printed. If it fails, the card says "The install didn't finish." and shows a command to run in a terminal instead.
+- On macOS, **Install** runs the vendor's own installer (Anthropic's for Claude Code, OpenAI's for Codex, Meta's for Muse Code). When Homebrew is on the computer, **Use Homebrew** installs the vendor's cask instead. Neither runs with `sudo`. While it runs the card says "Installing Claude Code…" and offers **Stop**, with **Show details** for what the installer printed. If it fails, the card says "The install didn't finish." and shows a command to run in a terminal instead.
 - On Linux, Concierge installs nothing. The card has **Open the setup guide**, which opens the vendor's instructions. Install the program there, then choose **Check again**.
+
+**Too old**
+
+- Muse Code older than 1.5.5 can't run a Task. On macOS, **Update** runs Meta's installer, and **Use Homebrew** runs Homebrew's cask instead. If Homebrew installed your Muse Code, **Update** runs the cask, and **Use Meta's installer** is the second choice. While it runs the card says "Updating Muse Code…". On Linux, update it the way you installed it, then choose **Check again**.
 
 **Not signed in**
 
-- **Sign in** opens your browser; the card reads "Finish signing in in your browser." **Cancel** stops it. If sign-in doesn't finish, the card says "Sign-in didn't finish. Try again." and shows the command to run in a terminal.
+- For Claude Code and Codex, **Sign in** opens your browser; the card reads "Finish signing in in your browser." For Muse Code, the card shows a code to enter on Meta's page, with **Open page**. **Cancel** stops either. If sign-in doesn't finish, the card says "Sign-in didn't finish. Try again." and shows the command to run in a terminal.
 - The Claude Code card also has **Use a Console account** for an Anthropic Console account instead of a subscription.
 - On Linux you can also sign in yourself by running `claude /login` in a terminal.
 
-![Both Setup cards reading Not signed in, with Sign in on each and Use a Console account on the Claude Code card](images/readme-setup-signed-out.png)
+![The Setup cards reading Not signed in, with Sign in on each and Use a Console account on the Claude Code card](images/readme-setup-signed-out.png)
 
 ![The Setup screen cards on Linux, each with Open the setup guide, and Check again below](images/readme-setup-screen-linux.png)
 
@@ -51,11 +55,11 @@ Under the cards, "Pi works too. Set it up from its documentation." links to **Pi
 
 When Concierge finds a Harness that is ready, it says "Found Claude Code. Concierge is restarting its background service to use it…" and moves on to the Main window by itself. If you installed a Harness in a terminal, choose **Check again** to make it look now.
 
-Later problems with a Harness, such as a version Concierge no longer supports, show in **Settings** under **Diagnostics**. See [Settings](#settings).
+Later problems with a Harness, such as a version Concierge no longer supports, show in **Settings** under **Diagnostics**, which offers the same **Update** for Muse Code. See [Settings](#settings).
 
 ### Sign in to a Sync server
 
-Signing in to Claude Code or Codex is separate from signing in to a Concierge Sync server. A Sync server is optional. It keeps your Tasks in step across Machines and is covered in [Accounts and Machines](machines.md).
+Signing in to Claude Code, Codex or Muse Code is separate from signing in to a Concierge Sync server. A Sync server is optional. It keeps your Tasks in step across Machines and is covered in [Accounts and Machines](machines.md).
 
 ## Tour of the Main window
 
@@ -181,13 +185,13 @@ On Linux, **General** also has a **Dictation** section with one row, **Speech mo
 
 #### Defaults for new Tasks
 
-This section sets the Harness (with more than one installed), Access level, Approval mode, Grants, model and thinking level that new Tasks start with. It applies to Tasks started from the Main window, the Quick panel and `concierge chat`. Automations keep their own settings. The model and thinking level are for Claude Code Tasks; Codex and Pi Tasks start on their own defaults. With **Follow my last choice** on, switching a Task's Access level or Approval mode changes what new Tasks start with.
+This section sets the Harness (with more than one installed), Access level, Approval mode, Grants, model and thinking level that new Tasks start with. It applies to Tasks started from the Main window, the Quick panel and `concierge chat`. Automations keep their own settings. The model and thinking level are for Claude Code Tasks; Tasks on other agents start on their own defaults. With Muse Code installed, the section also has **Contributor mode**: **As set in Muse Code** follows Muse's own `/settings`, and **Off** means Meta doesn't train on what your Tasks send, from the next time a Task starts. With **Follow my last choice** on, switching a Task's Access level or Approval mode changes what new Tasks start with.
 
 ![The Defaults for new Tasks section, with Access level, Approval mode, Grants and the model](images/readme-settings-defaults.png)
 
 ![The Model menu in Defaults for new Tasks](images/readme-settings-defaults-model.png)
 
-![The Harness menu in Defaults for new Tasks, with Claude Code, Codex and Pi](images/readme-settings-defaults-harness.png)
+![The Harness menu in Defaults for new Tasks, with Claude Code, Codex, Pi and Muse Code](images/readme-settings-defaults-harness.png)
 
 ![The Thinking level menu in Defaults for new Tasks](images/readme-settings-defaults-thinking.png)
 
@@ -243,7 +247,7 @@ A deleted Task that was in an Account has **Remove from the server**, which dele
 
 Below the Concierge Skills, **Each agent's own skills** lists what the agents keep themselves.
 
-![Each agent's own skills, listed for Claude Code and Codex with the folders they look in](images/readme-settings-own-skills.png)
+![Each agent's own skills, listed for Claude Code, Codex and Muse Code with the folders they look in](images/readme-settings-own-skills.png)
 
 #### Connectors, Ensemblr Bridge, Network and Account
 

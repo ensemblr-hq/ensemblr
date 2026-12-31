@@ -80,7 +80,9 @@ impl Spelling {
     pub const fn of(harness: HarnessId) -> Self {
         match harness {
             HarnessId::Pi => Self::Bare,
-            HarnessId::ClaudeCode | HarnessId::Codex | HarnessId::Fake => Self::Mcp,
+            HarnessId::ClaudeCode | HarnessId::Codex | HarnessId::Muse | HarnessId::Fake => {
+                Self::Mcp
+            }
         }
     }
 
@@ -689,6 +691,7 @@ pub fn codex_tool_label(name: &str) -> String {
 
 /// Whether the trust list clears `name` on the caller's Harness, or, on
 /// Claude Code, its MCP server's own read-only annotation.
+/// Uses `moment` for the Harness and trust lists and returns whether trust applies.
 fn trusted(moment: &Moment<'_>, name: &str) -> bool {
     let listed = moment.trusted.iter().any(|trusted| trusted == name);
     match moment.harness {
@@ -698,6 +701,7 @@ fn trusted(moment: &Moment<'_>, name: &str) -> bool {
             (listed && (mcp || name == "Skill")) || (mcp && annotated)
         }
         HarnessId::Pi => listed && !NEVER_TRUSTED.contains(&name),
+        HarnessId::Muse => listed && (name.starts_with("mcp__") || name == "Skill"),
         HarnessId::Codex => false,
     }
 }

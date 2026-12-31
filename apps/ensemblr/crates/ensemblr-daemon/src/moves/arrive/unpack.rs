@@ -327,6 +327,7 @@ mod tests {
             home: directory.path().join("home"),
             codex: directory.path().join("codex"),
             pi: directory.path().join("pi"),
+            muse: directory.path().join("muse"),
         };
         let plans = Plans::new();
         second_pass(
@@ -365,6 +366,7 @@ mod tests {
             home: directory.path().join("home"),
             codex: directory.path().join("codex"),
             pi: directory.path().join("pi"),
+            muse: directory.path().join("muse"),
         };
         let plans = Plans::new();
         let targets = Targets {
@@ -395,6 +397,7 @@ mod tests {
             home: directory.path().join("home"),
             codex: directory.path().join("codex"),
             pi: directory.path().join("pi"),
+            muse: directory.path().join("muse"),
         };
         let conversation = ensemblr_base::SessionId::from_uuid(uuid::Uuid::now_v7());
         let entry = ensemblr_sandbox::claude_projects_entry(&homes.home, &worktree);
@@ -445,6 +448,7 @@ mod tests {
             home: directory.path().join("home"),
             codex: directory.path().join("codex"),
             pi: directory.path().join("pi"),
+            muse: directory.path().join("muse"),
         };
 
         let placed = second_pass(

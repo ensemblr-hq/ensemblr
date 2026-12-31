@@ -18,7 +18,7 @@ fn a_task_writes_its_own_projects_memory_reads_the_skills_and_sees_no_other_memo
         "data/skills/skills/report/SKILL.md",
         "data/secret",
     ]);
-    for harness in [Harness::ClaudeCode, Harness::Codex, Harness::Pi] {
+    for harness in Harness::ALL {
         for level in [
             AccessLevel::Sandboxed,
             AccessLevel::FolderAccess,

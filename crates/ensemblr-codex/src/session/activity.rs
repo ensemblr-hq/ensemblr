@@ -118,6 +118,7 @@ impl Activity {
     pub(super) fn new() -> Self {
         Self {
             capabilities: SessionCapabilities {
+                goal_budget: true,
                 goal: GoalCapability::Native,
                 stop_background: true,
                 read_output: true,

@@ -143,10 +143,10 @@ pub(crate) async fn check_codex(shared: &Shared) -> HarnessCheck {
 /// the ones it started stand (ADR 0199).
 async fn with_fixes(shared: &Shared, check: HarnessCheck) -> HarnessCheck {
     let fixes = shared.setup_fixes.fixes(shared, check.harness).await;
-    let sign_in = if check.harness == Harness::Codex {
+    let sign_in = if matches!(check.harness, Harness::Codex | Harness::Muse) {
         shared
             .setup_fixes
-            .codex_sign_in_progress(check.status == HarnessStatus::Ready)
+            .harness_sign_in_progress(check.harness, check.status == HarnessStatus::Ready)
             .await
     } else {
         None
@@ -181,9 +181,10 @@ pub(crate) async fn check_pi(shared: &Shared) -> HarnessCheck {
     found(Harness::Pi, pi.program(), version, oldest, status)
 }
 
-/// The Harnesses that can run a Task now: installed and signed in, in
-/// [`Harness::ALL`] order. It asks each program, so a caller that only
-/// needs to know where a Task starts calls it just then.
+/// The Harnesses that can run a Task now: installed and signed in, and for
+/// Muse Code not older than its driver runs, in [`Harness::ALL`] order. It
+/// asks each program, so a caller that only needs to know where a Task starts
+/// calls it just then.
 pub(crate) async fn ready_harnesses(shared: &Shared) -> Vec<Harness> {
     let claude = async {
         match &shared.backend {
@@ -203,16 +204,52 @@ pub(crate) async fn ready_harnesses(shared: &Shared) -> Vec<Harness> {
             None => false,
         }
     };
-    let (claude, codex) = tokio::join!(claude, codex);
+    let muse = async {
+        match &shared.muse {
+            Some(backend) => {
+                let muse = backend.muse();
+                let (version, signed_in) = tokio::join!(muse.version(), muse.signed_in());
+                !version.is_ok_and(|version| version < ensemblr_muse::OLDEST_SUPPORTED)
+                    && matches!(signed_in, Ok(true))
+            }
+            None => false,
+        }
+    };
+    let (claude, codex, muse) = tokio::join!(claude, codex, muse);
     let pi = shared.pi.is_some() && !shared.pi_offered.models().is_empty();
     [
         (Harness::ClaudeCode, claude),
         (Harness::Codex, codex),
         (Harness::Pi, pi),
+        (Harness::Muse, muse),
     ]
     .into_iter()
     .filter_map(|(harness, ready)| ready.then_some(harness))
     .collect()
+}
+
+/// The user's `muse`: its version, and whether its own `account/read` says it
+/// is signed in, which spends no prompt. We never read its login.
+pub(crate) async fn check_muse(shared: &Shared) -> HarnessCheck {
+    let oldest = ensemblr_muse::OLDEST_SUPPORTED;
+    let Some(backend) = &shared.muse else {
+        let check = missing(shared, Harness::Muse, oldest);
+        return with_fixes(shared, check).await;
+    };
+    let muse = backend.muse();
+    let (version, signed_in) = tokio::join!(muse.version(), muse.signed_in());
+    let status = match signed_in {
+        Ok(true) => HarnessStatus::Ready,
+        Ok(false) => HarnessStatus::LoggedOut,
+        Err(error) => HarnessStatus::Unknown {
+            message: explain(&error),
+        },
+    };
+    let version = version
+        .inspect_err(|error| tracing::debug!(%error, "couldn't read the version of muse"))
+        .ok();
+    let check = found(Harness::Muse, muse.program(), version, oldest, status);
+    with_fixes(shared, check).await
 }
 
 /// `harness`, which this Machine doesn't have, or which the daemon found

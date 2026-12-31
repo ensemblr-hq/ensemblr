@@ -1,7 +1,7 @@
 //! The buttons and the progress of an Install or a Sign-in under a check
 //! (phase 20 §D): the way to start one with the line that says what it does
 //! and where it comes from, a run in progress with Stop and its output, the
-//! code `gh` waits on, and a failure with its last lines, the command to
+//! code `gh` or Muse Code waits on, and a failure with its last lines, the command to
 //! run by hand and a way to try again or clear it. Commands, codes and
 //! output are `ensemblr_ui::commands`' boxes, never prose.
 //!
@@ -9,6 +9,7 @@
 //! The buttons dispatch [`StartFix`] and [`StopFix`], which the Main window
 //! answers (`command::fixes`).
 
+use ensemblr_core::HarnessId;
 use ensemblr_core::activity::Mark;
 use ensemblr_core::setup::{FixKind, FixRun, Program, RunState};
 use ensemblr_ui::parts::{Dense as _, code_chip, command_chip, output_box};
@@ -69,7 +70,7 @@ fn controls_in(
             choices,
         } => Some(offer(*program, *kind, choices, (key, primary), extra, cx)),
         Plan::Terminal { hosts } => Some(terminal_hosts(hosts, key, cx)),
-        Plan::Run { run, copy } => Some(run_view(run, copy.as_deref(), key, cx)),
+        Plan::Run { run, copy, update } => Some(run_view(run, copy.as_deref(), *update, key, cx)),
     }
 }
 
@@ -188,8 +189,10 @@ fn says(text: &str, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// A run: going on, waiting on the user, or failed.
-fn run_view(run: &FixRun, copy: Option<&str>, key: &str, cx: &App) -> AnyElement {
+/// `run` as its row shows it: going on, waiting on the user, or failed, with
+/// `copy` the command to run by hand, `update` as [`words::working`] takes it
+/// and `key` naming the row.
+fn run_view(run: &FixRun, copy: Option<&str>, update: bool, key: &str, cx: &App) -> AnyElement {
     let program = run.program;
     let open = Prefs::get(cx).is_some_and(|prefs| prefs.setup.read(cx).details_open(program));
     let body = match &run.state {
@@ -202,14 +205,14 @@ fn run_view(run: &FixRun, copy: Option<&str>, key: &str, cx: &App) -> AnyElement
             failure(run, &said, lines, copy, key, cx)
         }
         RunState::Code { code, url } => waiting_on_code(run, code, url, key, cx),
-        RunState::Running | RunState::WaitingForBrowser => progress(run, key, cx),
+        RunState::Running | RunState::WaitingForBrowser => progress(run, update, key, cx),
     };
     v_flex()
         .gap_1()
         .pt_0p5()
         .child(body)
         .when(
-            open && matches!(run.state, RunState::Failed { .. }),
+            open && prints(run) && matches!(run.state, RunState::Failed { .. }),
             |column| column.child(output(&run.details, key, cx)),
         )
         .into_any_element()
@@ -221,52 +224,65 @@ fn live_output(run: &FixRun, key: &str, cx: &App) -> AnyElement {
     let open = Prefs::get(cx).is_some_and(|prefs| prefs.setup.read(cx).details_open(run.program));
     v_flex()
         .gap_1()
-        .child(details_toggle(run, key, cx))
+        .child(h_flex().child(details_toggle(run, key, cx)))
         .when(open, |column| column.child(output(&run.details, key, cx)))
         .into_any_element()
 }
 
-/// "Installing…" over the output's toggle on its own line, then Stop. A long
-/// status wraps beside its mark rather than past the card.
-fn progress(run: &FixRun, key: &str, cx: &App) -> AnyElement {
+/// Whether `run` can print anything: Muse Code's Sign-in goes over its
+/// protocol, so its output would stay empty.
+const fn prints(run: &FixRun) -> bool {
+    !matches!(
+        (run.program, run.kind),
+        (Program::Harness(HarnessId::Muse), FixKind::SignIn)
+    )
+}
+
+/// The working mark and what `run` waits for, `update` as [`words::working`]
+/// takes it. A long line wraps beside its mark rather than past the card.
+fn waiting_line(run: &FixRun, update: bool, cx: &App) -> AnyElement {
+    h_flex()
+        .gap_2()
+        .child(status_mark(Mark::Working, cx))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_small()
+                .text_color(cx.theme().muted_foreground)
+                .child(words::working(run.program, run.kind, &run.state, update)),
+        )
+        .into_any_element()
+}
+
+/// "Installing…", or "Updating…" when `update`, over the output's toggle
+/// on its own line, then Stop.
+fn progress(run: &FixRun, update: bool, key: &str, cx: &App) -> AnyElement {
     v_flex()
         .gap_2()
-        .child(
-            h_flex()
-                .gap_2()
-                .child(status_mark(Mark::Working, cx))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_small()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(words::working(run.program, run.kind, &run.state)),
-                ),
-        )
-        .child(live_output(run, key, cx))
+        .child(waiting_line(run, update, cx))
+        .when(prints(run), |column| {
+            column.child(live_output(run, key, cx))
+        })
         .child(h_flex().flex_wrap().gap_2().child(stop(run.program, key)))
         .into_any_element()
 }
 
-/// `gh`'s code in a code box, to type on its page, over the output's toggle,
-/// then Open page and Stop.
+/// `gh`'s or Muse Code's code in a code box, to type on its page, over the
+/// output's toggle where there is output, then Open page and Stop.
 fn waiting_on_code(run: &FixRun, code: &str, url: &str, key: &str, cx: &App) -> AnyElement {
     let opened = url.to_owned();
     v_flex()
         .gap_2()
-        .child(
-            div()
-                .text_small()
-                .text_color(cx.theme().muted_foreground)
-                .child(words::CODE_HEAD),
-        )
+        .child(waiting_line(run, false, cx))
         .child(code_chip(
             SharedString::from(format!("{key}-code")),
             code.to_owned(),
             cx,
         ))
-        .child(live_output(run, key, cx))
+        .when(prints(run), |column| {
+            column.child(live_output(run, key, cx))
+        })
         .child(
             h_flex()
                 .flex_wrap()
@@ -339,11 +355,13 @@ fn failure(
                             window.dispatch_action(Box::new(StartFix { program, kind, way }), cx);
                         }),
                 )
-                .child(
-                    div()
-                        .ml(px(ensemblr_ui::space::INLINE))
-                        .child(details_toggle(run, key, cx)),
-                )
+                .when(prints(run), |row| {
+                    row.child(
+                        div()
+                            .ml(px(ensemblr_ui::space::INLINE))
+                            .child(details_toggle(run, key, cx)),
+                    )
+                })
                 .child(
                     Button::new(SharedString::from(format!("{key}-dismiss")))
                         .ghost()

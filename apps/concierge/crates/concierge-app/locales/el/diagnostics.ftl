@@ -1,4 +1,4 @@
-## Settings > Diagnostics: the daemon, Claude Code, Codex and Pi, this machine, storage and logs.
+## Settings > Diagnostics: the daemon, the agents, this machine, storage and logs.
 
 # Line under the pane's top, beside the Refresh button.
 diagnostics-intro = Τι αναφέρουν αυτή τη στιγμή το Concierge, τα Harnesses του και αυτό το μηχάνημα.
@@ -79,7 +79,7 @@ diagnostics-section-machine = Αυτό το μηχάνημα
 diagnostics-section-environment = Περιβάλλον
 
 # Line under the Environment title.
-diagnostics-environment-line = Τα Claude Code, Codex και Pi εκτελούνται με το περιβάλλον του shell σύνδεσής σας. Τα διαγνωστικά δείχνουν μόνο το PATH του.
+diagnostics-environment-line = Κάθε πράκτορας εκτελείται με το περιβάλλον του shell σύνδεσής σας. Τα διαγνωστικά δείχνουν μόνο το PATH του.
 
 # Row value when the daemon found no login shell PATH. PATH is the environment variable's name.
 diagnostics-path-none = Το δικό του: δεν βρήκε PATH από το shell σύνδεσης.
@@ -193,8 +193,11 @@ diagnostics-word-off = Ανενεργό
 # Reason: the version of Claude Code is too old. { $oldest } is the oldest supported version.
 diagnostics-too-old-claude = Παλαιότερη από την { $oldest }, την παλαιότερη έκδοση που υποστηρίζει το Concierge. Ενημερώστε την με «claude update» ή με τον τρόπο που την εγκαταστήσατε
 
-# Reason: the version of Codex or Pi is too old. { $oldest } is the oldest supported version.
+# Reason: the version of Codex, Pi or Muse Code is too old. { $oldest } is the oldest supported version.
 diagnostics-too-old-harness = Παλαιότερη από την { $oldest }, την παλαιότερη έκδοση που υποστηρίζει το Concierge. Ενημερώστε την με τον τρόπο που την εγκαταστήσατε
+
+# The same, where the update is offered below. $oldest is the oldest version that works.
+diagnostics-too-old-updatable = Παλαιότερη από την { $oldest }, την παλαιότερη έκδοση που υποστηρίζει το Concierge
 
 # Reason under "Not installed". { $program } is the program's name, such as codex.
 diagnostics-not-installed-reason = Το Concierge θα εντοπίσει το { $program } μόλις βρεθεί στο PATH σας

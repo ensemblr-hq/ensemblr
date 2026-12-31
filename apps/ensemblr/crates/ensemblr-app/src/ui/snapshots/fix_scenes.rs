@@ -2,27 +2,30 @@
 //! Install and Sign in, a run going on, a failure with its last lines,
 //! `gh`'s code, and Settings' Diagnostics and Harnesses with the same rows.
 
+use ensemblr_client::{HarnessInfo, Readiness, VersionFit, WorkspacesEvent};
 use ensemblr_core::HarnessId;
 use ensemblr_core::setup::{
-    Check, CheckState, Fact, FixKind, FixRun, Program, RunState, SetupReport,
+    Check, CheckProblem, CheckState, Fact, FixKind, FixRun, HarnessProblem, Program, RunState,
+    SetupReport,
 };
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
-use gpui::{AnyView, App, Window};
+use gpui::{AnyView, App, AppContext as _, Window};
 
 use super::fixtures::{crowded, empty};
 use super::onboarding::{wizard, wizard_over};
-use super::settings::on_settings;
+use super::settings::{on_settings, on_settings_in};
+use super::surface::{Act, Build, Surface};
 use super::{Chromes, Scene};
 use crate::model::fix_row::testing::{
     claude_install, claude_sign_in, codex_install, codex_sign_in, failure, gh_missing,
-    gh_signed_out, github, gitlab, glab_missing, glab_signed_out, harness, missing, not_installed,
-    run, signed_out, with,
+    gh_signed_out, github, gitlab, glab_missing, glab_signed_out, harness, missing, muse_install,
+    muse_sign_in, not_installed, run, signed_out, with,
 };
 use crate::model::onboarding::Start;
 use crate::model::onboarding::testing::{none_ready, ready};
 use crate::model::settings::Pane;
-use crate::state::app::AppState;
+use crate::state::app::{AppState, Feed};
 use crate::state::prefs::Prefs;
 use crate::ui::settings::row::scenes as row_scenes;
 
@@ -41,6 +44,8 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("wizard-harness-install-details", harness_install_details),
         scene("wizard-harness-install-failed", harness_install_failed),
         scene("wizard-harness-waiting-for-browser", harness_waiting),
+        scene("wizard-harness-muse-code", harness_muse_code),
+        scene("wizard-harness-muse-too-old", harness_muse_too_old),
         scene("wizard-github-three-rows", github_three_rows),
         scene("wizard-github-git-installing", github_git_installing),
         scene("wizard-github-code", github_code),
@@ -55,13 +60,48 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("settings-diagnostics-fixes", diagnostics_fixes),
         scene("settings-harnesses-sign-in-again", harnesses_sign_in_again),
         scene("settings-harnesses-signing-in", harnesses_signing_in),
+        scene("settings-harnesses-muse", harnesses_muse),
+        scene("settings-harnesses-muse-code", harnesses_muse_code),
+    ]
+}
+
+/// Returns Muse Code's card and its tab scrolled to their end, which the
+/// smallest window cuts off.
+pub(super) fn surfaces() -> Vec<Surface> {
+    let bottom = |name, build: Build, act: Act| Surface {
+        name,
+        sizes: &SIZES[..1],
+        chromes: Chromes::Both,
+        build,
+        act: Some(act),
+    };
+    vec![
+        bottom(
+            "wizard-harness-muse-code-scrolled",
+            harness_muse_code,
+            |d| {
+                d.scroll_down("onboarding", 2000.);
+            },
+        ),
+        bottom(
+            "wizard-harness-muse-too-old-scrolled",
+            harness_muse_too_old,
+            |d| {
+                d.scroll_down("onboarding", 2000.);
+            },
+        ),
+        bottom("settings-harnesses-muse-scrolled", harnesses_muse, |d| {
+            d.scroll_down("settings-pane", 2000.);
+        }),
     ]
 }
 
 const CLAUDE: HarnessId = HarnessId::ClaudeCode;
 const CODEX: HarnessId = HarnessId::Codex;
+const MUSE: HarnessId = HarnessId::Muse;
 
-/// The three Harnesses as `claude` and `codex` say; Pi has its page only.
+/// The Harnesses with `claude` and `codex` in their checks' place; Pi has
+/// its page only, Muse Code its Install.
 fn harnesses(claude: Check, codex: Check) -> SetupReport {
     with(none_ready(), vec![claude, codex], Vec::new())
 }
@@ -175,6 +215,45 @@ fn harness_waiting(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView
             RunState::WaitingForBrowser,
         )],
     );
+    harness_step(report, &[], chrome, window, cx)
+}
+
+/// Returns a Sign-in of Muse Code that waits on a code Meta gave.
+fn muse_code() -> FixRun {
+    run(
+        Program::Harness(MUSE),
+        FixKind::SignIn,
+        RunState::Code {
+            code: "ABCD-1234".to_owned(),
+            url: "https://example.com/device".to_owned(),
+        },
+    )
+}
+
+/// Returns the wizard with Muse Code signing in, in `chrome` and `window`
+/// through `cx`: its code in the fourth card.
+fn harness_muse_code(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let report = with(
+        installs(),
+        vec![harness(MUSE, signed_out(), vec![muse_sign_in()])],
+        vec![muse_code()],
+    );
+    harness_step(report, &[], chrome, window, cx)
+}
+
+/// Returns the wizard with a Muse Code older than Ensemblr runs, in `chrome`
+/// and `window` through `cx`: which version it needs, and Update.
+fn harness_muse_too_old(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let state = CheckState::Failed(CheckProblem::Harness {
+        problem: HarnessProblem::TooOld {
+            needed: "1.5.5".to_owned(),
+        },
+    });
+    let old = Check {
+        facts: ready(MUSE, "1.4.0", "/Users/you/.local/bin/muse").facts,
+        ..harness(MUSE, state, vec![muse_install()])
+    };
+    let report = with(installs(), vec![old], Vec::new());
     harness_step(report, &[], chrome, window, cx)
 }
 
@@ -369,4 +448,64 @@ fn harnesses_signing_in(chrome: Chrome, window: &mut Window, cx: &mut App) -> An
         )],
     );
     settings_with(Pane::Harnesses, report, chrome, window, cx)
+}
+
+/// Returns Muse Code's tab over `report`, the daemon saying it is in
+/// `readiness`, in `chrome` and `window` through `cx`.
+fn muse_tab(
+    readiness: Readiness,
+    report: SetupReport,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    cx.set_global(row_scenes::StartTab(MUSE));
+    let app = cx.new(|_| {
+        let mut app = crowded();
+        app.fold(Feed::Event(WorkspacesEvent::HarnessesChanged(vec![
+            HarnessInfo {
+                harness: MUSE,
+                readiness,
+                program: Some("/Users/you/.local/bin/muse".into()),
+                can_branch: true,
+            },
+        ])));
+        app
+    });
+    let view = on_settings_in(
+        &app,
+        Pane::Harnesses,
+        super::settings::snapshot(&super::settings::usual()),
+        |_, _| {},
+        chrome,
+        window,
+        cx,
+    );
+    if let Some(onboarding) = Prefs::get(cx).map(|prefs| prefs.onboarding.clone()) {
+        onboarding.update(cx, |onboarding, cx| onboarding.set_report(report, cx));
+    }
+    view
+}
+
+/// Returns Muse Code's tab, ready, in `chrome` and `window` through `cx`:
+/// Sign in again, its program, Contributor mode and the read-only tools.
+fn harnesses_muse(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let muse = ready(MUSE, "1.5.5", "/Users/you/.local/bin/muse");
+    let running = Readiness::Ready {
+        version: "1.5.5".to_owned(),
+        fit: VersionFit::Tested,
+    };
+    let report = with(none_ready(), vec![muse], Vec::new());
+    muse_tab(running, report, chrome, window, cx)
+}
+
+/// Returns Muse Code's tab with its sign-in waiting on a code, in `chrome`
+/// and `window` through `cx`.
+fn harnesses_muse_code(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let report = with(
+        none_ready(),
+        vec![harness(MUSE, signed_out(), vec![muse_sign_in()])],
+        vec![muse_code()],
+    );
+    muse_tab(Readiness::NotSignedIn, report, chrome, window, cx)
 }

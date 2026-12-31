@@ -193,7 +193,8 @@ impl AppState {
         );
     }
 
-    /// Starts the sign-in of `harness`, which opens the browser.
+    /// Starts the sign-in of `harness`, which opens the browser or gets
+    /// a code to type on its page.
     pub(crate) fn sign_in_harness(
         &mut self,
         harness: Harness,

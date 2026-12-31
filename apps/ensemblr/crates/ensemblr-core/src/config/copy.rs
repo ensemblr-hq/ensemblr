@@ -9,13 +9,15 @@ use super::spec::{Kind, SettingId};
 /// follow the Machine, the compute queue is sized to the hardware, the
 /// wizard's mark is that Machine's, the built-in Concierge is replaced by
 /// the Concierge Bridge (ADR 0112), and a Fleet shares its Shared memory
-/// switch by itself (ADR 0318).
+/// switch by itself (ADR 0318). Muse's Contributor mode is consent given
+/// for one Machine.
 const MACHINE_BOUND: &[&str] = &[
     "app.appearance.",
     "app.dictation.",
     "app.onboarding.",
     "app.computeQueue.",
     "app.concierge.",
+    "app.providers.museContributorMode",
     "app.general.desktopNotifications",
     "app.general.notificationSound",
     "app.general.caffeinateWhileRunning",
@@ -138,6 +140,7 @@ mod tests {
             SettingId::QueueConcurrency,
             SettingId::OnboardingCompletedAt,
             SettingId::ConciergeModel,
+            SettingId::MuseContributorMode,
         ] {
             assert!(!copyable(id), "{id:?}");
         }
@@ -149,6 +152,7 @@ mod tests {
             SettingId::ClaudeExecutablePath,
             SettingId::CodexExecutablePath,
             SettingId::PiExecutablePath,
+            SettingId::MuseExecutablePath,
         ] {
             assert!(!copyable(id), "{id:?}");
         }

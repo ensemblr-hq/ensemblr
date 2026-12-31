@@ -3,7 +3,9 @@
 //! Settings' Diagnostics both show it, so it is one model.
 
 use concierge_client::claude::sign_in_command;
-use concierge_client::{Fixes, InstallProgress, InstallWay, SignInMethod, SignInProgress};
+use concierge_client::{
+    Fixes, InstallProgress, InstallWay, SignInCode, SignInMethod, SignInProgress,
+};
 use concierge_core::Harness;
 use ensemblr_ui::claude_sign_in;
 
@@ -20,6 +22,8 @@ pub(crate) const FAILURE_LINES: usize = 5;
 pub(crate) enum Stage {
     /// Not on this Machine.
     Missing,
+    /// Installed, and too old to run a Task.
+    TooOld,
     /// Installed, not signed in.
     LoggedOut,
     /// Signed in, or it didn't say: nothing to fix.
@@ -40,11 +44,14 @@ pub(crate) struct Failure {
 /// What a Harness offers now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Fix {
-    /// It isn't installed. `ways` are the installers the daemon can run,
-    /// the vendor's first; none means the user follows the setup guide.
+    /// It isn't installed, or it is too old. `ways` are the installers the
+    /// daemon can run, the one to use first; none means the user follows the
+    /// setup guide.
     Install {
         harness: Harness,
         ways: Vec<InstallWay>,
+        /// Whether it is installed, and the installer updates it.
+        update: bool,
         /// Why the last Install didn't work.
         failure: Option<Failure>,
     },
@@ -52,6 +59,8 @@ pub(crate) enum Fix {
     Installing {
         harness: Harness,
         way: InstallWay,
+        /// Whether it updates a program that is too old.
+        update: bool,
         /// What it printed so far, for "Show details".
         lines: Vec<String>,
     },
@@ -69,6 +78,8 @@ pub(crate) enum Fix {
         method: SignInMethod,
         /// What it printed so far, for "Show details".
         lines: Vec<String>,
+        /// The code to type on the sign-in's page, once it has one.
+        code: Option<SignInCode>,
     },
 }
 
@@ -93,23 +104,30 @@ pub(crate) fn fix(
     sign_in: Option<&SignInProgress>,
 ) -> Option<Fix> {
     match stage {
-        Stage::Missing => Some(match &fixes.install {
+        Stage::Missing | Stage::TooOld => Some(match &fixes.install {
             Some(InstallProgress::Running { way, lines }) => Fix::Installing {
                 harness,
                 way: *way,
+                update: stage == Stage::TooOld,
                 lines: lines.clone(),
             },
             failed => Fix::Install {
                 harness,
                 ways: fixes.install_ways.clone(),
+                update: stage == Stage::TooOld,
                 failure: failed.as_ref().and_then(install_failure),
             },
         }),
         Stage::LoggedOut => Some(match sign_in {
-            Some(SignInProgress::Waiting { method, lines }) => Fix::SigningIn {
+            Some(SignInProgress::Waiting {
+                method,
+                lines,
+                code,
+            }) => Fix::SigningIn {
                 harness,
                 method: *method,
                 lines: lines.clone(),
+                code: code.clone(),
             },
             failed => Fix::SignIn {
                 harness,
@@ -161,12 +179,15 @@ pub(crate) const fn setup_guide(harness: Harness) -> &'static str {
         Harness::ClaudeCode => "https://code.claude.com/docs/en/setup",
         Harness::Codex => "https://developers.openai.com/codex/cli",
         Harness::Pi => PI_DOCS,
+        Harness::Muse => "https://dev.meta.ai/docs/muse-code",
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use concierge_client::{Fixes, InstallProgress, InstallWay, SignInMethod, SignInProgress};
+    use concierge_client::{
+        Fixes, InstallProgress, InstallWay, SignInCode, SignInMethod, SignInProgress,
+    };
     use concierge_core::Harness;
 
     use super::{Fix, Stage, fix};
@@ -185,6 +206,7 @@ mod tests {
             Some(Fix::Install {
                 harness: Harness::Codex,
                 ways: vec![InstallWay::Vendor, InstallWay::Homebrew],
+                update: false,
                 failure: None,
             })
         );
@@ -217,6 +239,7 @@ mod tests {
             Fix::Installing {
                 harness: Harness::ClaudeCode,
                 way: InstallWay::Vendor,
+                update: false,
                 lines: vec!["Downloading".to_owned()],
             }
         );
@@ -258,6 +281,31 @@ mod tests {
             panic!("a failed sign-in offers Sign in again, with why");
         };
         assert_eq!(failure.command, "codex login");
+    }
+
+    #[test]
+    fn a_sign_in_with_a_code_carries_it_and_its_page() {
+        let code = SignInCode {
+            code: "WXYZ-1234".to_owned(),
+            url: "https://auth.meta.com/device".to_owned(),
+        };
+        let waiting = SignInProgress::Waiting {
+            method: SignInMethod::DeviceCode,
+            lines: Vec::new(),
+            code: Some(code.clone()),
+        };
+
+        let offered = fix(
+            Harness::Muse,
+            Stage::LoggedOut,
+            &Fixes::default(),
+            Some(&waiting),
+        );
+
+        assert!(matches!(
+            offered,
+            Some(Fix::SigningIn { code: Some(shown), .. }) if shown == code
+        ));
     }
 
     #[test]

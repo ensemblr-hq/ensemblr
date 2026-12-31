@@ -1,0 +1,153 @@
+# A `muse` for both daemons' tests, over the JSON lines `muse serve` speaks: the
+# handshake, a start that proves both hooks, the Session's own MCP server, one
+# scripted reply to every turn, and the code sign-in. It needs `jq`. $FAKE_MUSE_DIR holds its files and switches:
+# `logged-out` while the user is signed out, `finished` once they typed the
+# code, `muse-argv` and `muse-stdin` record what it was started with and told,
+# and `muse-process-<pid>` the same for one process, with a line `env` of its
+# `MUSE_CONTRIBUTOR_MODE` and `SCRIPTED_LAYER`. MCP headers are left out of
+# what is recorded. A turn whose text holds `[hold]` waits for the file
+# `release`; one that holds `[gate]` puts a write and a control call to both
+# hooks and answers with what they said.
+dir="$FAKE_MUSE_DIR"
+exec 3>&1
+case "$1" in
+--version) echo "Muse Code ${FAKE_MUSE_VERSION:-1.5.5} (test)"; exit 0 ;;
+serve) ;;
+*) exit 2 ;;
+esac
+printf '%s\n' "$*" >> "$dir/muse-argv"
+compacted=0
+listed=
+running=
+process="$dir/muse-process-$$"
+printf '%s\n' "$*" > "$process"
+printf 'env %s %s\n' "${MUSE_CONTRIBUTOR_MODE-unset}" "${SCRIPTED_LAYER-unset}" >> "$process"
+
+relay=
+for argument in "$@"; do
+  case "$argument" in
+  hooks=*) relay=$(printf '%s' "${argument#hooks=}" | jq -r '.PreToolUse[0].hooks[0].command') ;;
+  esac
+done
+
+# Writes the JSON line $1 to stdout.
+send() { printf '%s\n' "$1"; }
+# Sends the result JSON $2 as the answer to the request id $1.
+reply() { send "$(jq -cn --argjson id "$1" --argjson result "$2" '{jsonrpc:"2.0",id:$id,result:$result}')"; }
+# Sends a notification of method $1 with the params JSON $2.
+notify() { send "$(jq -cn --arg method "$1" --argjson params "$2" '{jsonrpc:"2.0",method:$method,params:$params}')"; }
+# Prints what the jq path $1 finds in the current request line, or nothing.
+field() { printf '%s' "$line" | jq -r "$1 // empty"; }
+
+# Puts one call to the hooks as Muse does: the command hook first, then, when it
+# lets the call through, the wire hook. Takes the session, the turn, the call's
+# id, the tool's name and its JSON input. Prints nothing when both let it
+# through, else why the command hook refused it. The wire hook's answer goes to
+# `muse-stdin`.
+ask_hooks() {
+  input=$(jq -cn --arg session "$1" --arg turn "$2" --arg call "$3" --arg tool "$4" --argjson input "$5" \
+    '{hook_event_name:"PreToolUse",session_id:$session,turn_id:$turn,tool_use_id:$call,
+      tool_name:$tool,tool_input:$input,cwd:"/",model:"unknown"}')
+  if refusal=$(printf '%s' "$input" | /bin/sh -c "$relay" 2>&1 >/dev/null); then
+    send "$(jq -cn --arg session "$1" --arg turn "$2" --arg tool "$4" --argjson input "$5" \
+      '{jsonrpc:"2.0",id:900,method:"hook/request",params:{sessionId:$session,turnId:$turn,
+        pluginId:"ensemblr",hookId:"gate",event:"preToolUse",timeoutMs:9999,
+        input:{session:$session,turn:$turn,tool:$tool,input:$input}}}')" >&3
+    IFS= read -r answer
+    printf '%s\n' "$answer" >> "$dir/muse-stdin"
+  else
+    printf '%s' "$refusal"
+  fi
+}
+
+# Runs both hooks for a `userShell` command and reports it as stopped.
+# Takes no arguments: it reads $line, $id and $relay, sends the lines on
+# stdout and records the gate's answer in muse-stdin. Exits 0.
+user_shell() {
+  command_id=$(field .params.commandId)
+  command=$(field .params.commandText)
+  session=$(field .params.sessionId)
+  reply "$id" "$(jq -cn --arg command "$command_id" '{status:"accepted",commandId:$command}')"
+  ask_hooks "$session" "$command_id" "user_shell_$command_id" shell \
+    "$(jq -cn --arg command "$command" '{command:$command}')" >/dev/null
+  notify item/completed "$(jq -cn --arg session "$session" --arg turn "$command_id" --arg command "$command" \
+    '{sessionId:$session,item:{kind:"userShell",status:"rejected",commandId:$turn,commandText:$command}}')"
+}
+
+# Compacts by hand, as Muse does for `session/compact`: accepted, then the item
+# alone, with no turn.
+compact() {
+  compacted=$((compacted + 1))
+  session=$(field .params.sessionId)
+  reply "$id" '{"status":"accepted"}'
+  params=$(jq -cn --arg session "$session" --arg item "compaction-$$-$compacted" \
+    '{sessionId:$session,item:{itemId:$item,kind:"compaction",trigger:"manual",status:"completed",
+      outcome:"compacted",tokensBefore:2000,tokensAfter:1000}}')
+  notify item/started "$params"
+  notify item/completed "$params"
+}
+
+# Answers one turn with "hi", after what its text asks for. Takes no arguments:
+# it reads $line and $id and sends the turn's lines on stdout. Exits 0.
+turn() {
+  command_id=$(field .params.commandId)
+  session=$(field .params.sessionId)
+  text=$(field '.params.input[0].text')
+  reply "$id" "$(jq -cn --arg turn "$command_id" \
+    '{commandId:$turn,status:"accepted",turnId:$turn,startedNewTurn:true,disposition:"started"}')"
+  ids=$(jq -cn --arg session "$session" --arg turn "$command_id" '{sessionId:$session,turnId:$turn}')
+  notify turn/started "$(printf '%s' "$ids" | jq -c '. + {commandId:.turnId}')"
+  case "$text" in
+  *'[hold]'*)
+    while [ ! -f "$dir/release" ]; do sleep 0.05; done
+    rm -f "$dir/release" ;;
+  esac
+  answer_text=hi
+  case "$text" in
+  *'[gate]'*)
+    write=$(ask_hooks "$session" "$command_id" "write_$command_id" write_file '{"path":"denied.txt","content":"x"}')
+    control=$(ask_hooks "$session" "$command_id" "control_$command_id" mcp__ensemblr__ensemblr_exit_plan_mode '{"plan":"Read, then write."}')
+    answer_text="write: ${write:-allowed} | control: ${control:-allowed}" ;;
+  esac
+  notify item/completed "$(printf '%s' "$ids" | jq -c --arg text "$text" \
+    '. + {item:{itemId:("user-" + .turnId),kind:"userMessage",turnId:.turnId,status:"completed",text:$text,commandId:.turnId}}')"
+  notify item/completed "$(printf '%s' "$ids" | jq -c --arg text "$answer_text" \
+    '. + {item:{itemId:("answer-" + .turnId),kind:"agentMessage",turnId:.turnId,status:"completed",text:$text,messagePhase:"finalAnswer"}}')"
+  notify turn/completed "$(printf '%s' "$ids" | jq -c '. + {terminal:"completed",durationMs:1}')"
+}
+
+while IFS= read -r line; do
+  printf '%s' "$line" | jq -c 'del(.params.config.mcpServers[]?.headers)' | tee -a "$process" >> "$dir/muse-stdin"
+  id=$(printf '%s' "$line" | jq -c '.id // empty')
+  [ -n "$id" ] || continue
+  signed=accountLogin
+  [ -f "$dir/logged-out" ] && signed=loggedOut
+  case "$(field .method)" in
+  initialize)
+    reply "$id" "$(printf '%s' "$line" | jq -c \
+      '{serverInfo:{name:"muse",version:"1.5.5"},grantedCapabilities:(.params.capabilities.requestedCapabilities // [])}')" ;;
+  account/read) reply "$id" "{\"state\":\"$signed\"}" ;;
+  model/list) reply "$id" '{"providerId":"meta","models":[{"modelId":"muse-ember-1.0","displayLabel":"Muse Ember","contextLimit":100000,"isDefault":true}]}' ;;
+  account/loginStart)
+    reply "$id" '{"userCode":"ABCD-1234","verificationUrl":"https://example.test/device"}'
+    while [ ! -f "$dir/finished" ]; do sleep 0.05; done
+    rm -f "$dir/logged-out" "$dir/finished"
+    notify account/loginCompleted '{"outcome":"granted"}' ;;
+  session/start | session/resume)
+    session=$(field .params.sessionId)
+    if [ -n "$(field .params.config.mcpServers.ensemblr)" ]; then
+      listed='{"name":"ensemblr","source":"session"}'
+      running='{"name":"ensemblr","state":"connected"}'
+    fi
+    reply "$id" "$(jq -cn --arg session "${session:-01900000-0000-7000-8000-000000000001}" '{session:{sessionId:$session}}')" ;;
+  hook/list) reply "$id" '{"hooks":[]}' ;;
+  mcpServer/list) reply "$id" "{\"servers\":[$listed]}" ;;
+  mcpServer/readInventory) reply "$id" "{\"servers\":[$running]}" ;;
+  skill/list) reply "$id" '{"skills":[]}' ;;
+  session/setApprovalMode) reply "$id" '{"effectiveMode":{"mode":"allowAll"}}' ;;
+  session/userShell) user_shell ;;
+  turn/start) turn ;;
+  session/compact) compact ;;
+  *) reply "$id" '{}' ;;
+  esac
+done

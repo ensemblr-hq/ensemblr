@@ -358,6 +358,7 @@ fn every_readiness_reads_back_as_it_was_written() {
         Readiness::NotInstalled => "not_installed",
         Readiness::NotExecutable { .. } => "not_executable",
         Readiness::VersionUnreadable => "version_unreadable",
+        Readiness::TooOld { .. } => "too_old",
         Readiness::NotSignedIn => "not_signed_in",
         Readiness::NoModels => "no_models",
         Readiness::ModelsUnreadable => "models_unreadable",
@@ -373,6 +374,10 @@ fn every_readiness_reads_back_as_it_was_written() {
             Readiness::NotInstalled,
             Readiness::NotExecutable { path: path() },
             Readiness::VersionUnreadable,
+            Readiness::TooOld {
+                version: "1.4.0".to_owned(),
+                needed: "1.5.5".to_owned(),
+            },
             Readiness::NotSignedIn,
             Readiness::NoModels,
             Readiness::ModelsUnreadable,

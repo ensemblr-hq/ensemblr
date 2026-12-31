@@ -1,4 +1,4 @@
-## Settings > Diagnostics: the daemon, Claude Code, Codex and Pi, this machine, storage and logs.
+## Settings > Diagnostics: the daemon, the agents, this machine, storage and logs.
 
 # Line under the pane's top, beside the Refresh button.
 diagnostics-intro = 查看 Concierge、代理程式執行工具和此裝置的目前狀態。
@@ -75,7 +75,7 @@ diagnostics-section-machine = 此裝置
 diagnostics-section-environment = 環境
 
 # Line under the Environment title.
-diagnostics-environment-line = Claude Code、Codex 和 Pi 使用登入 Shell 的環境。診斷資訊只顯示其中的 PATH。
+diagnostics-environment-line = 所有代理程式都使用登入 Shell 的環境。診斷資訊只顯示其中的 PATH。
 
 # Row value when the daemon found no login shell PATH. PATH is the environment variable's name.
 diagnostics-path-none = 找不到登入 Shell 的 PATH，顯示背景服務自身的 PATH。
@@ -186,8 +186,11 @@ diagnostics-word-off = 關閉
 # Reason: the version of Claude Code is too old. { $oldest } is the oldest supported version.
 diagnostics-too-old-claude = 版本低於 Concierge 支援的最低版本 { $oldest }。請執行「claude update」，或使用原本的安裝方式更新
 
-# Reason: the version of Codex or Pi is too old. { $oldest } is the oldest supported version.
+# Reason: the version of Codex, Pi or Muse Code is too old. { $oldest } is the oldest supported version.
 diagnostics-too-old-harness = 版本低於 Concierge 支援的最低版本 { $oldest }。請使用原本的安裝方式更新
+
+# The same, where the update is offered below. $oldest is the oldest version that works.
+diagnostics-too-old-updatable = 版本低於 Concierge 支援的最低版本 { $oldest }
 
 # Reason under "Not installed". { $program } is the program's name, such as codex.
 diagnostics-not-installed-reason = 將 { $program } 加入 PATH 後，Concierge 就能找到它

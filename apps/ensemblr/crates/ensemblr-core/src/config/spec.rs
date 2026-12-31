@@ -96,6 +96,10 @@ settings! {
     PiReadOnlyTools = "app.providers.piReadOnlyTools",
     /// Claude Code MCP tools the user trusts as read-only.
     ClaudeReadOnlyTools = "app.providers.claudeReadOnlyTools",
+    /// Muse Code MCP tools the user trusts as read-only.
+    MuseReadOnlyTools = "app.providers.museReadOnlyTools",
+    /// Whether Muse Code Sessions may run in Meta's Contributor mode.
+    MuseContributorMode = "app.providers.museContributorMode",
     /// Where a new branch's prefix comes from.
     BranchPrefixSource = "app.git.branchPrefixSource",
     /// The prefix when the source is `custom`.
@@ -177,6 +181,8 @@ settings! {
     CodexExecutablePath = "repositoryDefaults.codexExecutablePath",
     /// The `pi` to run instead of `PATH`'s.
     PiExecutablePath = "repositoryDefaults.piExecutablePath",
+    /// The `muse` to run instead of `PATH`'s.
+    MuseExecutablePath = "repositoryDefaults.museExecutablePath",
 }
 
 impl SettingId {
@@ -382,6 +388,18 @@ pub const SPECS: &[Spec] = &[
         Read,
     ),
     spec(
+        S::MuseReadOnlyTools,
+        Kind::ToolNames { mcp_only: true },
+        EMPTY_LIST,
+        Read,
+    ),
+    spec(
+        S::MuseContributorMode,
+        Choice(&["as_in_muse", "off"]),
+        || json!("as_in_muse"),
+        Read,
+    ),
+    spec(
         S::BranchPrefixSource,
         Choice(&["github-username", "custom", "none"]),
         || json!("github-username"),
@@ -487,6 +505,7 @@ pub const SPECS: &[Spec] = &[
     spec(S::ClaudeExecutablePath, Kind::Executable, NULL, Read),
     spec(S::CodexExecutablePath, Kind::Executable, NULL, Read),
     spec(S::PiExecutablePath, Kind::Executable, NULL, Read),
+    spec(S::MuseExecutablePath, Kind::Executable, NULL, Read),
 ];
 
 /// Settings a later build removed (ADR 0141): an old `config.json` that

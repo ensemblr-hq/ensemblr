@@ -12,6 +12,7 @@ use concierge_core::Harness;
 
 use super::{LayerShell, connection_text};
 use crate::hotkey::OFF_SWITCH;
+use crate::model::setup;
 use crate::model::status::{Connection, Hotkey};
 use crate::words::{msg, tr, tr_with};
 use ensemblr_lang::Msg;
@@ -91,14 +92,18 @@ pub(crate) fn outdated(check: &ClaudeCheck) -> Option<Status> {
     })
 }
 
-/// The version of `codex` or `pi` when Concierge doesn't support it, as
+/// The version of `codex`, `pi` or `muse` when Concierge doesn't support it, as
 /// [`outdated`] says it of `claude`.
 pub(crate) fn harness_outdated(check: &HarnessCheck) -> Option<Status> {
     check.outdated.then(|| {
         too_old(
             check.version.as_deref(),
             &check.oldest_supported,
-            TooOld::Harness,
+            if setup::too_old(check) {
+                TooOld::Updatable
+            } else {
+                TooOld::Harness
+            },
         )
     })
 }
@@ -110,6 +115,8 @@ enum TooOld {
     Claude,
     /// `codex` or `pi`.
     Harness,
+    /// `muse`, whose update is the fix under the rows.
+    Updatable,
 }
 
 /// The status of a version older than `oldest_supported`, with how to update it.
@@ -118,6 +125,7 @@ fn too_old(version: Option<&str>, oldest_supported: &str, which: TooOld) -> Stat
     let reason = match which {
         TooOld::Claude => tr_with("diagnostics-too-old-claude", id_args),
         TooOld::Harness => tr_with("diagnostics-too-old-harness", id_args),
+        TooOld::Updatable => tr_with("diagnostics-too-old-updatable", id_args),
     };
     Status::new(
         Tone::Warning,
@@ -520,11 +528,24 @@ mod tests {
     }
 
     #[test]
+    fn an_old_muse_says_why_and_leaves_the_update_to_the_button() {
+        let mut old = other(Harness::Muse, HarnessStatus::Ready);
+        old.version = Some("0.150.0".to_owned());
+        old.outdated = true;
+
+        assert_eq!(
+            harness_outdated(&old).unwrap().reason.as_deref(),
+            Some("Older than 0.163.0, the oldest version Concierge supports.")
+        );
+    }
+
+    #[test]
     fn a_sign_in_says_where_it_stands() {
         assert_eq!(
             sign_in(&SignInProgress::Waiting {
                 method: SignInMethod::Console,
                 lines: Vec::new(),
+                code: None,
             }),
             status(
                 Tone::Muted,

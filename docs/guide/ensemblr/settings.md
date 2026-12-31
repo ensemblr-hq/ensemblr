@@ -153,17 +153,20 @@ Under **Advanced**, **Title instructions** adds your own text to the prompt for 
 
 ## Harnesses
 
-The pane has one tab each for **Claude Code**, **Codex** and **Pi**. Every tab shows a readiness pill: **Ready**, **Checking**, **Not installed**, **Can't run**, **Version unreadable**, **Not signed in**, **No models**, **Didn't answer** or **Models unreadable**. A Harness older than the versions tested with Ensemblr shows `Works · untested version`.
+The pane has one tab each for **Claude Code**, **Codex**, **Pi** and **Muse Code**. Every tab shows a readiness pill: **Ready**, **Checking**, **Not installed**, **Can't run**, **Version unreadable**, **Not signed in**, **No models**, **Didn't answer** or **Models unreadable**. A Harness older than the versions tested with Ensemblr shows `Works · untested version`. Muse Code older than 1.5.5 is **Too old** and can't run a Session; its tab offers **Update** on macOS and the command to copy on Linux.
 
 | Group | Setting | Options | Default |
 | --- | --- | --- | --- |
 | Program | **Executable** | The program Ensemblr runs, with **Choose** and **Reset** | Looked for on your `PATH` |
 | Sub-agents (Claude Code) | **Claude Code's sub-agents** | **As Ensemblr Chat tabs**, **As Claude Code's own** | **As Ensemblr Chat tabs** |
-| Read-only tools | **Claude Code**, **Pi** | Tools you trust to only read, shown here and edited in `config.json` | Empty |
+| Contributor mode | **Muse Code** | **As set in Muse Code**, **Off** | **As set in Muse Code** |
+| Read-only tools | **Claude Code**, **Pi**, **Muse Code** | Tools you trust to only read, shown here and edited in `config.json` | Empty |
 
 **Executable** says `Looked for on your PATH.` until you pick a program with **Choose**. **Reset** goes back to the `PATH` lookup. With **As Ensemblr Chat tabs**, each sub-agent gets a tab you can follow. With **As Claude Code's own**, Claude Code runs them inside its Session. Agents may use the tools in **Read-only tools** without asking. For Claude Code, only MCP tools (written `mcp__server__tool`) and `Skill` count.
 
-When a Harness isn't installed or signed in, its tab offers the fixes described in [Setup checks and their fixes](#setup-checks-and-their-fixes). Once it is signed in, the tab offers **Sign in again**. Claude Code's tab also shows the account. Pi has neither.
+When a Harness isn't installed or signed in, its tab offers the fixes described in [Setup checks and their fixes](#setup-checks-and-their-fixes). Once it is signed in, the tab offers **Sign in again**. Claude Code's tab also shows the account. Pi has neither, and Muse Code shows no account.
+
+**Contributor mode** is Meta's. On a Muse subscription, Meta may train its models on your prompts, code and answers, and you get more usage in return. **As set in Muse Code** follows the setting in Muse's own `/settings`. **Off** means Meta doesn't train on what Ensemblr's Sessions send, from the next time a Session starts. It changes nothing for `muse` in a terminal, and Ensemblr never turns Contributor mode on. If you opted out with `MUSE_CONTRIBUTOR_MODE=0`, in your shell profile or in a plain variable of any settings layer, that holds for each Session and for the title it writes, even when a repository's settings set the variable to `1`. A repository's settings can't turn the mode on. Secret rows and Infisical values never reach a Session.
 
 ![The Harnesses pane on the Claude Code tab, Ready, with Sign in again, the Executable row, the sub-agent choice and Read-only tools](images/settings-harnesses.png)
 
@@ -317,7 +320,7 @@ Ensemblr never writes a Project's own checkout. Changes to `settings.toml` go on
 | Pane | What you edit |
 | --- | --- |
 | **Variables** | **In effect** lists the variables this Project's agents, Run scripts and terminals get, and where each comes from. **Yours** holds your own, one `NAME=value` a line, for this Project on this computer. `settings.toml` wins over them name by name, and they win over `config.json`. |
-| **Secrets** | The Infisical link and the Secret rows that this Project's terminals, scripts and Compute queue jobs get. An agent can start those, but its own shell doesn't get the values. [Integrations](integrations.md) covers it. |
+| **Secrets** | The Infisical link and the Secret rows that this Project's terminals, scripts and Compute queue jobs get. An agent can start those, but its own shell doesn't get the values, and an agent Session gets none of them. [Integrations](integrations.md) covers it. |
 | **Issues** | Which Linear teams and projects and which Kaneo projects belong to this repository. **Add** opens a search, **Remove** takes one out, and **Use settings.toml** goes back to the team's list. **Share** appears when only this clone uses the list. [Integrations](integrations.md#which-issues-belong-to-which-repository) covers it. |
 | **Automations** | Where this repository's automations run, its Issue pickups and scheduled commands, and what stands in the way of each. **Add** makes a new one or sets up the factory. [Automations](automations.md) covers it. |
 | **Git** | **Forge** (**Automatic**, **GitHub**, **GitLab** or **None**), **Branch from**, **Branch prefix**, **Remote**, **Delete the branch on archive**, **Archive after merge**, **Update the base after merge**, **Set the upstream on push**, **Upstream issues** and **Files to copy** (ignored files a new Workspace gets from the checkout, separated by commas). **Branch from** can follow the Project's default branch. |
@@ -540,13 +543,13 @@ Setup checks look at what Ensemblr needs. They show in **Diagnostics**, in the s
 | **GitLab CLI** and **GitLab sign-in** | Whether `glab` 1.122 or later is installed and signed in. Merge requests need it. |
 | **Linear** | Whether a Linear account is connected (**Not connected** if none), or needs signing in again. |
 | **Kaneo** | Whether a Kaneo account is connected (**Not connected** if none), or needs signing in again, and whether it reaches the projects your repositories link to. |
-| One check per Harness | Claude Code, Codex and Pi: installed, version readable, signed in, offering a model. |
+| One check per Harness | Claude Code, Codex, Pi and Muse Code: installed, version readable, signed in, offering a model. |
 
 A check that fails says why and offers one or more fixes as buttons. When you've fixed something outside the app, use the **Check again** icon on the check's line, or **Check all again** for the **Setup** checks.
 
 Ensemblr is ready once one Harness runs. Gaps elsewhere only limit what you can do: without a forge, pull and merge requests don't work, and Linear and Kaneo are needed only to link their issues: GitHub and GitLab issues come through the forge.
 
-![Diagnostics with Install and Use GitHub's release buttons for the GitHub CLI, Codex needing sign-in, an install command for Pi, and git waiting for the macOS installer](images/settings-setup-checks-fixes.png)
+![Diagnostics with Install and Use GitHub's release buttons for the GitHub CLI, Codex needing sign-in, an install command for Pi and Install buttons for Muse Code](images/settings-setup-checks-fixes.png)
 
 The health mark at the foot of the sidebar opens a popover with the daemon, each Harness, up to four setup checks that want a look and **Open Diagnostics**. A Linear or Kaneo account you never connected isn't one of them; an account that has to be connected again is.
 
@@ -565,25 +568,27 @@ The health mark at the foot of the sidebar opens a popover with the daemon, each
 | **Choose program** | Picks the Harness program by hand, for a program installed somewhere unusual. |
 | **Choose another folder** | Opens the **General** pane, where you change the root folder. |
 
-**Install** works on macOS for git, `gh`, `glab`, Claude Code and Codex. The line under the button says what runs and where it comes from:
+**Install** works on macOS for git, `gh`, `glab`, Claude Code, Codex and Muse Code. The line under the button says what runs and where it comes from:
 
 - git: opens Apple's installer for the Command Line Tools. Finish it in the window that opens.
 - `gh`: runs Homebrew's `gh` formula when Homebrew is found, and otherwise downloads `gh` from GitHub's releases, checks its signature and unpacks it to `~/.local/bin/gh`.
 - Claude Code: runs Anthropic's installer from claude.ai, or Homebrew's `claude-code` cask.
 - `glab`: runs Homebrew's formula, and needs Homebrew.
 - Codex: runs OpenAI's installer from chatgpt.com, or Homebrew's `codex` cask.
+- Muse Code: runs Meta's installer from dev.meta.ai, or Homebrew's `muse-code` cask. On Linux, copy `curl -fsSL https://dev.meta.ai/install.sh | bash`.
 
-Install never asks for an administrator password. When Homebrew is found, Ensemblr offers two ways side by side for `gh`, Claude Code and Codex. For `gh`, **Install** runs Homebrew's formula and **Use GitHub's release** downloads it from GitHub. For Claude Code and Codex, **Install** runs the vendor's installer and **Use Homebrew** runs the cask. While an install runs, **Details** shows its output (**Sign-in output** for a sign-in), and **Stop** ends it. **Dismiss** clears a finished one. If it fails, you see the last lines it printed, **Try again** and the command to run yourself. Pi has no Install button: its row offers the command to copy and its page.
+Install never asks for an administrator password. When Homebrew is found, Ensemblr offers two ways side by side for `gh`, Claude Code, Codex and Muse Code. For `gh`, **Install** runs Homebrew's formula and **Use GitHub's release** downloads it from GitHub. For Claude Code, Codex and Muse Code, **Install** runs the vendor's installer and **Use Homebrew** runs the cask. When Muse Code was installed through Homebrew, **Update** runs the cask and **Use Meta's installer** offers the other way. While an install runs, **Details** shows its output (**Sign-in output** for a sign-in, except Muse Code's, which prints none), and **Stop** ends it. **Dismiss** clears a finished one. If it fails, you see the last lines it printed, **Try again** and the command to run yourself. Pi has no Install button: its row offers the command to copy and its page.
 
 On Linux there is no Install button. Each missing program offers its command to copy or its page, and **Choose program** for a Harness. git's fix on Linux is its download page.
 
-**Sign in** works for Claude Code, Codex and `gh`:
+**Sign in** works for Claude Code, Codex, Muse Code and `gh`:
 
 - Claude Code and Codex open their own sign-in in your browser. Claude Code also offers **Use a Console account**, which uses an Anthropic Console account instead of a subscription.
 - `gh` signs in to github.com in your browser. Ensemblr shows the one-time code to enter on the page, with **Open page** and a **Copy** button, until `gh` is signed in. It then sets up git's credentials, and sets git's `user.name` and `user.email` when both are unset and your git config includes no other file.
+- Muse Code shows a code and a page. Open the page, enter the code and approve it. A Muse account that uses an API key instead of a subscription signs in with `muse auth set` in a terminal.
 - Pi has no Sign-in button. Its providers are set up inside Pi, and the row opens Pi's documentation.
 
-A sign-in gives up after 15 minutes. Once Claude Code or Codex is signed in, its **Harnesses** tab offers **Sign in again**, and Claude Code's also shows the account. The program keeps the credentials. Ensemblr never sees them, and the account's email stays out of the diagnostics bundle.
+A sign-in gives up after 15 minutes. Once Claude Code, Codex or Muse Code is signed in, its **Harnesses** tab offers **Sign in again**, and Claude Code's also shows the account. The program keeps the credentials. Ensemblr never sees them, and the account's email stays out of the diagnostics bundle.
 
 ## The tray
 

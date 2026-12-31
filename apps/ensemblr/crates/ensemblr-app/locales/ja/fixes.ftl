@@ -1,6 +1,9 @@
 ## Install and Sign-in fixes: their buttons, the line under them, what a run in progress says and how a failure reads.
 # The main button of an Install. Keep it short.
 fixes-install = インストール
+
+# The main button of an install, when the program is there but too old.
+fixes-update = 更新
 # The main button of a Sign-in. Keep it short.
 fixes-sign-in = サインイン
 # The main button of a Sign-in the user already has. Keep it short.
@@ -29,6 +32,8 @@ fixes-use-from = { $from } を使う
 fixes-working-git-installer = macOS のインストーラーを待っています。開いたウィンドウで完了してください。
 # What an install run says while it goes on.
 fixes-working-installing = インストール中…
+# What an update of a program that is too old says while it goes on.
+fixes-working-updating = 更新中…
 # What a sign-in run says before the browser opens.
 fixes-working-starting-sign-in = サインインを開始中…
 # What a sign-in run says while it waits for the browser.
@@ -41,6 +46,8 @@ fixes-says-install-git = コマンドラインツール用の Apple のインス
 fixes-says-install-harness-homebrew = Homebrew の { $cask } cask でインストールします
 # The line under a way's buttons: Codex's own installer.
 fixes-says-install-codex = chatgpt.com から OpenAI のインストーラーを実行します
+# What Install does for Muse Code: whose installer it runs, and from where.
+fixes-says-install-muse = dev.meta.ai から Meta のインストーラーを実行します
 # The line under a way's buttons: Claude Code's own installer.
 fixes-says-install-claude-code = claude.ai から Anthropic のインストーラーを実行します
 # The line under a way's buttons: another Harness's own installer. $harness is its name.
@@ -49,6 +56,9 @@ fixes-says-install-harness = { $harness } のインストーラーを実行し�
 fixes-says-sign-in-console = サブスクリプションではなく Anthropic Console アカウントを使います
 # The line under a way's buttons: a Harness's sign-in. $harness is its name.
 fixes-says-sign-in-harness = ブラウザで { $harness } のサインインを開きます
+
+# What Sign in does for Muse Code: a code shows here, and the user enters it on Meta's page.
+fixes-says-sign-in-muse = Meta のページで入力するコードを表示します
 
 # The line under a way's buttons: a forge's CLI through Homebrew. $forge is the forge: github, gitlab or other.
 fixes-says-install-forge-homebrew = { $forge ->

@@ -19,7 +19,7 @@ Usa español internacional, tratamiento de tú y mayúscula inicial en los rótu
 | Work file | archivo de trabajo | |
 | Attachment | adjunto | |
 | Mention | mención | |
-| Harness | ejecutor | Claude Code, Codex o Pi |
+| Harness | ejecutor | Claude Code, Codex, Pi o Muse Code |
 | Model | modelo | |
 | Thinking level | nivel de razonamiento | |
 | Context window | ventana de contexto | |

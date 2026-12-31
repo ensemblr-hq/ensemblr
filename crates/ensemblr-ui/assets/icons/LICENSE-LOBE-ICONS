@@ -1,7 +1,8 @@
-claude.svg and codex.svg are the monochrome Claude and Codex marks from
-Lobe Icons (@lobehub/icons-static-svg 1.95.1), with only their path data
-kept. The app draws them to name the program a Task runs on. The marks
-themselves are trademarks of Anthropic and OpenAI.
+claude.svg, codex.svg and muse.svg are the monochrome Claude, Codex and Meta
+marks from Lobe Icons (@lobehub/icons-static-svg 1.95.1), with only their
+path data kept. The app draws them to name the program a Task runs on;
+Meta's stands for Muse Code. The marks themselves are trademarks of
+Anthropic, OpenAI and Meta.
 
 MIT License
 

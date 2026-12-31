@@ -76,6 +76,7 @@ fn no_source_reads_a_control_variable_from_its_own_environment() {
         manifest.join("../../../../crates/ensemblr-claude/src"),
         manifest.join("../../../../crates/ensemblr-codex/src"),
         manifest.join("../../../../crates/ensemblr-pi/src"),
+        manifest.join("../../../../crates/ensemblr-muse/src"),
         manifest.join("../../../../crates/ensemblr-harness/src"),
         manifest.join("../../../../crates/ensemblr-fake-harness/src"),
     ];

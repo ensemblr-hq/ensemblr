@@ -7,6 +7,7 @@ use concierge_core::Harness;
 use ensemblr_claude::{CliBackend, resume_refused};
 use ensemblr_codex::{Codex, CodexBackend, OLDEST_SUPPORTED, thread_not_found};
 use ensemblr_harness::{Backend, Session, SessionStart, SpawnSettings, StartError};
+use ensemblr_muse::{Muse, MuseBackend};
 use ensemblr_pi::{PiBackend, session_not_found};
 
 use crate::options::Offered;
@@ -15,11 +16,12 @@ use ensemblr_base::describe;
 
 impl Shared {
     /// What the latest session on `harness` offered.
-    pub(crate) const fn offered_by(&self, harness: Harness) -> &Offered {
+    pub(crate) fn offered_by(&self, harness: Harness) -> &Offered {
         match harness {
             Harness::ClaudeCode => &self.offered,
             Harness::Codex => &self.codex_offered,
             Harness::Pi => &self.pi_offered,
+            Harness::Muse => &self.muse_offered,
         }
     }
 
@@ -30,6 +32,7 @@ impl Shared {
             Harness::ClaudeCode => self.backend.clone().map(HarnessBackend::ClaudeCode),
             Harness::Codex => self.codex.clone().map(HarnessBackend::Codex),
             Harness::Pi => self.pi.clone().map(HarnessBackend::Pi),
+            Harness::Muse => self.muse.clone().map(HarnessBackend::Muse),
         }
     }
 
@@ -40,6 +43,7 @@ impl Shared {
             Harness::ClaudeCode => self.backend.is_some(),
             Harness::Codex => self.codex.is_some(),
             Harness::Pi => self.pi.is_some(),
+            Harness::Muse => self.muse.is_some(),
         }
     }
 
@@ -68,6 +72,7 @@ impl Shared {
             Harness::ClaudeCode => self.backend.as_ref().map(|backend| backend.cli().program()),
             Harness::Codex => self.codex.as_ref().map(|backend| backend.codex().program()),
             Harness::Pi => self.pi.as_ref().map(|backend| backend.pi().program()),
+            Harness::Muse => self.muse.as_ref().map(|backend| backend.muse().program()),
         }
     }
 
@@ -97,14 +102,16 @@ pub(crate) enum HarnessBackend {
     Codex(CodexBackend),
     /// The user's `pi --mode rpc`.
     Pi(PiBackend),
+    /// The user's `muse serve`.
+    Muse(MuseBackend),
 }
 
 impl HarnessBackend {
     /// Starts a session as `start`, and as `fallback` if that exits
     /// straight away: a session the daemon thought was new can already
     /// exist, and one it thought existed can be gone, for example when the
-    /// program died before it wrote anything down. Codex and Pi never fall
-    /// back from a resume: their thread or session file is the Task's
+    /// program died before it wrote anything down. Codex, Pi and Muse Code
+    /// never fall back from a resume: their thread or session file is the Task's
     /// conversation, and a second one would leave the Task on one no other
     /// Machine has.
     ///
@@ -120,6 +127,9 @@ impl HarnessBackend {
         if let Self::Codex(backend) = self {
             require_supported(backend.codex()).await?;
         }
+        if let Self::Muse(backend) = self {
+            require_supported_muse(backend.muse()).await?;
+        }
         let started = match self {
             Self::ClaudeCode(backend) => start_either(backend, settings, start, fallback).await,
             Self::Codex(backend) if matches!(start, SessionStart::Resume(_)) => {
@@ -130,6 +140,17 @@ impl HarnessBackend {
                 resume_only(backend, settings, start, Harness::Pi, session_not_found).await
             }
             Self::Pi(backend) => start_either(backend, settings, start, fallback).await,
+            Self::Muse(backend) if matches!(start, SessionStart::Resume(_)) => {
+                resume_only(
+                    backend,
+                    settings,
+                    start,
+                    Harness::Muse,
+                    ensemblr_muse::session_not_found,
+                )
+                .await
+            }
+            Self::Muse(backend) => start_either(backend, settings, start, fallback).await,
         };
         started.map_err(|failed| match failed {
             Failed::NotLoggedIn => self.not_signed_in(),
@@ -148,6 +169,9 @@ impl HarnessBackend {
             Self::Pi(_) => "Pi has no model set up besides Anthropic's. Add a provider in Pi, \
                             for example an API key such as `MISTRAL_API_KEY` or `/login` in \
                             `pi`, then send your message again."
+                .to_owned(),
+            Self::Muse(_) => "Muse Code isn't signed in. Sign in under Settings, Diagnostics, \
+                              or run `muse login`, then send your message again."
                 .to_owned(),
         }
     }
@@ -170,6 +194,28 @@ async fn require_supported(codex: &Codex) -> Result<(), String> {
         Err(error) => Err(format!(
             "Couldn't check the Codex version: {}. Codex {OLDEST_SUPPORTED} or later is required.",
             describe(&error)
+        )),
+    }
+}
+
+/// Refuses a `muse` older than the first release both of the gate's hooks
+/// work on, before a Session starts.
+///
+/// # Errors
+///
+/// Why `muse` can't be used, as the Task's failure says it.
+async fn require_supported_muse(muse: &Muse) -> Result<(), String> {
+    match muse.version().await {
+        Ok(version) if version >= ensemblr_muse::OLDEST_SUPPORTED => Ok(()),
+        Ok(version) => Err(format!(
+            "Muse Code {version} can’t verify the tool approval hook. Update Muse Code to \
+             {oldest} or later and send your message again.",
+            oldest = ensemblr_muse::OLDEST_SUPPORTED
+        )),
+        Err(error) => Err(format!(
+            "Couldn't check the Muse Code version: {}. Muse Code {oldest} or later is required.",
+            describe(&error),
+            oldest = ensemblr_muse::OLDEST_SUPPORTED
         )),
     }
 }

@@ -221,6 +221,7 @@ fn totals(totals: &StorageTotals) -> String {
         ("Claude Code sessions", totals.claude_sessions),
         ("Codex sessions", totals.codex_sessions),
         ("Pi sessions", totals.pi_sessions),
+        ("Muse Code sessions", totals.muse_sessions),
         ("Speech models", totals.speech_models),
         ("Database", totals.database),
         ("Total", totals.sum()),
@@ -269,6 +270,7 @@ fn item_line(item: &StorageItem) -> String {
         StorageItemKind::ClaudeCode => "claude",
         StorageItemKind::Codex => "codex",
         StorageItemKind::Pi => "pi",
+        StorageItemKind::Muse => "muse",
         StorageItemKind::SpeechModel => "model",
     };
     let size = if item.exists {

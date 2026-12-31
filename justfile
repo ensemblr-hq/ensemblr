@@ -351,6 +351,19 @@ test-live-pi:
     cargo build -p ensemblr-sandbox --locked --bin concierge-sandbox-init
     CONCIERGE_LIVE_PI=1 cargo nextest run -p concierge-daemon --locked --test it -E 'test(/^live_pi::/)' --no-capture
 
+# Uses your Meta account, so `check` and CI never run it. Sends one prompt.
+# Run this for each new Muse version. First ensemblr-muse's and
+# ensemblr-sandbox's tests against the installed muse with a local fake model
+# (MUSE_CLI_TESTS=1), which spends no plan. Then ensemblr-muse's account test
+# on the signed-in account, which sends no prompt. Then one Sandboxed Muse
+# Code Task through Concierge's daemon, which sends the one prompt.
+# Muse Code against the installed `muse`: the tests with a fake model, then one real Task, Contributor mode off.
+test-live-muse:
+    MUSE_CLI_TESTS=1 cargo nextest run -p ensemblr-muse -p ensemblr-sandbox --locked
+    CONCIERGE_LIVE_MUSE=1 cargo nextest run -p ensemblr-muse --locked --test account --no-capture
+    cargo build -p ensemblr-sandbox --locked --bin concierge-sandbox-init
+    CONCIERGE_LIVE_MUSE=1 cargo nextest run -p concierge-daemon --locked --test it -E 'test(/^live_muse::/)' --no-capture
+
 # Needs a microphone and downloads the speech model, so `check` and CI never
 # run it. Record five seconds of speech and transcribe it with transcribe.cpp.
 [linux]
@@ -489,6 +502,13 @@ ensemblr-test-live-codex:
 # Smoke-test Ensemblr's daemon against the installed pi.
 ensemblr-test-live-pi:
     ENSEMBLR_LIVE_PI=1 cargo nextest run -p ensemblr-daemon --locked --test it -E 'test(/^(live_pi|modes_live)::/)' --run-ignored only --no-capture
+
+# Uses your Meta account, so `check` and CI never run it. A subscription
+# allows few prompts, so it sends six and leaves modes_live's memory test out.
+# ENSEMBLR_LIVE_MUSE_MODEL picks the model, muse-ember-1.1 otherwise.
+# Smoke-test Ensemblr's daemon against the installed, signed-in muse.
+ensemblr-test-live-muse:
+    ENSEMBLR_LIVE_MUSE=1 cargo nextest run -p ensemblr-daemon --locked --test it -E 'test(/^live_muse::/)' --run-ignored only --no-capture
 
 # Pushes to and merges in a real GitHub repository, so `check` and CI never
 # run it. ENSEMBLR_LIVE_GH_REPO names a scratch repository you own

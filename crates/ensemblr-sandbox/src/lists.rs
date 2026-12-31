@@ -266,6 +266,56 @@ pub(crate) const PI_LOCKS: &[&str] = &["auth.json.lock", "settings.json.lock", "
 /// Task on any harness.
 pub(crate) const PI_PROJECT_CONFIGURATION: &[&str] = &[".pi"];
 
+/// Where Muse keeps its configuration and its sign-in (`auth.json`) under
+/// the home directory, unless `XDG_CONFIG_HOME` says otherwise. It's among
+/// the [`SECRETS`], so only a Muse Task's sandbox shows it.
+pub(crate) const MUSE_CONFIG: &str = ".config/muse";
+
+/// Muse's data folder under the home directory: every session the user ran,
+/// their history and a model catalog with a credential in it, so it's among
+/// the [`SECRETS`]. A Muse Task keeps its own in
+/// [`Places::muse_data`](crate::Places::muse_data) and reads only
+/// [`MUSE_SKILLS`] here.
+pub(crate) const MUSE_DATA: &str = ".local/share/muse";
+
+/// The user's own skills, in [`MUSE_DATA`].
+pub(crate) const MUSE_SKILLS: &str = "skills";
+
+/// Entries of Muse's configuration folder that decide what the next Muse,
+/// outside the sandbox, runs, follows or trusts: its settings (which name MCP
+/// servers), hooks, Project trust, the user's instructions, skills, agents
+/// and saved workflows, which are scripts. The rest stays writable, so on
+/// macOS a refreshed sign-in is saved. On Linux it isn't: Muse renames a new
+/// file over `auth.json`, which bubblewrap binds on its own (ADR 0324).
+pub(crate) const MUSE_CONFIGURATION: &[&str] = &[
+    "AGENTS.md",
+    "agents",
+    "hooks.json",
+    "settings.json",
+    "skills",
+    "trust.json",
+    "workflows",
+];
+
+/// Muse's registry of installed plugins, in a Task's own data folder
+/// ([`Places::muse_data`](crate::Places::muse_data)). A plugin names hooks
+/// and MCP servers Muse runs, so a Muse Task never writes it: a later Muse on
+/// the same folder runs outside the sandbox once the Task has Full access.
+/// Muse's built-in plugins aren't in it, and it restores their files itself.
+pub(crate) const MUSE_REGISTRY: &str = "muse/plugins/installed.json";
+
+/// What the registry holds before anything is installed.
+pub(crate) const MUSE_EMPTY_REGISTRY: &str = r#"{"version":1,"plugins":{}}"#;
+
+/// The skills folders the daemon links for a Task, in its data folder. Muse
+/// loads them as the user's skills, and a later start takes one that is
+/// there as it is, so a Muse Task only reads them.
+pub(crate) const MUSE_SKILL_HOMES: &str = "skill-homes";
+
+/// What [`PROJECT_CONFIGURATION`] is for Muse: the directory it reads a
+/// project's settings and hooks from. Protected for a Task on any harness.
+pub(crate) const MUSE_PROJECT_CONFIGURATION: &[&str] = &[".muse"];
+
 /// Entries at the top of the Project directory that configure the
 /// `claude` of every Task in it, Full access included, and at the top of a
 /// Scratch, those of the Task's later sessions.
@@ -343,6 +393,8 @@ pub(crate) const SECRETS: &[&str] = &[
     ".vault-token",
     ".codex",
     PI_ROOT,
+    MUSE_CONFIG,
+    MUSE_DATA,
     ".gemini",
     ".electrum",
     ".1password",
@@ -387,8 +439,9 @@ pub(crate) const SECRETS: &[&str] = &[
 /// What starts programs outside the sandbox, or widens the next sandbox:
 /// shell startup files and frameworks, direnv, autostart entries, user
 /// services, window managers' startup lines, Git's configuration and
-/// Concierge's own. Read-only wherever the home directory is writable: at
-/// Home access, and in a Folder that is the home directory or holds it. A
+/// Concierge's own, and `~/.muse`, whose hooks a Muse Task started in the
+/// home directory trusts. Read-only wherever the home directory is writable:
+/// at Home access, and in a Folder that is the home directory or holds it. A
 /// missing one can't be made there either.
 pub(crate) const STARTUP: &[&str] = &[
     ".bashrc",
@@ -402,6 +455,7 @@ pub(crate) const STARTUP: &[&str] = &[
     ".zprofile",
     ".zlogin",
     ".zlogout",
+    ".muse",
     ".oh-my-zsh",
     ".xprofile",
     ".xinitrc",
@@ -447,6 +501,15 @@ pub(crate) const PLATFORM_CACHES: &[&str] = &["Library/Caches"];
 #[cfg(not(target_os = "macos"))]
 pub(crate) const PLATFORM_CACHES: &[&str] = &[];
 
+/// Muse's model catalog in macOS's `Library/Application Support`, without
+/// which it lists no models. Only a Muse Task's sandbox shows it, read-only.
+/// The names of every session, whatever their data folder, are beside it and
+/// stay hidden with the rest of the folder ([`PLATFORM_SECRETS`]).
+#[cfg(target_os = "macos")]
+pub(crate) const MUSE_SUPPORT: &[&str] = &["Library/Application Support/muse/model-catalog"];
+#[cfg(not(target_os = "macos"))]
+pub(crate) const MUSE_SUPPORT: &[&str] = &[];
+
 /// Secrets only macOS has, like [`SECRETS`]: the keychains, and where
 /// browsers, mail, chat, password managers, editors, the Vercel CLI and
 /// the Claude app keep their profiles and sessions.
@@ -465,6 +528,7 @@ pub(crate) const PLATFORM_SECRETS: &[&str] = &[
     "Library/Application Support/Firefox",
     "Library/Application Support/Arc",
     "Library/Application Support/Vivaldi",
+    "Library/Application Support/muse",
     "Library/Application Support/com.operasoftware.Opera",
     "Library/Application Support/Slack",
     "Library/Application Support/discord",

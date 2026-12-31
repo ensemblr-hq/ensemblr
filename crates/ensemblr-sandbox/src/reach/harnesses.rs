@@ -1,4 +1,4 @@
-//! Where Codex and Pi keep their state, as a Task on each reaches it
+//! Where Codex, Pi and Muse keep their state, as a Task on each reaches it
 //! (ADR 0087, ADR 0089), and what a home two Harnesses share keeps
 //! (ADR 0301). Claude Code's is in `claude`.
 
@@ -8,12 +8,14 @@ use std::path::{Path, PathBuf};
 
 use ensemblr_base::Harness;
 
-use super::{Builder, Show, is_link};
+use super::{Builder, Show, is_link, unlinked};
 use crate::lists::{
     CLAUDE_CREDENTIALS, CLAUDE_HOME, CLAUDE_STATE, CODEX_CONFIGURATION, CODEX_DATABASES,
-    CODEX_HISTORY, CODEX_HOME, PI_HOME, PI_LOCKS, PI_SESSIONS, SQLITE, SQLITE_JOURNALS,
+    CODEX_HISTORY, CODEX_HOME, MUSE_CONFIG, MUSE_CONFIGURATION, MUSE_DATA, MUSE_REGISTRY,
+    MUSE_SKILL_HOMES, MUSE_SKILLS, MUSE_SUPPORT, PI_HOME, PI_LOCKS, PI_SESSIONS, SQLITE,
+    SQLITE_JOURNALS,
 };
-use crate::places::{Places, moved};
+use crate::places::{Places, holds_home, moved};
 
 impl Builder {
     /// Codex's home is writable, its configuration read-only: Codex keeps
@@ -60,13 +62,17 @@ impl Builder {
     ///
     /// A Claude Code Task in Pi's home only reads it, but for its transcript
     /// and its sign-in's file: Pi's packages name their own settings files,
-    /// so no list holds them. Codex is checked against `~/.claude` as well
-    /// as a moved home.
+    /// so no list holds them. Codex and Muse are checked against `~/.claude`
+    /// as well as a moved home. No other Harness writes what configures Muse
+    /// in a home that is Muse's too.
     pub(super) fn guard_shared(&mut self, own: &Path, places: &Places) {
         let Ok(own) = fs::canonicalize(own) else {
             return;
         };
         let is_own = |home: PathBuf| fs::canonicalize(home).is_ok_and(|home| home == own);
+        if places.harness != Harness::Muse && is_own(self.muse_config(places)) {
+            self.cover_in(&own, MUSE_CONFIGURATION, Show::Read);
+        }
         match places.harness {
             Harness::ClaudeCode => {
                 if is_own(self.codex_home(places)) {
@@ -83,14 +89,23 @@ impl Builder {
                     self.guard_claude(&own);
                 }
             }
+            Harness::Muse => {
+                if is_own(self.codex_home(places)) {
+                    self.guard_codex(&own);
+                }
+                let claude = [self.home.join(CLAUDE_HOME), self.claude_home(places)];
+                if claude.into_iter().any(is_own) {
+                    self.guard_claude(&own);
+                }
+            }
             Harness::Pi => {}
         }
     }
 
     /// The homes of the Task's own Harness that the Task in `places` writes:
-    /// `~/.claude` and the home `CLAUDE_CONFIG_DIR` moved, or Codex's home,
-    /// moved or not. Pi's stays read-only, and one that leads into what is
-    /// hidden or into a startup place isn't shown.
+    /// `~/.claude` and the home `CLAUDE_CONFIG_DIR` moved, or Codex's home or
+    /// Muse's configuration folder, moved or not. Pi's stays read-only, and
+    /// one that leads into what is hidden or into a startup place isn't shown.
     ///
     /// The default home counts too: the user may have linked it to a
     /// directory around the startup places, such as `~/.config`. A moved
@@ -105,6 +120,7 @@ impl Builder {
                 CLAUDE_HOME,
             ),
             Harness::Codex => ([Some(self.codex_home(places)), None], CODEX_HOME),
+            Harness::Muse => ([Some(self.muse_config(places)), None], MUSE_CONFIG),
             Harness::Pi => return Vec::new(),
         };
         homes
@@ -133,10 +149,11 @@ impl Builder {
     }
 
     /// Hides the homes of the Harnesses the Task doesn't run on, wherever
-    /// `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `PI_CODING_AGENT_DIR` put them,
-    /// since each holds a sign-in. The Task's own home is left as it was,
-    /// also where another Harness shares it or has a directory around it.
-    /// Call it after the Task's own Harness's state.
+    /// `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `PI_CODING_AGENT_DIR`,
+    /// `XDG_CONFIG_HOME` or `XDG_DATA_HOME` put them, since each holds a
+    /// sign-in. The Task's own home is left as it was, also where another
+    /// Harness shares it or has a directory around it. Call it after the
+    /// Task's own Harness's state.
     pub(super) fn hide_other_homes(&mut self, places: &Places) {
         let homes = [
             (
@@ -151,11 +168,20 @@ impl Builder {
                 Harness::Pi,
                 self.hidden_home(places.pi_home.as_deref(), PI_HOME),
             ),
+            (
+                Harness::Muse,
+                self.hidden_home(places.muse_config.as_deref(), MUSE_CONFIG),
+            ),
+            (
+                Harness::Muse,
+                self.hidden_home(places.muse_user_data.as_deref(), MUSE_DATA),
+            ),
         ];
         let own = match places.harness {
             Harness::ClaudeCode => self.claude_home(places),
             Harness::Codex => self.codex_home(places),
             Harness::Pi => self.pi_home(places),
+            Harness::Muse => self.muse_config(places),
         };
         let own = self
             .real(&own)
@@ -206,6 +232,81 @@ impl Builder {
     /// takes it, else `~/.pi/agent`.
     pub(super) fn pi_home(&self, places: &Places) -> PathBuf {
         self.moved_or(places.pi_home.as_deref(), PI_HOME)
+    }
+
+    /// Where Muse keeps its configuration: [`Places::muse_config`] as
+    /// [`Builder::moved_or`] takes it, else `~/.config/muse`.
+    pub(super) fn muse_config(&self, places: &Places) -> PathBuf {
+        self.moved_or(places.muse_config.as_deref(), MUSE_CONFIG)
+    }
+
+    /// Muse's configuration folder is writable but for what configures the
+    /// next Muse ([`MUSE_CONFIGURATION`], which says what becomes of a
+    /// refreshed sign-in). Of the user's data folder, moved or not, a Muse
+    /// Task reads only their skills: its own sessions are in
+    /// [`Places::muse_data`]. On macOS it also reads Muse's model catalog in
+    /// `Library/Application Support` ([`MUSE_SUPPORT`]). Claude Code's state
+    /// is out of reach, at Home access too.
+    ///
+    /// `places` says where those are.
+    pub(super) fn muse_state(&mut self, places: &Places) {
+        self.relative(CLAUDE_STATE, Show::Omit);
+        self.relative(MUSE_SUPPORT, Show::Read);
+        let data = self.hidden_home(places.muse_user_data.as_deref(), MUSE_DATA);
+        self.show(&data, Show::Omit);
+        self.muse_skills(&data.join(MUSE_SKILLS), places);
+        let config = self.muse_config(places);
+        if self.home_leads_into_hidden(&config, MUSE_CONFIG, places) {
+            return;
+        }
+        self.show(&config, Show::Write);
+        self.cover_in(&config, MUSE_CONFIGURATION, Show::Read);
+        if let Some(real) = self.real(&config) {
+            self.editable.set(real, false);
+        }
+        self.guard_shared(&config, places);
+    }
+
+    /// Shows the user's skills `folder` read-only, and what each link in it
+    /// names, since the skills folder Muse is handed links to those. A link
+    /// into what `places` keeps hidden, or one that holds the home directory,
+    /// isn't followed.
+    fn muse_skills(&mut self, folder: &Path, places: &Places) {
+        if self.leads_into_hidden(folder, places) {
+            return;
+        }
+        self.show(folder, Show::Read);
+        let Ok(entries) = fs::read_dir(folder) else {
+            return;
+        };
+        for skill in entries.filter_map(Result::ok).map(|entry| entry.path()) {
+            if is_link(&skill)
+                && !self.leads_into_hidden(&skill, places)
+                && !self.holds_home(&skill)
+            {
+                self.show(&skill, Show::Read);
+            }
+        }
+    }
+
+    /// Shows the data folder of the Task in `places`, [`Places::muse_data`],
+    /// writable, and hides the folder around it, which holds every other Muse
+    /// Task's. A folder that isn't there, or has a link on its way, isn't
+    /// shown.
+    ///
+    /// Inside it, the plugin registry and the linked skills folders are never
+    /// written, there or not; [`Sandbox::prepare`](crate::Sandbox::prepare)
+    /// makes them, since what bubblewrap can't bind it can't keep.
+    pub(super) fn muse_task_data(&mut self, places: &Places) {
+        let Some(own) = places.muse_data.as_deref().filter(|own| unlinked(own)) else {
+            return;
+        };
+        if let Some((around, _)) = set_apart(places) {
+            self.show(&around, Show::Omit);
+        }
+        self.show(own, Show::Write);
+        self.protected
+            .extend([MUSE_REGISTRY, MUSE_SKILL_HOMES].map(|name| own.join(name)));
     }
 
     /// The directory a variable moved a Harness's state to, `value`, if
@@ -271,6 +372,30 @@ impl Builder {
             self.shown.set(would_be, Show::Write);
         }
     }
+}
+
+/// The folder around the data folders of Muse's Tasks and this Task's own in
+/// it, for a Muse Task whose folder is there and has no link on its way. One
+/// around the home directory isn't taken for the former.
+pub(super) fn set_apart(places: &Places) -> Option<(PathBuf, PathBuf)> {
+    if places.harness != Harness::Muse {
+        return None;
+    }
+    let own = places.muse_data.as_deref().filter(|own| unlinked(own))?;
+    let around = own.parent()?;
+    (!holds_home(&places.home, around)).then(|| (around.to_owned(), own.to_owned()))
+}
+
+/// The folders above the working directory of a Muse Task, which it may
+/// list: Muse fails to start a session there without that. None for another
+/// Task.
+pub(super) fn listed_folders(places: &Places) -> Vec<PathBuf> {
+    if places.harness != Harness::Muse {
+        return Vec::new();
+    }
+    fs::canonicalize(&places.working_directory)
+        .map(|directory| directory.ancestors().skip(1).map(Path::to_owned).collect())
+        .unwrap_or_default()
 }
 
 /// The entries of `directory` whose names end as a SQLite database's or

@@ -89,15 +89,22 @@ These commands are also in the File, View and Window menus and in the command pa
 
 ## Harnesses, models and thinking levels
 
-A Harness is the agent program Ensemblr runs for a Session. Ensemblr supports three, and treats them as equals:
+A Harness is the agent program Ensemblr runs for a Session. Ensemblr supports four, and treats them as equals:
 
 | Harness | Models it offers |
 | --- | --- |
 | Claude Code | Anthropic's models |
 | Codex | OpenAI's models |
 | Pi | Models from the providers you set up in Pi, such as Mistral, Gemini or a local model |
+| Muse Code | Meta's models |
 
 Ensemblr drives the Harness programs you install yourself. It never reads or stores their credentials. Each Harness has to be installed and signed in before its models appear; the setup wizard and Settings walk you through that (see [Settings](settings.md)).
+
+A Muse Code Session needs Muse Code 1.5.5 or later, and it differs in a few ways:
+
+- Muse also reads your Claude Code and Codex rules and skills, as it does in a terminal.
+- `muse resume` doesn't list the Sessions Ensemblr starts, because they live in a data folder of Ensemblr's own.
+- A goal takes no token budget, so the goal editor has no field for one.
 
 You choose a model, not a Harness. The model picker lists the models of every ready Harness, and the model you pick decides which Harness runs the Session.
 
@@ -374,7 +381,7 @@ A Session branch is a new Session that keeps an earlier Session's history up to 
 2. A new tab opens named **Branching…** and then takes a name of its own. It holds the original's timeline up to that prompt, without the prompt itself.
 3. Continue the new Session as usual. The original is unchanged.
 
-Branching works on Claude Code and Codex. Pi cannot branch yet, so the action does not appear for a Pi Session.
+Branching works on Claude Code, Codex and Muse Code. Pi cannot branch yet, so the action does not appear for a Pi Session.
 
 ![A new tab named Branching… while the branch is made](images/sessions-branching.png)
 
@@ -416,7 +423,7 @@ A failed turn appears in the timeline as a failure row: a warning mark, one sent
 | --- | --- | --- |
 | Rate limit | The Harness **hit its plan's rate limit.** A counter shows **Resets in** a time. | **Continue**, and the **Continue at reset** switch |
 | Billing | **The provider account can't pay for this turn.** | **Continue** |
-| Not signed in | The Harness **isn't signed in.** For Pi, the row says to run `pi` in a terminal and type `/login`. | **Sign in**, **Retry** |
+| Not signed in | The Harness **isn't signed in.** For Pi, the row says to run `pi` in a terminal and type `/login`. For Muse Code, **Sign in** shows a code to enter on Meta's page. | **Sign in**, **Retry** |
 | Refusal | **The model declined to answer.** | **Edit prompt** |
 | Crash | The Harness **stopped: its process exited with status** a number, or **was killed**. | **Retry**, **Open diagnostics** |
 | Lost connection, account blocked, other failure | The Harness lost its connection to the provider, the provider blocked the account, or **The turn failed.** | **Retry** |
@@ -457,6 +464,14 @@ If the Harness cannot start or resume, a block replaces the first reply. It says
 | **Didn't start** | **Retry**, **Open diagnostics** or **Open Setup**. |
 | **Lost its conversation** | The Harness no longer has the Session's history. The block offers **New Session** and **Retry**. |
 | **Couldn't resume** | The Harness refused to resume the Session. The block offers **Retry**, **New Session** and **Open diagnostics**. |
+
+A Muse Code Session also refuses to start when Ensemblr can't prove that every tool call will be checked. The block then gives the reason:
+
+- Muse Code is older than 1.5.5. Update it.
+- **Muse Code didn't run Ensemblr's tool-call checks on a test command.** A Muse release changed, or a plugin's hook rewrites commands. Update Ensemblr, or use another agent for now.
+- **A plugin in Muse Code's private data folder has a hook that would run beside Ensemblr's checks.** Your own Muse plugins aren't in that folder, so something the agent ran installed this one. Remove it, then **Retry**.
+- **A hook of this repository would run beside Ensemblr's checks.** Start the Session again. If it keeps happening, remove the hook from `.muse/hooks.json`.
+- **An MCP server of your own or of this repository has the name Ensemblr's tools use.** Rename that server, called `ensemblr` or something close to it, in Muse's settings or the repository's `.mcp.json`, then **Retry**.
 
 The prompt you sent says **Not sent yet**, with **Edit prompt**, until the Harness is back.
 
@@ -505,7 +520,7 @@ The **Background work** button counts running tasks: sub-agents, shell commands,
 
 ## Tab names and summaries
 
-A new tab is named from its first message by the text generation model, which is separate from the Session's own model. Unset, it is a small model a ready Harness offers: Claude Code's Haiku first, then Codex's smallest, then a small Pi model. Settings has a **Text generation model** with its own **Thinking** level, and **Title instructions** under **Advanced** that add to the title prompt. If no small model runs on your machine, tabs keep their first line. You can rename any tab yourself.
+A new tab is named from its first message by the text generation model, which is separate from the Session's own model. Unset, it is a small model a ready Harness offers: Claude Code's Haiku first, then Codex's smallest, then a small Pi model, then Muse's Ember. Settings has a **Text generation model** with its own **Thinking** level, and **Title instructions** under **Advanced** that add to the title prompt. If no small model runs on your machine, tabs keep their first line. You can rename any tab yourself.
 
 A Session summary is a title and a short text an agent writes about its Session. Ensemblr saves it in the Workspace's worktree, in `.context/summaries/`, one file for each Session. A later Session in the Workspace can attach it in two ways:
 

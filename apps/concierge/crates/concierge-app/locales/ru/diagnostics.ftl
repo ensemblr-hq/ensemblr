@@ -1,4 +1,4 @@
-## Settings > Diagnostics: the daemon, Claude Code, Codex and Pi, this machine, storage and logs.
+## Settings > Diagnostics: the daemon, the agents, this machine, storage and logs.
 
 # Line under the pane's top, beside the Refresh button.
 diagnostics-intro = Что сейчас сообщают Concierge, его харнессы и эта система.
@@ -75,7 +75,7 @@ diagnostics-section-machine = Эта система
 diagnostics-section-environment = Окружение
 
 # Line under the Environment title.
-diagnostics-environment-line = Claude Code, Codex и Pi запускаются с окружением вашей оболочки входа. В диагностике показан только её PATH.
+diagnostics-environment-line = Все агенты запускаются с окружением вашей оболочки входа. В диагностике показан только её PATH.
 
 # Row value when the daemon found no login shell PATH. PATH is the environment variable's name.
 diagnostics-path-none = Собственный PATH демона: PATH оболочки входа не найден.
@@ -186,8 +186,11 @@ diagnostics-word-off = Выключено
 # Reason: the version of Claude Code is too old. { $oldest } is the oldest supported version.
 diagnostics-too-old-claude = Старше { $oldest }, самой старой версии, которую поддерживает Concierge. Обновите командой «claude update» или тем способом, которым устанавливали
 
-# Reason: the version of Codex or Pi is too old. { $oldest } is the oldest supported version.
+# Reason: the version of Codex, Pi or Muse Code is too old. { $oldest } is the oldest supported version.
 diagnostics-too-old-harness = Старше { $oldest }, самой старой версии, которую поддерживает Concierge. Обновите тем способом, которым устанавливали
+
+# The same, where the update is offered below. $oldest is the oldest version that works.
+diagnostics-too-old-updatable = Старше { $oldest }, самой старой версии, которую поддерживает Concierge
 
 # Reason under "Not installed". { $program } is the program's name, such as codex.
 diagnostics-not-installed-reason = Concierge подхватит { $program }, как только он появится в PATH

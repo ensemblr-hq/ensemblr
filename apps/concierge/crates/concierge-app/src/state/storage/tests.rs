@@ -26,7 +26,7 @@ fn report() -> Value {
     json!({
         "totals": {
             "scratch": 5_000, "attachments": 0, "outputs_elsewhere": 300,
-            "claude_sessions": 2_000, "codex_sessions": 0, "pi_sessions": 0,
+            "claude_sessions": 2_000, "codex_sessions": 0, "pi_sessions": 0, "muse_sessions": 0,
             "speech_models": 0, "database": 100,
         },
         "tasks": [

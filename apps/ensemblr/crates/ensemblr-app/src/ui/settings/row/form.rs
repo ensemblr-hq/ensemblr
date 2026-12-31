@@ -70,7 +70,8 @@ pub(crate) fn control_of(id: SettingId) -> Control {
         | S::BranchPrefixSource
         | S::MarkdownStyle
         | S::DelegationInitiative
-        | S::ClaudeSubagentMode => Control::Radios,
+        | S::ClaudeSubagentMode
+        | S::MuseContributorMode => Control::Radios,
         S::Theme | S::IncreaseContrast | S::ReduceMotion => Control::Segmented,
         S::AccessibleColors => Control::Picker,
         S::ToolCallCollapse => Control::Switch,
@@ -87,6 +88,7 @@ pub(crate) fn control_of(id: SettingId) -> Control {
         | S::ClaudeExecutablePath
         | S::CodexExecutablePath
         | S::PiExecutablePath
+        | S::MuseExecutablePath
         | S::OnboardingCompletedAt
         | S::CodeTheme => Control::Pane,
         _ => match id.spec().map(|spec| spec.kind) {

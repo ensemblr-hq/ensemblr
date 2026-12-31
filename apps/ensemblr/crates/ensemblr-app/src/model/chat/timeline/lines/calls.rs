@@ -540,11 +540,26 @@ fn pretty(input: &Value) -> String {
     serde_json::to_string_pretty(input).unwrap_or_default()
 }
 
-/// What a permission request shows of its input: a shell's command whole,
-/// anything else as pretty JSON; at most [`INPUT_LINES`] lines.
+/// The shell and login choice a shell call makes, as one line of JSON, or
+/// nothing when it makes none. Either decides which profile files run first.
+fn shell_choice(input: &Value) -> Option<String> {
+    let chosen: serde_json::Map<_, _> = ["login", "shell"]
+        .into_iter()
+        .filter_map(|name| Some((name.to_owned(), input.get(name)?.clone())))
+        .collect();
+    (!chosen.is_empty()).then(|| Value::Object(chosen).to_string())
+}
+
+/// What a permission request shows of its input: a shell's command whole, below
+/// its [`shell_choice`], anything else as pretty JSON; at most [`INPUT_LINES`]
+/// lines.
 pub(crate) fn input_text(tool: &str, input: &Value) -> String {
     let text = if is_shell(tool) {
-        command(input)
+        shell_choice(input)
+            .into_iter()
+            .chain([command(input)])
+            .collect::<Vec<_>>()
+            .join("\n")
     } else {
         pretty(input)
     };

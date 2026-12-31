@@ -18,12 +18,15 @@ use super::{
 use crate::sync::files::Placed;
 use crate::task::sandbox::Sandboxing;
 
+/// Returns a made-up Task's places: a home, a Scratch, Codex and Muse Code
+/// state and the Skills folder, with no Project.
 fn places() -> Places<'static> {
     Places {
         home: Path::new("/home/ada"),
         scratch: Path::new("/data/scratch/t"),
         project: None,
         codex_state: Some(Path::new("/data/codex/t")),
+        muse_state: Some(Path::new("/data/muse/t")),
         skills: Some(Path::new("/data/skills")),
     }
 }
@@ -694,7 +697,7 @@ async fn a_scratch_behind_a_link_is_refused_as_concierges_own_folder_and_not_as_
 #[test]
 fn native_memory_is_only_enabled_for_claude_with_project_memory() {
     for level in [AccessLevel::Sandboxed, AccessLevel::FullAccess] {
-        for harness in [Harness::ClaudeCode, Harness::Codex, Harness::Pi] {
+        for harness in Harness::ALL {
             for directory in [None, Some(Path::new("/data/project"))] {
                 let task = task_at(level).with_harness(harness);
                 let places = Places {
@@ -715,5 +718,31 @@ fn native_memory_is_only_enabled_for_claude_with_project_memory() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn a_muse_task_keeps_its_data_folder_at_every_access_level() {
+    for level in [
+        AccessLevel::Sandboxed,
+        AccessLevel::FolderAccess,
+        AccessLevel::HomeAccess,
+        AccessLevel::FullAccess,
+    ] {
+        let task = task_at(level).with_harness(Harness::Muse);
+
+        let built = settings(
+            &task,
+            None,
+            &places(),
+            Surroundings::default(),
+            &FolderMap::default(),
+        )
+        .unwrap();
+
+        assert_eq!(
+            built.state_directory.as_deref(),
+            Some(Path::new("/data/muse/t"))
+        );
     }
 }

@@ -82,6 +82,7 @@ pub(crate) fn harness(harness: HarnessId) -> &'static str {
         HarnessId::ClaudeCode => tr("sidebar-harness-claude-code"),
         HarnessId::Codex => tr("sidebar-harness-codex"),
         HarnessId::Pi => tr("sidebar-harness-pi"),
+        HarnessId::Muse => tr("sidebar-harness-muse"),
         HarnessId::Fake => tr("sidebar-harness-fake"),
     }
 }
@@ -175,6 +176,7 @@ fn health_harness(which: HarnessId, problem: Problem) -> String {
         Problem::NotInstalled => tr_with("sidebar-health-harness-not-installed", &args),
         Problem::NotExecutable => tr_with("sidebar-health-harness-not-executable", &args),
         Problem::VersionUnreadable => tr_with("sidebar-health-harness-version-unreadable", &args),
+        Problem::TooOld => tr_with("sidebar-health-harness-too-old", &args),
         Problem::NotSignedIn => tr_with("sidebar-health-harness-not-signed-in", &args),
         Problem::NoModels => tr_with("sidebar-health-harness-no-models", &args),
         Problem::TimedOut => tr_with("sidebar-health-harness-timed-out", &args),
@@ -209,6 +211,7 @@ pub(crate) fn line_state(phrase: Phrase) -> String {
         Phrase::Harness(_, Problem::VersionUnreadable) => {
             tr("sidebar-line-state-version-unreadable").to_owned()
         }
+        Phrase::Harness(_, Problem::TooOld) => tr("sidebar-line-state-too-old").to_owned(),
         Phrase::Harness(_, Problem::NotSignedIn) => {
             tr("sidebar-line-state-not-signed-in").to_owned()
         }
