@@ -92,7 +92,9 @@ fn a_failed_install_shows_its_last_lines_and_the_command_to_copy() {
         ..run(CLAUDE, FixKind::Install, RunState::Running)
     };
 
-    let Plan::Run { run: shown, copy } = plan(&missing_claude, std::slice::from_ref(&failed), true)
+    let Plan::Run {
+        run: shown, copy, ..
+    } = plan(&missing_claude, std::slice::from_ref(&failed), true)
     else {
         panic!("a failure shows on its row");
     };

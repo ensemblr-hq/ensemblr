@@ -32,6 +32,8 @@ fixes-use-from = { $from } を使う
 fixes-working-git-installer = macOS のインストーラーを待っています。開いたウィンドウで完了してください。
 # What an install run says while it goes on.
 fixes-working-installing = インストール中…
+# What an update of a program that is too old says while it goes on.
+fixes-working-updating = 更新中…
 # What a sign-in run says before the browser opens.
 fixes-working-starting-sign-in = サインインを開始中…
 # What a sign-in run says while it waits for the browser.
@@ -55,7 +57,7 @@ fixes-says-sign-in-console = サブスクリプションではなく Anthropic C
 # The line under a way's buttons: a Harness's sign-in. $harness is its name.
 fixes-says-sign-in-harness = ブラウザで { $harness } のサインインを開きます
 
-# What Sign in does for Muse Code: a code shows here, and the user approves it on Meta's page.
+# What Sign in does for Muse Code: a code shows here, and the user enters it on Meta's page.
 fixes-says-sign-in-muse = Meta のページで入力するコードを表示します
 
 # The line under a way's buttons: a forge's CLI through Homebrew. $forge is the forge: github, gitlab or other.

@@ -63,6 +63,9 @@ pub(crate) enum Plan {
         run: FixRun,
         /// The command for the user to run themselves.
         copy: Option<String>,
+        /// Whether the check found its program too old, so an Install here
+        /// is an update.
+        update: bool,
     },
 }
 
@@ -181,6 +184,7 @@ pub(crate) fn plan(check: &Check, runs: &[FixRun], own: bool) -> Plan {
         return Plan::Run {
             run: run.clone(),
             copy,
+            update: too_old(check),
         };
     }
     let hosts = terminal_hosts(check);
@@ -206,6 +210,7 @@ pub(crate) fn sign_in_again(harness: HarnessId, runs: &[FixRun]) -> Option<Plan>
         Some(run) => Plan::Run {
             run: run.clone(),
             copy: Some(copy.to_owned()),
+            update: false,
         },
         None => Plan::Offer {
             program,
@@ -354,7 +359,8 @@ mod tests {
                 &RunState::Code {
                     code: "ABCD-1234".to_owned(),
                     url: "https://example.com".to_owned(),
-                }
+                },
+                false,
             ),
             "Enter this code on the page:"
         );
@@ -382,6 +388,34 @@ mod tests {
     }
 
     #[test]
+    fn an_update_on_its_way_says_it_is_updating() {
+        let old = check(
+            CheckId::Harness(HarnessId::Muse),
+            CheckState::Failed(CheckProblem::Harness {
+                problem: HarnessProblem::TooOld {
+                    needed: "1.5.5".to_owned(),
+                },
+            }),
+            Role::OneOf,
+            vec![muse_install()],
+        );
+        let running = run(
+            Program::Harness(HarnessId::Muse),
+            FixKind::Install,
+            RunState::Running,
+        );
+
+        let Plan::Run { run, update, .. } = plan(&old, &[running], true) else {
+            panic!("a run shows");
+        };
+
+        assert_eq!(
+            words::working(run.program, run.kind, &run.state, update),
+            "Updating…"
+        );
+    }
+
+    #[test]
     fn a_failed_run_keeps_the_command_to_copy() {
         let mut failed_run = run(
             Program::Harness(HarnessId::Codex),
@@ -394,7 +428,8 @@ mod tests {
         );
         failed_run.way = Way::Vendor;
 
-        let Some(Plan::Run { run, copy }) = sign_in_again(HarnessId::Codex, &[failed_run]) else {
+        let Some(Plan::Run { run, copy, .. }) = sign_in_again(HarnessId::Codex, &[failed_run])
+        else {
             panic!("a run shows");
         };
 

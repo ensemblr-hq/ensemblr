@@ -35,6 +35,8 @@ fixes-use-from = Use { $from }
 fixes-working-git-installer = Waiting for the macOS installer. Finish it in the window that opened.
 # What an install run says while it goes on.
 fixes-working-installing = Installing…
+# What an update of a program that is too old says while it goes on.
+fixes-working-updating = Updating…
 # What a sign-in run says before the browser opens.
 fixes-working-starting-sign-in = Starting the sign-in…
 # What a sign-in run says while it waits for the browser.
@@ -74,7 +76,7 @@ fixes-says-sign-in-console = Uses an Anthropic Console account, not a subscripti
 # The line under a way's buttons: a Harness's sign-in. $harness is its name.
 fixes-says-sign-in-harness = Opens { $harness }'s sign-in in your browser
 
-# What Sign in does for Muse Code: a code shows here, and the user approves it on Meta's page.
+# What Sign in does for Muse Code: a code shows here, and the user enters it on Meta's page.
 fixes-says-sign-in-muse = Shows a code to enter on Meta's page
 
 # The line over one GitLab host's sign-in command in Setup. $host is the host, such as gitlab.com.
