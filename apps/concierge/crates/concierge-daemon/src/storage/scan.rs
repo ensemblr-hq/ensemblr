@@ -510,7 +510,9 @@ fn speech_model(
     })
 }
 
-/// The space each kind takes, every path counted once.
+/// Totals `tasks`, `orphans` and `speech_model` with shared data placed by
+/// `layout`, counting each path once. Returns the bytes per kind.
+/// A Work folder is already counted by its containing Scratch.
 fn totals(
     tasks: &[TaskStorage],
     orphans: &[StorageItem],
@@ -519,6 +521,7 @@ fn totals(
 ) -> StorageTotals {
     let mut totals = StorageTotals {
         speech_models: speech_model.map_or(0, |item| item.size),
+        muse_sessions: size_of(&layout.muse_states().join("shared")),
         database: measure_database(&layout.database(), deadline()).unwrap_or(0),
         ..StorageTotals::default()
     };
@@ -551,7 +554,6 @@ fn totals(
             StorageItemKind::Muse => {
                 totals.muse_sessions = totals.muse_sessions.saturating_add(item.size);
             }
-            // The Scratch it is in counts it.
             StorageItemKind::WorkFolder | StorageItemKind::SpeechModel => {}
         }
     }

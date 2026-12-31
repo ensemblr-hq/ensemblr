@@ -502,6 +502,8 @@ const fn program_name(harness: Harness) -> &'static str {
     }
 }
 
+/// Returns how `claude` signs in for `method`: a Console account for
+/// [`SignInMethod::Console`], a subscription for every other one.
 const fn cli_method(method: SignInMethod) -> CliSignInMethod {
     match method {
         SignInMethod::Subscription | SignInMethod::Browser | SignInMethod::DeviceCode => {

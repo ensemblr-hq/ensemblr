@@ -44,6 +44,7 @@ fn shown(claude: &ClaudeCheck, harnesses: &[HarnessCheck]) -> Option<Setup> {
     setup(&Connection::Ready, Some(claude), harnesses)
 }
 
+/// Returns a check of Codex, Pi and Muse Code, each missing.
 fn nothing_installed() -> Vec<HarnessCheck> {
     vec![
         other(Harness::Codex, HarnessStatus::Missing),
