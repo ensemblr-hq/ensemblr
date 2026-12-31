@@ -17,7 +17,6 @@
     dead_code,
     clippy::unused_async,
     clippy::unused_async_trait_impl,
-    clippy::unused_self,
     reason = "the skeleton's signatures are final; their bodies are filled in next"
 )]
 

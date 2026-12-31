@@ -18,6 +18,7 @@ use ensemblr_harness::{
 };
 use serde_json::Value;
 
+use crate::gate::Gate;
 use crate::muse::Muse;
 
 /// The refusal every start answers with until the driver is built.
@@ -101,6 +102,7 @@ impl Backend for MuseBackend {
 /// One running `muse serve` holding one session.
 #[derive(Debug)]
 pub struct MuseSession {
+    gate: Gate,
     id: SessionId,
     options: SessionOptions,
 }
