@@ -9,9 +9,11 @@ use ensemblr_harness::{ContributorMode, SessionError, SpawnSettings, StartError}
 use serde_json::{Value, json};
 use tokio::process::Command;
 
+use crate::muse::Muse;
+
 use super::{
-    environment, fork_params, own_server_ready, resume_params, serve_arguments, session_config,
-    start_params, user_data_home,
+    contributor_mode, environment, fork_params, own_server_ready, resume_params, serve_arguments,
+    session_config, start_params, variable as variable_of,
 };
 
 /// Settings for a session in `/work`.
@@ -149,7 +151,35 @@ fn the_callers_environment_cannot_undo_the_gates() {
 }
 
 #[test]
+fn an_opt_out_this_process_inherited_wins_over_the_login_shells_opt_in() {
+    let theirs = SpawnSettings {
+        contributor_mode: ContributorMode::AsInMuse,
+        ..settings()
+    };
+    let muse = Muse::located("muse".into(), &[("MUSE_CONTRIBUTOR_MODE", "1")]);
+
+    for (inherited, expected) in [
+        (Some("0"), ContributorMode::Off),
+        (Some(" OFF "), ContributorMode::Off),
+        (Some("1"), ContributorMode::AsInMuse),
+        (None, ContributorMode::AsInMuse),
+    ] {
+        assert_eq!(
+            contributor_mode(&theirs, &muse, inherited.map(Into::into)),
+            expected,
+            "{inherited:?}"
+        );
+    }
+    assert_eq!(
+        contributor_mode(&settings(), &muse, None),
+        ContributorMode::Off
+    );
+}
+
+#[test]
 fn the_users_data_home_is_what_the_caller_left_it() {
+    let user_data_home =
+        |settings: &SpawnSettings, inherited| variable_of(settings, "XDG_DATA_HOME", inherited);
     let inherited = Some(OsString::from("/home/data"));
     assert_eq!(user_data_home(&settings(), inherited.clone()), inherited);
 

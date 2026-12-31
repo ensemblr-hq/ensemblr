@@ -104,19 +104,28 @@ impl Muse {
     }
 
     /// The value of the variable `name` its processes start with: the login
-    /// shell's, or this process's own.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the launch calls it, and is next")
-    )]
-    pub(crate) fn variable(&self, name: &str) -> Option<OsString> {
-        if self.environment.is_empty() {
-            return std::env::var_os(name);
-        }
+    /// shell's, or this process's own when the login shell has none. Whoever
+    /// needs to know where the user's Muse keeps something, a sandbox say, asks
+    /// here, so that it and the process agree.
+    #[must_use]
+    pub fn variable(&self, name: &str) -> Option<OsString> {
         self.environment
             .iter()
             .find(|(known, _)| known == OsStr::new(name))
             .map(|(_, value)| value.clone())
+            .or_else(|| std::env::var_os(name))
+    }
+
+    /// A located `muse`, for tests: `program` with the login shell's `environment`.
+    #[cfg(test)]
+    pub(crate) fn located(program: PathBuf, environment: &[(&str, &str)]) -> Self {
+        Self {
+            program,
+            environment: environment
+                .iter()
+                .map(|(name, value)| (name.into(), value.into()))
+                .collect(),
+        }
     }
 
     /// A command that runs the binary through `wrapper`, when there is one,
@@ -410,13 +419,14 @@ done
     }
 
     #[test]
-    fn a_variable_comes_from_the_processes_environment() {
-        let mut muse = Muse::new("/bin/muse".into());
+    fn a_variable_is_the_login_shells_or_else_this_processes_own() {
+        let muse = Muse::new("/bin/muse".into());
         assert_eq!(muse.variable("PATH"), std::env::var_os("PATH"));
 
-        muse.environment = vec![("XDG_DATA_HOME".into(), "/x".into())];
-        assert_eq!(muse.variable("XDG_DATA_HOME"), Some("/x".into()));
-        assert_eq!(muse.variable("PATH"), None);
+        let muse = Muse::located("/bin/muse".into(), &[("HOME", "/login")]);
+        assert_eq!(muse.variable("HOME"), Some("/login".into()));
+        assert_eq!(muse.variable("PATH"), std::env::var_os("PATH"));
+        assert_eq!(muse.variable("ENSEMBLR_TEST_UNSET"), None);
     }
 
     #[tokio::test]
