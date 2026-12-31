@@ -94,6 +94,47 @@ fn full_access_binds_everything_as_it_is_and_only_read_only_folders_read_only() 
 }
 
 #[test]
+fn a_muse_task_gets_an_empty_home_when_the_sandbox_shows_nothing_of_it() {
+    let (_root, base) = world();
+    let hidden = base.join("hidden");
+    fs::create_dir_all(hidden.join(".ssh")).unwrap();
+    for (harness, made) in [
+        (Harness::Muse, true),
+        (Harness::ClaudeCode, false),
+        (Harness::Codex, false),
+    ] {
+        let places = Places {
+            home: hidden.clone(),
+            harness,
+            ..places(&base)
+        };
+        let reach = Reach::new(AccessLevel::Sandboxed, &places, &Config::default()).unwrap();
+
+        let mounts = mounts(&reach, false);
+
+        let home = Mount::Empty(hidden.clone());
+        assert_eq!(mounts.contains(&home), made, "{harness}: {mounts:?}");
+    }
+}
+
+#[test]
+fn a_muse_tasks_home_is_made_once_when_part_of_it_is_shown() {
+    let (_root, home) = world();
+    let places = Places {
+        harness: Harness::Muse,
+        ..places(&home)
+    };
+    let reach = Reach::new(AccessLevel::Sandboxed, &places, &Config::default()).unwrap();
+
+    let mounts = mounts(&reach, false);
+
+    let homes = mounts
+        .iter()
+        .filter(|mount| **mount == Mount::Empty(home.clone()));
+    assert_eq!(homes.count(), 1, "{mounts:?}");
+}
+
+#[test]
 fn a_read_only_folder_is_bound_over_the_writable_folder_around_it_which_stays_whole() {
     let (_root, home) = world();
     let reach = Reach::new(

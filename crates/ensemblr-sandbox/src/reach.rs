@@ -350,10 +350,6 @@ impl Reach {
     }
 
     /// The user's home directory, links resolved.
-    #[cfg_attr(
-        not(target_os = "macos"),
-        expect(dead_code, reason = "only Seatbelt names the keychain under it")
-    )]
     pub(crate) fn home(&self) -> &Path {
         &self.home
     }
