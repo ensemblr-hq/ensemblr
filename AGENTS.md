@@ -374,8 +374,9 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
   is the one exception: a program whose plan no other Harness can reach, with
   ADR 0110's whole list (ADR 0323).
 - Only `ensemblr-muse` reads MSP, Muse's protocol, and both of Muse's hooks
-  live there. A Muse process starts only after the driver has proven both
-  hooks, and every Muse process gets a private `XDG_DATA_HOME` (ADR 0323).
+  live there. No Muse Session takes a message until its process has proven
+  both hooks; the account and model probes never send a turn. Every Muse
+  process gets a private `XDG_DATA_HOME` (ADR 0323).
 - Never read, store or proxy Claude, Codex, Pi or Muse credentials (ADR 0001,
   0087, 0089, 0323).
 - The UIs read Task history from the daemon's store, never from Claude Code's
@@ -400,7 +401,7 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
 - Every agent tool call, on every Harness, goes through `ensemblr_policy::gate`
   in the daemon (ADR 0121): Plan Mode, Read only, AFK and the compute queue
   have no other enforcer, and it also refuses a Harness CLI (`codex exec`,
-  `claude -p`, `pi -p`, `muse exec`, `muse serve`, `muse acp`) launched from an agent's shell: agents start other
+  `claude -p`, `pi -p`, `muse exec`, `muse serve`, `muse acp`, `muse attach`) launched from an agent's shell: agents start other
   agents only as Ensemblr Sessions (ADR 0235). Never turn on a Harness's
   own plan mode, and never answer a tool call without asking the gate.
 - Every start of an Ensemblr automation, a pickup's single creation included, asks `permit` in the daemon's `automation` module, and nothing else allows one. An earlier check of the approval or of the repository's Automations Machine may only skip a start (ADR 0275, 0276, 0316).

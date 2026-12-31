@@ -37,6 +37,8 @@ pub(crate) fn canonical(tool: &str, input: &Value, working_directory: &Path) -> 
             object([
                 ("command", Some(command(input, working_directory).into())),
                 ("description", input.get("description").cloned()),
+                ("shell", kept("shell")),
+                ("login", kept("login")),
                 ("sandbox_permissions", kept("sandbox_permissions")),
                 ("unix_socket_paths", kept("unix_socket_paths")),
             ]),
@@ -292,7 +294,7 @@ mod tests {
                 "bash",
                 json!({"command": "ls", "shell": "/bin/fish"}),
                 "Bash",
-                json!({"command": "'/bin/fish' -c 'ls'"}),
+                json!({"command": "'/bin/fish' -c 'ls'", "shell": "/bin/fish"}),
             ),
             (
                 "bash_input",

@@ -53,6 +53,23 @@ esac"#
     program(bin, "muse", &script)
 }
 
+/// The scripted `muse` both daemons' tests share.
+const SCRIPTED_MUSE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../../crates/ensemblr-fake-harness/scripts/fake-muse"
+);
+
+/// The shared scripted `muse` at `bin/muse`, keeping its records and switches
+/// in the directory `state`. Returns its path.
+pub(crate) fn scripted_muse(bin: &Path, state: &Path) -> PathBuf {
+    fs::create_dir_all(state).unwrap();
+    let script = format!(
+        "FAKE_MUSE_DIR='{}'; export FAKE_MUSE_DIR\nexec /bin/sh '{SCRIPTED_MUSE}' \"$@\"",
+        state.display()
+    );
+    program(bin, "muse", &script)
+}
+
 /// A program at `directory/name` running `script`. Returns its path.
 pub(crate) fn program(directory: &Path, name: &str, script: &str) -> PathBuf {
     fs::create_dir_all(directory).unwrap();

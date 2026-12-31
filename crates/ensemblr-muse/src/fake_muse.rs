@@ -15,6 +15,7 @@ def emit(message):
 
 pending=None
 goal=None
+compact_outcome='compacted'
 child_pages=0
 approval_mode="allowAll"
 for line in sys.stdin:
@@ -28,10 +29,30 @@ for line in sys.stdin:
     result=p
     if method in ('session/start','session/resume','session/fork'):
         approval_mode=p.get('config',{}).get('fakeApprovalMode','allowAll')
+    if method=='session/start': result={'session':{'sessionId':p.get('sessionId')}}
     if method=='session/setApprovalMode':
         result={'effectiveMode':{'mode':approval_mode}}
+    if method=='compact-outcome': compact_outcome=p['outcome']
+    if method=='session/compact':
+        if compact_outcome=='refuse':
+            emit({'id':q['id'],'error':{'code':-32030,'message':'compaction refused'}})
+            continue
+        if compact_outcome=='die': sys.exit(0)
+        if compact_outcome=='started-only':
+            emit({'method':'item/started','params':{'sessionId':p['sessionId'],'item':{'itemId':'compact-held','kind':'compaction','trigger':'manual','status':'inProgress'}}})
+            continue
+        if compact_outcome=='hold':
+            emit({'id':q['id'],'result':{'status':'accepted'}})
+            continue
+        if compact_outcome=='late': time.sleep(0.1)
+        sid=p['sessionId']
+        item={'itemId':'compact-'+str(q['id']), 'kind':'compaction', 'trigger':'manual', 'status':'completed', 'outcome':compact_outcome,'tokensAfter':31949}
+        emit({'method':'item/completed','params':{'sessionId':sid,'item':item}})
+        emit({'method':'item/completed','params':{'sessionId':sid,'item':item}})
+        if compact_outcome=='completed-no-reply': continue
     if method=='turn/start':
         sid=p['sessionId']; turn=p['commandId']
+        if p['input'][0]['text']=='silent-start': continue
         if p['input'][0]['text']=='late': time.sleep(0.05)
         if p['input'][0]['text']=='refuse':
             time.sleep(0.05)
@@ -46,7 +67,9 @@ for line in sys.stdin:
         emit({'method':'turn/started','params':{'sessionId':sid,'turnId':turn,'commandId':turn}})
         emit({'id':q['id'],'result':{'commandId':turn,'status':'accepted','turnId':turn}})
         text=p['input'][0]['text']
-        if text=='first':
+        if text=='after':
+            emit({'method':'item/completed','params':{'sessionId':sid,'item':{'itemId':turn+'-user','kind':'userMessage','commandId':turn}}})
+        if text in ('first','complete-on-interrupt'):
             pending=(sid,turn,text)
             continue
         emit({'method':'item/completed','params':{'sessionId':sid,'turnId':turn,'item':{'itemId':turn+'-answer','kind':'agentMessage','status':'completed','text':text}}})
@@ -64,6 +87,11 @@ for line in sys.stdin:
         sid=p['sessionId']
         emit({'method':'item/completed','params':{'sessionId':sid,'item':{'itemId':'spawn','kind':'toolCall','tool':'subagent_spawn','status':'completed','args':{},'visibleOutput':'{"subagent_id":"child"}'}}})
         emit({'method':'item/started','params':{'sessionId':sid,'item':{'itemId':'task-child','kind':'subagent','subagentId':'child','childSessionId':'child-session','status':'inProgress'}}})
+    if method=='turn/interrupt':
+        if pending and pending[2]=='complete-on-interrupt':
+            emit({'method':'turn/completed','params':{'sessionId':pending[0],'turnId':pending[1],'terminal':'completed'}})
+        emit({'id':q['id'],'error':{'code':-32030,'message':'interrupt refused'}})
+        continue
     if method=='turn/steer':
         sid,turn,text=pending
         emit({'method':'turn/completed','params':{'sessionId':sid,'turnId':turn,'terminal':'completed'}})
@@ -87,6 +115,8 @@ for line in sys.stdin:
         emit({'method':'turn/started','params':{'sessionId':p['sessionId'],'turnId':'old','viewCursor':'v18:'+p['sessionId']+':9'}})
         emit({'method':'turn/started','params':{'sessionId':p['sessionId'],'turnId':'fresh','viewCursor':'v18:'+p['sessionId']+':11'}})
         result={'session':{'sessionId':p['sessionId']},'viewCursor':'v18:'+p['sessionId']+':10'}
+    if method in ('session/start','session/resume','session/fork') and 'fakeIdentity' in p:
+        result={'session':{'sessionId':p['fakeIdentity']}}
     emit({'id':q['id'],'result':result})
 "#;
 
@@ -116,7 +146,6 @@ async fn fake() -> MuseSession {
         gate: Gate::default(),
         next_id: 1,
         unread: Vec::new(),
-        user_data_home: None,
     };
     let mut session =
         MuseSession::launched(launched, &SpawnSettings::new("/work/notes"), fresh_id());
@@ -162,7 +191,7 @@ async fn queued_messages_form_one_following_turn_with_one_result_each() {
             results += 1;
         }
     }
-    assert_eq!(session.queued, Vec::<String>::new());
+    assert!(session.queued.is_empty());
     session.stop().await.unwrap();
 }
 
@@ -565,3 +594,6 @@ async fn resumed_sessions_refuse_an_unapplied_approval_mode() {
     );
     session.stop().await.unwrap();
 }
+
+#[path = "session/regressions.rs"]
+mod regressions;

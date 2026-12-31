@@ -109,6 +109,8 @@ claude -p	nohup tools=1/claude -p hi	a relative path with an equals sign
 -	sudo -u bash cat <<'EOF'{NL}codex exec x{NL}EOF	a heredoc behind a user named like a shell
 muse exec	muse exec 'fix it'	exec starts an agent
 muse serve	muse serve	serve is an agent host
+muse attach	muse attach --stdio 0198	attach bridges to a live Session
+-	muse attach --help	help
 muse acp	muse acp	the Agent Client Protocol server
 muse exec	muse -c a=b --model ember exec x	valued global options before the subcommand
 muse exec	muse --worktree create exec x	--worktree with its mode

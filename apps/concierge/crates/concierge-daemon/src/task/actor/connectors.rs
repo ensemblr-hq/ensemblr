@@ -98,7 +98,17 @@ impl Actor {
 
     /// The running `claude` reported its MCP servers, or turned the
     /// question down. A report goes into the catalog; either way, the user
-    /// hears about the servers that didn't start.
+    /// hears about the servers that didn't start. `answer` is the report or
+    /// the refusal; nothing is returned.
+    ///
+    /// The catalog is built from what Claude Code reports (ADR 0056), and
+    /// from the Codex apps Codex reports (ADR 0096): the fold takes nothing
+    /// else from a Codex report. Another Harness reads its own
+    /// configuration, whose servers aren't Claude Code's. A `claude` that
+    /// stopped first is ignored, since its answer is out of date. One that
+    /// turns the question down is logged once and not asked again, and its
+    /// Connectors stay as the catalog last had them. The probe runs after the
+    /// report, so it doesn't start the servers beside it.
     pub(super) async fn mcp_status_answered(
         &mut self,
         answer: Result<Vec<McpServerStatus>, SessionError>,
@@ -107,10 +117,6 @@ impl Actor {
             McpStatus::Waiting { init, .. } => init,
             McpStatus::Unasked | McpStatus::Answered | McpStatus::TurnedDown => Vec::new(),
         };
-        // The catalog is built from what Claude Code reports (ADR 0056),
-        // and from the Codex apps Codex reports (ADR 0096): the fold takes
-        // nothing else from a Codex report. Another Harness reads its own
-        // configuration, whose servers aren't Claude Code's.
         let builds_catalog = matches!(self.task.harness(), Harness::ClaudeCode | Harness::Codex);
         let failed = match answer {
             Ok(servers) => {
@@ -120,18 +126,13 @@ impl Actor {
                 self.decide_new(&servers).await;
                 failed_in_report(&servers)
             }
-            // It stopped first; what it would have said is out of date.
             Err(SessionError::Exited) => return,
-            // Logged once per `claude`: one that turns it down isn't asked
-            // again, and its Connectors stay as the catalog last had them.
             Err(error) => {
                 tracing::info!(task = %self.task.id(), error = %describe(&error), "claude didn't report its MCP servers; the Connectors it loaded aren't known");
                 self.mcp_status = McpStatus::TurnedDown;
                 failed_in_init(&init)
             }
         };
-        // Its servers have started by now, so the probe doesn't start them
-        // beside it.
         if let Some(directory) = self.connectors.probe.take()
             && self.task.harness() == Harness::ClaudeCode
         {

@@ -1,5 +1,6 @@
 //! What a Session's Harness will load, read before it starts (ADR 0145):
-//! the repository's `.mcp.json` in the worktree, for Claude Code. The
+//! the repository's `.mcp.json` in the worktree, for Claude Code and Muse
+//! Code. The
 //! user's own settings (`~/.claude.json`, `~/.codex/config.toml`) are
 //! never read: they can hold the Harness's credentials and account. Their
 //! servers arrive with the Harness's own report once the Session starts.
@@ -40,20 +41,21 @@ struct Servers {
 }
 
 /// What `harness` will load for a Session in `worktree`, as far as the
-/// repository says. A file that is missing or doesn't parse names nothing.
-/// Codex loads its own settings; Pi uses the servers Ensemblr supplies.
+/// repository says: Claude Code and Muse Code load its `.mcp.json`. A file that
+/// is missing or doesn't parse names nothing. Codex loads its own settings; Pi
+/// uses the servers Ensemblr supplies.
 pub(crate) fn listed(harness: HarnessId, worktree: &Path) -> Vec<Listed> {
     match harness {
-        HarnessId::ClaudeCode | HarnessId::Fake => {
+        HarnessId::ClaudeCode | HarnessId::Muse | HarnessId::Fake => {
             crate::files::read_small_text(&worktree.join(".mcp.json"), crate::files::SMALL_FILE_MAX)
                 .map(|text| claude(&text))
                 .unwrap_or_default()
         }
-        HarnessId::Codex | HarnessId::Pi | HarnessId::Muse => Vec::new(),
+        HarnessId::Codex | HarnessId::Pi => Vec::new(),
     }
 }
 
-/// Claude Code's servers in the repository's `.mcp.json`, from its text.
+/// The servers in the repository's `.mcp.json`, from its text.
 pub(crate) fn claude(project: &str) -> Vec<Listed> {
     let project: Servers = serde_json::from_str(project).unwrap_or_default();
     project
@@ -162,6 +164,24 @@ mod tests {
                     ConnectorKind::AppOnThisComputer
                 ),
             ]
+        );
+    }
+
+    #[test]
+    fn muse_code_lists_the_repositorys_mcp_json_before_it_starts() {
+        let tree = tempfile::tempdir().unwrap();
+        std::fs::write(
+            tree.path().join(".mcp.json"),
+            r#"{"mcpServers": {"docs": {"command": "npx"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            names(&super::listed(HarnessId::Muse, tree.path())),
+            [(
+                "docs",
+                ConnectorSource::Project,
+                ConnectorKind::ProgramOnThisComputer
+            )]
         );
     }
 

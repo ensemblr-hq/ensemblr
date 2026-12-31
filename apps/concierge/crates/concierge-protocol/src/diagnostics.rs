@@ -55,15 +55,15 @@ pub struct Diagnostics {
 pub struct SetupCheck {
     /// The user's `claude`, with who it is signed in as.
     pub claude: ClaudeCheck,
-    /// Codex and Pi, in that order, whether or not this Machine has them.
+    /// Codex, Pi and Muse Code, in that order, whether or not this Machine has them.
     pub harnesses: Vec<HarnessCheck>,
 }
 
-/// What the daemon found out about the user's `codex` or `pi`, the way it
+/// What the daemon found out about the user's `codex`, `pi` or `muse`, the way it
 /// checks `claude` for [`ClaudeCheck`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HarnessCheck {
-    /// Codex or Pi.
+    /// Codex, Pi or Muse Code.
     #[serde(with = "wire::harness")]
     pub harness: Harness,
     /// Whether it can run Tasks here.

@@ -147,6 +147,7 @@ async fn the_users_skills_come_from_the_data_folder_their_login_shell_names() {
     let folder = tempfile::tempdir().expect("scratch");
     let path = |name: &str| folder.path().join(name);
     write_skill(&path("login/muse/skills"), "theirs");
+    write_skill(&path("elsewhere"), "moved");
     write_skill(&path("plugin/skills"), "ours");
     let login = path("login");
     let muse = Muse::located(
@@ -165,6 +166,19 @@ async fn the_users_skills_come_from_the_data_folder_their_login_shell_names() {
 
     assert!(home.join("theirs/SKILL.md").is_file());
     assert!(home.join("ours/SKILL.md").is_file());
+
+    let elsewhere = path("elsewhere");
+    let muse = Muse::located(
+        "muse".into(),
+        &[("TBH_USER_SKILLS_HOME", elsewhere.to_str().expect("UTF-8"))],
+    );
+    let home = skills_home(&muse, &settings, &path("data"))
+        .await
+        .expect("the folder is made")
+        .expect("a folder");
+    assert!(home.join("moved/SKILL.md").is_file());
+    assert!(home.join("ours/SKILL.md").is_file());
+    assert!(!home.join("theirs").exists());
 }
 
 #[tokio::test]
@@ -264,4 +278,29 @@ async fn the_control_token_is_not_in_the_process() {
 
     assert_eq!(seen.value("ENSEMBLR_CONTROL_TOKEN"), None);
     assert_eq!(seen.value("ENSEMBLR_AGENT"), Some("muse@/s"));
+}
+
+#[tokio::test]
+async fn without_skills_of_ours_muse_reads_the_users_own_folder() {
+    for (login, expected) in [
+        (
+            vec![("HOME", "/login"), ("XDG_DATA_HOME", "/login/data")],
+            "/login/data/muse/skills",
+        ),
+        (
+            vec![("HOME", "/login"), ("XDG_DATA_HOME", "")],
+            "/login/.local/share/muse/skills",
+        ),
+        (
+            vec![
+                ("HOME", "/login"),
+                ("TBH_USER_SKILLS_HOME", "/login/skills"),
+            ],
+            "/login/skills",
+        ),
+    ] {
+        let seen = started_with(&login, &SpawnSettings::new(std::env::temp_dir())).await;
+
+        assert_eq!(seen.value("TBH_USER_SKILLS_HOME"), Some(expected));
+    }
 }

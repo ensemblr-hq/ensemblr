@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
-use std::io::{self, Read as _, Write as _};
+use std::io::{self, Read as _, Seek as _, Write as _};
 use std::path::{Path, PathBuf};
 
 use concierge_core::{Task, TaskId};
@@ -58,8 +58,8 @@ async fn read_held(shared: &Shared, task: TaskId) -> Result<Option<Held>, FilesE
     Ok(saved.and_then(|saved| serde_json::from_str(&saved).ok()))
 }
 
-/// The session's files on this Machine, each with how it stands against
-/// `held`.
+/// Returns `task`'s files below `data`, each inspected against `held`.
+/// Propagates discovery and read errors.
 fn inspect_all(
     data: &Path,
     task: &Task,
@@ -74,14 +74,22 @@ fn inspect_all(
             .and_then(|held| held.files.get(&name))
             .map(|file| (file.bytes, file.hash.as_str()));
         if let Some(inspected) = inspect(&path, asked)? {
+            let inspected = Inspected {
+                prefix_matches: inspected.prefix_matches
+                    || asked.is_some_and(|(bytes, hash)| {
+                        bytes == 0 && hash == BlobHash::of(b"").to_string()
+                    }),
+                ..inspected
+            };
             found.push((name, path, inspected));
         }
     }
     Ok(found)
 }
 
-/// Sends what every file of `task`'s session gained, or all of each when the
-/// server lacks what this Machine holds. Returns as [`super::upload`] does.
+/// Sends `task`'s new session bytes from `shared` to `server`, resending
+/// files whose parts are named in `stale`. Returns true when uploads finish
+/// or oversized lines stay local, and false when a required upload must wait.
 ///
 /// # Errors
 ///
@@ -126,14 +134,17 @@ pub(super) async fn upload(
         if had == Some(inspected.complete) && inspected.prefix_matches {
             continue;
         }
-        if inspected.complete == 0 {
+        if inspected.complete == 0 && (inspected.length > 0 || had.is_none_or(|bytes| bytes == 0)) {
             continue;
         }
         match send_file(shared, server, (&name, &path), (from, inspected.complete)).await? {
             Parts::Done(parts) => sent.extend(parts),
             Parts::TooLarge => {
                 tracing::warn!(task = %id, "a line of the transcript is too large for the Sync server, so it stays here");
-                return Ok(true);
+                if !name.contains("/subagent/") {
+                    return Ok(true);
+                }
+                continue;
             }
             Parts::Left => return Ok(false),
         }
@@ -243,8 +254,9 @@ fn frame(source: &Path, range: (u64, u64), mut header: Vec<u8>, framed: &Path) -
     Ok(())
 }
 
-/// Puts the log's parts of `task`'s session back into this Task's data folder,
-/// where Muse Code resumes it, unless the files there hold them already.
+/// Fetches `log` for `task` from `server` into `shared`'s local data folder.
+/// Returns success with all files installed where Muse Code resumes them
+/// and Held updated, or without writes when the files already hold the log.
 ///
 /// # Errors
 ///
@@ -294,16 +306,44 @@ pub(super) async fn prepare(
         let data = shared.layout.data().to_owned();
         disk::blocking(move || disk::staging(&data)).await??
     };
+    let mut staged = Staged::default();
+    let mut rebuilt = BTreeMap::new();
     for part in log.parts.iter().skip(start) {
-        let mut staged = Staged::default();
-        let download = staged.add(disk::temporary_in(&directory));
+        let mut downloaded = Staged::default();
+        let download = downloaded.add(disk::temporary_in(&directory));
         blobs::fetch_sealed(server, part, Some(id), &download).await?;
-        let rebuilt = staged.add(disk::temporary_in(&directory));
-        let (data, task) = (data.clone(), task.clone());
-        let (name, file) =
-            disk::blocking(move || put_back(&data, &task, &download, &rebuilt)).await??;
-        files.insert(name, file);
+        let candidate = staged.add(disk::temporary_in(&directory));
+        let (data, task, mut pending) = (data.clone(), task.clone(), rebuilt);
+        rebuilt = disk::blocking(move || {
+            put_back(&data, &task, &download, &candidate, &mut pending)?;
+            Ok::<_, FilesError>(pending)
+        })
+        .await??;
     }
+    let task = task.clone();
+    let written = disk::blocking(move || {
+        let mut written = BTreeMap::new();
+        for (name, rebuilt) in rebuilt {
+            let path =
+                restored_file(&data, task.session(), Path::new(&name)).ok_or_else(broken_part)?;
+            let relative = path.strip_prefix(&data).map_err(|_| broken_part())?;
+            let inspected = inspect(&rebuilt, None)
+                .map_err(|error| FilesError::disk("read", &rebuilt, error))?
+                .ok_or_else(broken_part)?;
+            disk::place_inside(&data, relative)?;
+            disk::install_staged(&rebuilt, &data, relative)?;
+            written.insert(
+                name,
+                HeldFile {
+                    bytes: inspected.complete,
+                    hash: inspected.whole.to_string(),
+                },
+            );
+        }
+        Ok::<_, FilesError>(written)
+    })
+    .await??;
+    files.extend(written);
     let saved = serde_json::to_string(&Held {
         session,
         parts: log_hashes,
@@ -316,54 +356,84 @@ pub(super) async fn prepare(
     Ok(())
 }
 
-/// Applies the part in `download` to its file below `data`, through `rebuilt`,
-/// and returns the file's name with what it now holds. A name that isn't a
-/// log of `task`'s session, a link on the way, or a gap refuses the part.
-/// Blocks.
+/// Returns the error for a malformed header, invalid path or missing prefix.
+fn broken_part() -> FilesError {
+    FilesError::Unsafe("The Sync server sent a Muse Code session part that isn't one.".into())
+}
+
+/// Replays `download` for `task` under `data` into `pending`, using `candidate`
+/// for a newly seen name. Seeds only its required local prefix and returns
+/// success after appending the part; rejects unsafe names, links and gaps.
 fn put_back(
     data: &Path,
     task: &Task,
     download: &Path,
-    rebuilt: &Path,
-) -> Result<(String, HeldFile), FilesError> {
+    candidate: &Path,
+    pending: &mut BTreeMap<String, PathBuf>,
+) -> Result<(), FilesError> {
     let bytes = fs::read(download).map_err(|error| FilesError::disk("read", download, error))?;
-    let broken = || {
-        FilesError::Unsafe("The Sync server sent a Muse Code session part that isn't one.".into())
-    };
     let end = bytes
         .iter()
         .position(|byte| *byte == b'\n')
-        .ok_or_else(broken)?;
-    let header: Header = serde_json::from_slice(&bytes[..end]).map_err(|_| broken())?;
-    let path = restored_file(data, task.session(), Path::new(&header.file)).ok_or_else(broken)?;
-    let relative = path.strip_prefix(data).map_err(|_| broken())?.to_owned();
-    let at = usize::try_from(header.at).map_err(|_| broken())?;
-    let mut content = if at == 0 {
-        Vec::new()
+        .ok_or_else(broken_part)?;
+    let header: Header = serde_json::from_slice(&bytes[..end]).map_err(|_| broken_part())?;
+    let path =
+        restored_file(data, task.session(), Path::new(&header.file)).ok_or_else(broken_part)?;
+    let disk_error = |error| FilesError::disk("replay", &path, error);
+    let mut file = if let Some(rebuilt) = pending.get(&header.file) {
+        fs::OpenOptions::new()
+            .write(true)
+            .open(rebuilt)
+            .map_err(disk_error)?
     } else {
-        let mut existing = Vec::new();
-        disk::open_source(data, &path)
-            .and_then(|mut file| file.read_to_end(&mut existing))
-            .map_err(|error| FilesError::disk("read", &path, error))?;
-        if existing.len() < at {
-            return Err(broken());
+        let mut file = disk::create_private(candidate).map_err(disk_error)?;
+        if header.at > 0 {
+            let mut source = disk::open_source(data, &path)
+                .map_err(disk_error)?
+                .take(header.at);
+            io::copy(&mut source, &mut file).map_err(disk_error)?;
         }
-        existing.truncate(at);
-        existing
+        pending.insert(header.file.clone(), candidate.to_owned());
+        file
     };
-    content.extend_from_slice(&bytes[end + 1..]);
-    disk::write_whole(rebuilt, &content)
-        .map_err(|error| FilesError::disk("write", rebuilt, error))?;
-    disk::place_inside(data, &relative)?;
-    disk::install_staged(rebuilt, data, &relative)?;
-    let written = inspect(&path, None)
-        .map_err(|error| FilesError::disk("read", &path, error))?
-        .ok_or_else(broken)?;
-    Ok((
-        header.file,
-        HeldFile {
-            bytes: written.complete,
-            hash: written.whole.to_string(),
-        },
-    ))
+    if file.metadata().map_err(disk_error)?.len() < header.at {
+        return Err(broken_part());
+    }
+    file.set_len(header.at).map_err(disk_error)?;
+    file.seek(io::SeekFrom::Start(header.at))
+        .map_err(disk_error)?;
+    file.write_all(&bytes[end + 1..]).map_err(disk_error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_gap_is_unsafe_and_leaves_the_local_log_unchanged() {
+        let data = tempfile::tempdir().unwrap();
+        let task = Task::new(
+            TaskId::from_uuid(uuid::Uuid::from_u128(43)),
+            concierge_core::SessionId::from_uuid(uuid::Uuid::from_u128(1043)),
+            concierge_core::Access::new(concierge_core::AccessLevel::FolderAccess),
+            concierge_core::ApprovalMode::Ask,
+        );
+        let name = format!("2026/12/31/{}/session.jsonl", task.session());
+        let local = data.path().join("muse/sessions").join(&name);
+        fs::create_dir_all(local.parent().unwrap()).unwrap();
+        fs::write(&local, b"a\n").unwrap();
+        let download = data.path().join("part");
+        let mut bytes = serde_json::to_vec(&Header { file: name, at: 3 }).unwrap();
+        bytes.extend_from_slice(b"\nb\n");
+        fs::write(&download, bytes).unwrap();
+        let result = put_back(
+            data.path(),
+            &task,
+            &download,
+            &data.path().join("staged"),
+            &mut BTreeMap::new(),
+        );
+        assert!(matches!(result, Err(FilesError::Unsafe(_))));
+        assert_eq!(fs::read(&local).unwrap(), b"a\n");
+    }
 }

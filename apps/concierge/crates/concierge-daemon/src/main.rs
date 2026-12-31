@@ -315,6 +315,8 @@ struct OtherHarnesses {
 }
 
 impl OtherHarnesses {
+    /// Looks for `codex`, `pi` and `muse` on this Machine. Takes nothing and
+    /// returns those it found.
     async fn find() -> Self {
         Self {
             codex: find_codex().await,

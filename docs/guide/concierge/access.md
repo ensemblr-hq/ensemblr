@@ -67,7 +67,7 @@ The agent needs its own sign-in and session files, so its sandbox shows them at 
 
 For Claude Code, the same directory means the other Tasks of the Task's Project. A Task outside a Project works in its own Scratch at Sandboxed and Folder access, and shares that with no other Task. At Home access it works in your home directory, and shares transcripts with every other Task there and with the `claude` sessions you started there yourself.
 
-A Muse Code Task keeps its sessions in a folder of its own, one for each Task, so it sees no other Task's and none you started in a terminal. It reads your skills in `~/.local/share/muse` and nothing else there. It can't change `settings.json`, `hooks.json` or `trust.json` in `~/.config/muse`. The rest of that folder stays writable.
+A Muse Code Task keeps its sessions in a folder of its own, one for each Task, so it sees no other Task's and none you started in a terminal. It reads your skills in `~/.local/share/muse` and nothing else there. In `~/.config/muse` it can't change the settings, hooks, trusted projects, `AGENTS.md`, agents, skills or workflows. The rest of that folder stays writable. In a terminal Muse also follows your Claude Code and Codex rules. Below Full access it doesn't, because those folders are hidden.
 
 On Linux, Muse Code can't save a refreshed sign-in from a Task below Full access. If a Task says you're signed out, run `muse login` in a terminal.
 

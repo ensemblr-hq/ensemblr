@@ -532,12 +532,8 @@ type Draw = fn(Radios<'_>, Vec<Choice>, Choose, &Window, &App) -> AnyElement;
 /// What a list of choices runs with the index chosen.
 type Choose = Box<dyn Fn(usize, &mut Window, &mut App)>;
 
-/// The values `id` takes, as the spec lists them; Contributor mode's with
-/// its default first, as every other list of choices has it.
+/// The values `id` takes, as the spec lists them.
 pub(crate) fn choices_of(id: SettingId) -> &'static [&'static str] {
-    if id == SettingId::MuseContributorMode {
-        return &["as_in_muse", "off"];
-    }
     match id.spec().map(|spec| spec.kind) {
         Some(Kind::Choice(values)) => values,
         _ => &[],

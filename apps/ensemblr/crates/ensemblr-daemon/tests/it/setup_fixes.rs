@@ -25,7 +25,7 @@ use ensemblr_core::setup::{
 };
 use ensemblr_daemon::{Config, Daemon};
 
-use crate::support::setup::{CODEX_APP_SERVER, name_harness_programs, program};
+use crate::support::setup::{CODEX_APP_SERVER, name_harness_programs, program, scripted_muse};
 use ensemblr_protocol::settings::AppFacts;
 
 /// A `gh` that logs its calls beside itself. `auth login` prints what the
@@ -286,6 +286,51 @@ async fn gh_sign_in_shows_its_code_while_it_waits_and_drops_it_once_signed_in() 
         world.git(&["--get", "user.email"]),
         "4242+octocat@users.noreply.github.com"
     );
+    world.no_sudo();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_muse_sign_in_shows_its_code_and_passes_the_next_check() {
+    let world = World::new();
+    let state = world.dir.path().join("muse-state");
+    scripted_muse(&world.bin(), &state);
+    fs::write(state.join("logged-out"), "").unwrap();
+    let none = nothing(&world);
+    let daemon = world.daemon([&none, &none, &none], true, |_| {}).await;
+    let (client, mut reports) = follow(&daemon).await;
+    until(&mut reports, |report| {
+        settled(report, CheckId::Harness(HarnessId::Muse))
+            && !passes(report, CheckId::Harness(HarnessId::Muse))
+    })
+    .await;
+
+    client
+        .start_fix(
+            Program::Harness(HarnessId::Muse),
+            FixKind::SignIn,
+            Way::Vendor,
+        )
+        .await
+        .unwrap();
+    let waiting = until(&mut reports, |report| {
+        run_of(report, Program::Harness(HarnessId::Muse))
+            .is_some_and(|run| matches!(run.state, RunState::Code { .. }))
+    })
+    .await;
+    assert_eq!(
+        run_of(&waiting, Program::Harness(HarnessId::Muse))
+            .unwrap()
+            .state,
+        RunState::Code {
+            code: "ABCD-1234".to_owned(),
+            url: "https://example.test/device".to_owned()
+        }
+    );
+    fs::write(state.join("finished"), "").unwrap();
+    until(&mut reports, |report| {
+        report.runs.is_empty() && passes(report, CheckId::Harness(HarnessId::Muse))
+    })
+    .await;
     world.no_sudo();
 }
 

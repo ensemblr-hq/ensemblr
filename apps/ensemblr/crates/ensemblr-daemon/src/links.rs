@@ -6,8 +6,8 @@
 //! directory, not `/`, not in the worktree).
 //!
 //! Claude Code gets them as `--add-dir` (`SpawnSettings::
-//! additional_directories`, through [`for_launch`]); Codex and Pi only by
-//! the preamble's block. A change applies before the next send: a running
+//! additional_directories`, through [`for_launch`]); Codex, Pi and Muse Code
+//! only by the preamble's block. A change applies before the next send: a running
 //! turn isn't interrupted (`pending`), and when the running Harness's set
 //! differs, [`settle`] stops its actor so the send resumes the
 //! conversation with the new set. Every Harness is stopped alike, so

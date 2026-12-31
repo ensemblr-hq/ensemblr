@@ -59,6 +59,7 @@ mod memory;
 mod modes;
 mod modes_live;
 mod move_workspace;
+mod muse_session;
 mod open_in_targets;
 mod palette_search;
 mod pickup_settings;

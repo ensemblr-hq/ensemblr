@@ -102,11 +102,17 @@ impl Gate {
     }
 
     /// Registers the active root turn `id`, cancelling requests from any previous root turn.
+    /// A reminder runs under a turn nobody registers or ends, so an approval of one
+    /// that was never used is dropped here.
     pub(crate) fn turn_started(&mut self, id: &str) {
         if self.root_turn.as_deref() == Some(id) {
             return;
         }
         self.turn_ended();
+        self.allowed.retain(|approved| {
+            let agent = approved.scope.agent_id.as_ref();
+            agent.is_none_or(|id| self.children.contains(id))
+        });
         self.root_turn = id.parse::<SessionId>().ok().map(|id| id.to_string());
     }
 

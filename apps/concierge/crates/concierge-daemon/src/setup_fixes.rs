@@ -304,9 +304,11 @@ impl SetupFixes {
     }
 
     /// Stops the sign-in to `harness`, and forgets how the last one failed.
+    /// Returns once it has stopped.
+    ///
+    /// The sign-ins stay locked until then, so a new one can't start and race
+    /// it for the browser's callback port (ADR 0199).
     pub(crate) async fn stop_harness_sign_in(&self, harness: Harness) {
-        // Held until it has stopped, so a new one can't start and race it for
-        // the browser's callback port (ADR 0199).
         let mut sign_ins = self.sign_ins.lock().await;
         if let Some(HarnessSignIn::Waiting(run, _)) = sign_ins.remove(&harness) {
             run.stop().await;
@@ -583,6 +585,14 @@ impl Registry {
 
     /// Starts `codex login`, which opens the browser, stopping one already
     /// waiting. [`Registry::check_setup`] says how it goes.
+    ///
+    /// The one waiting stops before the next starts: both would want the
+    /// browser, and the port it listens on.
+    ///
+    /// # Errors
+    ///
+    /// Codex isn't installed or ready, new work isn't admitted, or
+    /// `codex login` doesn't start.
     async fn sign_in_codex(&self) -> Result<(), Failure> {
         let Some(backend) = &self.shared.codex else {
             let found = self.shared.claude_setup.found_harness(Harness::Codex);
@@ -591,8 +601,6 @@ impl Registry {
         };
         let admitted = self.shared.admit()?;
         let mut sign_ins = self.shared.setup_fixes.sign_ins.lock().await;
-        // The one waiting stops before the next starts: both would want the
-        // browser, and the port it listens on.
         if let Some(HarnessSignIn::Waiting(run, _)) = sign_ins.remove(&Harness::Codex) {
             run.stop().await;
         }

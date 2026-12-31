@@ -241,7 +241,7 @@ down to a later row, never up.
   Show fewer line under it whenever the folded row hides files.
 - A test run's line reads its counts from what cargo, nextest, pytest, jest
   or vitest printed. When it failed, the work line says how many tests did.
-- Codex and Pi name their tools as Claude Code does. An edit's diff comes
+- Codex, Pi and Muse Code name their tools as Claude Code does. An edit's diff comes
   from Claude's `old_string` and `new_string`, from Pi's `MultiEdit`
   `edits`, or from Codex's unified `diff`, so all three read the same.
 - Two fields joined the shared model: `Prompt::note`, the small line under
