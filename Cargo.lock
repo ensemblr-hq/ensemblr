@@ -1495,6 +1495,7 @@ dependencies = [
  "ensemblr-harness",
  "ensemblr-host",
  "ensemblr-media",
+ "ensemblr-muse",
  "ensemblr-pi",
  "ensemblr-sandbox",
  "ensemblr-server",
@@ -2808,6 +2809,7 @@ dependencies = [
  "ensemblr-linear",
  "ensemblr-log",
  "ensemblr-media",
+ "ensemblr-muse",
  "ensemblr-pi",
  "ensemblr-policy",
  "ensemblr-protocol",
@@ -3037,6 +3039,19 @@ dependencies = [
  "tracing",
  "ureq",
  "url",
+]
+
+[[package]]
+name = "ensemblr-muse"
+version = "0.3.7"
+dependencies = [
+ "async-trait",
+ "ensemblr-base",
+ "ensemblr-harness",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

@@ -76,6 +76,8 @@ ensemblr-harness.workspace = true
 ensemblr-claude.workspace = true
 ensemblr-codex.workspace = true
 ensemblr-pi.workspace = true
+# Runs Muse Code through the user's `muse serve` (ADR 0323).
+ensemblr-muse.workspace = true
 
 # The binary's global allocator (ADR 0118).
 tikv-jemallocator.workspace = true
