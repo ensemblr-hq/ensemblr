@@ -18,6 +18,7 @@ use concierge_protocol::{
 use concierge_store::{Reader, StoreError, TaskSharing, Thing};
 use ensemblr_claude::CliBackend;
 use ensemblr_codex::CodexBackend;
+use ensemblr_muse::MuseBackend;
 use ensemblr_harness::Session as _;
 use ensemblr_pi::PiBackend;
 use ensemblr_socket::tasks::Tasks;
@@ -66,6 +67,8 @@ pub(crate) struct Shared {
     /// Runs `codex app-server`, or `None` when the daemon found no `codex`
     /// (ADR 0087).
     pub(crate) codex: Option<CodexBackend>,
+    /// Runs `muse serve`, or `None` when the daemon found no `muse`.
+    pub(crate) muse: Option<MuseBackend>,
     /// Runs `pi --mode rpc`, or `None` when the daemon found no `pi`
     /// (ADR 0089).
     pub(crate) pi: Option<PiBackend>,
@@ -110,6 +113,8 @@ pub(crate) struct Shared {
     pub(crate) offered: Offered,
     /// The models the latest `codex` offered (ADR 0087).
     pub(crate) codex_offered: Offered,
+    /// The models the latest `muse` offered.
+    pub(crate) muse_offered: Offered,
     /// The models the latest `pi` offered, Anthropic's left out (ADR 0089).
     pub(crate) pi_offered: Offered,
     /// Read while a Task or an Automation is recorded in a Project, and

@@ -58,6 +58,7 @@ use ensemblr_claude::Cli;
 use ensemblr_codex::Codex;
 use ensemblr_host::logging;
 use ensemblr_pi::Pi;
+use ensemblr_muse::Muse;
 use ensemblr_sandbox::{Sandbox, Unavailable, candidates};
 use tokio::signal::unix::{SignalKind, signal};
 use tracing_subscriber::layer::SubscriberExt;
@@ -310,6 +311,7 @@ async fn check_claude(cli: &Cli) {
 struct OtherHarnesses {
     codex: Option<Codex>,
     pi: Option<Pi>,
+    muse: Option<Muse>,
 }
 
 impl OtherHarnesses {
@@ -317,17 +319,22 @@ impl OtherHarnesses {
         Self {
             codex: find_codex().await,
             pi: find_pi().await,
+            muse: find_muse().await,
         }
     }
 
-    /// `config` running Codex and Pi Tasks on what was found.
+    /// `config` running Codex, Pi and Muse Code Tasks on what was found.
     fn configure(&self, config: Config) -> Config {
         let config = match self.codex.clone() {
             Some(codex) => config.with_codex(codex),
             None => config,
         };
-        match self.pi.clone() {
+        let config = match self.pi.clone() {
             Some(pi) => config.with_pi(pi),
+            None => config,
+        };
+        match self.muse.clone() {
+            Some(muse) => config.with_muse(muse),
             None => config,
         }
     }
@@ -339,6 +346,9 @@ impl OtherHarnesses {
         }
         if let Some(pi) = self.pi {
             tokio::spawn(async move { check_pi(&pi).await });
+        }
+        if let Some(muse) = self.muse {
+            tokio::spawn(async move { check_muse(&muse).await });
         }
     }
 }
@@ -392,6 +402,30 @@ async fn find_pi() -> Option<Pi> {
     }
 }
 
+/// Logs the version of the user's `muse`, or why it couldn't be read.
+async fn check_muse(muse: &Muse) {
+    match muse.version().await {
+        Ok(version) => {
+            tracing::info!(program = %muse.program().display(), %version, "found muse");
+        }
+        Err(error) => {
+            tracing::warn!(error = %describe(&error), "couldn't read muse's version");
+        }
+    }
+}
+
+/// The user's `muse`, or `None` when it isn't installed: Muse Code is
+/// optional, so its absence is only noted.
+async fn find_muse() -> Option<Muse> {
+    match Muse::locate().await {
+        Ok(muse) => Some(muse),
+        Err(error) => {
+            tracing::info!(error = %describe(&error), "no muse; Muse Code Tasks are read-only here");
+            None
+        }
+    }
+}
+
 /// The user's `claude`, or `None` when it isn't installed. The daemon runs
 /// either way; a Task that needs `claude` says what's missing.
 async fn find_claude() -> Option<Cli> {
@@ -427,6 +461,7 @@ async fn found_login_path(cli: Option<&Cli>, others: &OtherHarnesses) -> Option<
     let found = [
         others.codex.is_some().then_some("codex"),
         others.pi.is_some().then_some("pi"),
+        others.muse.is_some().then_some("muse"),
     ];
     for name in found.into_iter().flatten() {
         let Ok(located) = ensemblr_harness::locate_program(name).await else {

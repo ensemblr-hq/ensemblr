@@ -180,12 +180,12 @@ async fn make_transcripts(level: AccessLevel, places: &Places) -> Result<(), Str
 }
 
 /// The directories at the top of a Scratch or a Project directory that
-/// configure the next run of a Harness: Claude Code's, Codex's and Pi's.
-const CONFIGURATION_DIRECTORIES: [&str; 3] = [".claude", ".codex", ".pi"];
+/// configure the next run of a Harness: Claude Code's, Codex's, Pi's and Muse Code's.
+const CONFIGURATION_DIRECTORIES: [&str; 4] = [".claude", ".codex", ".pi", ".muse"];
 
 /// Makes every Harness's configuration in `directory`, a Scratch or a Project
-/// directory, before a sandbox shows it read-only: empty `.claude`, `.codex`
-/// and `.pi` and an `.mcp.json` with no servers. A sandbox binds each over,
+/// directory, before a sandbox shows it read-only: empty `.claude`, `.codex`,
+/// `.pi` and `.muse` and an `.mcp.json` with no servers. A sandbox binds each over,
 /// so the directory stays one and a new file in it lasts, and can't write
 /// settings that would let a later Harness skip the Approval mode (ADR 0018).
 /// What's already there stays as it is, and a link there is not followed.

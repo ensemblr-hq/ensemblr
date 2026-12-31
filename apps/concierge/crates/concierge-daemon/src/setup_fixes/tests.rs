@@ -6,7 +6,7 @@ use concierge_core::Harness;
 use concierge_protocol::InstallWay;
 use ensemblr_harness::{ChildEnd, EndKind};
 
-use super::{CodexSignIn, InstallState, codex_ended, install_ended};
+use super::{HarnessSignIn, InstallState, codex_ended, install_ended};
 
 fn ended(kind: EndKind) -> ChildEnd {
     ChildEnd {
@@ -19,7 +19,7 @@ fn ended(kind: EndKind) -> ChildEnd {
 fn a_codex_sign_in_that_hits_the_time_limit_says_so_and_keeps_the_lines() {
     let state = codex_ended(ended(EndKind::TimedOut(Duration::from_mins(15))));
 
-    let CodexSignIn::Failed { message, lines } = state else {
+    let HarnessSignIn::Failed { message, lines } = state else {
         panic!("a timed out sign-in fails");
     };
     assert_eq!(
@@ -33,11 +33,11 @@ fn a_codex_sign_in_that_hits_the_time_limit_says_so_and_keeps_the_lines() {
 fn a_lost_codex_sign_in_is_a_failure_but_a_successful_one_leaves_nothing() {
     assert!(matches!(
         codex_ended(ended(EndKind::Lost("its task is gone".to_owned()))),
-        CodexSignIn::Failed { .. }
+        HarnessSignIn::Failed { .. }
     ));
     assert!(matches!(
         codex_ended(ended(EndKind::Exited(ExitStatus::from_raw(0)))),
-        CodexSignIn::None
+        HarnessSignIn::None
     ));
 }
 

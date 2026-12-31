@@ -9,9 +9,9 @@ use std::sync::Arc;
 
 use concierge_computer_use::SERVER_NAME;
 use concierge_core::{AccessLevel, ConnectorName, Folder, Harness, Project, Task};
-use concierge_protocol::ModelOption;
+use concierge_protocol::{ModelOption, MuseContributorMode};
 use concierge_store::Reader;
-use ensemblr_harness::SpawnSettings;
+use ensemblr_harness::{ContributorMode, SpawnSettings};
 use ensemblr_sandbox::{HostedPrograms, Unavailable};
 use serde_json::{Map, Value};
 
@@ -76,11 +76,13 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     let (project_directory, memory) = prepare_project_places(shared, project.as_ref()).await?;
     let skills = crate::skills::prepared(shared).await;
     let codex_state = shared.layout.codex_state(task.id());
+    let muse_state = shared.layout.muse_state(task.id());
     let places = Places {
         home: shared.layout.home(),
         scratch: &scratch,
         project: project_directory.as_deref(),
         codex_state: Some(&codex_state),
+        muse_state: Some(&muse_state),
         skills: skills.as_deref(),
     };
     let index = memory_index(task, memory.as_deref()).await;
@@ -139,6 +141,9 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     }
     if task.harness() == Harness::Pi {
         prepare_pi(shared, task, sandboxed).await?;
+    }
+    if task.harness() == Harness::Muse {
+        prepare_muse(shared, task, &mut settings).await?;
     }
     if !sandboxed {
         let launch = unsandboxed(shared, task, settings, &plan, memory.as_deref());
@@ -246,7 +251,7 @@ async fn contained(
     plan: Plan,
     mut reachable: ensemblr_sandbox::Places,
 ) -> Result<Launch, String> {
-    if settings.state_directory.is_some() {
+    if task.harness() == Harness::Codex && settings.state_directory.is_some() {
         shared
             .layout
             .prepare_codex_state(task.id())
@@ -285,6 +290,28 @@ async fn contained(
         ensemblr: None,
         folders: Vec::new(),
     })
+}
+
+/// Makes the Muse Code Task's data folder, which every level needs, and
+/// settles its Contributor mode as the defaults have it now.
+async fn prepare_muse(
+    shared: &Shared,
+    task: &Task,
+    settings: &mut SpawnSettings,
+) -> Result<(), String> {
+    shared
+        .layout
+        .prepare_muse_state(task.id())
+        .await
+        .map_err(|error| format!("Couldn't make the directory for Muse Code's data. ({error})"))?;
+    let mode = crate::remembered::muse_contributor_mode(&shared.store)
+        .await
+        .map_err(|failure| format!("Couldn't read the Contributor mode setting. ({failure})"))?;
+    settings.contributor_mode = match mode {
+        MuseContributorMode::AsInMuse => ContributorMode::AsInMuse,
+        MuseContributorMode::Off => ContributorMode::Off,
+    };
+    Ok(())
 }
 
 /// Writes Concierge's Pi extension afresh if it changed, right before each
@@ -699,7 +726,13 @@ fn reachable(
             .and_then(|backend| backend.codex().home_directory())
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("CODEX_HOME").map(PathBuf::from)),
-        codex_state: settings.state_directory.clone(),
+        codex_state: settings
+            .state_directory
+            .clone()
+            .filter(|_| task.harness() == Harness::Codex),
+        muse_config: std::env::var_os("XDG_CONFIG_HOME")
+            .map(|config| PathBuf::from(config).join("muse")),
+        muse_data: (task.harness() == Harness::Muse).then(|| shared.layout.muse_state(task.id())),
         pi_home: shared
             .pi
             .as_ref()
@@ -785,6 +818,7 @@ pub(crate) async fn reachable_places(
     let scratch = shared.layout.scratch(task.id());
     let project_directory = project.map(|project| shared.layout.project_directory(project));
     let codex_state = shared.layout.codex_state(task.id());
+    let muse_state = shared.layout.muse_state(task.id());
     let memory = project.map(|project| shared.layout.memory_directory(project.id()));
     let skills = shared.layout.skills();
     let places = Places {
@@ -792,6 +826,7 @@ pub(crate) async fn reachable_places(
         scratch: &scratch,
         project: project_directory.as_deref(),
         codex_state: Some(&codex_state),
+        muse_state: Some(&muse_state),
         skills: Some(&skills),
     };
     // What `claude` is told changes nothing it reaches.
@@ -908,6 +943,7 @@ pub(crate) fn plain_chat_settings(
         scratch,
         project: None,
         codex_state: None,
+        muse_state: None,
         skills,
     };
     let surroundings = Surroundings {

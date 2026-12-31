@@ -24,6 +24,7 @@ fn places() -> Places<'static> {
         scratch: Path::new("/data/scratch/t"),
         project: None,
         codex_state: Some(Path::new("/data/codex/t")),
+        muse_state: Some(Path::new("/data/muse/t")),
         skills: Some(Path::new("/data/skills")),
     }
 }

@@ -405,6 +405,13 @@ impl Registry {
         if let Some(backend) = &shared.pi {
             places.push((Harness::Pi, vec![backend.pi_home().join("skills")]));
         }
+        if shared.muse.is_some() {
+            let data = std::env::var_os("XDG_DATA_HOME")
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute())
+                .unwrap_or_else(|| home.join(".local/share"));
+            places.push((Harness::Muse, vec![data.join("muse/skills")]));
+        }
         places
     }
 }

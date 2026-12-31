@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ensemblr_codex::CodexBackend;
+use ensemblr_muse::MuseBackend;
 use ensemblr_harness::TOOL_GATE_HOLD;
 use ensemblr_pi::PiBackend;
 
@@ -94,6 +95,12 @@ impl Shared {
             computer_use: broker,
             ..self
         }
+    }
+
+    /// This running Muse Code Tasks on `muse`, when there is one.
+    #[must_use]
+    pub(crate) fn with_muse(self, muse: Option<MuseBackend>) -> Self {
+        Self { muse, ..self }
     }
 
     /// This running Codex Tasks on `codex`, when there is one.

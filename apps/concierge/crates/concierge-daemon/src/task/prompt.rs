@@ -320,7 +320,7 @@ fn where_read(project: &ensemblr_bridge::ops::EnsemblrProject) -> Option<String>
 fn reach(level: AccessLevel, mode: ApprovalMode, harness: Harness) -> String {
     match level {
         AccessLevel::Sandboxed => {
-            let asks = matches!(harness, Harness::Codex | Harness::Pi)
+            let asks = matches!(harness, Harness::Codex | Harness::Pi | Harness::Muse)
                 && matches!(mode, ApprovalMode::Ask | ApprovalMode::Auto);
             let commands = if asks {
                 "It has a contained shell, where Concierge asks the user about each command when \

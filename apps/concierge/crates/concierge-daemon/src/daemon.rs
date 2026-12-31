@@ -11,6 +11,7 @@ use std::time::Duration;
 use concierge_store::{Store, StoreError};
 use ensemblr_claude::{Cli, CliBackend};
 use ensemblr_codex::CodexBackend;
+use ensemblr_muse::MuseBackend;
 use ensemblr_pi::PiBackend;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -157,6 +158,10 @@ impl Daemon {
             let pi_home = pi.home_directory(layout.home());
             PiBackend::new(pi, layout.pi_extension(), pi_home).with_ledger(Arc::clone(&ledger) as _)
         });
+        let muse = config.muse.map(|muse| {
+            MuseBackend::new(muse, layout.muse_states().join("shared"))
+                .with_ledger(Arc::clone(&ledger) as _)
+        });
         let mut shared = Shared::new(
             store,
             config
@@ -169,6 +174,7 @@ impl Daemon {
             Arc::clone(&config.triggers.clock),
         )
         .with_codex(codex)
+        .with_muse(muse)
         .with_pi(pi)
         .with_computer_use(broker)
         .with_terminal_client(config.terminal_client)
