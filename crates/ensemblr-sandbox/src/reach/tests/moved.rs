@@ -184,7 +184,7 @@ fn a_home_that_is_relative_missing_or_holds_the_home_directory_changes_nothing()
             .map(|(path, show)| (path.to_owned(), show))
             .collect::<Vec<_>>()
     };
-    for harness in [Harness::ClaudeCode, Harness::Codex, Harness::Pi] {
+    for harness in Harness::ALL {
         for value in [
             PathBuf::from("relative"),
             home.home.join("missing"),

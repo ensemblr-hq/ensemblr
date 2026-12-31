@@ -241,7 +241,7 @@ fn a_pi_home_that_holds_the_home_directory_or_is_relative_is_ignored() {
 #[test]
 fn no_other_task_reaches_pis_home_wherever_it_is() {
     let home = Fixture::new(&[PI_FILES.as_slice(), &["pi-home/auth.json"]].concat());
-    for harness in [Harness::ClaudeCode, Harness::Codex] {
+    for harness in [Harness::ClaudeCode, Harness::Codex, Harness::Muse] {
         for pi_home in [None, Some(home.home.join("pi-home"))] {
             for level in [
                 AccessLevel::Sandboxed,

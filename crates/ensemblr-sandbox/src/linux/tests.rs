@@ -498,3 +498,27 @@ fn a_home_the_task_only_reads_is_built_unsealed_in_a_writable_folder() {
         );
     }
 }
+
+#[test]
+fn a_muse_task_at_full_access_gets_an_empty_folder_over_the_other_tasks_data() {
+    let (_root, home) = world();
+    let around = home.join("data/muse");
+    let own = around.join("me");
+    fs::create_dir_all(&own).unwrap();
+    fs::create_dir_all(around.join("other")).unwrap();
+    let places = Places {
+        harness: Harness::Muse,
+        muse_data: Some(own.clone()),
+        ..places(&home)
+    };
+    let reach = Reach::new(AccessLevel::FullAccess, &places, &Config::default()).unwrap();
+
+    let arguments = full_arguments(&reach, &places.working_directory);
+
+    let empty = position(&arguments, &words(&["--tmpfs", around.to_str().unwrap()]));
+    let bound = position(
+        &arguments,
+        &words(&["--bind", own.to_str().unwrap(), own.to_str().unwrap()]),
+    );
+    assert!(empty < bound, "{arguments:?}");
+}

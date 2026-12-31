@@ -31,14 +31,16 @@ use ensemblr_base::{AccessLevel, Grant, Grants, Harness};
 
 use crate::config::Config;
 use crate::lists::{
-    CACHES, CLAUDE_STATE, CODEX_PROJECT_CONFIGURATION, PI_PROJECT_CONFIGURATION, PLATFORM_CACHES,
-    PLATFORM_SECRETS, PLATFORM_STARTUP, PLATFORM_TOOLS, PRIVATE_SYSTEM, PROJECT_CONFIGURATION,
-    RUN_LINKS, SECRETS, STARTUP, SYSTEM, TOOLS,
+    CACHES, CLAUDE_STATE, CODEX_PROJECT_CONFIGURATION, MUSE_PROJECT_CONFIGURATION,
+    MUSE_PROJECT_HOOKS, PI_PROJECT_CONFIGURATION, PLATFORM_CACHES, PLATFORM_SECRETS,
+    PLATFORM_STARTUP, PLATFORM_TOOLS, PRIVATE_SYSTEM, PROJECT_CONFIGURATION, RUN_LINKS, SECRETS,
+    STARTUP, SYSTEM, TOOLS,
 };
 use crate::network::{HostPattern, NetworkPolicy};
 use crate::places::{Places, holds_home};
 use crate::sandbox::PROXY_PORT;
 use crate::tree::{self, Entry, Rules};
+use harnesses::listed_folders;
 
 mod claude;
 mod harnesses;
@@ -116,6 +118,13 @@ pub struct Reach {
     /// The writable directories a program in the sandbox makes and removes
     /// itself, such as Pi's locks.
     rooms: Vec<PathBuf>,
+    /// Folders a sandbox lists but doesn't read what is in them: those above
+    /// a Muse Task's working directory.
+    listed: Vec<PathBuf>,
+    /// At Full access, the folder around the data folders of Muse's Tasks,
+    /// which a Muse Task's sandbox hides, and the Task's own in it. Below
+    /// Full access the rules say the same.
+    set_apart: Option<(PathBuf, PathBuf)>,
     /// What a sandbox that mounts what it shows lays over the directories it
     /// binds whole ([`Builder::laid_over`]). None at Full access.
     laid_over: Vec<PathBuf>,
@@ -214,7 +223,7 @@ impl Reach {
             Harness::ClaudeCode => builder.claude_state(places),
             Harness::Codex => builder.codex_state(places),
             Harness::Pi => builder.pi_state(places),
-            Harness::Muse => {}
+            Harness::Muse => builder.muse_state(places),
         }
         builder.hide_other_homes(places);
         for private in &places.private {
@@ -227,6 +236,7 @@ impl Reach {
                 builder.show(state, Show::Write);
             }
             (Harness::Pi, _, Some(extension)) => builder.show(extension, Show::Read),
+            (Harness::Muse, ..) => builder.muse_task_data(places),
             _ => {}
         }
         builder.knowledge(places);
@@ -239,6 +249,12 @@ impl Reach {
         builder.exceptions(places, config);
         builder.read_only(level, places);
         builder.protect(level, places);
+        if places.harness == Harness::Muse {
+            builder.cover(
+                &places.working_directory.join(MUSE_PROJECT_HOOKS),
+                Show::Omit,
+            );
+        }
         let (laid_over, sealed) = builder.laid_over(level, places);
         Self {
             level,
@@ -253,6 +269,8 @@ impl Reach {
             protected: builder.protected,
             read_only: builder.read_only,
             rooms: builder.rooms,
+            listed: listed_folders(places),
+            set_apart: None,
             network: network(level, places.harness, config),
             connector_hosts: Vec::new(),
             ports: forwarded_ports(config),
@@ -403,6 +421,23 @@ impl Reach {
         &self.rooms
     }
 
+    /// The folders the sandbox lists without reading what is in them.
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(dead_code, reason = "bubblewrap lists the folders it makes")
+    )]
+    pub(crate) fn listed(&self) -> &[PathBuf] {
+        &self.listed
+    }
+
+    /// The folder hidden from a Muse Task at Full access, and the Task's own
+    /// in it.
+    pub(crate) fn set_apart(&self) -> Option<(&Path, &Path)> {
+        self.set_apart
+            .as_ref()
+            .map(|(around, own)| (around.as_path(), own.as_path()))
+    }
+
     /// What a sandbox that mounts what it shows builds apart from what's
     /// around it: [`Reach::read_only`] and what it lays over a directory it
     /// binds whole, in path order, each once.
@@ -438,7 +473,8 @@ fn forwarded_ports(config: &Config) -> Vec<u16> {
 }
 
 /// The entries at the top of a Project directory or a Scratch that
-/// configure the next run of any harness: Claude Code's, Codex's and Pi's.
+/// configure the next run of any harness: Claude Code's, Codex's, Pi's and
+/// Muse's.
 /// A Task protects all of them, so one on a harness can't plant what a
 /// later Task on another loads, at Full access too.
 fn project_configuration() -> impl Iterator<Item = &'static str> {
@@ -446,6 +482,7 @@ fn project_configuration() -> impl Iterator<Item = &'static str> {
         .iter()
         .chain(CODEX_PROJECT_CONFIGURATION)
         .chain(PI_PROJECT_CONFIGURATION)
+        .chain(MUSE_PROJECT_CONFIGURATION)
         .copied()
 }
 

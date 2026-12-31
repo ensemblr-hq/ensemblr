@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use ensemblr_base::{AccessLevel, Harness};
 
+use super::harnesses::set_apart;
 use super::{Builder, Reach, Show};
 use crate::lists::CLAUDE_STATE;
 use crate::network::NetworkPolicy;
@@ -41,6 +42,8 @@ impl Reach {
             protected: Vec::new(),
             read_only: builder.read_only,
             rooms: Vec::new(),
+            listed: Vec::new(),
+            set_apart: set_apart(places),
             laid_over: Vec::new(),
             sealed: Vec::new(),
             network: NetworkPolicy::Open,
@@ -54,7 +57,8 @@ impl Builder {
     /// What a Task at Full access writes even inside a read-only Folder,
     /// such as a read-only home directory: the harness's state (Claude
     /// Code's `~/.claude`, `~/.claude.json`, installs and a moved home, Codex's home and
-    /// the Task's own state directory, or Pi's home), the Scratch, the
+    /// the Task's own state directory, Pi's home, or Muse's configuration and
+    /// the Task's data folder), the Scratch, the
     /// Project directory, the Memory and every Folder that isn't read-only.
     /// Without them the harness itself would fail, and a writable Folder
     /// would be writable at Folder access but not at Full access.
@@ -80,7 +84,9 @@ impl Builder {
                 .chain(places.codex_state.clone())
                 .collect(),
             Harness::Pi => vec![self.pi_home(places)],
-            Harness::Muse => Vec::new(),
+            Harness::Muse => iter::once(self.muse_config(places))
+                .chain(places.muse_data.clone())
+                .collect(),
         }
     }
 

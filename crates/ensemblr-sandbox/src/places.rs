@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use ensemblr_base::{Harness, lexical};
 
 use crate::lists::{
-    CLAUDE_HOME, CODEX_HOME, PI_HOME, PI_ROOT, PLATFORM_SECRETS, PLATFORM_STARTUP, SECRETS, STARTUP,
+    CLAUDE_HOME, CODEX_HOME, MUSE_CONFIG, PI_HOME, PI_ROOT, PLATFORM_SECRETS, PLATFORM_STARTUP,
+    SECRETS, STARTUP,
 };
 
 /// The paths a Task's sandbox is built from.
@@ -15,8 +16,8 @@ pub struct Places {
     /// The user's home directory.
     pub home: PathBuf,
     /// The harness the Task runs on. The sandbox shows that harness's state
-    /// (Claude Code's `~/.claude`, Codex's home or Pi's) and lets its hosts
-    /// through, and nothing of the others' (ADR 0087, ADR 0089).
+    /// (Claude Code's `~/.claude`, Codex's home, Pi's or Muse's) and lets its
+    /// hosts through, and nothing of the others' (ADR 0087, ADR 0089).
     pub harness: Harness,
     /// Where Claude Code keeps its state: `CLAUDE_CONFIG_DIR`, as the user's
     /// login shell sets it. `None` means `~/.claude`. A Claude Code Task's
@@ -65,9 +66,9 @@ pub struct Places {
     /// sessions: `<daemon data>/muse/<task id>`, which the daemon hands Muse
     /// as `XDG_DATA_HOME` and makes first, at every level, since a missing
     /// one isn't shown. A Muse Task's sandbox can write it, even inside a
-    /// [`Places::private`] directory, and no other Task's sees it or its
-    /// siblings. One that is a link, or whose parent is, is ignored, and any
-    /// other Task's ignores it.
+    /// [`Places::private`] directory, and never the folders beside it, which
+    /// are other Tasks'. One with a link on its way is ignored, and any other
+    /// Harness's Task ignores it.
     pub muse_data: Option<PathBuf>,
     /// The Memory of the Task's Project, the daemon's directory every
     /// Harness reads and adds to (ADR 0090). A Task's sandbox can write
@@ -206,6 +207,7 @@ pub(crate) fn moved<'a>(home: &Path, value: Option<&'a Path>) -> Option<&'a Path
             let harness = match **relative {
                 CODEX_HOME => Some(CODEX_HOME),
                 PI_ROOT => Some(PI_HOME),
+                MUSE_CONFIG => Some(MUSE_CONFIG),
                 _ => None,
             };
             !harness.is_some_and(|own| {

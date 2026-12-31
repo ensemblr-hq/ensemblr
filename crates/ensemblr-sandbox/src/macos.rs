@@ -309,8 +309,28 @@ pub(crate) fn full_profile(reach: &Reach) -> Result<String, SandboxError> {
     for directory in &ancestors(folders) {
         keep_in_place(&mut profile, directory)?;
     }
+    if let Some((around, own)) = reach.set_apart() {
+        hide_others(&mut profile, around, own)?;
+    }
     pin_writable(&mut profile, reach)?;
     Ok(profile)
+}
+
+/// Takes the folder `around` out of reach but for the Task's `own` in it, at
+/// Full access, and keeps both where they are: moved aside, `around` would
+/// escape its rule.
+///
+/// # Errors
+///
+/// [`SandboxError::Unnamed`] when `around` can't be named in `profile`.
+fn hide_others(profile: &mut String, around: &Path, own: &Path) -> Result<(), SandboxError> {
+    deny(profile, "file-read* file-write*", "subpath", around)?;
+    allow(profile, "file-read-metadata", "literal", around);
+    allow(profile, "file-read* file-write*", "subpath", own);
+    for directory in &ancestors(&[own.to_owned()]) {
+        keep_in_place(profile, directory)?;
+    }
+    Ok(())
 }
 
 /// Keeps every directory the sandbox of `reach` writes where it is: removed
@@ -422,8 +442,8 @@ pub(crate) fn profile(
     );
     allow(&mut profile, "file-read*", "literal", init);
     deny(&mut profile, "file-write*", "literal", init)?;
-    let login =
-        (reach.harness() == Harness::ClaudeCode).then(|| keychain(&mut profile, reach.home()));
+    let login = matches!(reach.harness(), Harness::ClaudeCode | Harness::Muse)
+        .then(|| keychain(&mut profile, reach.home()));
     reached.extend([settings, servers, temporary, init.to_owned()]);
     reached.extend(login);
     decided.extend(reached.iter().cloned());
@@ -433,6 +453,9 @@ pub(crate) fn profile(
     }
     for directory in &ancestors(&reached) {
         allow(&mut profile, "file-read-metadata", "literal", directory);
+    }
+    for directory in reach.listed() {
+        allow(&mut profile, "file-read*", "literal", directory);
     }
     for directory in &ancestors(&decided) {
         keep_in_place(&mut profile, directory)?;
@@ -445,8 +468,8 @@ pub(crate) fn profile(
 /// The rules that let `security` read and save items in the login keychain
 /// under `home`: for its file, the copies `security` writes beside it, how
 /// those are named ([`COPY_NAME`]), and the lock files there. Only a Claude
-/// Code Task's profile gets them, since only Claude Code keeps its sign-in
-/// there (ADR 0296). Returns the file's path.
+/// Code Task's profile and a Muse Task's get them, since only those two keep
+/// their sign-in there (ADR 0296). Returns the file's path.
 fn keychain(profile: &mut String, home: &Path) -> PathBuf {
     let keychains = home.join(KEYCHAINS);
     let login = keychains.join(LOGIN_KEYCHAIN);
@@ -463,7 +486,7 @@ fn keychain(profile: &mut String, home: &Path) -> PathBuf {
     } else {
         tracing::warn!(
             directory = %keychains.display(),
-            "this keychain's directory can't go in a Seatbelt profile; Claude Code won't find its login"
+            "this keychain's directory can't go in a Seatbelt profile; the Harness won't find its login"
         );
     }
     login

@@ -388,7 +388,7 @@ fn a_moved_home_at_or_below_startup_or_secret_places_is_ignored() {
     let unset = home.places(Some(SESSION), vec![home.folder.clone()]);
     for value in [".config/fish", ".config/fish/state", ".ssh/state"] {
         let moved = home.home.join(value);
-        for harness in [Harness::ClaudeCode, Harness::Codex] {
+        for harness in [Harness::ClaudeCode, Harness::Codex, Harness::Muse] {
             let baseline = Places {
                 harness,
                 ..unset.clone()
@@ -396,6 +396,7 @@ fn a_moved_home_at_or_below_startup_or_secret_places_is_ignored() {
             let changed = Places {
                 claude_home: (harness == Harness::ClaudeCode).then(|| moved.clone()),
                 codex_home: (harness == Harness::Codex).then(|| moved.clone()),
+                muse_config: (harness == Harness::Muse).then(|| moved.clone()),
                 ..baseline.clone()
             };
             for level in BELOW_FULL {
@@ -434,11 +435,11 @@ fn transcript_rules_never_grant_a_linked_entry_or_its_session() {
 fn a_rejected_moved_home_stays_hidden_from_other_harnesses() {
     let home = fixture(&[".config/fish/state"]);
     let moved = home.home.join(".config/fish/state");
-    for harness in [Harness::ClaudeCode, Harness::Codex] {
+    for harness in [Harness::ClaudeCode, Harness::Codex, Harness::Muse] {
         let places = Places {
             harness,
-            claude_home: (harness == Harness::Codex).then(|| moved.clone()),
-            codex_home: (harness == Harness::ClaudeCode).then(|| moved.clone()),
+            claude_home: (harness != Harness::ClaudeCode).then(|| moved.clone()),
+            codex_home: (harness != Harness::Codex).then(|| moved.clone()),
             ..home.places(None, Vec::new())
         };
         let shared = Places {

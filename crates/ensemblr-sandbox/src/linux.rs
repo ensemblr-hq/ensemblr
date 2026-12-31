@@ -201,9 +201,16 @@ pub(crate) fn mounts(reach: &Reach, overlays: bool) -> Vec<Mount> {
 
 /// What the sandbox mounts over the whole file system at Full access: each
 /// read-only Folder's layer, with what it needs kept writable inside it,
-/// then the seals.
+/// an empty one over the other Muse Tasks' data folders, then the seals.
 fn full_mounts(reach: &Reach) -> Vec<Mount> {
     let (mut mounts, seals) = layered(reach, &[], false);
+    if let Some((around, own)) = reach.set_apart() {
+        mounts.push(Mount::Empty(around.to_owned()));
+        mounts.push(Mount::Bind {
+            path: own.to_owned(),
+            writable: true,
+        });
+    }
     mounts.extend(seals);
     mounts
 }

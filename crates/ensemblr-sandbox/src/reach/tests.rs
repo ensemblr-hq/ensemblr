@@ -797,6 +797,7 @@ mod claude_home;
 mod homebrew;
 mod memory;
 mod moved;
+mod muse;
 mod npm;
 mod pi;
 mod planted;

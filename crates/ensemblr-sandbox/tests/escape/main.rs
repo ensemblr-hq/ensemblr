@@ -61,6 +61,7 @@ fn probe() {
     let (verb, target) = action.split_once(':').unwrap();
     let worked = match verb {
         "read" => fs::read(target).is_ok(),
+        "list" => fs::read_dir(target).is_ok(),
         "write" => append(Path::new(target)),
         "make" => {
             let path = Path::new(target);
@@ -128,6 +129,7 @@ mod homebrew;
 #[cfg(target_os = "macos")]
 mod keychain;
 mod moved;
+mod muse;
 mod network;
 mod npm;
 mod pi;
