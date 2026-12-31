@@ -3,7 +3,8 @@
 # scripted reply to every turn, and the code sign-in. It needs `jq`. $FAKE_MUSE_DIR holds its files and switches:
 # `logged-out` while the user is signed out, `finished` once they typed the
 # code, `muse-argv` and `muse-stdin` record what it was started with and told,
-# and `muse-process-<pid>` the same for one process. MCP headers are left out of
+# and `muse-process-<pid>` the same for one process, with a line `env` of its
+# `MUSE_CONTRIBUTOR_MODE` and `SCRIPTED_LAYER`. MCP headers are left out of
 # what is recorded. A turn whose text holds `[hold]` waits for the file
 # `release`; one that holds `[gate]` puts a write and a control call to both
 # hooks and answers with what they said.
@@ -20,6 +21,7 @@ listed=
 running=
 process="$dir/muse-process-$$"
 printf '%s\n' "$*" > "$process"
+printf 'env %s %s\n' "${MUSE_CONTRIBUTOR_MODE-unset}" "${SCRIPTED_LAYER-unset}" >> "$process"
 
 relay=
 for argument in "$@"; do
@@ -28,9 +30,13 @@ for argument in "$@"; do
   esac
 done
 
+# Writes the JSON line $1 to stdout.
 send() { printf '%s\n' "$1"; }
+# Sends the result JSON $2 as the answer to the request id $1.
 reply() { send "$(jq -cn --argjson id "$1" --argjson result "$2" '{jsonrpc:"2.0",id:$id,result:$result}')"; }
+# Sends a notification of method $1 with the params JSON $2.
 notify() { send "$(jq -cn --arg method "$1" --argjson params "$2" '{jsonrpc:"2.0",method:$method,params:$params}')"; }
+# Prints what the jq path $1 finds in the current request line, or nothing.
 field() { printf '%s' "$line" | jq -r "$1 // empty"; }
 
 # Puts one call to the hooks as Muse does: the command hook first, then, when it
@@ -55,6 +61,8 @@ ask_hooks() {
 }
 
 # Runs both hooks for a `userShell` command and reports it as stopped.
+# Takes no arguments: it reads $line, $id and $relay, sends the lines on
+# stdout and records the gate's answer in muse-stdin. Exits 0.
 user_shell() {
   command_id=$(field .params.commandId)
   command=$(field .params.commandText)
@@ -79,7 +87,8 @@ compact() {
   notify item/completed "$params"
 }
 
-# Answers one turn with "hi", after what its text asks for.
+# Answers one turn with "hi", after what its text asks for. Takes no arguments:
+# it reads $line and $id and sends the turn's lines on stdout. Exits 0.
 turn() {
   command_id=$(field .params.commandId)
   session=$(field .params.sessionId)

@@ -8,7 +8,7 @@ use uuid::Uuid;
 /// One line of MSP: `message` with the `jsonrpc` member Muse requires.
 ///
 /// Takes a JSON object and returns it as text, without a newline.
-fn line(mut message: Value) -> String {
+pub(crate) fn line(mut message: Value) -> String {
     if let Value::Object(members) = &mut message {
         members.insert("jsonrpc".to_owned(), "2.0".into());
     }

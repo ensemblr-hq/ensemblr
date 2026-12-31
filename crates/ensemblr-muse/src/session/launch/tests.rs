@@ -1,6 +1,7 @@
 //! The start-up handshake and proof, against a fake `muse serve` that runs the
 //! real relay script, and against the installed CLI with `MUSE_CLI_TESTS=1`.
 
+mod environment;
 mod mcp;
 
 use std::path::{Path, PathBuf};

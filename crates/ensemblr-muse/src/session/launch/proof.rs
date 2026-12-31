@@ -9,8 +9,9 @@ use serde_json::{Value, json};
 use tokio::io::AsyncRead;
 use tokio::time::{self, Instant};
 
-use super::{HOOK_ID, Handshake, PLUGIN_ID, command_id};
+use super::{HOOK_ID, Handshake, PLUGIN_ID};
 use crate::config::refused;
+use crate::wire::command_id;
 
 /// The refusal of a start whose proof didn't go as it must.
 ///

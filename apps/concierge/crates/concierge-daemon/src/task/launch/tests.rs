@@ -18,6 +18,8 @@ use super::{
 use crate::sync::files::Placed;
 use crate::task::sandbox::Sandboxing;
 
+/// Returns a made-up Task's places: a home, a Scratch, Codex and Muse Code
+/// state and the Skills folder, with no Project.
 fn places() -> Places<'static> {
     Places {
         home: Path::new("/home/ada"),

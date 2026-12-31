@@ -146,7 +146,6 @@ async fn fake() -> MuseSession {
         gate: Gate::default(),
         next_id: 1,
         unread: Vec::new(),
-        user_data_home: None,
     };
     let mut session =
         MuseSession::launched(launched, &SpawnSettings::new("/work/notes"), fresh_id());

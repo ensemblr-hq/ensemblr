@@ -21,7 +21,7 @@ use self::dir::{CALL_PREFIX, CallDir, RelayDir};
 #[cfg(test)]
 use self::held::MAX_OPEN_CALLS;
 use self::held::{Place, Places};
-/// The answer that lets a call go on to Codex's own rules.
+/// The answer that lets a call go on to the Harness's own rules.
 const ALLOW: &str = "allow";
 /// The most calls read and not handed on yet. Past it the script waits.
 const CALL_BACKLOG: usize = 32;
@@ -30,14 +30,14 @@ const CALL_BACKLOG: usize = 32;
 const OUT_OF_FILES_WAIT: Duration = Duration::from_millis(100);
 /// What the model is told about a call there was no room to keep.
 const CROWDED: &str = "Too many tool calls are waiting for an answer, so this one was refused.";
-/// What a deny with no reason of its own says, as Codex takes a block with an
-/// empty reason for a hook that failed, and runs the call.
+/// What a deny with no reason of its own says, as a Harness takes a block with
+/// an empty reason for a hook that failed, and runs the call.
 const REFUSED: &str = "This call was refused.";
 /// How long an answer waits for the script to open its FIFO.
 const ANSWER_WAIT: Duration = Duration::from_secs(30);
 /// How long the script waits for its answer before it blocks the call:
 /// past the caller's [`TOOL_GATE_HOLD`](crate::TOOL_GATE_HOLD),
-/// short of Codex's own timeout.
+/// short of the timeout the Harness is given for the hook.
 const SCRIPT_DEADLINE: Duration = TOOL_GATE_TIMEOUT.saturating_sub(Duration::from_mins(30));
 /// The token's length: 16 random bytes in hex.
 const TOKEN_LEN: usize = 32;
@@ -48,7 +48,8 @@ const TOKEN_LEN: usize = 32;
 /// expand the JSON's escapes. The timer kills the `cat` reading `a` by its
 /// pid at the deadline, so it ends even with `a` gone while it waits to
 /// open it. Its trap stops its `sleep` once answered. The script's
-/// `fail` function writes the blocking reason Codex expects on stderr.
+/// `fail` function writes the blocking reason on stderr, where a Harness reads
+/// it.
 const SCRIPT: &str = r#"fail() { echo "This call could not be checked, so it did not run." >&2; exit 2; }; d="$1"; c=$(mktemp -d "$d/c.XXXXXX") || fail; t=$(od -An -N16 -tx1 /dev/urandom | tr -dc 0-9a-f); [ ${#t} -eq 32 ] || fail; mkfifo "$c/a" && cat > "$c/r" && printf "%s %s\n" "$c" "$t" > "$d/q" || fail; a=$(cat "$c/a" & p=$!; (n=0; while [ $n -lt "$2" ] && [ -p "$c/a" ]; do sleep 1; n=$((n+1)); done; sleep 1; kill $p) > /dev/null 2>&1 & k=$!; wait $p; kill $k 2> /dev/null); case "$a" in "allow $t") exit 0 ;; "deny $t "*) printf "%s\n" "${a#"deny $t "}" >&2; exit 2 ;; esac; fail"#;
 
 /// One session's end of the hook.
@@ -104,7 +105,7 @@ impl HookRelay {
         })
     }
 
-    /// The hook's command line, for the shell Codex runs it with.
+    /// The hook's command line, for the shell the Harness runs it with.
     #[must_use]
     pub fn command(&self) -> String {
         self.command_with(SCRIPT_DEADLINE)
@@ -309,7 +310,7 @@ async fn reply(call: Call, line: String) {
                 time::sleep(Duration::from_millis(10)).await;
             }
             Err(error) => {
-                tracing::warn!(%error, "couldn't answer Codex's gate hook; it refuses the call");
+                tracing::warn!(%error, "couldn't answer the gate hook; it refuses the call");
                 break None;
             }
         }
@@ -318,7 +319,7 @@ async fn reply(call: Call, line: String) {
         let line = format!("{line}\n");
         let written = time::timeout_at(deadline, sender.write_all(line.as_bytes())).await;
         if !matches!(written, Ok(Ok(()))) {
-            tracing::warn!("couldn't answer Codex's gate hook; it refuses the call");
+            tracing::warn!("couldn't answer the gate hook; it refuses the call");
         }
     }
     call.directory.remove();

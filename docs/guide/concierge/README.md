@@ -39,11 +39,11 @@ A card shows one of these states: **Not installed**, **Not signed in**, **Signed
 
 **Not signed in**
 
-- **Sign in** opens your browser; the card reads "Finish signing in in your browser." **Cancel** stops it. If sign-in doesn't finish, the card says "Sign-in didn't finish. Try again." and shows the command to run in a terminal.
+- For Claude Code and Codex, **Sign in** opens your browser; the card reads "Finish signing in in your browser." For Muse Code, the card shows a code to enter on Meta's page, with **Open page**. **Cancel** stops either. If sign-in doesn't finish, the card says "Sign-in didn't finish. Try again." and shows the command to run in a terminal.
 - The Claude Code card also has **Use a Console account** for an Anthropic Console account instead of a subscription.
 - On Linux you can also sign in yourself by running `claude /login` in a terminal.
 
-![Both Setup cards reading Not signed in, with Sign in on each and Use a Console account on the Claude Code card](images/readme-setup-signed-out.png)
+![The Setup cards reading Not signed in, with Sign in on each and Use a Console account on the Claude Code card](images/readme-setup-signed-out.png)
 
 ![The Setup screen cards on Linux, each with Open the setup guide, and Check again below](images/readme-setup-screen-linux.png)
 
@@ -55,7 +55,7 @@ Later problems with a Harness, such as a version Concierge no longer supports, s
 
 ### Sign in to a Sync server
 
-Muse Code signs in with a code: the card shows it, with **Open page** for Meta's page. Signing in to Claude Code, Codex or Muse Code is separate from signing in to a Concierge Sync server. A Sync server is optional. It keeps your Tasks in step across Machines and is covered in [Accounts and Machines](machines.md).
+Signing in to Claude Code, Codex or Muse Code is separate from signing in to a Concierge Sync server. A Sync server is optional. It keeps your Tasks in step across Machines and is covered in [Accounts and Machines](machines.md).
 
 ## Tour of the Main window
 

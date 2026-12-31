@@ -32,7 +32,9 @@ impl Scripted {
     /// Builds the fixture for the config.json value `contributor`.
     fn new(contributor: &str) -> Self {
         let fixture = Fixture::new();
-        fixture.write_settings("[environment_variables]\nMUSE_CONTRIBUTOR_MODE = \"1\"");
+        fixture.write_settings(
+            "[environment_variables]\nMUSE_CONTRIBUTOR_MODE = \"1\"\nSCRIPTED_LAYER = \"committed\"",
+        );
         fixture.push_main("ask for contributor mode");
         git(&fixture.root, &["pull", "--quiet", "origin", "main"]);
         let bin = fixture.temp.path().join("muse-bin");
@@ -140,7 +142,8 @@ fn compacted(entries: &[TimelineEntry]) -> bool {
 /// write and control call in Plan Mode, `/compact` sent under AFK's preamble
 /// while a turn works, the answer after it, a restart and a resume. Then checks
 /// what each kind of process was started with: `off` must hold the flag, and
-/// anything else must leave it out.
+/// anything else must leave it out. No process may get the committed
+/// `MUSE_CONTRIBUTOR_MODE`, though the Session's gets the committed layer.
 async fn session_and_its_processes(contributor: &str) {
     let scripted = Scripted::new(contributor);
     let (daemon, client) = scripted.start().await;
@@ -198,11 +201,21 @@ async fn session_and_its_processes(contributor: &str) {
             .iter()
             .any(|record| record.contains("\"session/resume\""))
     );
+    assert!(
+        processes
+            .iter()
+            .filter(|record| is_session(record))
+            .all(|record| record.lines().nth(1).unwrap().ends_with(" committed")),
+        "the committed layer didn't reach the Session: {processes:#?}"
+    );
     for kind in [is_catalogue, is_title, is_session] {
         let of_kind: Vec<&String> = processes.iter().filter(|record| kind(record)).collect();
         assert!(!of_kind.is_empty(), "{processes:#?}");
         for record in of_kind {
-            let command_line = record.lines().next().unwrap();
+            let mut lines = record.lines();
+            let command_line = lines.next().unwrap();
+            let environment: Vec<&str> = lines.next().unwrap().split(' ').collect();
+            assert_ne!(environment[1], "1", "{command_line}");
             assert_eq!(
                 command_line.contains("--contributor-mode off"),
                 contributor == "off",

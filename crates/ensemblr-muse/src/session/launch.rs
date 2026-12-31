@@ -12,7 +12,6 @@ mod proof;
 #[cfg(test)]
 mod tests;
 
-use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -21,21 +20,21 @@ use std::time::Duration;
 use ensemblr_harness::rpc::{self, Incoming};
 use ensemblr_harness::{
     CliVersion, HarnessProcess, HookRelay, Lines, Session, SessionError, SpawnSettings, StartError,
-    check_working_directory, wrapped_command,
+    check_working_directory,
 };
 use serde_json::{Value, json};
 use tokio::io::AsyncRead;
 use tokio::process::ChildStdout;
 use tokio::sync::mpsc;
 use tokio::time::{self, Instant};
-use uuid::Uuid;
 
 use self::proof::prove;
 use super::{MuseBackend, MuseSession};
 use crate::config::{self, refused};
 use crate::gate::Gate;
 use crate::gate::project_hooks::ProjectHooks;
-use crate::muse::OLDEST_SUPPORTED;
+use crate::muse::{Muse, OLDEST_SUPPORTED};
+use crate::wire::{self, command_id};
 
 /// How long a new process gets to answer `initialize`.
 const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -90,13 +89,6 @@ pub(crate) struct Launched {
     pub(crate) next_id: u64,
     /// Messages read while waiting for the handshake's answers, in order.
     pub(crate) unread: Vec<Value>,
-    /// The user's own `XDG_DATA_HOME`, or `None` when it was unset, for the
-    /// prefix that gives it back to the agent's commands.
-    #[expect(
-        dead_code,
-        reason = "F launch seam preserved; Gate owns the command environment restore"
-    )]
-    pub(crate) user_data_home: Option<OsString>,
 }
 
 /// The lines to and from a process before its session is running.
@@ -106,13 +98,6 @@ struct Handshake<R> {
     stdout: Lines<R>,
     next_id: u64,
     unread: Vec<Value>,
-}
-
-/// A fresh id in the one form Muse takes for commands.
-///
-/// Takes nothing and returns a `UUIDv7`.
-fn command_id() -> String {
-    Uuid::now_v7().to_string()
 }
 
 impl<R: AsyncRead + Unpin> Handshake<R> {
@@ -133,11 +118,10 @@ impl<R: AsyncRead + Unpin> Handshake<R> {
     /// # Errors
     ///
     /// [`SessionError::Exited`] when the process takes no more lines.
-    fn send(&self, mut message: Value) -> Result<(), SessionError> {
-        message["jsonrpc"] = "2.0".into();
+    fn send(&self, message: Value) -> Result<(), SessionError> {
         let stdin = self.stdin.upgrade().ok_or(SessionError::Exited)?;
         stdin
-            .send(message.to_string())
+            .send(wire::line(message))
             .map_err(|_| SessionError::Exited)
     }
 
@@ -201,13 +185,7 @@ impl<R: AsyncRead + Unpin> Handshake<R> {
         let answer = self
             .request(
                 "initialize",
-                json!({
-                    "clientInfo": {"name": "ensemblr", "version": env!("CARGO_PKG_VERSION")},
-                    "capabilities": {
-                        "requestedCapabilities": capabilities,
-                        "experimentalApi": true,
-                    },
-                }),
+                wire::initialize_params(capabilities),
                 INITIALIZE_TIMEOUT,
             )
             .await?;
@@ -308,7 +286,8 @@ async fn declare_wire_hook<R: AsyncRead + Unpin>(
 }
 
 /// Starts `muse serve` with `arguments` in a process group of its own, with the
-/// environment the gate depends on.
+/// user's login environment, as their terminal and the sign-in have it, and what
+/// the gate depends on.
 ///
 /// Takes the backend, the settings, the private data folder, the merged skills
 /// folder and the arguments.
@@ -335,7 +314,7 @@ async fn start_process(
         program: program.to_owned(),
         source,
     };
-    let mut command = wrapped_command(program, &[], settings.wrapper.as_ref(), &[]);
+    let mut command = backend.muse.command_through(settings.wrapper.as_ref());
     command
         .args(arguments)
         .current_dir(&settings.working_directory)
@@ -442,26 +421,30 @@ async fn proof_folder(data_home: &Path) -> Result<PathBuf, StartError> {
     Ok(folder)
 }
 
-/// The folder `TBH_USER_SKILLS_HOME` names, when the session brings skills of
-/// its own: they are linked beside the user's.
+/// The folder `TBH_USER_SKILLS_HOME` names: the user's own skills folder, which
+/// Muse would look for in the private data folder, or, when the session brings
+/// skills of its own, one that links them beside the user's. `None` leaves the
+/// variable alone, when nothing says where the user's folder is.
 ///
-/// Takes the settings and the private data folder.
+/// Takes the user's `muse`, the settings and the private data folder.
 ///
 /// # Errors
 ///
 /// [`StartError::SessionDirectory`] when the links couldn't be made.
 async fn skills_home(
+    muse: &Muse,
     settings: &SpawnSettings,
     data_home: &Path,
 ) -> Result<Option<PathBuf>, StartError> {
+    let theirs = |name: &str| config::variable(settings, name, muse.variable(name));
+    let user = muse
+        .variable("TBH_USER_SKILLS_HOME")
+        .map(PathBuf::from)
+        .filter(|folder| folder.is_absolute())
+        .or_else(|| crate::skills::user_skills_directory(theirs("XDG_DATA_HOME"), theirs("HOME")));
     if settings.skills.is_empty() {
-        return Ok(None);
+        return Ok(user);
     }
-    let inherited = |name: &str| {
-        config::entry(&settings.environment, name)
-            .map_or_else(|| std::env::var_os(name), |(_, value)| value.clone())
-    };
-    let user = crate::skills::user_skills_directory(inherited("XDG_DATA_HOME"), inherited("HOME"));
     let roots = settings.skill_roots();
     let factory = ensemblr_harness::factory_files(&settings.skills);
     let data = data_home.to_owned();
@@ -518,6 +501,11 @@ pub(crate) async fn spawn(
     mode: Mode,
 ) -> Result<Launched, StartError> {
     check_working_directory(&settings.working_directory).await?;
+    let inherited = std::env::var_os(config::CONTRIBUTOR_VARIABLE);
+    let settings = &SpawnSettings {
+        contributor_mode: config::contributor_mode(settings, &backend.muse, inherited),
+        ..settings.clone()
+    };
     let data_home = settings
         .state_directory
         .clone()
@@ -528,13 +516,14 @@ pub(crate) async fn spawn(
             path: data_home.clone(),
             source,
         })?;
-    let skills_home = skills_home(settings, &data_home).await?;
+    let skills_home = skills_home(&backend.muse, settings, &data_home).await?;
     let project_hooks = discover(backend, settings, &data_home).await?;
-    let mut relay = HookRelay::open(settings.state_directory.as_deref(), "ensemblr-muse-")
-        .map_err(|source| StartError::Spawn {
+    let mut relay = HookRelay::open(settings.state_directory.as_deref(), "ensemblr-muse").map_err(
+        |source| StartError::Spawn {
             program: backend.muse.program().to_owned(),
             source,
-        })?;
+        },
+    )?;
     let arguments = config::serve_arguments(settings, &relay.command(), project_hooks.keys());
     let (mut process, stdout, stdin) = start_process(
         backend,
@@ -548,8 +537,13 @@ pub(crate) async fn spawn(
     if let Err(error) = check_process(&mut handshake, &mut relay, &data_home, mode).await {
         return Err(explain(&mut process, error).await);
     }
-    let user_data_home = config::user_data_home(settings, std::env::var_os("XDG_DATA_HOME"));
-    let mut gate = Gate::new(relay, settings, user_data_home.clone());
+    let data_variable = "XDG_DATA_HOME";
+    let user_data_home = config::variable(
+        settings,
+        data_variable,
+        backend.muse.variable(data_variable),
+    );
+    let mut gate = Gate::new(relay, settings, user_data_home);
     gate.project_hooks = project_hooks;
     Ok(Launched {
         process,
@@ -558,7 +552,6 @@ pub(crate) async fn spawn(
         gate,
         next_id: handshake.next_id,
         unread: handshake.unread,
-        user_data_home,
     })
 }
 

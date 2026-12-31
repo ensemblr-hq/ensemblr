@@ -146,6 +146,8 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     opened.save(path);
 }
 
+/// Renders each picker and menu open to snapshot images. Takes nothing and
+/// returns nothing.
 pub(super) fn render_the_pickers() {
     super::render_scenes(
         &[
