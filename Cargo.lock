@@ -2927,6 +2927,7 @@ version = "0.3.7"
 dependencies = [
  "async-trait",
  "ensemblr-base",
+ "nix",
  "rustix",
  "serde",
  "serde_json",

@@ -32,6 +32,7 @@ use crate::ui::snapshots::{Scene, scene};
 /// What a Claude Code Session offers: a goal through its slash command, a
 /// stop and the output of one task.
 pub(super) const CLAUDE: SessionCapabilities = SessionCapabilities {
+    goal_budget: false,
     goal: GoalCapability::SlashCommand,
     stop_background: true,
     read_output: true,
@@ -41,6 +42,7 @@ pub(super) const CLAUDE: SessionCapabilities = SessionCapabilities {
 /// What a Codex Session offers: a native goal, a stop and the output of
 /// its terminals.
 const CODEX: SessionCapabilities = SessionCapabilities {
+    goal_budget: true,
     goal: GoalCapability::Native,
     stop_background: true,
     read_output: true,

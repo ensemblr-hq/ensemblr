@@ -290,6 +290,7 @@ mod tests {
     }
 
     const CAPS: SessionCapabilities = SessionCapabilities {
+        goal_budget: true,
         goal: GoalCapability::Native,
         stop_background: true,
         read_output: true,

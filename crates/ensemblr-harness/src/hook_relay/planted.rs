@@ -6,7 +6,7 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use ensemblr_harness::{PermissionDecision, WAITED_SECS};
+use crate::PermissionDecision;
 use nix::sys::stat::Mode;
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 use serde_json::json;
@@ -14,7 +14,7 @@ use tokio::time::timeout;
 
 use super::dir::{ANSWER, MAX_REQUEST, QUEUE, REQUEST};
 use super::tests::{WAIT, bash_call, next_request, run_hook};
-use super::{MAX_OPEN_CALLS, Relay, open_call};
+use super::{HookRelay as Relay, MAX_OPEN_CALLS, open_call};
 
 /// A token of the shape the script draws.
 const TOKEN: &str = "0123456789abcdef0123456789abcdef";
@@ -23,7 +23,7 @@ const TOKEN: &str = "0123456789abcdef0123456789abcdef";
 fn relay() -> (Relay, tempfile::TempDir, tempfile::TempDir) {
     let state = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();
-    let relay = Relay::open(Some(state.path()), false).unwrap();
+    let relay = Relay::open(Some(state.path()), "gate").unwrap();
     (relay, state, outside)
 }
 
@@ -72,7 +72,7 @@ async fn until_gone(path: &Path) {
 async fn assert_still_listening(relay: &mut Relay) {
     let hook = run_hook(relay, &bash_call("true")).await;
     let request = next_request(relay).await;
-    assert_eq!(request.input, json!({"command": "true"}));
+    assert_eq!(request.input["tool_input"], json!({"command": "true"}));
     assert!(relay.answer(&request.id, &PermissionDecision::allow()));
     let output = timeout(WAIT, hook.wait_with_output())
         .await
@@ -212,7 +212,7 @@ fn call_with(relay: &Relay, name: &str, command: &str) -> PathBuf {
 /// Whether the session hands on no call for as long as a handed one takes to
 /// arrive.
 async fn hands_on_nothing(relay: &mut Relay) -> bool {
-    timeout(Duration::from_millis(200), relay.next_event())
+    timeout(Duration::from_millis(200), relay.next_call())
         .await
         .is_err()
 }
@@ -308,6 +308,6 @@ async fn a_call_says_how_long_it_waited_since_it_was_posted() {
     post(&relay, &call);
     let request = next_request(&mut relay).await;
 
-    let waited = request.extra[WAITED_SECS].as_u64().unwrap();
+    let waited = request.waited.as_secs();
     assert!((3600..3700).contains(&waited), "{waited}");
 }

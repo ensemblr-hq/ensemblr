@@ -300,6 +300,7 @@ mod tests {
             native_memory: true,
             native_subagents: true,
             native_plan_mode: true,
+            contributor_mode: ensemblr_harness::ContributorMode::Off,
             extensions: Vec::new(),
         }
     }
