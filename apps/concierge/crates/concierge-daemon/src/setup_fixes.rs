@@ -181,6 +181,7 @@ impl SetupFixes {
             CodexSignIn::Waiting(run, _) => Some(SignInProgress::Waiting {
                 method: SignInMethod::Browser,
                 lines: run.lines(),
+                code: None,
             }),
             CodexSignIn::Failed { message, lines } => Some(SignInProgress::Failed {
                 method: SignInMethod::Browser,

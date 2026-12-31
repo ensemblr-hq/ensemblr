@@ -106,7 +106,7 @@ pub(crate) fn fix(
             },
         }),
         Stage::LoggedOut => Some(match sign_in {
-            Some(SignInProgress::Waiting { method, lines }) => Fix::SigningIn {
+            Some(SignInProgress::Waiting { method, lines, .. }) => Fix::SigningIn {
                 harness,
                 method: *method,
                 lines: lines.clone(),

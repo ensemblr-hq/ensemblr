@@ -270,6 +270,7 @@ fn defaults() -> NewTaskDefaults {
         thinking_level: Some(ThinkingLevel::High),
         harness: None,
         account: None,
+        muse_contributor_mode: concierge_client::MuseContributorMode::default(),
     }
 }
 
@@ -414,6 +415,7 @@ fn fixes_check() -> SetupCheck {
     codex.sign_in = Some(SignInProgress::Waiting {
         method: SignInMethod::Browser,
         lines: vec!["Starting local login server on http://localhost:1455.".to_owned()],
+        code: None,
     });
     SetupCheck {
         claude,

@@ -272,6 +272,7 @@ impl ClaudeSetup {
             } => Some(SignInProgress::Waiting {
                 method: *method,
                 lines: sign_in.lines(),
+                code: None,
             }),
             SignInState::Failed {
                 method,
@@ -501,7 +502,9 @@ const fn program_name(harness: Harness) -> &'static str {
 
 const fn cli_method(method: SignInMethod) -> CliSignInMethod {
     match method {
-        SignInMethod::Subscription | SignInMethod::Browser => CliSignInMethod::Subscription,
+        SignInMethod::Subscription | SignInMethod::Browser | SignInMethod::DeviceCode => {
+            CliSignInMethod::Subscription
+        }
         SignInMethod::Console => CliSignInMethod::Console,
     }
 }

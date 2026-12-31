@@ -62,7 +62,7 @@ pub use automation::{
     TriggerSpec, WebhookInfo,
 };
 pub use claude::{
-    AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, SignInMethod, SignInProgress,
+    AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, SignInCode, SignInMethod, SignInProgress,
 };
 pub use composer::{ClaudeOptions, CommandOption, FileMatch, ModelOption, Place};
 pub use computer_use::{ComputerUseState, ConsentRequest, OverlayInfo};
@@ -70,7 +70,7 @@ pub use connector::{
     ConnectorChangeSpec, ConnectorChanges, ConnectorInfo, ConnectorScope, ConnectorStatus,
     ConnectorTool, ConnectorsReport, NamedConnectorSetting,
 };
-pub use defaults::{HarnessModels, NewTaskDefaults, StarModel};
+pub use defaults::{HarnessModels, MuseContributorMode, NewTaskDefaults, StarModel};
 pub use diagnostics::{
     Diagnostics, HarnessCheck, HarnessStatus, LogSink, SetupCheck, StorageKind, StorageUsage,
     Support,

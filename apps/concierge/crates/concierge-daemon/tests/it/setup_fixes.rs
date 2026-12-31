@@ -511,6 +511,7 @@ async fn signing_in_to_codex_waits_for_the_browser_and_ends_when_codex_does() {
         Some(SignInProgress::Waiting {
             method: SignInMethod::Browser,
             lines: vec!["Starting local login server on http://localhost:1455".to_owned()],
+            code: None,
         })
     );
     assert_eq!(codex_of(&ready).sign_in, None);

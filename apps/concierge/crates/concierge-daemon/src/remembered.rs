@@ -206,6 +206,7 @@ pub(crate) async fn read(shared: &Shared) -> Result<NewTaskDefaults, Failure> {
         thinking_level: model::stored_level(store).await?,
         harness: stored_harness(store).await?,
         account: Some(account::default_account(shared).await?),
+        muse_contributor_mode: concierge_protocol::MuseContributorMode::default(),
     })
 }
 

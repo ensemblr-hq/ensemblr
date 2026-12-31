@@ -269,6 +269,7 @@ fn item_line(item: &StorageItem) -> String {
         StorageItemKind::ClaudeCode => "claude",
         StorageItemKind::Codex => "codex",
         StorageItemKind::Pi => "pi",
+        StorageItemKind::Muse => "muse",
         StorageItemKind::SpeechModel => "model",
     };
     let size = if item.exists {

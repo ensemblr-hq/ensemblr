@@ -224,6 +224,7 @@ pub(super) fn report(now: u64) -> StorageReport {
             pi_sessions: 0,
             speech_models: 606_000_000,
             database: 18_350_080,
+            muse_sessions: 0,
         },
         tasks: tasks(now),
         hidden_deleted_tasks: 41,

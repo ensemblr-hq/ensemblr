@@ -338,6 +338,7 @@ pub(crate) fn kind_label(item: &StorageItem) -> &'static str {
         StorageItemKind::ClaudeCode => "Claude Code",
         StorageItemKind::Codex => "Codex",
         StorageItemKind::Pi => "Pi",
+        StorageItemKind::Muse => "Muse Code",
         StorageItemKind::SpeechModel => tr("settings-m-storage-kind-speech-model"),
     }
 }
@@ -391,6 +392,7 @@ pub(crate) fn trash_button(item: &StorageItem) -> Option<TrashButton> {
         | StorageItemKind::ClaudeCode
         | StorageItemKind::Codex
         | StorageItemKind::Pi
+        | StorageItemKind::Muse
         | StorageItemKind::SpeechModel => IN_USE,
     }))
 }

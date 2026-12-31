@@ -188,6 +188,7 @@ fn a_sign_in_in_the_browser_waits_for_it() {
     codex.sign_in = Some(SignInProgress::Waiting {
         method: SignInMethod::Browser,
         lines: vec!["Starting local login server on http://localhost:1455".to_owned()],
+        code: None,
     });
 
     let screen = shown(&check(ClaudeStatus::LoggedOut), &[codex]).unwrap();

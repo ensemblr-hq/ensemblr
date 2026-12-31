@@ -119,6 +119,7 @@ fn check(scene: Scene) -> SetupCheck {
                     "If your browser did not open, navigate to this URL to authenticate."
                         .to_owned(),
                 ],
+                code: None,
             });
         }
         _ => {}
@@ -186,6 +187,7 @@ fn claude_check(scene: Scene) -> ClaudeCheck {
             sign_in: Some(SignInProgress::Waiting {
                 method: SignInMethod::Subscription,
                 lines: Vec::new(),
+                code: None,
             }),
             ..found
         },

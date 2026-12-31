@@ -199,6 +199,7 @@ fn task(
             }
             StorageItemKind::Codex => vec![files::codex_sessions(&inventory.codex_home)],
             StorageItemKind::Pi => vec![inventory.pi_home.join("sessions")],
+            StorageItemKind::Muse => vec![layout.muse_states()],
             StorageItemKind::SpeechModel => vec![layout.data().to_owned()],
         };
         let size = item.size;
@@ -534,6 +535,9 @@ fn totals(
             }
             StorageItemKind::Pi => {
                 totals.pi_sessions = totals.pi_sessions.saturating_add(item.size);
+            }
+            StorageItemKind::Muse => {
+                totals.muse_sessions = totals.muse_sessions.saturating_add(item.size);
             }
             // The Scratch it is in counts it.
             StorageItemKind::WorkFolder | StorageItemKind::SpeechModel => {}
