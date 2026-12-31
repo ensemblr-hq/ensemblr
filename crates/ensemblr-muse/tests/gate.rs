@@ -318,6 +318,24 @@ async fn a_hook_that_rewrites_an_allowed_call_gets_it_blocked() {
 }
 
 #[tokio::test]
+async fn a_plugin_hook_that_changes_nothing_refuses_the_start_too() {
+    let Some(rig) = Rig::new() else { return };
+    rig.scratch
+        .write("plugin/hooks/run.sh", "cat > /dev/null\n");
+    rig.scratch.install_plugin(&rig.scratch.private_data());
+
+    let started = MuseBackend::new(Muse::new(muse_program()), rig.scratch.private_data())
+        .start(&rig.settings(), SessionStart::new_session())
+        .await;
+
+    let refusal = format!(
+        "{:?}",
+        started.err().expect("a plugin's hook refuses the start")
+    );
+    assert!(refusal.contains("plugin"), "{refusal}");
+}
+
+#[tokio::test]
 async fn an_mcp_call_runs_only_when_allowed() {
     let Some(rig) = Rig::new() else { return };
     let mut settings = rig.settings();

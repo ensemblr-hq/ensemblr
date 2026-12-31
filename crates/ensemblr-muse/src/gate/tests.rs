@@ -580,3 +580,44 @@ async fn bash_sandbox_override_keys_are_refused_before_permission_and_never_exec
         assert!(reason.contains("unix_socket_paths"));
     }
 }
+
+/// Lets `gate` allow a reminder's decision in the turn `turn`, whose wire call never comes.
+async fn abandon_reminder(gate: &mut Gate, turn: &str) {
+    let hook = json!({"session_id":ROOT, "turn_id":turn, "tool_use_id":"reminder",
+        "hook_event_name":"PreToolUse", "tool_name":"submit_reminder_decision",
+        "tool_input":{"decision":"skip"}});
+    let shell = post(gate, hook).await;
+    assert!(exit_pumping(gate, shell).await);
+}
+
+#[tokio::test]
+async fn abandoned_reminders_leave_the_next_turn_its_allowances_and_a_child_its_own() {
+    const NEXT: &str = "00000000-0000-7000-8000-000000000004";
+    let dir = tempfile::tempdir().unwrap();
+    let mut gate = gate(dir.path(), true);
+    let file = json!({"path":"file"});
+    let child = tool(&gate, "read_file", file.clone(), CHILD).await;
+    let asked = permission(&mut gate).await;
+    assert!(gate.answer(&asked.id, &PermissionDecision::allow()));
+    assert!(exit(child).await);
+    for index in 1..MAX_ALLOWANCES {
+        abandon_reminder(&mut gate, &format!("00000000-0000-7000-9000-{index:012}")).await;
+    }
+    gate.turn_ended();
+    gate.turn_started(NEXT);
+
+    let root = post(
+        &gate,
+        json!({"session_id":ROOT, "turn_id":NEXT, "tool_use_id":"use-2",
+            "hook_event_name":"PreToolUse", "tool_name":"read_file", "tool_input":file}),
+    )
+    .await;
+    let asked = permission(&mut gate).await;
+    assert!(gate.answer(&asked.id, &PermissionDecision::allow()));
+
+    assert!(exit(root).await, "the approved call had no room");
+    assert_eq!(
+        gate.wire_request(&child_wire("read_file", &json!({"path":"file"}))),
+        json!({"answer":"continue"})
+    );
+}
