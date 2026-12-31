@@ -246,8 +246,8 @@ mod tests {
         assert!(destination(&homes, HarnessId::Fake, id, &worktree, "x").is_none());
     }
 
+    /// Verifies restoring a Muse log places it under the destination private data folder.
     #[test]
-    #[ignore = "needs the Muse driver (package D1)"]
     fn a_muse_log_goes_back_under_the_private_data_folder() {
         let directory = tempfile::tempdir().unwrap();
         let homes = Homes {
