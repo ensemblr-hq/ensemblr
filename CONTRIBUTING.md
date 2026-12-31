@@ -42,7 +42,7 @@ Then, inside the shell:
 | --- | --- |
 | `apps/ensemblr/` | Ensemblr's own crates: its domain model, daemon, protocol, client, CLI and GPUI app, plus its terminals, policy gate, control layer, Fleet, Linear, Kaneo and Infisical clients. |
 | `apps/concierge/` | Concierge's own crates: its domain model, daemon, store, protocol, client, CLI and GPUI app, plus Computer use, Published copies and the macOS Share extension. |
-| `crates/` | What both apps share: the Harness drivers for Claude Code, Codex and Pi, the sandbox, the event log, the UI's look and dictation. Concierge's Sync server, its wire types and its encryption live here too, though only Concierge uses them. |
+| `crates/` | What both apps share: the Harness drivers for Claude Code, Codex, Pi and Muse Code, the sandbox, the event log, the UI's look and dictation. Concierge's Sync server, its wire types and its encryption live here too, though only Concierge uses them. |
 | `docs/guide/` | The user guides for both apps. |
 | `docs/adr/` | Architecture decision records for both apps, numbered in one sequence. |
 | `docs/plan/` | The implementation plans, one file per phase: Concierge's at the top, Ensemblr's in `docs/plan/ensemblr/`. |

@@ -18,7 +18,7 @@ A new Automation starts at the **Folder access** Access level and the **Ask** Ap
 
 ![The Access level menu of an Automation, open with Folder access ticked, under its Project and Folders](images/automations-access-menu.png)
 
-The **Approval mode** menu offers **Ask**, **Auto** and **Never ask**. The **Grants** section below it switches on **Browser control** and **Computer use** where the Access level allows them. Browser control works only in Claude Code, so a Run on Codex or Pi starts without it.
+The **Approval mode** menu offers **Ask**, **Auto** and **Never ask**. The **Grants** section below it switches on **Browser control** and **Computer use** where the Access level allows them. Browser control works only in Claude Code, so a Run on Codex, Pi or Muse Code starts without it.
 
 ![The Approval mode menu open on an Automation, with the Grants section behind it](images/automations-approval-grants.png)
 
@@ -246,7 +246,7 @@ Open the **Runs** tab for the **Run history**. Each row shows a status chip, the
 | **Failed** | The first turn ended in an error. |
 | **Interrupted** | The turn was cut short: you stopped it, or the daemon went down while it ran. |
 
-A Run in **Ask** or **Auto** can stop to ask even where your own Claude Code or Codex rules allow the call. A Codex Run at Sandboxed asks about every command in **Auto**, and a Connector set to **Ask first** asks in **Never ask** too. Open the Run to answer. A Claude Code shell command, write or MCP call, or a Codex shell command, that nobody answers within 23 hours is refused, and the agent can go on without it. Other calls, such as a Codex patch, wait until you answer.
+A Run in **Ask** or **Auto** can stop to ask even where your own Claude Code or Codex rules allow the call. A Codex or Muse Code Run at Sandboxed asks about every command in **Auto**, and a Connector set to **Ask first** asks in **Never ask** too. Open the Run to answer. A Claude Code shell command, write or MCP call, a Codex shell command, or any call of a Muse Code Task, that nobody answers within 23 hours is refused, and the agent can go on without it. Other calls, such as a Codex patch, wait until you answer.
 
 A Run stays in the history after you delete its Task. It then reads **Task deleted** and opens nothing. A Run also stays after you delete its Automation. Deleting a Run's Task shows **This Task is a Run of …. Run history keeps the Run, without its conversation.**
 
@@ -303,7 +303,7 @@ For syncing, Accounts, Machines and the Sync server, see [Accounts and Machines]
 | `--read-only DIR` | Make a Folder Read only for each Run, one of the Automation's or its Project's. Repeat it. |
 | `--access LEVEL` | The Access level. `create` uses Folder access unless you name one. |
 | `--ask`, `--auto`, `--never-ask` | The Approval mode. `create` uses Ask unless you name one. `--never-ask` asks you to confirm, and `--yes` confirms without asking, as a script must. |
-| `--grant NAME` | Switch a Grant on: `browser-control` or `computer-use`. Repeat it. A Run on Codex or Pi starts without `browser-control`. |
+| `--grant NAME` | Switch a Grant on: `browser-control` or `computer-use`. Repeat it. A Run on Codex, Pi or Muse Code starts without `browser-control`. |
 | `--connector NAME` | Limit each Run to this Connector. Repeat it. Every other Connector is Off for the Automation. |
 | `--unseen` | With `--connector`, accept a name this computer hasn't seen, for a Connector of another Machine. |
 | `--machine MACHINE` | Run on this Machine of the Account. Repeat it. A new Automation runs on this Machine alone unless you name others. |

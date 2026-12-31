@@ -5223,3 +5223,16 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** the user asked for All files' menu on the chips.
 - **How to undo:** revert the change; nothing is stored.
 - **ADR:** none.
+
+## Muse Code, the fourth Harness (2026-12-31)
+
+- **Goals are set, never edited.** The design said `goal/edit`; a fake-model probe showed it leaves paused work paused. The driver always sends `goal/set`, which replaces the goal and wakes it.
+- **An old goal after a resume** is looked for at most eight view pages back (1,000 events each, 5 seconds a request), in the background. A live goal event wins. A history longer than that shows no goal until Muse reports one.
+- **Start-up proof.** `hook/list` doesn't show our command-line hook, so the check is two harmless commands on a throwaway session instead of the list.
+- **Too old is its own state** (`Readiness::TooOld`): a Muse older than 1.5.5 reads "Too old" and offers the install fix, not "Works".
+- **Read-only tools.** `app.providers.museReadOnlyTools` is a new setting, like Claude Code's.
+- **No Muse model is marked frontier.**
+- **Mark.** Meta's symbol from Lobe Icons, in the text colour rather than blue: at 16 px it is as recognisable, and blue put a second blue beside Codex's.
+- **Setup line shortened** to "Turn it off in Settings, …", so no word stands alone on a line. The longer form of the design did.
+- **How to undo:** each is one change in the driver, the settings spec or the catalogues; nothing is stored beyond the new setting.
+- **ADR:** 0323.

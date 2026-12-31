@@ -24,12 +24,12 @@ A Task has exactly one Access level. There are four, from the narrowest to the w
 
 | Level | What the list says | What it allows |
 | --- | --- | --- |
-| **Sandboxed** | Files only in the Task's Scratch and its Project's own directory and Memory. | Files only in the Task's Scratch, its Project directory and its Project's Memory. Claude Code gets no shell. Codex and Pi can ask to run a shell command, which runs in the same sandbox if you allow it. Web search works where the model's provider runs it, as with Claude and Codex. Opening a web page fails unless its host is one the level reaches. |
+| **Sandboxed** | Files only in the Task's Scratch and its Project's own directory and Memory. | Files only in the Task's Scratch, its Project directory and its Project's Memory. Claude Code gets no shell. Codex, Pi and Muse Code can ask to run a shell command, which runs in the same sandbox if you allow it. Web search works where the model's provider runs it, as with Claude and Codex. Opening a web page fails unless its host is one the level reaches. |
 | **Folder access** | A contained shell and the attached Folders. | A shell inside a sandbox, with read and write access to the Task's attached Folders, or only read access to a Read only one. Network goes through an allowlist. |
 | **Home access** | Your home directory except secrets, and open network. | Reading and writing in your home directory, except secrets and what [runs later](#what-runs-later), a shell inside a sandbox, open network. |
 | **Full access** | Acts as you, with no containment. | The agent acts as you. Nothing is sandboxed, unless the Task has paths to keep read only (see below). |
 
-Below Full access, Concierge runs the agent, and the programs it starts, inside an operating system sandbox. The sandbox shows only what the level reaches, and lets the agent reach the network only through a proxy that Concierge runs and the local ports that your Connectors and exceptions need. For Claude Code, Concierge also passes settings that deny its file tools everything outside the level and, at Sandboxed, the shell. For Codex and Pi, the sandbox and the prompts do that work.
+Below Full access, Concierge runs the agent, and the programs it starts, inside an operating system sandbox. The sandbox shows only what the level reaches, and lets the agent reach the network only through a proxy that Concierge runs and the local ports that your Connectors and exceptions need. For Claude Code, Concierge also passes settings that deny its file tools everything outside the level and, at Sandboxed, the shell. For Codex, Pi and Muse Code, the sandbox and the prompts do that work.
 
 Three things reach past the sandbox:
 
@@ -59,15 +59,17 @@ A secret kept anywhere else isn't on the list, and a Folder you attach inside on
 
 The agent needs its own sign-in and session files, so its sandbox shows them at every level. A command the agent runs can read them too. How much that is depends on the Harness:
 
-| | Claude Code | Codex | Pi |
-| --- | --- | --- | --- |
-| Its own sign-in | Reads and changes it | Reads and changes it | Reads it, your API keys included |
-| Its own settings, with any tokens in them | Reads them | Reads them | Reads them |
-| Other conversations | Reads and changes the transcripts of every session that ran in the same directory | Reads and changes every Codex session on this computer, the ones from your terminal included | None |
+| | Claude Code | Codex | Pi | Muse Code |
+| --- | --- | --- | --- | --- |
+| Its own sign-in | Reads and changes it | Reads and changes it | Reads it, your API keys included | Reads and changes it |
+| Its own settings, with any tokens in them | Reads them | Reads them | Reads them | Reads them |
+| Other conversations | Reads and changes the transcripts of every session that ran in the same directory | Reads and changes every Codex session on this computer, the ones from your terminal included | None | None |
 
 For Claude Code, the same directory means the other Tasks of the Task's Project. A Task outside a Project works in its own Scratch at Sandboxed and Folder access, and shares that with no other Task. At Home access it works in your home directory, and shares transcripts with every other Task there and with the `claude` sessions you started there yourself.
 
-The directories of the other Harnesses are hidden: `~/.claude`, `~/.codex`, and Pi's wherever you keep it. A home you moved with `CODEX_HOME` or `CLAUDE_CONFIG_DIR` is hidden too. A Claude Code Task gets the same rules for a home you moved with `CLAUDE_CONFIG_DIR` as for `~/.claude`. It can use its sign-in and save its own transcript there, but it can't change the settings, hooks, plugins and skills, or read other sessions' history. On macOS, Claude Code's sign-in is in the login keychain, which only a Claude Code Task's sandbox reaches.
+A Muse Code Task keeps its sessions in a folder of its own, one for each Task, so it sees no other Task's and none you started in a terminal. It reads your skills in `~/.local/share/muse` and nothing else there. It can't change `settings.json`, `hooks.json` or `trust.json` in `~/.config/muse`, and the rest of that folder stays writable so a refreshed sign-in isn't lost.
+
+The directories of the other Harnesses are hidden: `~/.claude`, `~/.codex`, `~/.config/muse`, `~/.local/share/muse` and Pi's wherever you keep it. A home you moved with `CODEX_HOME`, `CLAUDE_CONFIG_DIR` or `XDG_CONFIG_HOME` is hidden too. A Claude Code Task gets the same rules for a home you moved with `CLAUDE_CONFIG_DIR` as for `~/.claude`. It can use its sign-in and save its own transcript there, but it can't change the settings, hooks, plugins and skills, or read other sessions' history. On macOS, Claude Code's sign-in is in the login keychain, which only a Claude Code Task's sandbox reaches.
 
 ### What runs later
 
@@ -78,7 +80,7 @@ That leaves gaps:
 - A Task can create one of those files in a Folder that doesn't have it, for example a `.mcp.json` or a `.vscode/tasks.json`. Look at new files before you open the Folder in an editor or start another agent in it.
 - One that is a link, or that belongs to a repository deeper in the Folder, isn't protected.
 - At Home access, a Task can change the Git hooks of repositories elsewhere in your home directory, and the settings of other programs that run commands.
-- Files in Claude Code's or Codex's own directory that Concierge doesn't know stay writable, and later sessions may read them.
+- Files in Claude Code's, Codex's or Muse's own directory that Concierge doesn't know stay writable, and later sessions may read them.
 
 Full access has none of these limits.
 
@@ -90,7 +92,7 @@ A Folder you attached as Read only stays Read only at every level that reaches F
 
 | Level | Network |
 | --- | --- |
-| **Sandboxed** | Only the hosts the agent itself needs, such as its API and sign-in. For Pi, that is the API of every provider Pi has built in, except Anthropic's and the general cloud services. |
+| **Sandboxed** | Only the hosts the agent itself needs, such as its API and sign-in. For Muse Code, that is `api.meta.ai` and `auth.meta.com`. For Pi, that is the API of every provider Pi has built in, except Anthropic's and the general cloud services. |
 | **Folder access** | Those hosts, plus GitHub and the main package registries (npm, Yarn, PyPI, crates.io, Go, RubyGems, Maven, JSR), plus the hosts you add. |
 | **Home access** | Any host and port, servers on this computer included, for programs that use the proxy. Others, such as Git over SSH, can't connect. |
 | **Full access** | Open. |
@@ -113,7 +115,7 @@ The two platforms use different sandboxes and differ in a few details.
 | Caches | Readable. Writes go to a layer that disappears when the sandbox stops. Where `bwrap` can't make that layer, caches start empty. | Read-only |
 | `/tmp` | The sandbox's own empty directory | A temporary directory inside the sandbox's session directory |
 | New files | A new file made in your home directory itself or beside a protected entry, such as in `~/.config`, at Home access, is gone when the agent stops. In a Folder or the Project directory, a new file stays or fails with an error. It fails where the directory directly holds a link on your `PATH` or something hidden from the agent. | Kept |
-| Keychain | Not applicable | Only a Claude Code Task can reach the login keychain, where Claude Code keeps its sign-in, and can read and change it. An item whose own rules let the `security` command read it is in the agent's reach without a question. macOS asks you about the others. A Codex or Pi sign-in kept there works at Full access only. The other keychains stay out of reach. |
+| Keychain | Not applicable | Only a Claude Code or Muse Code Task can reach the login keychain, where each keeps its sign-in, and can read and change it. An item whose own rules let the `security` command read it is in the agent's reach without a question. macOS asks you about the others. A Codex or Pi sign-in kept there works at Full access only. The other keychains stay out of reach. |
 
 On macOS the secrets list also covers the other keychains and the profiles of apps in `~/Library`.
 
@@ -141,7 +143,7 @@ The Approval mode decides whether a Task stops to ask before it acts inside its 
 | **Auto** | Anything inside the Access level goes ahead without asking, except a permanent delete Concierge recognizes. |
 | **Never ask** | Doesn't stop to ask, except for Connectors set to **Ask first** and a change to Ensemblr's settings. Anything inside the Access level goes ahead, permanent deletes included. Anything outside it is refused. |
 
-Concierge decides before the agent runs a call, so the mode holds even for a tool or command your own Claude Code settings or your rules in `~/.codex/rules` allow. Reading a file with the agent's own tool is a read and goes ahead. Running `ls` in a shell is a shell command, so **Ask** asks about it. A tool or command your own rules deny stays denied.
+Concierge decides before the agent runs a call, so the mode holds even for a tool or command your own Claude Code settings or your rules in `~/.codex/rules` allow. A Muse Code Task asks about every call through two hooks, and a call runs only when both allow it. Reading a file with the agent's own tool is a read and goes ahead. Running `ls` in a shell is a shell command, so **Ask** asks about it. A tool or command your own rules deny stays denied.
 
 Some calls never reach Concierge, so no mode stops them:
 
@@ -153,13 +155,15 @@ Some calls never reach Concierge, so no mode stops them:
 
 The Access level still limits what any of these reach.
 
-A shell command, file write or MCP call of a Claude Code Task, and a shell command of a Codex Task, is refused if you haven't answered within 23 hours. Other calls, such as a Codex patch or any call of a Pi Task, wait until you answer. Stopping the agent refuses a waiting call of either kind.
+A shell command, file write or MCP call of a Claude Code Task, a shell command of a Codex Task, and any call of a Muse Code Task, is refused if you haven't answered within 23 hours. Other calls, such as a Codex patch or any call of a Pi Task, wait until you answer. Stopping the agent refuses a waiting call of either kind.
 
 A Codex Task needs Codex 0.166 or later. Each time Codex starts, Concierge first checks that it can ask about a command from inside the Task's sandbox. If it can't, the Task fails and says why, since Codex would otherwise run commands without asking.
 
+A Muse Code Task needs Muse Code 1.5.5 or later. Each time Muse starts, Concierge first proves on a test command that both hooks are asked. If they aren't, the Task fails and says why. If Concierge's daemon dies, or takes more than 10 seconds to answer, while a call waits that you haven't approved, Muse can run it. Muse's own hooks and plugins don't run in a Task, and a repository's `.muse/hooks.json` is switched off.
+
 For the calls Concierge decides about:
 
-- Only a shell command at Sandboxed counts as outside the Access level. In a Codex or Pi Task, **Ask** and **Auto** stop and ask about it, and a command you allow runs inside the Sandboxed sandbox. **Never ask** refuses it. Claude Code's shell is off there in every mode. A file or host the level doesn't reach brings up no prompt: the agent can't open it. A mode never widens the Access level.
+- Only a shell command at Sandboxed counts as outside the Access level. In a Codex, Pi or Muse Code Task, **Ask** and **Auto** stop and ask about it, and a command you allow runs inside the Sandboxed sandbox. **Never ask** refuses it. Claude Code's shell is off there in every mode. A file or host the level doesn't reach brings up no prompt: the agent can't open it. A mode never widens the Access level.
 - A permanent delete asks in **Ask** and **Auto**. Concierge finds one by reading the shell command or the Connector tool's name, so it misses some, such as a delete inside a Python script, and in **Auto** those go ahead. Deleting files that are all in the Task's own Scratch doesn't count: those are the agent's own files.
 - A Connector set to **Ask first** asks on every call, whatever the mode. See [Connectors](connectors.md).
 
@@ -192,7 +196,7 @@ To switch a Grant on for every new Task, use **Grants** under **Defaults for new
 
 ### Browser control
 
-**Browser control** lets Claude use your real, logged-in browser. It works in Claude Code Tasks only. In a Codex or Pi Task its row is greyed out and says "Needs Claude Code.", and `concierge` refuses to switch it on. A new Codex or Pi Task starts without it even when it is a default Grant, and the default stays set. A Task that moves to Codex or Pi before its first message loses it, and moving back doesn't switch it on again. A Codex or Pi Task from an older version that still has it switched on can switch it off. It needs Folder access or higher, so it is off at Sandboxed. Concierge starts Claude Code with its Chrome integration turned on for the Task, and at Folder access it adds the host of Claude's Chrome bridge to the network allowlist. Home access and Full access already have an open network.
+**Browser control** lets Claude use your real, logged-in browser. It works in Claude Code Tasks only. In a Codex, Pi or Muse Code Task its row is greyed out and says "Needs Claude Code.", and `concierge` refuses to switch it on. A new Codex, Pi or Muse Code Task starts without it even when it is a default Grant, and the default stays set. A Task that moves to Codex, Pi or Muse Code before its first message loses it, and moving back doesn't switch it on again. A Codex, Pi or Muse Code Task from an older version that still has it switched on can switch it off. It needs Folder access or higher, so it is off at Sandboxed. Concierge starts Claude Code with its Chrome integration turned on for the Task, and at Folder access it adds the host of Claude's Chrome bridge to the network allowlist. Home access and Full access already have an open network.
 
 ### Computer use
 

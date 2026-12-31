@@ -1,5 +1,7 @@
 # A Task runs on Claude Code or Codex, and Codex runs through its app-server
 
+Amended by ADR 0323: Muse Code is a Harness too, and the JSON-RPC lines and the hook relay live in `ensemblr-harness`.
+
 Amended by [ADR 0269](0269-the-updater-holds-the-one-gate-for-new-work-and-a-harness-session-is-one-object.md).
 
 Amended by ADR 0088: a Task's Harness can change until its first message, and every Task's composer offers the choice. Amended by ADR 0089: Pi is the third Harness, Mistral and every other provider come through it, and the event model moved into `concierge-harness`. Partly superseded by ADR 0096: Codex's apps are no longer turned off; each is a Connector of its own, `Codex GitHub`, and a Codex Task gets them as their Connectors say. Partly superseded by ADR 0164: Codex's skills are its slash commands, and a message's `/<name>` line loads that skill into the turn. The text below is kept as the record of the earlier decisions.

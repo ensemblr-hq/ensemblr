@@ -1,5 +1,7 @@
 # Agents start other agents only as Ensemblr Sessions
 
+Amended by ADR 0323: `muse exec`, `muse serve` and `muse acp` are refused too.
+
 Amends ADR 0121.
 
 An Orchestrator, and a skill it had loaded, ran `codex exec` from a shell to get a second opinion. The user can't see, steer or stop an agent started that way. It also escapes everything the gate enforces: Plan Mode, Read only, AFK and the compute queue never see its tool calls, and its work isn't in the Workspace's timeline. Ensemblr already starts agents of any Harness as Sessions (`start_conversation` with a `model`), where all of that applies. ADR 0121's gate judged the shell line like any other command, and nothing in it stopped a Harness CLI.

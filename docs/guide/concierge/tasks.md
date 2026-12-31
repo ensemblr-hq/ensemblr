@@ -105,7 +105,7 @@ While you record, the status line says **Listening**. `Enter` finishes and trans
 
 ## Harness, model and thinking level
 
-The Harness is the agent program a Task runs on: Claude Code, Codex or Pi. Pi brings every other model provider, such as Mistral, Gemini or a local model. A new Task starts on the Harness set in Settings, under **Defaults for new Tasks**. You can switch it until the first message. After that it never changes, because one program can't resume another's session. Picking another Harness's model on a Task that has sent shows "Start a new Task to use" that Harness.
+The Harness is the agent program a Task runs on: Claude Code, Codex, Pi or Muse Code. Pi brings every other model provider, such as Mistral, Gemini or a local model. A new Task starts on the Harness set in Settings, under **Defaults for new Tasks**. You can switch it until the first message. After that it never changes, because one program can't resume another's session. Picking another Harness's model on a Task that has sent shows "Start a new Task to use" that Harness.
 
 Each turn runs on the sending Machine's own install of the Harness. A Machine without it can read the Task but can't send in it. The Task then says the Harness isn't installed on this computer.
 
@@ -168,7 +168,7 @@ When the Harness stops on its own, the history says "Claude stopped: …. Your n
 
 ### Permission requests
 
-When Claude needs your permission, a card appears with **Deny** and **Allow**. The Approval mode decides what asks, at every Access level: **Ask** asks before writes, shell commands and outbound actions, and **Auto** before permanent deletes. In a Sandboxed Codex or Pi Task, **Auto** also asks about every shell command. A Connector set to Ask first asks in every mode. Every prompt says why it asks. A delete in Auto offers **Allow once** and **Allow every "rm" in this Task**, naming the program, so later ones run without asking. For a script Concierge can't read, the card has only **Allow** and **Deny**. On Linux, a request or a Question in a Task that no window has open also shows a desktop notification, and a click on it opens the Task. Answered ones stay in the history as **Allowed**, **Denied** or **Withdrawn**. See [Access and the sandbox](access.md).
+When Claude needs your permission, a card appears with **Deny** and **Allow**. The Approval mode decides what asks, at every Access level: **Ask** asks before writes, shell commands and outbound actions, and **Auto** before permanent deletes. In a Sandboxed Codex, Pi or Muse Code Task, **Auto** also asks about every shell command. A Connector set to Ask first asks in every mode. Every prompt says why it asks. A delete in Auto offers **Allow once** and **Allow every "rm" in this Task**, naming the program, so later ones run without asking. For a script Concierge can't read, the card has only **Allow** and **Deny**. On Linux, a request or a Question in a Task that no window has open also shows a desktop notification, and a click on it opens the Task. Answered ones stay in the history as **Allowed**, **Denied** or **Withdrawn**. See [Access and the sandbox](access.md).
 
 ![A permission card for a delete with Deny, Allow once and Allow every rm in this Task, above it earlier prompts marked Allowed, Denied and Withdrawn](images/tasks-permission.png)
 
@@ -237,7 +237,7 @@ The same right-click menu has **Open Scratch**, **Open Project Directory** (for 
 
 ![A Task's right-click menu with Rename, Pin, Open Scratch, Move to Project and Delete, the Project submenu open](images/tasks-row-menu.png)
 
-**Delete…** asks first. Its question lists what goes to the trash with the Task: its Scratch and its Claude Code, Codex or Pi session files, with their sizes. Below that it lists files the Task created outside its Scratch, such as in a Folder. Each one is unchecked, and a file stays unless you check it. A file the Task only changed is never removed.
+**Delete…** asks first. Its question lists what goes to the trash with the Task: its Scratch and its Claude Code, Codex, Pi or Muse Code session files, with their sizes. Below that it lists files the Task created outside its Scratch, such as in a Folder. Each one is unchecked, and a file stays unless you check it. A file the Task only changed is never removed.
 
 ![The delete question for a Task, naming its Scratch and session sizes, with an unchecked file made outside them](images/tasks-delete.png)
 

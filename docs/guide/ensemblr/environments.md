@@ -164,7 +164,7 @@ Each Environment signs in for itself, except that a [Fleet](#the-fleet) shares i
 - **Infisical.** Copies a Machine Identity's client id and secret. The secret passes through the app once and is never saved there.
 - **Linear.** Nothing is copied. Your browser opens on this computer and the other computer gets its own access.
 
-If the destination keeps secrets in a file because it has no keychain, the dialog warns that anyone who can read that user's files can read the sign-in. Harness sign-ins for Claude Code, Codex and Pi never move. Sign in to a Harness on the computer that runs it. For a Workspace on another Environment, the Setup screen shows the sign-in command under **Run this on** the computer's name.
+If the destination keeps secrets in a file because it has no keychain, the dialog warns that anyone who can read that user's files can read the sign-in. Harness sign-ins for Claude Code, Codex, Pi and Muse Code never move. Sign in to a Harness on the computer that runs it. For a Workspace on another Environment, the Setup screen shows the sign-in command under **Run this on** the computer's name.
 
 ### Open in an editor over SSH
 
