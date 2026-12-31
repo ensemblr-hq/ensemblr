@@ -456,30 +456,13 @@ pub(crate) fn profile(
     allow(&mut profile, "file-read*", "literal", init);
     deny(&mut profile, "file-write*", "literal", init)?;
     reached.extend([settings, servers, temporary, init.to_owned()]);
-    match (reach.harness(), reach.keychain_program()) {
-        (Harness::ClaudeCode, _) => {
+    match reach.harness() {
+        Harness::ClaudeCode => {
             profile.push_str(&keychain(reach.home()));
             reached.push(login_keychain(reach.home()));
         }
-        (Harness::Muse, Some(muse)) => {
-            only_for(&mut profile, muse, &keychain(reach.home()))?;
-            deny(&mut profile, "file-write*", "literal", muse)?;
-            reached.extend([login_keychain(reach.home()), muse.to_owned()]);
-        }
-        (Harness::Muse, None) => {
-            tracing::warn!(
-                "the installed muse couldn't be found, so its sandbox keeps the keychain closed and Muse won't find its login"
-            );
-        }
-        (Harness::Codex | Harness::Pi, _) => {}
-    }
-    if reach.harness() == Harness::Muse {
-        allow(
-            &mut profile,
-            "file-read-metadata",
-            "literal",
-            Path::new(VAR),
-        );
+        Harness::Muse => reached.extend(muse_rules(&mut profile, reach)?),
+        Harness::Codex | Harness::Pi => {}
     }
     decided.extend(reached.iter().cloned());
     for path in reach.protected() {
@@ -498,6 +481,29 @@ pub(crate) fn profile(
     pin_writable(&mut profile, reach)?;
     keep_writable(&mut profile, reach)?;
     Ok(profile)
+}
+
+/// Writes to `profile` what only a Muse Task's gets: the login keychain for
+/// the installed `muse` alone, whose file no Task can write, and the lookup of
+/// [`VAR`]. Without that program the keychain stays closed, and a warning says
+/// so. Returns the paths it opened, for `profile` to make reachable.
+///
+/// # Errors
+///
+/// [`SandboxError::Unnamed`] when the program can't be named in the profile.
+fn muse_rules(profile: &mut String, reach: &Reach) -> Result<Vec<PathBuf>, SandboxError> {
+    let opened = if let Some(muse) = reach.keychain_program() {
+        only_for(profile, muse, &keychain(reach.home()))?;
+        deny(profile, "file-write*", "literal", muse)?;
+        vec![login_keychain(reach.home()), muse.to_owned()]
+    } else {
+        tracing::warn!(
+            "the installed muse couldn't be found, so its sandbox keeps the keychain closed and Muse won't find its login"
+        );
+        Vec::new()
+    };
+    allow(profile, "file-read-metadata", "literal", Path::new(VAR));
+    Ok(opened)
 }
 
 /// The login keychain's file under `home`.
