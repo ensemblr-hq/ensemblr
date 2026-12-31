@@ -26,16 +26,20 @@ The AppImage, the home-manager module and the macOS app set the background servi
 
 ### The Setup screen
 
-When no Harness is installed and signed in, Concierge shows the **Set up Concierge** screen in place of the sidebar and the open Task. It reads "Concierge needs one agent installed on this computer and signed in. Set one up below." One card each for Claude Code, Codex and Muse Code says where that Harness stands. Muse Code's card also says that Meta may train on what you send on a subscription.
+When no Harness is ready to run a Task, Concierge shows the **Set up Concierge** screen in place of the sidebar and the open Task. It reads "Concierge needs one agent installed on this computer and signed in. Set one up below." One card each for Claude Code, Codex and Muse Code says where that Harness stands. Muse Code's card also says that Meta may train on what you send on a subscription.
 
 ![The Setup screen on macOS, with cards for Claude Code, Codex and Muse Code](images/readme-setup-screen.png)
 
-A card shows one of these states: **Not installed**, **Not signed in**, **Signed in**, **Found** or **Unknown**. It also shows the version once it finds the program. What the card offers depends on the state and on your system.
+A card shows one of these states: **Not installed**, **Too old**, **Not signed in**, **Signed in**, **Found** or **Unknown**. It also shows the version once it finds the program. What the card offers depends on the state and on your system.
 
 **Not installed**
 
 - On macOS, **Install** runs the vendor's own installer (Anthropic's for Claude Code, OpenAI's for Codex, Meta's for Muse Code). When Homebrew is on the computer, **Use Homebrew** installs the vendor's cask instead. Neither runs with `sudo`. While it runs the card says "Installing Claude Code…" and offers **Stop**, with **Show details** for what the installer printed. If it fails, the card says "The install didn't finish." and shows a command to run in a terminal instead.
 - On Linux, Concierge installs nothing. The card has **Open the setup guide**, which opens the vendor's instructions. Install the program there, then choose **Check again**.
+
+**Too old**
+
+- Muse Code older than 1.5.5 can't run a Task. On macOS, **Update** runs Meta's installer, and **Use Homebrew** runs Homebrew's cask instead. On Linux, update it the way you installed it, then choose **Check again**.
 
 **Not signed in**
 
@@ -51,7 +55,7 @@ Under the cards, "Pi works too. Set it up from its documentation." links to **Pi
 
 When Concierge finds a Harness that is ready, it says "Found Claude Code. Concierge is restarting its background service to use it…" and moves on to the Main window by itself. If you installed a Harness in a terminal, choose **Check again** to make it look now.
 
-Later problems with a Harness, such as a version Concierge no longer supports, show in **Settings** under **Diagnostics**. See [Settings](#settings).
+Later problems with a Harness, such as a version Concierge no longer supports, show in **Settings** under **Diagnostics**, which offers the same **Update** for Muse Code. See [Settings](#settings).
 
 ### Sign in to a Sync server
 
