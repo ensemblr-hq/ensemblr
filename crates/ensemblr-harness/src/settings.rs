@@ -8,6 +8,16 @@ use ensemblr_base::{ConnectorSetting, SessionId, ThinkingLevel};
 use tokio::process::Command;
 use uuid::Uuid;
 
+/// Whether Muse follows its own contributor-mode setting.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum ContributorMode {
+    /// Keep every new session private.
+    #[default]
+    Off,
+    /// Follow the user's Muse setting.
+    AsInMuse,
+}
+
 /// How a `claude` process starts, apart from which Claude Code session it
 /// holds.
 ///
@@ -123,6 +133,8 @@ pub struct SpawnSettings {
     /// Whether the Harness keeps its own memory. `false` once the shared
     /// memory stands in for it; `true` leaves the launch as it always was.
     pub native_memory: bool,
+    /// Muse contributor mode; defaults to private sessions.
+    pub contributor_mode: ContributorMode,
 }
 
 impl fmt::Debug for SpawnSettings {
@@ -158,6 +170,7 @@ impl fmt::Debug for SpawnSettings {
             .field("native_plan_mode", &self.native_plan_mode)
             .field("extensions", &self.extensions)
             .field("native_memory", &self.native_memory)
+            .field("contributor_mode", &self.contributor_mode)
             .finish()
     }
 }
@@ -239,6 +252,7 @@ impl SpawnSettings {
             gate_fails_closed: false,
             gate_shell: false,
             native_memory: true,
+            contributor_mode: ContributorMode::Off,
             native_subagents: true,
             native_plan_mode: true,
             extensions: Vec::new(),
@@ -386,6 +400,7 @@ mod tests {
         assert!(!settings.gate_tool_calls);
         assert!(!settings.gate_shell);
         assert!(settings.native_memory);
+        assert_eq!(settings.contributor_mode, super::ContributorMode::Off);
     }
 
     #[test]

@@ -23,6 +23,7 @@ const DRAFT: u32 = 9_101;
 pub(super) fn scenes() -> Vec<Scene> {
     vec![
         scene("picker-harness", harness),
+        scene("picker-harness-muse", harness_muse),
         scene("picker-favorites-empty", favorites_empty),
         scene("picker-favorites", favorites),
         scene("picker-search", search),
@@ -35,11 +36,12 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("picker-trigger-claude", trigger_claude),
         scene("picker-trigger-codex", trigger_codex),
         scene("picker-trigger-pi", trigger_pi),
+        scene("picker-trigger-muse", trigger_muse),
     ]
 }
 
 /// The scenes' catalogue: the composer's, with a Pi model whose name
-/// runs long.
+/// runs long and Muse Code's two.
 fn models() -> Catalogue {
     let mut models: Vec<ModelEntry> = catalogue()
         .groups
@@ -70,6 +72,23 @@ fn models() -> Catalogue {
         is_default: false,
         context_window: Some(1_000_000),
     });
+    models.extend(
+        [("muse/spark", "Muse Spark"), ("muse/ember", "Muse Ember")].map(|(id, name)| ModelEntry {
+            id: id.to_owned(),
+            harness: HarnessId::Muse,
+            provider: "meta".to_owned(),
+            display_name: name.to_owned(),
+            levels: vec![
+                ThinkingLevel::Low,
+                ThinkingLevel::Medium,
+                ThinkingLevel::High,
+                ThinkingLevel::Xhigh,
+            ],
+            default_level: Some(ThinkingLevel::High),
+            is_default: false,
+            context_window: Some(1_000_000),
+        }),
+    );
     Catalogue::of(models)
 }
 
@@ -146,6 +165,19 @@ fn harness(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     picker_scene(chrome, window, cx, |_, _, _| {})
 }
 
+/// Returns the scene of Muse Code's tab open on its current model, in
+/// `chrome` and `window` through `cx`.
+fn harness_muse(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    on_draft(
+        Some("muse/spark"),
+        Some(ThinkingLevel::High),
+        chrome,
+        window,
+        cx,
+        |composer, window, cx| open(composer, window, cx, |_, _, _| {}),
+    )
+}
+
 /// Favorites with nothing starred.
 fn favorites_empty(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     picker_scene(chrome, window, cx, |picker, window, cx| {
@@ -153,7 +185,7 @@ fn favorites_empty(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView
     })
 }
 
-/// Favorites across the three Harnesses.
+/// Favorites across three Harnesses.
 fn favorites(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     picker_scene(chrome, window, cx, |picker, window, cx| {
         starred(
@@ -259,6 +291,19 @@ fn trigger_claude(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView 
 fn trigger_codex(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     on_draft(
         Some("gpt-5.2-codex"),
+        Some(ThinkingLevel::High),
+        chrome,
+        window,
+        cx,
+        |_, _, _| {},
+    )
+}
+
+/// Returns the scene of the control on Muse Code, in `chrome` and `window`
+/// through `cx`.
+fn trigger_muse(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    on_draft(
+        Some("muse/spark"),
         Some(ThinkingLevel::High),
         chrome,
         window,

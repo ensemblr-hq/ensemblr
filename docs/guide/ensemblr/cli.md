@@ -191,7 +191,7 @@ ensemblr workspace mode spike read-only
 
 ## Sessions
 
-A Session is one agent's saved work in a Workspace, run by Claude Code, Codex or Pi. See [Sessions](sessions.md).
+A Session is one agent's saved work in a Workspace, run by Claude Code, Codex, Pi or Muse Code. See [Sessions](sessions.md).
 
 | Command | What it does |
 | --- | --- |
@@ -232,7 +232,7 @@ Without `--steer`, a message sent while a turn runs is steered, queued or refuse
 
 `session approve` takes `--for-session` to allow calls like it for the rest of the Session. `session deny` has no such flag.
 
-`ensemblr harness list` shows each Harness (Claude Code, Codex, Pi), whether it is ready and which program it runs. `ensemblr model list` shows the models by provider, with `(default)` on the default. Both take `--json`.
+`ensemblr harness list` shows each Harness (Claude Code, Codex, Pi, Muse Code), whether it is ready and which program it runs. `ensemblr model list` shows the models by provider, with `(default)` on the default. Both take `--json`.
 
 ```
 ensemblr session open bach --model opus --thinking high -m "Fix the flaky test in auth"

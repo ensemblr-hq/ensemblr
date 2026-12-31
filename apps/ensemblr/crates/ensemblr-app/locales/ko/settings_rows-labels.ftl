@@ -73,9 +73,23 @@ settings-rows-labels-claude-subagent-mode = Claude Code 하위 에이전트
 # Same as English.
 settings-rows-labels-pi-read-only-tools = Pi
 
+# The label of Muse Code's read-only tools: its name.
+# Same as English.
+settings-rows-labels-muse-read-only-tools = Muse Code
+
+# Meta's own name for the setting in Muse Code that lets it train on the user's work.
+settings-rows-labels-muse-contributor-mode = Contributor 모드
+
+# The line under Contributor mode.
+settings-rows-labels-muse-contributor-mode-description = Muse 구독을 쓰면 Meta가 프롬프트, 코드, 답변을 모델 학습에 쓸 수 있어요. 대신 사용량 한도가 늘어나요.
+
 # The label of the pi executable path setting, in the You panes.
 # Same as English.
 settings-rows-labels-pi-executable-path = Pi
+
+# The label of Muse Code's executable: its name.
+# Same as English.
+settings-rows-labels-muse-executable-path = Muse Code
 
 # The label of the claude read only tools setting, in the You panes.
 # Same as English.

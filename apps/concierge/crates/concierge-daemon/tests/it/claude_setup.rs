@@ -204,6 +204,7 @@ async fn the_setup_check_carries_codex_and_pi_beside_claude_code() {
         [
             (Harness::Codex, HarnessStatus::Missing, false),
             (Harness::Pi, HarnessStatus::Missing, false),
+            (Harness::Muse, HarnessStatus::Missing, false),
         ]
     );
 }
@@ -255,6 +256,7 @@ async fn signing_in_runs_claude_auth_login_until_claude_code_is_signed_in() {
         Some(SignInProgress::Waiting {
             method: SignInMethod::Subscription,
             lines: Vec::new(),
+            code: None,
         })
     );
     assert!(signed_in.account.is_some());
@@ -398,6 +400,7 @@ async fn a_second_sign_in_replaces_the_one_waiting() {
         Some(SignInProgress::Waiting {
             method: SignInMethod::Console,
             lines: Vec::new(),
+            code: None,
         })
     );
     assert!(!setup.path("finished--claudeai").exists());

@@ -19,7 +19,7 @@
 //! It offers the fake Harness only under `ENSEMBLR_FAKE_HARNESS=1`
 //! (`fake_from_env_for`), and refuses to start when the fake's other variables
 //! don't read. `ENSEMBLR_HARNESSES=0` keeps it from looking for
-//! Claude Code, Codex and Pi, for the tests that start this binary. Under
+//! Claude Code, Codex, Pi and Muse Code, for the tests that start this binary. Under
 //! either test switch it keeps secrets in memory. The fake Harness reaches
 //! only the Linear endpoint in `ENSEMBLR_FAKE_LINEAR`, when set (phase 14).
 //!

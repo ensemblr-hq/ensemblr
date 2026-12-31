@@ -43,6 +43,7 @@ pub(super) fn activity() -> SessionActivity {
             stop_problem: Some(StopProblem::OutcomeUnknown),
         }],
         capabilities: SessionCapabilities {
+            goal_budget: true,
             goal: GoalCapability::Native,
             stop_background: true,
             read_output: true,

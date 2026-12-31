@@ -101,6 +101,9 @@ setup-harness-problem-no-models = Ensemblr에서 실행할 수 있는 모델이 
 setup-harness-problem-probe-timed-out = 제한 시간 내에 응답하지 않았어요.
 setup-harness-problem-untested = { $version } 버전은 아직 Ensemblr에서 테스트하지 않았어요.
 
+# A Harness older than Ensemblr can run, under its name. version: the oldest that works.
+setup-harness-problem-too-old = Ensemblr를 쓰려면 { $version } 버전 이상이 필요해요.
+
 # The managed folders, named, when there are none.
 setup-managed-none = 폴더
 # The managed folders, named, when there are two or more. $rest is the earlier names joined by commas, $last the final name.

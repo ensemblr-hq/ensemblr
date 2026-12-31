@@ -6,6 +6,9 @@ use crate::support::{HANDSHAKE, Harness, REPLY, new_task, text};
 use concierge_client::NewTaskDefaults;
 use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId, ThinkingLevel};
 
+/// New-Task defaults with `access`, `approval_mode`, `grants` and
+/// `follow_last_choice`, held to this Machine's Account. Returns them with
+/// no model, level or Harness.
 fn defaults(
     access: AccessLevel,
     approval_mode: ApprovalMode,
@@ -21,6 +24,7 @@ fn defaults(
         thinking_level: None,
         harness: None,
         account: Some(concierge_core::AccountChoice::ThisMachineOnly),
+        muse_contributor_mode: concierge_client::MuseContributorMode::default(),
     }
 }
 

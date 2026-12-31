@@ -2,6 +2,9 @@
 
 # The main button of an Install. Keep it short.
 fixes-install = 설치
+
+# The main button of an install, when the program is there but too old.
+fixes-update = 업데이트
 # The main button of a Sign-in. Keep it short.
 fixes-sign-in = 로그인
 # The main button of a Sign-in the user already has. Keep it short.
@@ -32,6 +35,8 @@ fixes-use-from = { $from } 사용
 fixes-working-git-installer = macOS 설치 프로그램을 기다리고 있어요. 열린 창에서 설치를 완료해 주세요.
 # What an install run says while it goes on.
 fixes-working-installing = 설치 중…
+# What an update of a program that is too old says while it goes on.
+fixes-working-updating = 업데이트 중…
 # What a sign-in run says before the browser opens.
 fixes-working-starting-sign-in = 로그인 시작 중…
 # What a sign-in run says while it waits for the browser.
@@ -45,6 +50,8 @@ fixes-says-install-git = Apple의 Command Line Tools 설치 프로그램을 열�
 fixes-says-install-harness-homebrew = Homebrew의 { $cask } 캐스크를 실행해요
 # The line under a way's buttons: Codex's own installer.
 fixes-says-install-codex = chatgpt.com의 OpenAI 설치 프로그램을 실행해요
+# What Install does for Muse Code: whose installer it runs, and from where.
+fixes-says-install-muse = dev.meta.ai의 Meta 설치 프로그램을 실행해요
 # The line under a way's buttons: Claude Code's own installer.
 fixes-says-install-claude-code = claude.ai의 Anthropic 설치 프로그램을 실행해요
 # The line under a way's buttons: another Harness's own installer. $harness is its name.
@@ -53,6 +60,9 @@ fixes-says-install-harness = { $harness } 설치 프로그램을 실행해요
 fixes-says-sign-in-console = Anthropic Console 계정으로 로그인해요. 구독은 사용하지 않아요
 # The line under a way's buttons: a Harness's sign-in. $harness is its name.
 fixes-says-sign-in-harness = 브라우저에서 { $harness } 로그인 페이지를 열어요
+
+# What Sign in does for Muse Code: a code shows here, and the user enters it on Meta's page.
+fixes-says-sign-in-muse = Meta 페이지에 입력할 코드를 보여 줘요
 
 # The line under a way's buttons: a forge's CLI through Homebrew. $forge is the forge: github, gitlab or other.
 fixes-says-install-forge-homebrew = { $forge ->

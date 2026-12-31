@@ -310,7 +310,7 @@ impl Sharing {
         fs::create_dir_all(&own).unwrap();
         let base = match self.task {
             Harness::Codex => world.codex_places(),
-            Harness::ClaudeCode | Harness::Pi => world.places(),
+            Harness::ClaudeCode | Harness::Pi | Harness::Muse => world.places(),
         };
         let home = |harness: Harness, otherwise: Option<PathBuf>| {
             if harness == self.task {

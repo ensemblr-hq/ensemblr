@@ -113,7 +113,7 @@ settings-m-defaults-think-max-detail = 最深入
 settings-m-storage-intro = 查看本机任务以及 Concierge 和任务保留的内容，包括已删除任务的内容。在此处移除的文件会移至废纸篓。
 
 # Storage settings, line under the "Clean up deleted Tasks" button: what it takes and what it leaves.
-settings-m-storage-cleanup-line = 包括任务暂存区及 Claude Code、Codex 和 Pi 的会话文件。任务在文件夹或主目录中创建的文件会保留，可在「任务」中逐个移除。
+settings-m-storage-cleanup-line = 包括任务暂存区及其智能体的会话文件。任务在文件夹或主目录中创建的文件会保留，可在「任务」中逐个移除。
 
 # Storage settings, line above the list of Tasks.
 settings-m-storage-tasks-line = 列出所有未删除的任务，以及磁盘上仍有文件的已删除任务，并显示各自保留的内容。可勾选多项一起删除。
@@ -189,6 +189,9 @@ settings-m-storage-share-codex-sessions = Codex 会话
 
 # Storage totals bar legend: Pi session files.
 settings-m-storage-share-pi-sessions = Pi 会话
+
+# Storage totals bar legend: Muse Code session files.
+settings-m-storage-share-muse-sessions = Muse Code 会话
 
 # Storage totals bar legend: downloaded speech models.
 settings-m-storage-share-speech-models = 语音模型
@@ -290,6 +293,9 @@ settings-m-storage-deletion-codex = 任务的 Codex 会话（{ $size }）
 
 # Delete Task dialog, one thing that goes to the trash. { $size } is its size.
 settings-m-storage-deletion-pi = 任务的 Pi 会话（{ $size }）
+
+# Part of the delete question: the Muse Code session. { $size } is its size, such as 48 KB.
+settings-m-storage-deletion-muse = 任务的 Muse Code 会话（{ $size }）
 
 # Delete Task dialog text when no files go to the trash.
 settings-m-storage-deletion-nothing = 任务的对话会删除。
@@ -451,8 +457,8 @@ settings-m-shortcuts-hint-send = 按 { $keys } 发送
 # Quick panel hint under an answer. { $keys } is the key that sends.
 settings-m-shortcuts-hint-quick-panel = { $keys } 提问 · Esc 关闭
 
-# Skills section, text under the section title. Claude Code, Codex and Pi are the agents. Scratch is a Task's own folder.
-settings-m-skills-intro = 技能是 Claude Code、Codex 和 Pi 在任务需要时加载的指令，会同步到你的其他计算机。低于完全访问时，任务会将新技能留在暂存区，供你添加。
+# Skills section, text under the section title. Scratch is a Task's own folder.
+settings-m-skills-intro = 技能是所有智能体在任务需要时加载的指令，会同步到你的其他计算机。低于完全访问时，任务会将新技能留在暂存区，供你添加。
 
 # Skills section, line under the Concierge Skills title.
 settings-m-skills-concierge-line = 新任务会使用已开启的技能以及各智能体自带的技能。
@@ -716,7 +722,7 @@ settings-defaults-waiting-loading = 正在读取默认设置…
 settings-defaults-harness-line = 新任务启动时使用的智能体程序。发送第一条消息前可以更改。
 
 # Defaults pane, under the model section's heading.
-settings-defaults-model-line = 设置新的 Claude Code 任务所用的模型和回答前的思考级别。Codex 和 Pi 任务使用各自的默认设置。模型不支持所选级别时，将使用最接近的级别。
+settings-defaults-model-line = 设置新的 Claude Code 任务所用的模型和回答前的思考级别。其他智能体的任务使用各自的默认设置。模型不支持所选级别时，将使用最接近的级别。
 
 # Defaults pane, heading of the Access level section.
 settings-defaults-access-title = 访问级别
@@ -741,6 +747,24 @@ settings-defaults-model-fallback = 新任务启动时使用的模型。
 
 # Defaults pane, label of the Model row.
 settings-defaults-model = 模型
+
+# Defaults pane, label of the row for Muse Code's Contributor mode, a setting of Muse Code's own.
+settings-defaults-contributor = Contributor 模式
+
+# Defaults pane, the Contributor mode row's description.
+settings-defaults-contributor-line = 使用 Muse 订阅时，Meta 可能会用你的提示词、代码和回答训练其模型。作为回报，你会获得更多用量。
+
+# Defaults pane, Contributor mode: the choice that follows Muse Code's own setting.
+settings-defaults-contributor-as-in-muse = 按 Muse Code 中的设置
+
+# Under that choice in the menu. /settings is a command in Muse Code; keep it.
+settings-defaults-contributor-as-in-muse-line = 沿用 Muse 自身 /settings 中的设置。
+
+# Defaults pane, Contributor mode: the choice that turns it off for every Muse Code Task.
+settings-defaults-contributor-off = 关闭
+
+# Under that choice in the menu.
+settings-defaults-contributor-off-line = Meta 不会用你的任务发送的内容进行训练。下次启动任务时生效。
 
 # Defaults pane, heading of the model and thinking level section.
 settings-defaults-model-title = 模型和思考级别

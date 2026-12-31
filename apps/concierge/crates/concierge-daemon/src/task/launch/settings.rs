@@ -21,6 +21,8 @@ pub(super) struct Places<'a> {
     pub(super) project: Option<&'a Path>,
     /// Where a Codex Task keeps its databases and logs below Full access.
     pub(super) codex_state: Option<&'a Path>,
+    /// Where a Muse Code Task keeps its data, session included.
+    pub(super) muse_state: Option<&'a Path>,
     /// Concierge Skills, once the daemon has written them (ADR 0090).
     pub(super) skills: Option<&'a Path>,
 }
@@ -46,6 +48,8 @@ pub(super) struct Places<'a> {
 /// - A Codex Task below Full access keeps its databases and logs in a
 ///   directory of its own, since its sandbox doesn't show those in Codex's
 ///   home; at Full access it uses the user's (ADR 0087).
+/// - A Muse Code Task keeps its data folder, session included, apart at every
+///   level, since its level can change and the session has to stay.
 pub(super) fn settings(
     task: &Task,
     project: Option<&Project>,
@@ -85,12 +89,14 @@ pub(super) fn settings(
             .contains(Grant::BrowserControl),
         model: task.model().map(ToString::to_string),
         effort: task.thinking_level(),
-        state_directory: places
-            .codex_state
-            .filter(|_| {
-                task.harness() == Harness::Codex && task.access().level() != AccessLevel::FullAccess
-            })
-            .map(Path::to_owned),
+        state_directory: match task.harness() {
+            Harness::Codex => places
+                .codex_state
+                .filter(|_| task.access().level() != AccessLevel::FullAccess),
+            Harness::Muse => places.muse_state,
+            Harness::ClaudeCode | Harness::Pi => None,
+        }
+        .map(Path::to_owned),
         skills: places.skills.map(Path::to_owned).into_iter().collect(),
         ..SpawnSettings::new(working_directory)
     })

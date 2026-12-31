@@ -149,6 +149,7 @@ impl Changes {
                 .map_or(current.thinking_level, Thinking::level),
             harness: current.harness,
             account: None,
+            muse_contributor_mode: current.muse_contributor_mode,
         }
     }
 }
@@ -248,6 +249,7 @@ mod tests {
     use crate::Switch;
     use crate::automation::GrantName;
 
+    /// Returns the stored new-Task defaults the tests start from.
     fn current() -> NewTaskDefaults {
         NewTaskDefaults {
             access: AccessLevel::FolderAccess,
@@ -258,6 +260,7 @@ mod tests {
             thinking_level: None,
             harness: None,
             account: None,
+            muse_contributor_mode: concierge_client::MuseContributorMode::default(),
         }
     }
 

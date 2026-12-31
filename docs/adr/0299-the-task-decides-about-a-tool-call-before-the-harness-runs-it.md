@@ -1,5 +1,7 @@
 # The Task decides about a tool call before the Harness runs it
 
+Amended by ADR 0324: a Muse Task's calls arrive as permission requests, and one whose hooks can't be checked doesn't start.
+
 Applies to Concierge. Amends [ADR 0014](0014-claude-is-told-its-scratch-and-outputs-come-from-file-tools-and-a-scan.md), [ADR 0056](0056-connectors-decide-which-mcp-servers-a-task-gets-whatever-its-access-level.md), [ADR 0169](0169-codex-commands-reach-the-gate-through-its-pretooluse-hook.md) and [ADR 0224](0224-codex-mcp-hooks-refuse-unvouched-calls.md).
 
 Concierge decided only about the calls a Harness passed on to it. A tool that the user's Claude Code settings allowed, or a command that `~/.codex/rules` allowed, ran without a prompt in every Approval mode, deletes included. A Codex Task did that at Sandboxed and in Never ask too, where [ADR 0087](0087-a-task-runs-on-claude-code-or-codex-and-codex-runs-through-its-app-server.md) has every command asked about or refused. The glossary says that in Ask the user approves each write, shell command and outbound action, and no decision made an exception for rules of the user's own or for commands that only read.

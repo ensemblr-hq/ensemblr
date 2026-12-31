@@ -9,6 +9,7 @@ use ensemblr_codex::CodexBackend;
 use ensemblr_core::HarnessId;
 use ensemblr_core::config::UserConfig;
 use ensemblr_harness::SpawnSettings;
+use ensemblr_muse::MuseBackend;
 use ensemblr_pi::PiBackend;
 use ensemblr_protocol::Readiness;
 use tokio::time::timeout;
@@ -18,6 +19,7 @@ use super::{
     CATALOGUE_TIMEOUT, Found, Harnesses, PI_DIRECTORY, READINESS_TIMEOUT, can_run, catalogue,
     commands, home, model_list_failure, without_inherited_ensemblr,
 };
+use crate::sessions::contributor_mode;
 use crate::sessions::harness::HarnessBackend;
 use crate::shared::Shared;
 use crate::state::lock;
@@ -26,6 +28,7 @@ impl Harnesses {
     /// Finds and probes every Harness, keeps the catalogue, and tells the
     /// hub (`Hub::put_harnesses`). The daemon runs it in the background as
     /// it starts, and `ProbeHarnesses` runs it again.
+    /// Starts are boxed so their large futures do not enlarge every request.
     pub(crate) async fn probe(&self, shared: &Arc<Shared>) {
         let _probing = self.probing.lock().await;
         if lock(&self.found).is_empty() {
@@ -36,12 +39,11 @@ impl Harnesses {
         shared.live.hub.put_harnesses(self.infos());
         let config = shared.state.user_config();
         let home = home();
-        // Boxed: a Harness's start is a large future, which every request's
-        // would otherwise carry.
         tokio::join!(
             Box::pin(self.probe_one(shared, HarnessId::ClaudeCode, &config, &home)),
             Box::pin(self.probe_one(shared, HarnessId::Codex, &config, &home)),
             Box::pin(self.probe_one(shared, HarnessId::Pi, &config, &home)),
+            Box::pin(self.probe_one(shared, HarnessId::Muse, &config, &home)),
         );
     }
 
@@ -112,7 +114,8 @@ impl Harnesses {
     /// The backend that runs `program`, its process groups on the ledger of the
     /// daemon in `shared` (ADR 0203). Claude Code's context meter reads against the
     /// window it compacts at (ADR 0176); `home` is where Pi looks for its own folder.
-    /// Returns `None` when Pi's extension can't be written.
+    /// Returns `None` when Pi's extension or Muse Code's data folder can't be
+    /// written.
     async fn backend_for(
         &self,
         shared: &Arc<Shared>,
@@ -129,6 +132,18 @@ impl Harnesses {
             Program::Codex(codex) => Some(HarnessBackend::Codex(
                 CodexBackend::new(codex.clone()).with_ledger(ledger),
             )),
+            Program::Muse(muse) => {
+                let data = shared.config.harness_homes.muse.clone();
+                match ensemblr_host::files::private_directory(&data) {
+                    Ok(()) => Some(HarnessBackend::Muse(
+                        MuseBackend::new(muse.clone(), data).with_ledger(ledger),
+                    )),
+                    Err(error) => {
+                        tracing::warn!(harness = HarnessId::Muse.word(), %error, "couldn't make Muse Code's data folder");
+                        None
+                    }
+                }
+            }
             Program::Pi(pi) => {
                 let directory = shared.config.places.data_dir.join(PI_DIRECTORY);
                 match ensemblr_pi::install_extension(&directory).await {
@@ -146,7 +161,7 @@ impl Harnesses {
     }
 
     /// Lists `backend`'s models in the home directory, and updates readiness
-    /// for `harness`. Claude Code and Codex can still open a known model or
+    /// for `harness`. Claude Code, Codex and Muse Code can still open a known model or
     /// resume a conversation when discovery fails. Pi needs an eligible model.
     async fn list_models(
         &self,
@@ -157,6 +172,7 @@ impl Harnesses {
         home: &Path,
     ) {
         let settings = SpawnSettings {
+            contributor_mode: contributor_mode(shared, None),
             environment: without_inherited_ensemblr(),
             ..SpawnSettings::new(home)
         };

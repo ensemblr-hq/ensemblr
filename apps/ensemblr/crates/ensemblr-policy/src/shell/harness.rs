@@ -1,6 +1,6 @@
 //! A Harness CLI started from an agent's shell (ADR 0235): `codex exec`,
 //! `codex e`, `codex review`, `claude -p` or `--print`, `pi -p`, `--print` or
-//! `--mode`. An agent starts another agent only as an Ensemblr Session, where
+//! `--mode`, `muse exec`, `serve`, `acp` or `attach`. An agent starts another agent only as an Ensemblr Session, where
 //! the user sees it, steers it and stops it, and where the gate, AFK and the
 //! compute queue reach it. Programs are matched by basename, behind the
 //! wrappers `env`, `timeout`, `sudo` and the rest, and inside `bash -c`,
@@ -48,6 +48,32 @@ const CODEX_VALUED: &[&str] = &[
     "--local-provider",
 ];
 
+/// `muse`'s global options that take the next word as their value.
+const MUSE_VALUED: &[&str] = &[
+    "-c",
+    "--config",
+    "--agents",
+    "--provider",
+    "--preset",
+    "--model",
+    "--contributor-mode",
+    "--reasoning-effort",
+    "--effort",
+    "--base-url",
+    "--image",
+    "--workspace",
+    "--worktree-base",
+    "--worktree-existing",
+    "--approval-mode",
+    "--permission-profile",
+    "--approval-judge",
+    "--echo-delay-ms",
+    "--sandbox-network",
+];
+
+/// The values `-w` and `--worktree` may take; they also stand alone.
+const MUSE_WORKTREE_MODES: [&str; 3] = ["off", "create", "existing"];
+
 /// The Harness CLI `command` starts, if any.
 ///
 /// # Arguments
@@ -81,6 +107,7 @@ fn named(text: &str) -> Option<&'static str> {
     text.split(|character: char| !character.is_ascii_alphanumeric())
         .find_map(|name| match name {
             "codex" => Some("codex exec"),
+            "muse" => Some("muse exec"),
             "claude" => Some("claude -p"),
             "pi" => Some("pi -p"),
             _ => None,
@@ -91,6 +118,7 @@ fn named(text: &str) -> Option<&'static str> {
 fn program(name: &str, args: &[&str]) -> Option<&'static str> {
     match name {
         "codex" => codex(args),
+        "muse" => muse(args),
         "claude" => claude(args),
         "pi" => pi(args),
         _ => None,
@@ -114,6 +142,33 @@ fn codex(args: &[&str]) -> Option<&'static str> {
                 _ if asks_help => None,
                 "exec" | "e" => Some("codex exec"),
                 "review" => Some("codex review"),
+                _ => None,
+            };
+        }
+    }
+    None
+}
+
+/// The label of `muse <args>` when it runs or drives an agent: `exec`,
+/// `serve`, `acp` or `attach`, unless it only asks for help. A bare `muse`, `login` and the other
+/// subcommands pass.
+fn muse(args: &[&str]) -> Option<&'static str> {
+    let mut words = args.iter().peekable();
+    while let Some(&word) = words.next() {
+        if MUSE_VALUED.contains(&word) {
+            words.next();
+        } else if matches!(word, "-w" | "--worktree") {
+            words.next_if(|next| MUSE_WORKTREE_MODES.contains(next));
+        } else if !word.starts_with('-') {
+            let asks_help = words
+                .take_while(|&&word| word != "--")
+                .any(|&word| matches!(word, "--help" | "-h"));
+            return match word {
+                _ if asks_help => None,
+                "exec" => Some("muse exec"),
+                "serve" => Some("muse serve"),
+                "acp" => Some("muse acp"),
+                "attach" => Some("muse attach"),
                 _ => None,
             };
         }

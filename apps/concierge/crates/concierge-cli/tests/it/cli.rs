@@ -619,15 +619,15 @@ async fn diagnostics_prints_the_report_the_uis_copy() {
             "Claude Code",
             "Codex",
             "Pi",
+            "Muse Code",
             "Environment",
             "This machine",
             "Storage"
         ]
     );
-    // Neither is installed here.
     assert!(
         report.contains("\nCodex\nProgram: not installed\n\nPi\nProgram: not installed\n"),
-        "{report}"
+        "neither is installed here: {report}"
     );
     assert_eq!(text(&output.stderr), "");
     harness.stop().await;

@@ -32,8 +32,8 @@ pub struct Diagnostics {
     /// it, without the account's email and organization: a report goes
     /// into bug reports.
     pub claude: ClaudeCheck,
-    /// Codex and Pi, the optional Harnesses, in that order, whether or not
-    /// this Machine has them (ADR 0087, ADR 0089).
+    /// Codex, Pi and Muse Code, the optional Harnesses, in that order, whether
+    /// or not this Machine has them (ADR 0087, ADR 0089, ADR 0324).
     pub harnesses: Vec<HarnessCheck>,
     /// The `PATH` the daemon hands `claude`: the login shell's (ADR 0013),
     /// or `None` when it couldn't read one and `claude` gets the daemon's
@@ -55,15 +55,15 @@ pub struct Diagnostics {
 pub struct SetupCheck {
     /// The user's `claude`, with who it is signed in as.
     pub claude: ClaudeCheck,
-    /// Codex and Pi, in that order, whether or not this Machine has them.
+    /// Codex, Pi and Muse Code, in that order, whether or not this Machine has them.
     pub harnesses: Vec<HarnessCheck>,
 }
 
-/// What the daemon found out about the user's `codex` or `pi`, the way it
+/// What the daemon found out about the user's `codex`, `pi` or `muse`, the way it
 /// checks `claude` for [`ClaudeCheck`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HarnessCheck {
-    /// Codex or Pi.
+    /// Codex, Pi or Muse Code.
     #[serde(with = "wire::harness")]
     pub harness: Harness,
     /// Whether it can run Tasks here.
@@ -90,7 +90,7 @@ pub struct HarnessCheck {
     pub restarting: bool,
 }
 
-/// Whether Codex or Pi can run Tasks on this Machine.
+/// Whether Codex, Pi or Muse Code can run Tasks on this Machine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum HarnessStatus {

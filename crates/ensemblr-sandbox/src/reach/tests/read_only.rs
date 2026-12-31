@@ -221,24 +221,32 @@ fn full_access_keeps_what_the_task_writes_writable_inside_a_read_only_home_direc
 }
 
 #[test]
-fn full_access_keeps_codexs_and_pis_homes_writable_inside_a_read_only_home_directory() {
-    let home = Fixture::new(&[".codex/config.toml", ".pi/agent/settings.json", "notes.txt"]);
-    for harness in [Harness::Codex, Harness::Pi] {
+fn full_access_keeps_codexs_pis_and_muses_homes_writable_inside_a_read_only_home_directory() {
+    let home = Fixture::new(&[
+        ".codex/config.toml",
+        ".pi/agent/settings.json",
+        ".config/muse/settings.json",
+        "notes.txt",
+    ]);
+    for harness in [Harness::Codex, Harness::Pi, Harness::Muse] {
         let places = Places {
             harness,
             ..home.read_only_places(vec![home.home.clone()], vec![home.home.clone()])
         };
         let reach = Reach::new(AccessLevel::FullAccess, &places, &Config::default()).unwrap();
 
-        let state = if harness == Harness::Codex {
-            ".codex"
-        } else {
-            ".pi/agent"
+        let state = match harness {
+            Harness::Codex => ".codex",
+            Harness::Muse => ".config/muse",
+            _ => ".pi/agent",
         };
         assert_eq!(home.shown(&reach, state), Show::Write, "{harness}");
         assert_eq!(home.shown(&reach, "notes.txt"), Show::Read, "{harness}");
-        // Not another harness's.
-        assert_eq!(home.shown(&reach, ".claude"), Show::Read, "{harness}");
+        assert_eq!(
+            home.shown(&reach, ".claude"),
+            Show::Read,
+            "another harness's, for {harness}"
+        );
     }
 }
 
@@ -478,10 +486,11 @@ fn mandatory_read_only_overrides_scratch_project_memory_and_harness_state() {
         ".claude/settings.json",
         ".codex/config.toml",
         ".pi/agent/settings.json",
+        ".config/muse/settings.json",
         "memory/MEMORY.md",
         "codex-state/state.sqlite",
     ]);
-    for harness in [Harness::ClaudeCode, Harness::Codex, Harness::Pi] {
+    for harness in Harness::ALL {
         let places = Places {
             harness,
             mandatory_read_only: vec![home.home.clone()],
@@ -500,6 +509,7 @@ fn mandatory_read_only_overrides_scratch_project_memory_and_harness_state() {
                 ".claude",
                 ".codex",
                 ".pi/agent",
+                ".config/muse",
                 "scratch",
                 "project",
                 "memory",

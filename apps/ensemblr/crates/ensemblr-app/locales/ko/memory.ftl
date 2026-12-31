@@ -4,7 +4,7 @@
 memory-switch = 공유 메모리
 
 # Under that label: what the switch does.
-memory-switch-line = Claude Code, Codex, Pi가 플릿 전체에서 하나의 메모리를 함께 써요. 끄면 각자 자신의 메모리를 다시 써요.
+memory-switch-line = 모든 하네스가 플릿 전체에서 하나의 메모리를 함께 써요. 끄면 각자 자신의 메모리를 다시 써요.
 
 # Under the switch while it is off.
 memory-restart = 이미 실행 중인 채팅은 다시 시작할 때까지 계속 사용해요.

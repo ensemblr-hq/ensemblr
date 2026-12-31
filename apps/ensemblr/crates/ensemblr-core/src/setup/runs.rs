@@ -92,6 +92,11 @@ pub fn harness_sign_in_ways(harness: HarnessId) -> Vec<Step> {
             "codex login",
             "Codex, with your ChatGPT account",
         )],
+        HarnessId::Muse => vec![step(
+            Way::Vendor,
+            "muse login",
+            "Muse Code, with your Meta account",
+        )],
         HarnessId::Pi | HarnessId::Fake => Vec::new(),
     }
 }

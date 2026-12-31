@@ -23,22 +23,31 @@ pub enum HarnessId {
     Codex,
     /// Pi.
     Pi,
+    /// Muse Code.
+    Muse,
     /// The fake Harness.
     Fake,
 }
 
 impl HarnessId {
     /// Every Harness, in the order the daemon offers them.
-    pub const ALL: [Self; 4] = [Self::ClaudeCode, Self::Codex, Self::Pi, Self::Fake];
+    pub const ALL: [Self; 5] = [
+        Self::ClaudeCode,
+        Self::Codex,
+        Self::Pi,
+        Self::Muse,
+        Self::Fake,
+    ];
 
     /// The word the log, the wire and a model id's prefix use:
-    /// `claude-code`, `codex`, `pi` or `fake`.
+    /// `claude-code`, `codex`, `pi`, `muse` or `fake`.
     #[must_use]
     pub const fn word(self) -> &'static str {
         match self {
             Self::ClaudeCode => "claude-code",
             Self::Codex => "codex",
             Self::Pi => "pi",
+            Self::Muse => "muse",
             Self::Fake => "fake",
         }
     }
@@ -152,6 +161,17 @@ mod tests {
     use ensemblr_base::ThinkingLevel;
 
     use super::{HarnessId, resolve};
+
+    #[test]
+    fn muse_decoder_reads_the_fourth_harness() {
+        #[derive(serde::Deserialize)]
+        struct Record {
+            harness: HarnessId,
+        }
+        let record = serde_json::from_str::<Record>(r#"{"harness":"muse"}"#).unwrap();
+        assert_eq!(record.harness, HarnessId::Muse);
+        assert_eq!(resolve("muse/ember"), Some((HarnessId::Muse, "ember")));
+    }
 
     #[test]
     fn a_thinking_level_is_written_as_its_word() {

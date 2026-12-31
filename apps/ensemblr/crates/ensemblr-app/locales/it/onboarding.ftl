@@ -62,6 +62,9 @@ onboarding-state-passed = Pronto
 # What an agent card says when its program isn't there.
 onboarding-no-program = Assente dal PATH
 
+# A line on Muse Code's card. Settings and Harnesses are the names of the window and its pane.
+onboarding-muse-training = Con un abbonamento, Meta può usare ciò che invii per l’addestramento. Puoi disattivarlo in Impostazioni, Harness.
+
 # A fix's button; keep it short. Copy puts a command on the clipboard.
 onboarding-fix-copy = Copia
 onboarding-fix-open-guide = Apri guida

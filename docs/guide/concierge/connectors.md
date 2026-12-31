@@ -6,7 +6,7 @@ A Connector gives a Task tools it doesn't have on its own: your mail, a chat ser
 
 A Connector is an MCP server that Claude Code would load in a Task. It can come from claude.ai, from a plugin, from your own Claude Code settings, or from a Project's `.mcp.json`. If you use Codex, each app on your Codex account is a Connector too, named `Codex <app>`, and only a Codex Task gets it.
 
-Codex and Pi don't load Claude Code's Connectors. They load the MCP servers in their own settings, which this list doesn't show and which run inside the Task's sandbox when it has one. If one has the same name as a Connector here that is **Ask first** or **Off**, that setting applies to its calls: Concierge asks about each, or refuses it.
+Codex, Pi and Muse Code don't load Claude Code's Connectors. They load the MCP servers in their own settings, which this list doesn't show and which run inside the Task's sandbox when it has one. If one has the same name as a Connector here that is **Ask first** or **Off**, that setting applies to its calls: Concierge asks about each, or refuses it.
 
 Concierge learns your Connectors from Claude Code itself. Settings lists them once a Task has started and its agent has reported them. Until then the list says "Your Connectors show here once a Task has started and its agent has listed them." Without Claude Code installed, Claude Code's own Connectors and the claude.ai ones stay off, and Settings says so.
 

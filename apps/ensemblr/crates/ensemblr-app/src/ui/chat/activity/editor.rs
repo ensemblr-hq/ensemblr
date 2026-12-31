@@ -88,13 +88,10 @@ impl GoalEditor {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let (goal, native) = {
+        let (goal, takes_budget) = {
             let held = timeline.read(cx);
             let activity = held.activity();
-            (
-                activity.goal.clone(),
-                activity.capabilities.goal == GoalCapability::Native,
-            )
+            (activity.goal.clone(), activity.capabilities.goal_budget)
         };
         let objective = cx.new(|cx| {
             TextareaState::new(window, cx)
@@ -106,7 +103,7 @@ impl GoalEditor {
                         .map_or_else(String::new, |g| g.objective.clone()),
                 )
         });
-        let budget = native.then(|| {
+        let budget = takes_budget.then(|| {
             cx.new(|cx| {
                 InputState::new(window, cx)
                     .placeholder_following(window, cx, || words::BUDGET_PLACEHOLDER)
@@ -417,7 +414,7 @@ mod tests {
     use super::*;
 
     #[gpui::test]
-    fn shift_enter_in_the_objective_breaks_the_line_without_saving(cx: &mut gpui::TestAppContext) {
+    fn a_harness_with_a_goal_but_no_budget_shows_no_token_budget(cx: &mut gpui::TestAppContext) {
         use ensemblr_client::SessionDetail;
 
         cx.update(gpui_component::init);
@@ -429,12 +426,30 @@ mod tests {
         });
         let (editor, window) =
             cx.add_window_view(|window, cx| GoalEditor::new(timeline, window, cx));
+
+        assert!(editor.read_with(window, |editor, _| editor.budget.is_none()));
+    }
+
+    #[gpui::test]
+    fn shift_enter_in_the_objective_breaks_the_line_without_saving(cx: &mut gpui::TestAppContext) {
+        use ensemblr_client::SessionDetail;
+
+        cx.update(gpui_component::init);
+        let mut detail = SessionDetail::default();
+        detail.activity.capabilities.goal = GoalCapability::Native;
+        detail.activity.capabilities.goal_budget = true;
+        let timeline = cx.new(|_| {
+            let session = crate::ui::snapshots::chat::fixtures::session();
+            SessionTimeline::with_rows(session, Vec::new(), Vec::new(), Some(detail))
+        });
+        let (editor, window) =
+            cx.add_window_view(|window, cx| GoalEditor::new(timeline, window, cx));
         window.run_until_parked();
         let (objective, budget) = editor.read_with(window, |editor, _| {
             (editor.objective.clone(), editor.budget.clone())
         });
         budget
-            .expect("a native goal takes a budget")
+            .expect("this Harness takes a budget")
             .update_in(window, |budget, window, cx| {
                 budget.set_value("ten", window, cx);
             });

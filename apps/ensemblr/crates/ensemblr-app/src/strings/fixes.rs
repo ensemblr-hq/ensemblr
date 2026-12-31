@@ -12,6 +12,8 @@ use crate::strings::{msg, tr, tr_with};
 
 /// The main button of an Install.
 pub(crate) const INSTALL: Msg = msg("fixes-install");
+/// The main button of an Install whose program is there but too old.
+pub(crate) const UPDATE: Msg = msg("fixes-update");
 /// The main button of a Sign-in.
 pub(crate) const SIGN_IN: Msg = msg("fixes-sign-in");
 /// The main button of a Sign-in the user already has.
@@ -46,17 +48,20 @@ pub(crate) fn second_choice(kind: FixKind, way: Way, from: &str) -> String {
     }
 }
 
-/// The main button.
+/// The main button; `again` when the program is there already, too old for an
+/// Install or signed in for a Sign-in.
 pub(crate) fn first_choice(kind: FixKind, again: bool) -> &'static str {
     match (kind, again) {
-        (FixKind::Install, _) => INSTALL.get(),
+        (FixKind::Install, true) => UPDATE.get(),
+        (FixKind::Install, false) => INSTALL.get(),
         (FixKind::SignIn, true) => SIGN_IN_AGAIN.get(),
         (FixKind::SignIn, false) => SIGN_IN.get(),
     }
 }
 
-/// What the run says while it goes on.
-pub(crate) fn working(program: Program, kind: FixKind, state: &RunState) -> String {
+/// What the run of `kind` for `program` in `state` says while it goes on;
+/// `update` when its Install brings a program that is too old up to date.
+pub(crate) fn working(program: Program, kind: FixKind, state: &RunState, update: bool) -> String {
     match (kind, state) {
         (_, RunState::Failed { message, why, .. }) => {
             ensemblr_ui::claude_sign_in::said(message, why.as_ref())
@@ -64,6 +69,7 @@ pub(crate) fn working(program: Program, kind: FixKind, state: &RunState) -> Stri
         (FixKind::Install, _) if program == Program::Git => {
             tr("fixes-working-git-installer").to_owned()
         }
+        (FixKind::Install, _) if update => tr("fixes-working-updating").to_owned(),
         (FixKind::Install, _) => tr("fixes-working-installing").to_owned(),
         (FixKind::SignIn, RunState::Running) => tr("fixes-working-starting-sign-in").to_owned(),
         (FixKind::SignIn, RunState::WaitingForBrowser) => match program {
@@ -105,6 +111,9 @@ pub(crate) fn says(program: Program, kind: FixKind, way: Way) -> String {
         (FixKind::Install, Program::Harness(HarnessId::Codex), _) => {
             tr("fixes-says-install-codex").to_owned()
         }
+        (FixKind::Install, Program::Harness(HarnessId::Muse), _) => {
+            tr("fixes-says-install-muse").to_owned()
+        }
         (FixKind::Install, Program::Harness(HarnessId::ClaudeCode), _) => {
             tr("fixes-says-install-claude-code").to_owned()
         }
@@ -118,6 +127,9 @@ pub(crate) fn says(program: Program, kind: FixKind, way: Way) -> String {
         }
         (FixKind::SignIn, Program::Harness(HarnessId::ClaudeCode), Way::Console) => {
             tr("fixes-says-sign-in-console").to_owned()
+        }
+        (FixKind::SignIn, Program::Harness(HarnessId::Muse), _) => {
+            tr("fixes-says-sign-in-muse").to_owned()
         }
         (FixKind::SignIn, Program::Harness(harness), _) => tr_with(
             "fixes-says-sign-in-harness",
@@ -156,6 +168,7 @@ const fn cask(harness: HarnessId) -> &'static str {
         HarnessId::ClaudeCode => "claude-code",
         HarnessId::Codex => "codex",
         HarnessId::Pi => "pi",
+        HarnessId::Muse => "muse-code",
         HarnessId::Fake => "fake",
     }
 }

@@ -1,17 +1,16 @@
 //! What a Harness offers to fix, drawn once for the Setup screen's cards and
-//! for Settings' Diagnostics (ADR 0199): an Install, with Homebrew as a
-//! second choice when it is found; a Sign-in; the line under each button
-//! that names what runs and where it comes from; "Show details" with what
-//! the program printed; and, when a run failed, its last lines and the
-//! command to copy.
+//! for Settings' Diagnostics (ADR 0199): an Install, with a second way when
+//! Homebrew is found; a Sign-in, with the code to type on its page when it has
+//! one; the line under each button that names what runs and where it comes
+//! from; "Show details" with what the program printed; and, when a run failed,
+//! its last lines and the command to copy.
 
 use concierge_client::claude::sign_in_command;
-use concierge_client::harness::{install_runs, sign_in_runs};
-use concierge_client::{InstallWay, SignInMethod};
+use concierge_client::{InstallWay, SignInCode, SignInMethod};
 use concierge_core::Harness;
-use ensemblr_ui::parts::{Dense as _, command_chip, muted, output_box};
+use ensemblr_ui::parts::{Dense as _, code_chip, command_chip, muted, output_box};
 use ensemblr_ui::status_mark::spinner;
-use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{AnyElement, App, Entity, IntoElement, ParentElement as _, Styled as _, div};
@@ -63,13 +62,17 @@ pub(crate) fn fix_view(
         look,
     };
     match fix {
-        Fix::Install { ways, failure, .. } => fixer.install(ways, failure.as_ref(), cx),
-        Fix::Installing { way, lines, .. } => fixer.running(
-            &tr_with(
-                "setup-fix-installing",
-                &[("harness", fixer.harness.to_string().into())],
-            ),
-            install_runs(fixer.harness, *way),
+        Fix::Install {
+            ways,
+            update,
+            failure,
+            ..
+        } => fixer.install(ways, *update, failure.as_ref(), cx),
+        Fix::Installing {
+            way, update, lines, ..
+        } => fixer.running(
+            &installing(fixer.harness, *update),
+            &install_runs(fixer.harness, *way),
             lines,
             open,
             Stop::Install,
@@ -79,6 +82,11 @@ pub(crate) fn fix_view(
         Fix::SignIn {
             console, failure, ..
         } => fixer.sign_in(*console, failure.as_ref(), cx),
+        Fix::SigningIn {
+            method: SignInMethod::DeviceCode,
+            code,
+            ..
+        } => fixer.with_code(code.as_ref(), cx),
         Fix::SigningIn { method, lines, .. } => fixer.running(
             tr("setup-fix-finish-signing-in"),
             "",
@@ -128,10 +136,18 @@ impl Fixer {
         }
     }
 
-    /// Install, and Homebrew's cask as a second choice, in one row with one
-    /// line under it that says what the main way runs; the setup guide where
-    /// nothing runs.
-    fn install(&self, ways: &[InstallWay], failure: Option<&Failure>, cx: &App) -> AnyElement {
+    /// Install, or Update for an `update`, by the first of `ways`, and the
+    /// other as a second choice whose tooltip says what it runs, in one row
+    /// with one line under it that says what the main way runs; the setup
+    /// guide where nothing runs. `failure` is why the last run didn't work.
+    /// The vendor's installer is second only for a Muse Code from Homebrew.
+    fn install(
+        &self,
+        ways: &[InstallWay],
+        update: bool,
+        failure: Option<&Failure>,
+        cx: &App,
+    ) -> AnyElement {
         let harness = self.harness;
         let app = self.app.clone();
         let mut column = v_flex().items_start().gap_3();
@@ -144,7 +160,7 @@ impl Fixer {
             ));
         }
         if ways.is_empty() {
-            return column.child(self.guide(cx)).into_any_element();
+            return column.child(self.guide(update, cx)).into_any_element();
         }
         let mut buttons = h_flex().flex_wrap().gap_2();
         for (index, way) in ways.iter().copied().enumerate() {
@@ -152,17 +168,17 @@ impl Fixer {
             let button = self
                 .button(
                     &format!("install-{index}"),
-                    if index == 0 {
-                        tr("setup-fix-install")
-                    } else {
-                        tr("setup-fix-use-homebrew")
+                    match (index, update, way) {
+                        (0, false, _) => tr("setup-fix-install"),
+                        (0, true, _) => tr("setup-fix-update"),
+                        (_, _, InstallWay::Homebrew) => tr("setup-fix-use-homebrew"),
+                        (_, _, InstallWay::Vendor) => tr("setup-fix-use-meta-installer"),
                     },
                     index == 0,
                 )
                 .on_click(move |_, _, cx| {
                     app.update(cx, |app, cx| app.install_harness(harness, way, cx));
                 });
-            // A second way's button says how it differs; its tooltip the rest.
             buttons = buttons.child(if index == 0 {
                 button.into_any_element()
             } else {
@@ -180,17 +196,20 @@ impl Fixer {
             .into_any_element()
     }
 
-    /// "Follow the guide": Linux, and a Mac the daemon can't install on.
-    fn guide(&self, cx: &App) -> AnyElement {
+    /// "Follow the guide", to install or, for an `update`, to update: Linux,
+    /// and a Mac the daemon can't install on.
+    fn guide(&self, update: bool, cx: &App) -> AnyElement {
         let guide = setup_guide(self.harness);
+        let harness = &[("harness", self.harness.to_string().into())];
         v_flex()
             .items_start()
             .gap_2()
             .child(div().text_body().child(muted(
-                tr_with(
-                    "setup-fix-guide",
-                    &[("harness", self.harness.to_string().into())],
-                ),
+                if update {
+                    tr_with("setup-fix-guide-update", harness)
+                } else {
+                    tr_with("setup-fix-guide", harness)
+                },
                 cx,
             )))
             .child(
@@ -207,10 +226,10 @@ impl Fixer {
     /// choice, under why the last sign-in failed.
     fn sign_in(&self, console: bool, failure: Option<&Failure>, cx: &App) -> AnyElement {
         let harness = self.harness;
-        let method = if harness == Harness::ClaudeCode {
-            SignInMethod::Subscription
-        } else {
-            SignInMethod::Browser
+        let method = match harness {
+            Harness::ClaudeCode => SignInMethod::Subscription,
+            Harness::Muse => SignInMethod::DeviceCode,
+            Harness::Codex | Harness::Pi => SignInMethod::Browser,
         };
         let app = self.app.clone();
         let mut buttons = h_flex().flex_wrap().gap_2().child(
@@ -255,53 +274,26 @@ impl Fixer {
     fn running(
         &self,
         waiting: &str,
-        runs: &'static str,
+        runs: &str,
         lines: &[String],
         open: bool,
         stop: Stop,
         command: Option<&'static str>,
         cx: &App,
     ) -> AnyElement {
-        let harness = self.harness;
-        let app = self.app.clone();
-        let toggle = self.app.clone();
-        let (label, stopping) = match stop {
-            Stop::Install => (tr("setup-fix-stop"), "stop-install"),
-            Stop::SignIn => (tr("setup-fix-cancel"), "stop-sign-in"),
-        };
-        let stop_button = self
-            .button(stopping, label, false)
-            .on_click(move |_, _, cx| {
-                app.update(cx, |app, cx| match stop {
-                    Stop::Install => app.stop_install(harness, cx),
-                    Stop::SignIn => app.stop_sign_in(harness, cx),
-                });
-            });
-        let details = self
-            .quiet(
-                "details",
-                if open {
-                    tr("setup-fix-hide-details")
-                } else {
-                    tr("setup-fix-show-details")
-                },
-            )
-            .on_click(move |_, _, cx| {
-                toggle.update(cx, |app, cx| app.toggle_details(harness, cx));
-            });
         v_flex()
             .items_start()
             .gap_3()
+            .child(waiting_line(waiting, cx))
+            .when(!runs.is_empty(), |column| {
+                column.child(div().text_small().child(muted(runs.to_owned(), cx)))
+            })
             .child(
                 h_flex()
                     .gap_2()
-                    .child(spinner(16., cx.theme().muted_foreground))
-                    .child(div().text_body().child(waiting.to_owned())),
+                    .child(self.stop(stop))
+                    .child(self.details(open)),
             )
-            .when(!runs.is_empty(), |column| {
-                column.child(div().text_small().child(muted(runs, cx)))
-            })
-            .child(h_flex().gap_2().child(stop_button).child(details))
             .when(open, |column| {
                 column.child(output(&self.id("output"), lines, DETAIL_LINES, cx))
             })
@@ -316,10 +308,138 @@ impl Fixer {
             })
             .into_any_element()
     }
+
+    /// A sign-in whose code is typed on its page: a spinner over all of it,
+    /// alone until `code` is there, then with the code to copy and Open page;
+    /// Cancel under either. It prints nothing, so it has no "Show details".
+    fn with_code(&self, code: Option<&SignInCode>, cx: &App) -> AnyElement {
+        let column = v_flex().items_start().gap_3();
+        let Some(SignInCode { code, url }) = code else {
+            return column
+                .child(waiting_line(tr("setup-fix-getting-code"), cx))
+                .child(self.stop(Stop::SignIn))
+                .into_any_element();
+        };
+        let page = url.clone();
+        column
+            .child(
+                v_flex()
+                    .w_full()
+                    .items_start()
+                    .gap_2()
+                    .child(waiting_line(tr("setup-fix-enter-code"), cx))
+                    .child(code_chip(self.id("code"), code.clone(), cx)),
+            )
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        self.button("open-page", tr("setup-fix-open-page"), true)
+                            .icon(IconName::ExternalLink)
+                            .tip(Tip::code(url.clone()))
+                            .on_click(move |_, _, cx| cx.open_url(&page)),
+                    )
+                    .child(self.stop(Stop::SignIn)),
+            )
+            .into_any_element()
+    }
+
+    /// The button that ends the run `stop` names.
+    fn stop(&self, stop: Stop) -> Button {
+        let harness = self.harness;
+        let app = self.app.clone();
+        let (label, stopping) = match stop {
+            Stop::Install => (tr("setup-fix-stop"), "stop-install"),
+            Stop::SignIn => (tr("setup-fix-cancel"), "stop-sign-in"),
+        };
+        self.button(stopping, label, false)
+            .on_click(move |_, _, cx| {
+                app.update(cx, |app, cx| match stop {
+                    Stop::Install => app.stop_install(harness, cx),
+                    Stop::SignIn => app.stop_sign_in(harness, cx),
+                });
+            })
+    }
+
+    /// "Show details", or "Hide details" when they are `open`.
+    fn details(&self, open: bool) -> Button {
+        let harness = self.harness;
+        let app = self.app.clone();
+        self.quiet(
+            "details",
+            if open {
+                tr("setup-fix-hide-details")
+            } else {
+                tr("setup-fix-show-details")
+            },
+        )
+        .on_click(move |_, _, cx| {
+            app.update(cx, |app, cx| app.toggle_details(harness, cx));
+        })
+    }
+}
+
+/// A spinner and `waiting`, what a run waits for, which wraps beside it.
+fn waiting_line(waiting: &str, cx: &App) -> impl IntoElement + use<> {
+    h_flex()
+        .w_full()
+        .gap_2()
+        .child(spinner(16., cx.theme().muted_foreground))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_body()
+                .child(waiting.to_owned()),
+        )
+}
+
+/// What the card says while an Install of `harness` runs: that it installs, or
+/// that it updates for an `update`.
+fn installing(harness: Harness, update: bool) -> String {
+    let harness = [("harness", harness.to_string().into())];
+    if update {
+        tr_with("setup-fix-updating", &harness)
+    } else {
+        tr_with("setup-fix-installing", &harness)
+    }
+}
+
+/// What an Install of `harness` by `way` runs and where it comes from, as the
+/// line under its buttons or the second way's tooltip (ADR 0199). Prose only: no
+/// command, flag or path. Pi has no Install, so it says nothing.
+fn install_runs(harness: Harness, way: InstallWay) -> String {
+    let cask = |cask: &str| tr_with("setup-fix-says-install-homebrew", &[("cask", cask.into())]);
+    match (harness, way) {
+        (Harness::ClaudeCode, InstallWay::Vendor) => {
+            tr("setup-fix-says-install-claude-code").to_owned()
+        }
+        (Harness::Codex, InstallWay::Vendor) => tr("setup-fix-says-install-codex").to_owned(),
+        (Harness::Muse, InstallWay::Vendor) => tr("setup-fix-says-install-muse").to_owned(),
+        (Harness::ClaudeCode, InstallWay::Homebrew) => cask("claude-code"),
+        (Harness::Codex, InstallWay::Homebrew) => cask("codex"),
+        (Harness::Muse, InstallWay::Homebrew) => cask("muse-code"),
+        (Harness::Pi, _) => String::new(),
+    }
+}
+
+/// What a Sign-in to `harness` does, as the line under its buttons. The
+/// command itself shows only where the user is to run it, in a command box.
+/// Pi has no Sign-in, so it says nothing.
+fn sign_in_runs(harness: Harness) -> String {
+    match harness {
+        Harness::ClaudeCode | Harness::Codex => tr_with(
+            "setup-fix-says-sign-in-harness",
+            &[("harness", harness.to_string().into())],
+        ),
+        Harness::Muse => tr("setup-fix-says-sign-in-muse").to_owned(),
+        Harness::Pi => String::new(),
+    }
 }
 
 /// A button and the line under it that names what runs.
-fn option(button: impl IntoElement, runs: &'static str, cx: &App) -> impl IntoElement {
+fn option(button: impl IntoElement, runs: String, cx: &App) -> impl IntoElement {
     v_flex()
         .items_start()
         .gap_1()

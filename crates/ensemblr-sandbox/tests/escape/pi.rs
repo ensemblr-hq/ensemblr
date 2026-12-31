@@ -31,6 +31,9 @@ impl World {
         write_file(&self.pi_extension(), "export default () => {};\n");
         Places {
             harness: Harness::Pi,
+            muse_config: None,
+            muse_user_data: None,
+            muse_data: None,
             pi_session: Some(self.pi_session()),
             pi_extension: Some(self.pi_extension()),
             ..self.places()

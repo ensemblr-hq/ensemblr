@@ -217,7 +217,7 @@
 									},
 									"runtime": {
 										"type": "string",
-										"enum": ["pi", "claude", "codex"]
+										"enum": ["pi", "claude", "codex", "muse"]
 									}
 								}
 							}
@@ -250,6 +250,20 @@
 							"items": {
 								"type": "string"
 							}
+						},
+						"museReadOnlyTools": {
+							"type": "array",
+							"default": [],
+							"description": "Extra Muse Code tools you trust as read-only. Only MCP tools, named `mcp__<server>__<tool>`, and `Skill` are accepted. Agents can read this list but cannot change it.",
+							"items": {
+								"type": "string"
+							}
+						},
+						"museContributorMode": {
+							"type": "string",
+							"enum": ["as_in_muse", "off"],
+							"default": "as_in_muse",
+							"description": "`off` keeps what Ensemblr's Muse Code Sessions send out of Meta's training; `as_in_muse` follows Muse Code's own setting. Agents can read this but cannot change it."
 						}
 					}
 				},
@@ -810,6 +824,10 @@
 				"piExecutablePath": {
 					"type": "string",
 					"description": "Path of the `pi` executable to run instead of the one on PATH. A blank value is reported and skipped."
+				},
+				"museExecutablePath": {
+					"type": "string",
+					"description": "Path of the `muse` executable to run instead of the one on PATH. A blank value is reported and skipped."
 				},
 				"actionPreferences": {
 					"type": "object",

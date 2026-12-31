@@ -272,7 +272,7 @@ pub(crate) struct Share {
 }
 
 /// Each kind of file in `totals`, in the order the pane shows them.
-pub(crate) fn shares(totals: &StorageTotals) -> [Share; 8] {
+pub(crate) fn shares(totals: &StorageTotals) -> [Share; 9] {
     [
         Share {
             label: tr("settings-m-storage-share-scratch"),
@@ -297,6 +297,10 @@ pub(crate) fn shares(totals: &StorageTotals) -> [Share; 8] {
         Share {
             label: tr("settings-m-storage-share-pi-sessions"),
             bytes: totals.pi_sessions,
+        },
+        Share {
+            label: tr("settings-m-storage-share-muse-sessions"),
+            bytes: totals.muse_sessions,
         },
         Share {
             label: tr("settings-m-storage-share-speech-models"),
@@ -338,6 +342,7 @@ pub(crate) fn kind_label(item: &StorageItem) -> &'static str {
         StorageItemKind::ClaudeCode => "Claude Code",
         StorageItemKind::Codex => "Codex",
         StorageItemKind::Pi => "Pi",
+        StorageItemKind::Muse => "Muse Code",
         StorageItemKind::SpeechModel => tr("settings-m-storage-kind-speech-model"),
     }
 }
@@ -391,6 +396,7 @@ pub(crate) fn trash_button(item: &StorageItem) -> Option<TrashButton> {
         | StorageItemKind::ClaudeCode
         | StorageItemKind::Codex
         | StorageItemKind::Pi
+        | StorageItemKind::Muse
         | StorageItemKind::SpeechModel => IN_USE,
     }))
 }

@@ -46,6 +46,7 @@ pub(crate) const fn mark(harness: Harness) -> Mark {
         Harness::ClaudeCode => Mark::Claude,
         Harness::Codex => Mark::Codex,
         Harness::Pi => Mark::Pi,
+        Harness::Muse => Mark::Muse,
     }
 }
 

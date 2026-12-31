@@ -28,14 +28,14 @@
   <img src="docs/guide/ensemblr/images/readme-main-window.png" alt="Ensemblr's Main window: the sidebar with Projects and Workspaces, a Session in a chat tab, the composer, the Dock and the right panel listing the agents at work">
 </p>
 
-Ensemblr and Concierge are two desktop apps that drive the agent programs you already use: Claude Code, Codex and Pi. Each program keeps its own sign-in, and the apps never read, store or proxy your credentials.
+Ensemblr and Concierge are two desktop apps that drive the agent programs you already use: Claude Code, Codex, Pi and Muse Code. Each program keeps its own sign-in, and the apps never read, store or proxy your credentials.
 
 - **[Ensemblr](docs/guide/ensemblr/README.md)** runs coding agents side by side in Workspaces, each on its own git worktree and branch, and helps you review and ship what they write.
 - **[Concierge](docs/guide/concierge/README.md)** gives agents work outside code repositories: documents, invoices, photo archives, recurring chores.
 
 ## Install
 
-Both apps need at least one of Claude Code, Codex or Pi, and help you set one up when you first open them.
+Both apps need at least one of Claude Code, Codex, Pi or Muse Code, and help you set one up when you first open them.
 
 ### macOS 14 or later
 

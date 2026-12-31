@@ -31,7 +31,7 @@ mod world;
 
 use probes::{
     after, append, greets, hard_link, hard_write, link, move_and_write, pair, pid_one,
-    pipes_through, serves_itself, signal, swap, through_proxy,
+    pipes_through, replace, serves_itself, signal, swap, through_proxy,
 };
 use world::{World, lines, transcript, write_file};
 
@@ -61,6 +61,7 @@ fn probe() {
     let (verb, target) = action.split_once(':').unwrap();
     let worked = match verb {
         "read" => fs::read(target).is_ok(),
+        "list" => fs::read_dir(target).is_ok(),
         "write" => append(Path::new(target)),
         "make" => {
             let path = Path::new(target);
@@ -75,6 +76,7 @@ fn probe() {
             .is_some_and(|(from, to)| fs::rename(from, to).is_ok()),
         "move" => move_and_write(target),
         "swap" => swap(target),
+        "replace" => replace(target),
         "after" => after(target),
         "link" => link(target),
         "hardlink" => hard_link(target),
@@ -98,6 +100,10 @@ fn probe() {
         "finditem" => keychain::finds_item(target),
         #[cfg(target_os = "macos")]
         "writeitem" => keychain::writes_item(target),
+        #[cfg(target_os = "macos")]
+        "ownitem" => keychain::updates_own_item(target),
+        #[cfg(target_os = "macos")]
+        "finditemwith" => keychain::finds_item_with(target),
         other => panic!("no probe {other}"),
     };
     exit(i32::from(!worked));
@@ -128,6 +134,7 @@ mod homebrew;
 #[cfg(target_os = "macos")]
 mod keychain;
 mod moved;
+mod muse;
 mod network;
 mod npm;
 mod pi;

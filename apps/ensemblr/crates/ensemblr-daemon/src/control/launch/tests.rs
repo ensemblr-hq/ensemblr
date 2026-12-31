@@ -120,6 +120,7 @@ async fn every_harness_carries_its_sessions_agent_mark_under_a_name_codex_keeps(
         HarnessId::ClaudeCode,
         HarnessId::Codex,
         HarnessId::Pi,
+        HarnessId::Muse,
         HarnessId::Fake,
     ] {
         let settings = decorate(
@@ -142,6 +143,7 @@ async fn a_token_never_reaches_a_command_line() {
         HarnessId::ClaudeCode,
         HarnessId::Codex,
         HarnessId::Pi,
+        HarnessId::Muse,
         HarnessId::Fake,
     ] {
         let settings = decorate(
@@ -206,6 +208,10 @@ async fn each_harness_is_told_the_server_by_the_variables_name() {
     assert_eq!(ensemblr["bearer_token_env_var"], "ENSEMBLR_CONTROL_TOKEN");
     assert_eq!(ensemblr["tool_timeout_sec"], 86_400);
     assert!(ensemblr.get("headers").is_none());
+
+    let muse = wired(HarnessId::Muse);
+    assert_eq!(muse.mcp_configs, claude.mcp_configs);
+    assert!(!muse.native_subagents);
 
     let pi = wired(HarnessId::Pi);
     assert_eq!(pi.mcp_configs.len(), 0);
@@ -424,7 +430,12 @@ async fn a_planning_sub_agent_is_let_through_on_every_harness() {
     let top = tempfile::tempdir().unwrap();
     let shared = open(top.path());
     let mut session = fake_session(top.path()).await;
-    for harness in [HarnessId::ClaudeCode, HarnessId::Codex, HarnessId::Pi] {
+    for harness in [
+        HarnessId::ClaudeCode,
+        HarnessId::Codex,
+        HarnessId::Pi,
+        HarnessId::Muse,
+    ] {
         for depth in [1, 2] {
             let mut sub = caller(harness, Lineage::ROOT);
             sub.lineage.depth = depth;

@@ -25,6 +25,10 @@ pub const CLAUDE_HOSTS: [&str; 6] = [
 pub(crate) const CODEX_HOSTS: [&str; 4] =
     ["openai.com", "*.openai.com", "chatgpt.com", "*.chatgpt.com"];
 
+/// Hosts Muse itself needs at every level: the model API, and where its
+/// sign-in is refreshed (`auth.meta.com`).
+pub(crate) const MUSE_HOSTS: [&str; 2] = ["api.meta.ai", "auth.meta.com"];
+
 /// Hosts Pi itself needs at every level: the API hosts of the providers
 /// Pi 1.3.0 has built in (the `baseUrl`s of its model catalog), and where
 /// its signed-in providers refresh their tokens (`auth.openai.com`,
@@ -116,6 +120,7 @@ pub(super) fn network(level: AccessLevel, harness: Harness, config: &Config) -> 
         Harness::ClaudeCode => &CLAUDE_HOSTS,
         Harness::Codex => &CODEX_HOSTS,
         Harness::Pi => &PI_HOSTS,
+        Harness::Muse => &MUSE_HOSTS,
     };
     let hosts = |extra: &[&str]| -> Vec<HostPattern> {
         own.iter()

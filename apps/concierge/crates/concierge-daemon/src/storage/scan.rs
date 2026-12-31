@@ -63,8 +63,8 @@ impl Scan {
 }
 
 /// Whether `task` is live, or deleted with something it made still on
-/// disk: its Scratch, its work folder, a Claude Code, Codex or Pi file or an
-/// Output.
+/// disk: its Scratch, its work folder, a Claude Code, Codex, Pi or Muse Code
+/// file or an Output.
 fn has_anything_on_disk(task: &TaskStorage) -> bool {
     task.deleted.is_none() || task.items.iter().any(|item| item.exists)
 }
@@ -138,12 +138,12 @@ fn folders(task: &Task, project: Option<&Project>) -> Vec<PathBuf> {
         .collect()
 }
 
-/// `known`'s Scratch, Outputs and Claude Code, Codex or Pi files, with
-/// what each removable one of them may be removed from added to
-/// `removable`. An Output may be moved to the trash from the Task's
-/// Scratch, its Folders and its Project's, its Project's directory and the
-/// home directory (ADR 0051). `inventory` says its Project, `layout` where
-/// the daemon keeps its files and `shared` Claude Code's shared entries.
+/// `known`'s Scratch, Outputs and Claude Code, Codex, Pi or Muse Code files,
+/// with what each removable one of them may be removed from added to
+/// `removable`. An Output may be moved to the trash from the Task's Scratch,
+/// its Folders and its Project's, its Project's directory and the home
+/// directory (ADR 0051). `inventory` says its Project, `layout` where the
+/// daemon keeps its files and `shared` Claude Code's shared entries.
 ///
 /// The Scratch's size counts the Work files in it, and its work folder
 /// is listed whole (ADR 0057).
@@ -185,7 +185,7 @@ fn task(
     }
     items.extend(claude_items(known, layout, shared));
     items.extend(codex_items(known, layout, inventory));
-    items.extend(pi_item(known, &inventory.pi_home));
+    items.extend(folder_item(known, layout, &inventory.pi_home));
     for item in items.iter().filter(|item| item.removable) {
         let roots = match item.kind {
             StorageItemKind::Output { .. } => {
@@ -199,6 +199,7 @@ fn task(
             }
             StorageItemKind::Codex => vec![files::codex_sessions(&inventory.codex_home)],
             StorageItemKind::Pi => vec![inventory.pi_home.join("sessions")],
+            StorageItemKind::Muse => vec![layout.muse_states()],
             StorageItemKind::SpeechModel => vec![layout.data().to_owned()],
         };
         let size = item.size;
@@ -338,15 +339,20 @@ fn codex_items(known: &Known, layout: &Layout, inventory: &Inventory) -> Vec<Sto
         .collect()
 }
 
-/// `known`'s Pi session directory, for a Pi Task, when it is there
-/// (ADR 0089). `pi_home` is where Pi keeps its sessions. Returns it.
-fn pi_item(known: &Known, pi_home: &Path) -> Option<StorageItem> {
-    if known.task.harness() != Harness::Pi {
-        return None;
-    }
-    let deleted = known.deleted.is_some();
-    let path = ensemblr_pi::session_directory(pi_home, known.task.session());
-    harness_item(path, StorageItemKind::Pi, deleted)
+/// `known`'s one folder of a Harness that keeps its Task's files together,
+/// when it is there: a Pi Task's sessions under `pi_home` (ADR 0089), or the
+/// data folder `layout` gives a Muse Task. Returns it.
+fn folder_item(known: &Known, layout: &Layout, pi_home: &Path) -> Option<StorageItem> {
+    let task = &known.task;
+    let (path, kind) = match task.harness() {
+        Harness::Pi => (
+            ensemblr_pi::session_directory(pi_home, task.session()),
+            StorageItemKind::Pi,
+        ),
+        Harness::Muse => (layout.muse_state(task.id()), StorageItemKind::Muse),
+        Harness::ClaudeCode | Harness::Codex => return None,
+    };
+    harness_item(path, kind, known.deleted.is_some())
 }
 
 /// What is at `path` of a Task's files of one Harness, of `kind`, when it is
@@ -497,7 +503,9 @@ fn speech_model(
     })
 }
 
-/// The space each kind takes, every path counted once.
+/// Totals `tasks`, `orphans` and `speech_model` with shared data placed by
+/// `layout`, counting each path once. Returns the bytes per kind.
+/// A Work folder is already counted by its containing Scratch.
 fn totals(
     tasks: &[TaskStorage],
     orphans: &[StorageItem],
@@ -506,6 +514,7 @@ fn totals(
 ) -> StorageTotals {
     let mut totals = StorageTotals {
         speech_models: speech_model.map_or(0, |item| item.size),
+        muse_sessions: size_of(&layout.muse_states().join("shared")),
         database: measure_database(&layout.database(), deadline()).unwrap_or(0),
         ..StorageTotals::default()
     };
@@ -535,7 +544,9 @@ fn totals(
             StorageItemKind::Pi => {
                 totals.pi_sessions = totals.pi_sessions.saturating_add(item.size);
             }
-            // The Scratch it is in counts it.
+            StorageItemKind::Muse => {
+                totals.muse_sessions = totals.muse_sessions.saturating_add(item.size);
+            }
             StorageItemKind::WorkFolder | StorageItemKind::SpeechModel => {}
         }
     }

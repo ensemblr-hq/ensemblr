@@ -2,6 +2,9 @@
 
 # The main button of an Install. Keep it short.
 fixes-install = 安装
+
+# The main button of an install, when the program is there but too old.
+fixes-update = 更新
 # The main button of a Sign-in. Keep it short.
 fixes-sign-in = 登录
 # The main button of a Sign-in the user already has. Keep it short.
@@ -32,6 +35,8 @@ fixes-use-from = 使用 { $from }
 fixes-working-git-installer = 正在等待 macOS 安装程序。请在打开的窗口中完成安装。
 # What an install run says while it goes on.
 fixes-working-installing = 正在安装…
+# What an update of a program that is too old says while it goes on.
+fixes-working-updating = 正在更新…
 # What a sign-in run says before the browser opens.
 fixes-working-starting-sign-in = 正在启动登录…
 # What a sign-in run says while it waits for the browser.
@@ -55,6 +60,8 @@ fixes-says-install-forge = { $forge ->
 fixes-says-install-harness-homebrew = 通过 Homebrew 安装 { $cask }
 # The line under a way's buttons: Codex's own installer.
 fixes-says-install-codex = 运行 chatgpt.com 提供的 OpenAI 安装程序
+# What Install does for Muse Code: whose installer it runs, and from where.
+fixes-says-install-muse = 运行 dev.meta.ai 提供的 Meta 安装程序
 # The line under a way's buttons: Claude Code's own installer.
 fixes-says-install-claude-code = 运行 claude.ai 提供的 Anthropic 安装程序
 # The line under a way's buttons: another Harness's own installer. $harness is its name.
@@ -68,6 +75,8 @@ fixes-says-sign-in-forge = { $forge ->
 fixes-says-sign-in-console = 使用 Anthropic Console 账户，而非订阅
 # The line under a way's buttons: a Harness's sign-in. $harness is its name.
 fixes-says-sign-in-harness = 在浏览器中打开 { $harness } 的登录页面
+# What Sign in does for Muse Code: a code shows here, and the user enters it on Meta's page.
+fixes-says-sign-in-muse = 显示一个代码，需在 Meta 的页面中输入
 # The line over one GitLab host's sign-in command in Setup. $host is the host, such as gitlab.com.
 fixes-sign-in-host = 登录 { $host }
 # The tooltip of Run in a terminal on a GitLab host's sign-in: glab asks how to sign in there, so Ensemblr never sees the token.

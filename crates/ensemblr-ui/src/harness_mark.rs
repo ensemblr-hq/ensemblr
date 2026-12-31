@@ -1,8 +1,9 @@
 //! The marks of the programs a chat runs on, which both apps draw the
 //! same way: Claude's and Codex's from Lobe Icons
-//! (`assets/icons/LICENSE-LOBE-ICONS`), each in its brand's colour; Pi's,
-//! the black-and-white mark pi.dev uses, in the text colour around it;
-//! and the test agent's neutral flask, never another program's mark.
+//! (`assets/icons/LICENSE-LOBE-ICONS`), each in its brand's colour; Muse
+//! Code's, Meta's symbol from the same set, and Pi's, the black-and-white
+//! mark pi.dev uses, both in the text colour around them; and the test
+//! agent's neutral flask, never another program's mark.
 
 use gpui::{Hsla, Styled as _, rgb};
 use gpui_component::Icon;
@@ -22,13 +23,15 @@ pub enum Mark {
     Codex,
     /// Pi.
     Pi,
+    /// Muse Code: Meta's symbol, drawn in the surrounding text colour.
+    Muse,
     /// A scripted test agent.
     Test,
 }
 
 impl Mark {
     /// Every mark.
-    pub const ALL: [Self; 4] = [Self::Claude, Self::Codex, Self::Pi, Self::Test];
+    pub const ALL: [Self; 5] = [Self::Claude, Self::Codex, Self::Pi, Self::Muse, Self::Test];
 
     /// The asset path of the mark, which [`crate::assets::Assets`] serves.
     #[must_use]
@@ -37,6 +40,7 @@ impl Mark {
             Self::Claude => "icons/claude.svg",
             Self::Codex => "icons/codex.svg",
             Self::Pi => "icons/pi.svg",
+            Self::Muse => "icons/muse.svg",
             Self::Test => "icons/test-tube.svg",
         }
     }
@@ -47,7 +51,7 @@ impl Mark {
         match self {
             Self::Claude => Some(rgb(CLAUDE).into()),
             Self::Codex => Some(rgb(CODEX).into()),
-            Self::Pi | Self::Test => None,
+            Self::Pi | Self::Muse | Self::Test => None,
         }
     }
 

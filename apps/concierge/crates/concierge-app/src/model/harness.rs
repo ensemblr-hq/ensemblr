@@ -3,9 +3,10 @@
 //! installed, the line for a Task whose Harness this Machine lacks, and the
 //! names of the Harness's default model.
 
-use concierge_client::{ClaudeCheck, ClaudeStatus, HarnessCheck, HarnessStatus};
+use concierge_client::{ClaudeCheck, ClaudeStatus, HarnessCheck};
 use concierge_core::Harness;
 
+use crate::model::setup::can_run;
 use crate::words::tr_with;
 
 /// What the model picker shows beyond the Task's own `claude`: each
@@ -67,7 +68,7 @@ impl NewTaskHarness {
     }
 }
 
-/// The Harnesses the Setup check found installed and signed in, Claude Code
+/// The Harnesses the Setup check found able to run a Task, Claude Code
 /// first: the app's copy of the daemon's `ready_harnesses`.
 pub(crate) fn ready_among(claude: &ClaudeCheck, others: &[HarnessCheck]) -> Vec<Harness> {
     let claude = (claude.status == ClaudeStatus::Ready).then_some(Harness::ClaudeCode);
@@ -76,7 +77,7 @@ pub(crate) fn ready_among(claude: &ClaudeCheck, others: &[HarnessCheck]) -> Vec<
         .chain(
             others
                 .iter()
-                .filter(|check| check.status == HarnessStatus::Ready)
+                .filter(|check| can_run(check))
                 .map(|check| check.harness),
         )
         .collect()
@@ -265,11 +266,13 @@ mod tests {
     }
 
     #[test]
+    /// Checks that the picker cycles every offered Harness and handles missing choices.
     fn the_quick_panels_picker_moves_round_the_installed_harnesses() {
         let both = &Harness::ALL[..];
         assert_eq!(next_harness(Harness::ClaudeCode, both), Harness::Codex);
         assert_eq!(next_harness(Harness::Codex, both), Harness::Pi);
-        assert_eq!(next_harness(Harness::Pi, both), Harness::ClaudeCode);
+        assert_eq!(next_harness(Harness::Pi, both), Harness::Muse);
+        assert_eq!(next_harness(Harness::Muse, both), Harness::ClaudeCode);
         assert_eq!(
             next_harness(Harness::Codex, &[Harness::ClaudeCode]),
             Harness::ClaudeCode

@@ -4,7 +4,7 @@
 //! table so the next run offers them before its probe answers.
 
 use ensemblr_core::HarnessId;
-use ensemblr_core::catalogue::{ANTHROPIC, ModelEntry, OPENAI};
+use ensemblr_core::catalogue::{ANTHROPIC, META, ModelEntry, OPENAI};
 use ensemblr_fake_harness::FakeConfig;
 use ensemblr_harness::{
     Backend, ModelOption, Session, SessionOptions, SessionStart, SpawnSettings, StartError,
@@ -47,8 +47,8 @@ pub(super) fn entries(harness: HarnessId, options: &SessionOptions) -> Vec<Model
         .collect()
 }
 
-/// A model's provider: `anthropic` for Claude Code, `openai` for Codex, the
-/// one Pi names for Pi's.
+/// A model's provider: `anthropic` for Claude Code, `openai` for Codex,
+/// `meta` for Muse Code, the one Pi names for Pi's.
 fn provider(harness: HarnessId, option: &ModelOption) -> String {
     match harness {
         HarnessId::ClaudeCode => ANTHROPIC.to_owned(),
@@ -60,12 +60,13 @@ fn provider(harness: HarnessId, option: &ModelOption) -> String {
             .or_else(|| option.value.split_once('/').map(|(provider, _)| provider))
             .unwrap_or_default()
             .to_owned(),
+        HarnessId::Muse => META.to_owned(),
         HarnessId::Fake => FAKE_PROVIDER.to_owned(),
     }
 }
 
 /// A model's context window: Claude Code's from the model an alias stands
-/// for, Pi's as it says; Codex says none before a turn.
+/// for, Pi's and Muse Code's as they say; Codex says none before a turn.
 fn window(harness: HarnessId, option: &ModelOption) -> Option<u64> {
     match harness {
         HarnessId::ClaudeCode => {
@@ -76,7 +77,9 @@ fn window(harness: HarnessId, option: &ModelOption) -> Option<u64> {
                 .unwrap_or(&option.value);
             Some(context_window(model))
         }
-        HarnessId::Pi => option.extra.get("contextWindow").and_then(Value::as_u64),
+        HarnessId::Pi | HarnessId::Muse => {
+            option.extra.get("contextWindow").and_then(Value::as_u64)
+        }
         HarnessId::Codex | HarnessId::Fake => None,
     }
 }
@@ -132,8 +135,8 @@ pub(super) fn keeping_defaults(
 }
 
 /// Asks `backend` which models it offers, in `settings`' directory, without
-/// sending a message: Codex and Pi list them, Claude Code answers its
-/// handshake with them.
+/// sending a message: Codex, Pi and Muse Code list them, Claude Code answers
+/// its handshake with them.
 pub(super) async fn offered(
     backend: &HarnessBackend,
     settings: &SpawnSettings,
@@ -149,6 +152,7 @@ pub(super) async fn offered(
         }
         HarnessBackend::Codex(codex) => codex.offered_with(settings).await,
         HarnessBackend::Pi(pi) => pi.offered_with(settings).await,
+        HarnessBackend::Muse(muse) => muse.offered_with(settings).await,
         HarnessBackend::Fake(_) => Ok(SessionOptions::default()),
     }
 }

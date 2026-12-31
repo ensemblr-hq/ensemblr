@@ -265,7 +265,7 @@ pub struct Config {
     /// `main.rs` sets it only under `ENSEMBLR_FAKE_HARNESS=1`
     /// ([`crate::fake_from_env_for`]).
     pub fake: Option<FakeConfig>,
-    /// Whether it looks for Claude Code, Codex and Pi (phase 6). `true` in
+    /// Whether it looks for Claude Code, Codex, Pi and Muse Code (phase 6). `true` in
     /// [`Config::new`]; tests set it `false`, and `main.rs` under
     /// `ENSEMBLR_HARNESSES=0`, so they never start the user's own
     /// agents, their hooks or their MCP servers. A daemon that runs the
@@ -286,7 +286,7 @@ pub struct Config {
     /// refuses it: [`ensemblr_harness::TOOL_GATE_HOLD`], which tests
     /// shorten.
     pub tool_gate_hold: Duration,
-    /// Where Claude Code, Codex and Pi keep their transcripts on this
+    /// Where each Harness keeps its transcripts on this
     /// Machine, which a Move reads and writes (ADR 0194). Tests point them
     /// at temporary directories so nothing reads the user's.
     pub harness_homes: Homes,
@@ -379,6 +379,9 @@ impl Default for Installs {
     }
 }
 
+/// The folder below the data directory that holds Muse Code's private data.
+const MUSE_DIRECTORY: &str = "muse";
+
 /// Where each Harness keeps its files on this Machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Homes {
@@ -388,16 +391,20 @@ pub struct Homes {
     pub codex: PathBuf,
     /// Pi's, `$PI_CODING_AGENT_DIR` or `~/.pi/agent`.
     pub pi: PathBuf,
+    /// The private data folder Ensemblr's Muse Code Sessions keep theirs in,
+    /// `<data>/muse`: the backend passes it, and Moves pack and place from it.
+    pub muse: PathBuf,
 }
 
 impl Homes {
-    /// This daemon's: from its own environment.
+    /// This daemon's: from its own environment, and Muse's folder below
+    /// `data_dir`, the daemon's.
     ///
     /// shortcut: the daemon's environment, not the login shell's that the
     /// Harness probe reads; upgrade when `sessions` hands its backends'
     /// homes out.
     #[must_use]
-    pub fn here() -> Self {
+    pub fn here(data_dir: &Path) -> Self {
         let variable = |name: &str| {
             std::env::var_os(name)
                 .filter(|value| Path::new(value).is_absolute())
@@ -407,6 +414,7 @@ impl Homes {
         Self {
             codex: variable("CODEX_HOME").unwrap_or_else(|| home.join(".codex")),
             pi: variable("PI_CODING_AGENT_DIR").unwrap_or_else(|| home.join(".pi/agent")),
+            muse: data_dir.join(MUSE_DIRECTORY),
             home,
         }
     }
@@ -429,6 +437,7 @@ impl Config {
     pub fn new(places: Places) -> Self {
         Self {
             product: Product::development(),
+            harness_homes: Homes::here(&places.data_dir),
             places,
             isolation: ensemblr_protocol::places::scratch(),
             path: std::env::var_os("PATH").unwrap_or_default(),
@@ -444,7 +453,6 @@ impl Config {
             integrations: crate::IntegrationsConfig::default(),
             continue_margin: crate::sessions::CONTINUE_MARGIN,
             tool_gate_hold: ensemblr_harness::TOOL_GATE_HOLD,
-            harness_homes: Homes::here(),
             ports: port::PORTS,
             installs: Installs::default(),
             watch_files: true,

@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use ensemblr_base::{AccessLevel, Harness};
 
 use super::{
-    CERTIFICATES, COPY_NAME, COPY_SUFFIX, ancestors, codex_roots, full_profile, profile, quote,
-    regex_escape,
+    CERTIFICATES, COPY_NAME, COPY_SUFFIX, ancestors, codex_roots, full_profile, keychain, profile,
+    quote, regex_escape,
 };
 use crate::config::{Config, ServerException};
 use crate::places::Places;
@@ -22,6 +22,9 @@ fn places(home: &Path) -> Places {
         codex_home: None,
         codex_state: None,
         pi_home: None,
+        muse_config: None,
+        muse_user_data: None,
+        muse_data: None,
         pi_session: None,
         pi_extension: None,
         memory: None,
@@ -294,6 +297,118 @@ fn the_login_keychain_is_reached_and_the_rest_of_the_keychains_are_not() {
         "{profile}"
     );
     assert!(profile.contains(COPY_NAME), "{profile}");
+}
+
+#[test]
+fn a_muse_tasks_keychain_rules_hold_for_muse_alone() {
+    let (_root, home) = world();
+    let muse = home.join("muse-1.5.5");
+    let link = home.join("muse");
+    fs::write(&muse, "").unwrap();
+    std::os::unix::fs::symlink(&muse, &link).unwrap();
+    let profile_of = |program: Option<PathBuf>| {
+        let places = Places {
+            harness: Harness::Muse,
+            harness_program: program,
+            ..places(&home)
+        };
+        let reach = Reach::new(AccessLevel::Sandboxed, &places, &Config::default()).unwrap();
+        profile(&reach, Path::new("/session"), 4000, Path::new("/init")).unwrap()
+    };
+
+    let found = profile_of(Some(link));
+    let opens = format!(
+        "(with-filter (process-path \"{}\")\n{})\n",
+        muse.display(),
+        keychain(&home)
+    );
+    assert!(found.contains(&opens), "{found}");
+    assert_eq!(found.matches(COPY_NAME).count(), 1, "{found}");
+    assert!(
+        found.contains(&format!(
+            "(deny file-write* (literal \"{}\"))",
+            muse.display()
+        )),
+        "{found}"
+    );
+    for missing in [None, Some(home.join("gone"))] {
+        let closed = profile_of(missing);
+        assert!(!closed.contains(COPY_NAME), "{closed}");
+    }
+}
+
+#[test]
+fn a_muse_task_lists_the_folders_above_where_it_works() {
+    let (_root, home) = world();
+    let places = Places {
+        harness: Harness::Muse,
+        ..places(&home)
+    };
+    let reach = Reach::new(AccessLevel::Sandboxed, &places, &Config::default()).unwrap();
+
+    let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init")).unwrap();
+
+    assert!(
+        profile.contains(&format!(
+            "(allow file-read* (literal \"{}\"))",
+            home.display()
+        )),
+        "{profile}"
+    );
+}
+
+#[test]
+fn a_muse_task_alone_can_look_up_the_link_its_file_tools_need() {
+    let (_root, home) = world();
+    let link = "(allow file-read-metadata (literal \"/var\"))";
+    for harness in Harness::ALL {
+        let places = Places {
+            harness,
+            ..places(&home)
+        };
+        let reach = Reach::new(AccessLevel::Sandboxed, &places, &Config::default()).unwrap();
+
+        let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init")).unwrap();
+
+        assert_eq!(
+            profile.contains(link),
+            harness == Harness::Muse,
+            "{harness}: {profile}"
+        );
+    }
+}
+
+#[test]
+fn a_muse_tasks_full_access_profile_takes_the_other_tasks_data_folders() {
+    let (_root, home) = world();
+    let own = home.join("data/muse/me");
+    let folder = home.join("read-only");
+    fs::create_dir_all(&own).unwrap();
+    fs::create_dir_all(&folder).unwrap();
+    let places = Places {
+        harness: Harness::Muse,
+        muse_data: Some(own.clone()),
+        folders: vec![folder.clone()],
+        read_only: vec![folder],
+        ..places(&home)
+    };
+    let reach = Reach::new(AccessLevel::FullAccess, &places, &Config::default()).unwrap();
+
+    let profile = full_profile(&reach).unwrap();
+
+    let around = home.join("data/muse");
+    let denied = format!(
+        "(deny file-read* file-write* (subpath \"{}\"))",
+        around.display()
+    );
+    let allowed = format!(
+        "(allow file-read* file-write* (subpath \"{}\"))",
+        own.display()
+    );
+    assert!(
+        profile.find(&denied).unwrap() < profile.find(&allowed).unwrap(),
+        "{profile}"
+    );
 }
 
 #[test]

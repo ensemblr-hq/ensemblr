@@ -17,7 +17,8 @@ use std::path::Path;
 
 use concierge_protocol::{
     ClaudeCheck, ClaudeStatus, Diagnostics, Fixes, GrantAvailability, GrantStatus, HarnessCheck,
-    HarnessStatus, InstallProgress, LogSink, SignInProgress, StorageKind, StorageUsage, Support,
+    HarnessStatus, InstallProgress, LogSink, SignInMethod, SignInProgress, StorageKind,
+    StorageUsage, Support,
 };
 
 use crate::claude::{how_signed_in, sign_in_target, version_text};
@@ -187,8 +188,8 @@ fn install_text(progress: &InstallProgress) -> String {
     }
 }
 
-/// Codex or Pi: one line when this Machine doesn't have it, otherwise the
-/// lines Claude Code gets.
+/// Builds the report section for another Harness from `check`: one line
+/// when this Machine doesn't have it, otherwise the lines Claude Code gets.
 fn harness_section(check: &HarnessCheck) -> Section {
     let section = Section::new(check.harness.to_string());
     let Some(program) = check.program.as_deref() else {
@@ -288,8 +289,14 @@ fn signed_in_text(claude: &ClaudeCheck) -> String {
     }
 }
 
+/// Summarises `progress` for a shareable report without its sign-in code or page.
 fn sign_in_text(progress: &SignInProgress) -> String {
     match progress {
+        SignInProgress::Waiting { code: Some(_), .. } => "waiting for sign-in".to_owned(),
+        SignInProgress::Waiting {
+            method: SignInMethod::DeviceCode,
+            ..
+        } => "waiting for a code".to_owned(),
         SignInProgress::Waiting { method, .. } => {
             format!("waiting for the browser, to {}", sign_in_target(*method))
         }
@@ -528,6 +535,49 @@ mod tests {
         assert_eq!(row(&sections, "Claude Code", "Program"), "not found");
         assert_eq!(row(&sections, "Claude Code", "Version"), "unknown");
         assert!(row(&sections, "Claude Code", "Signed in").starts_with("unknown"));
+    }
+
+    #[test]
+    fn copied_diagnostics_omit_pending_sign_in_codes_and_pages() {
+        let progress = SignInProgress::Waiting {
+            method: SignInMethod::DeviceCode,
+            lines: Vec::new(),
+            code: Some(concierge_protocol::SignInCode {
+                code: "ABCD-EFGH".to_owned(),
+                url: "https://example.test/verify-device".to_owned(),
+            }),
+        };
+        let original = diagnostics();
+        let diagnostics = Diagnostics {
+            claude: ClaudeCheck {
+                sign_in: Some(progress.clone()),
+                ..original.claude
+            },
+            harnesses: [Harness::Codex, Harness::Muse]
+                .into_iter()
+                .map(|harness| HarnessCheck {
+                    harness,
+                    program: Some(PathBuf::from("/usr/bin/harness")),
+                    sign_in: Some(progress.clone()),
+                    ..original.harnesses[0].clone()
+                })
+                .collect(),
+            ..original
+        };
+        let mut report = Report::new("Diagnostics");
+        report.extend(daemon_sections(&diagnostics, STARTED));
+        let text = report.to_text();
+        assert!(!text.contains("ABCD-EFGH"), "{text}");
+        assert!(
+            !text.contains("https://example.test/verify-device"),
+            "{text}"
+        );
+        for harness in ["Claude Code", "Codex", "Muse Code"] {
+            assert_eq!(
+                row(&daemon_sections(&diagnostics, STARTED), harness, "Sign-in"),
+                "waiting for sign-in"
+            );
+        }
     }
 
     #[test]

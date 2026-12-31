@@ -107,3 +107,22 @@ claude -p	env -u CLAUDECODE claude -p hi	behind env's option and its value
 claude -p	nohup tools=1/claude -p hi	a relative path with an equals sign
 -	flock /tmp/bash cat <<'EOF'{NL}codex exec x{NL}EOF	a heredoc behind a lock file named like a shell
 -	sudo -u bash cat <<'EOF'{NL}codex exec x{NL}EOF	a heredoc behind a user named like a shell
+muse exec	muse exec 'fix it'	exec starts an agent
+muse serve	muse serve	serve is an agent host
+muse attach	muse attach --stdio 0198	attach bridges to a live Session
+-	muse attach --help	help
+muse acp	muse acp	the Agent Client Protocol server
+muse exec	muse -c a=b --model ember exec x	valued global options before the subcommand
+muse exec	muse --worktree create exec x	--worktree with its mode
+muse exec	muse -w exec x	--worktree alone
+muse exec	cat brief.md | /opt/bin/muse exec -	a pipeline and a full path
+muse exec	bash -c 'muse exec x'	bash -c
+-	muse	no subcommand
+-	muse login	login
+-	muse logout	logout
+-	muse usage	usage
+-	muse mcp list	mcp list
+-	muse --version	version
+-	muse --help	help
+-	muse exec --help	--help only prints usage
+-	muse --model exec login	exec is an option value

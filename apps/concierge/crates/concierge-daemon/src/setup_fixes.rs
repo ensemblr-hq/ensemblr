@@ -1,6 +1,6 @@
 //! The fixes the daemon runs when the user asks from the Setup screen or
-//! Settings' Diagnostics (ADR 0199): installing Claude Code or Codex on
-//! macOS, and signing in to Codex. Claude Code's sign-in is
+//! Settings' Diagnostics (ADR 0199): installing Claude Code, Codex or Muse Code
+//! on macOS, and signing in to Codex or Muse Code. Claude Code's sign-in is
 //! `claude_setup`'s.
 //!
 //! An Install runs the vendor's own script, or its Homebrew cask when
@@ -13,18 +13,19 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex as StdMutex, PoisonError, Weak};
 use std::time::Duration;
 
 use concierge_core::Harness;
 use concierge_protocol::{
-    Failure, FailureKind, FixAction, Fixes, HarnessFix, InstallProgress, InstallWay, SignInMethod,
-    SignInProgress,
+    Failure, FailureKind, FixAction, Fixes, HarnessFix, InstallProgress, InstallWay, SignInCode,
+    SignInMethod, SignInProgress,
 };
 use ensemblr_harness::{
     ChildEnd, ChildRun, InstallContext, InstallError, InstallPlan, InstallWay as RunWay,
 };
 use tokio::sync::Mutex;
+use tokio::task::{JoinError, JoinHandle};
 
 use crate::config::InstallSetting;
 use crate::registry::{Registry, Shared, explain};
@@ -49,12 +50,24 @@ const NO_CODEX: &str = "Concierge can't find Codex yet, so there's nothing to si
 const CODEX_RESTARTING: &str =
     "Concierge is restarting to use the Codex it found. Sign in once it's back.";
 
-/// The daemon's side of installing a program and of Codex's sign-in.
+/// What a Sign-in to Muse Code is refused with while the daemon has no `muse`.
+const NO_MUSE: &str = "Concierge can't find Muse Code yet, so there's nothing to sign in to.";
+
+/// What a Sign-in to Muse Code is refused with while the daemon restarts to use
+/// the `muse` it found.
+const MUSE_RESTARTING: &str =
+    "Concierge is restarting to use the Muse Code it found. Sign in once it's back.";
+
+/// How long the Muse Code sign-in waits for the user.
+const MUSE_SIGN_IN_LIMIT: Duration = Duration::from_mins(15);
+
+/// The daemon's side of installing a program and of Codex's and Muse Code's
+/// sign-ins.
 #[derive(Debug, Default)]
 pub(crate) struct SetupFixes {
     setting: InstallSetting,
     installs: Mutex<HashMap<Harness, InstallState>>,
-    codex_sign_in: Mutex<CodexSignIn>,
+    sign_ins: Mutex<HashMap<Harness, HarnessSignIn>>,
 }
 
 /// The Install the daemon started for one program.
@@ -76,19 +89,112 @@ enum InstallState {
     },
 }
 
-/// The sign-in to Codex the daemon started.
+/// The sign-in to one Harness the daemon started, other than Claude Code's.
 #[derive(Debug, Default)]
-enum CodexSignIn {
+enum HarnessSignIn {
     #[default]
     None,
-    /// `codex login` runs and waits for the browser. Dropping it stops it.
-    /// It holds an admission, like a running Install.
+    /// The sign-in runs and waits for the user. Dropping it stops it. It
+    /// holds an admission, like a running Install.
     Waiting(
-        ChildRun,
+        SignInRun,
         #[expect(dead_code, reason = "held for its drop")] Admitted,
     ),
     /// The last one ended without signing in.
     Failed { message: String, lines: Vec<String> },
+}
+
+/// A running sign-in.
+#[derive(Debug)]
+enum SignInRun {
+    /// `codex login`, which waits for the browser.
+    Codex(ChildRun),
+    /// Muse Code's code and page sign-in, over `muse serve`.
+    Muse(MuseRun),
+}
+
+/// Muse Code's sign-in on its own task, stopped when dropped.
+#[derive(Debug)]
+struct MuseRun {
+    task: JoinHandle<Result<(), String>>,
+    code: Arc<StdMutex<Option<SignInCode>>>,
+}
+
+impl Drop for MuseRun {
+    /// Stops the sign-in, which ends its `muse serve`.
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+impl SignInRun {
+    /// Whether it has ended.
+    fn is_finished(&self) -> bool {
+        match self {
+            Self::Codex(run) => run.is_finished(),
+            Self::Muse(run) => run.task.is_finished(),
+        }
+    }
+
+    /// Stops it, and returns once it has stopped.
+    async fn stop(self) {
+        match self {
+            Self::Codex(run) => run.stop().await,
+            Self::Muse(mut run) => {
+                run.task.abort();
+                if let Err(error) = (&mut run.task).await
+                    && !error.is_cancelled()
+                {
+                    tracing::warn!(%error, "the Muse Code sign-in failed while stopping");
+                }
+            }
+        }
+    }
+
+    /// What the UIs show while it waits.
+    fn waiting(&self) -> SignInProgress {
+        match self {
+            Self::Codex(run) => SignInProgress::Waiting {
+                method: SignInMethod::Browser,
+                lines: run.lines(),
+                code: None,
+            },
+            Self::Muse(run) => SignInProgress::Waiting {
+                method: SignInMethod::DeviceCode,
+                lines: Vec::new(),
+                code: run
+                    .code
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone(),
+            },
+        }
+    }
+
+    /// Takes in how it ended.
+    async fn ended(self) -> HarnessSignIn {
+        match self {
+            Self::Codex(run) => codex_ended(run.end().await),
+            Self::Muse(mut run) => muse_ended((&mut run.task).await),
+        }
+    }
+}
+
+/// What a Muse Code sign-in that ended with `outcome` leaves behind.
+fn muse_ended(outcome: Result<Result<(), String>, JoinError>) -> HarnessSignIn {
+    let message = match outcome {
+        Ok(Ok(())) => {
+            tracing::info!("signed in to Muse Code");
+            return HarnessSignIn::None;
+        }
+        Ok(Err(message)) => message,
+        Err(error) => error.to_string(),
+    };
+    tracing::warn!(%message, "signing in to Muse Code failed");
+    HarnessSignIn::Failed {
+        message,
+        lines: Vec::new(),
+    }
 }
 
 impl SetupFixes {
@@ -131,7 +237,11 @@ impl SetupFixes {
         settle(shared, harness).await;
         let ways = match self.context(shared.login_path()).await {
             Some(context) if context.brew.is_some() => {
-                vec![InstallWay::Vendor, InstallWay::Homebrew]
+                if harness == Harness::Muse && from_homebrew(shared).await {
+                    vec![InstallWay::Homebrew, InstallWay::Vendor]
+                } else {
+                    vec![InstallWay::Vendor, InstallWay::Homebrew]
+                }
             }
             Some(_) => vec![InstallWay::Vendor],
             None => Vec::new(),
@@ -160,45 +270,53 @@ impl SetupFixes {
         }
     }
 
-    /// Where the sign-in to Codex stands, taking in how it ended if it has.
-    /// Once Codex is `logged_in`, one still waiting is stopped, since
-    /// finishing it later would sign in over that, and one that failed is
-    /// forgotten.
-    pub(crate) async fn codex_sign_in_progress(&self, logged_in: bool) -> Option<SignInProgress> {
-        let mut state = self.codex_sign_in.lock().await;
-        *state = match std::mem::take(&mut *state) {
-            CodexSignIn::Waiting(run, _) if run.is_finished() => codex_ended(run.end().await),
-            CodexSignIn::Waiting(run, _) if logged_in => {
+    /// Where the sign-in to `harness` stands, taking in how it ended if it
+    /// has. Once the Harness is `logged_in`, one still waiting is stopped,
+    /// since finishing it later would sign in over that, and one that failed
+    /// is forgotten.
+    pub(crate) async fn harness_sign_in_progress(
+        &self,
+        harness: Harness,
+        logged_in: bool,
+    ) -> Option<SignInProgress> {
+        let mut sign_ins = self.sign_ins.lock().await;
+        let state = sign_ins.remove(&harness).unwrap_or_default();
+        let state = match state {
+            HarnessSignIn::Waiting(run, _) if run.is_finished() => run.ended().await,
+            HarnessSignIn::Waiting(run, _) if logged_in => {
                 run.stop().await;
-                tracing::info!("stopped codex login: Codex is signed in");
-                CodexSignIn::None
+                tracing::info!(%harness, "stopped the sign-in: it is signed in");
+                HarnessSignIn::None
             }
-            CodexSignIn::Failed { .. } if logged_in => CodexSignIn::None,
+            HarnessSignIn::Failed { .. } if logged_in => HarnessSignIn::None,
             other => other,
         };
-        match &*state {
-            CodexSignIn::None => None,
-            CodexSignIn::Waiting(run, _) => Some(SignInProgress::Waiting {
-                method: SignInMethod::Browser,
-                lines: run.lines(),
-            }),
-            CodexSignIn::Failed { message, lines } => Some(SignInProgress::Failed {
-                method: SignInMethod::Browser,
+        let progress = match &state {
+            HarnessSignIn::None => None,
+            HarnessSignIn::Waiting(run, _) => Some(run.waiting()),
+            HarnessSignIn::Failed { message, lines } => Some(SignInProgress::Failed {
+                method: sign_in_method(harness),
                 message: message.clone(),
                 why: None,
                 lines: lines.clone(),
             }),
+        };
+        if !matches!(state, HarnessSignIn::None) {
+            sign_ins.insert(harness, state);
         }
+        progress
     }
 
-    /// Stops the sign-in to Codex, and forgets how the last one failed.
-    pub(crate) async fn stop_codex_sign_in(&self) {
-        // Held until `codex login` has stopped, so a new one can't start
-        // and race it for the browser's callback port (ADR 0199).
-        let mut state = self.codex_sign_in.lock().await;
-        if let CodexSignIn::Waiting(run, _) = std::mem::take(&mut *state) {
+    /// Stops the sign-in to `harness`, and forgets how the last one failed.
+    /// Returns once it has stopped.
+    ///
+    /// The sign-ins stay locked until then, so a new one can't start and race
+    /// it for the browser's callback port (ADR 0199).
+    pub(crate) async fn stop_harness_sign_in(&self, harness: Harness) {
+        let mut sign_ins = self.sign_ins.lock().await;
+        if let Some(HarnessSignIn::Waiting(run, _)) = sign_ins.remove(&harness) {
             run.stop().await;
-            tracing::info!("stopped codex login");
+            tracing::info!(%harness, "stopped the sign-in");
         }
     }
 
@@ -216,15 +334,15 @@ impl SetupFixes {
 
 /// What is left of a sign-in to Codex that ended as `end`: nothing when it
 /// worked, else why not and the last lines it printed.
-fn codex_ended(end: ChildEnd) -> CodexSignIn {
+fn codex_ended(end: ChildEnd) -> HarnessSignIn {
     match end.problem("codex login") {
         None => {
             tracing::info!("signed in to Codex");
-            CodexSignIn::None
+            HarnessSignIn::None
         }
         Some(message) => {
             tracing::warn!(%message, "signing in to Codex failed");
-            CodexSignIn::Failed {
+            HarnessSignIn::Failed {
                 message,
                 lines: end.lines,
             }
@@ -253,7 +371,28 @@ const fn plan(harness: Harness) -> Option<&'static InstallPlan> {
     match harness {
         Harness::ClaudeCode => Some(&ensemblr_claude::INSTALL_PLAN),
         Harness::Codex => Some(&ensemblr_codex::INSTALL_PLAN),
+        Harness::Muse => Some(&ensemblr_muse::INSTALL_PLAN),
         Harness::Pi => None,
+    }
+}
+
+/// Whether the `muse` the daemon runs is Homebrew's. Meta's installer would
+/// leave that one as it is and put a second beside it, which the login shell's
+/// `PATH` may never reach.
+async fn from_homebrew(shared: &Shared) -> bool {
+    let Some(backend) = &shared.muse else {
+        return false;
+    };
+    tokio::fs::canonicalize(backend.muse().program())
+        .await
+        .is_ok_and(|program| ensemblr_muse::update_way(&program) == RunWay::Homebrew)
+}
+
+/// How the sign-in the daemon starts for `harness` works.
+const fn sign_in_method(harness: Harness) -> SignInMethod {
+    match harness {
+        Harness::Muse => SignInMethod::DeviceCode,
+        _ => SignInMethod::Browser,
     }
 }
 
@@ -346,7 +485,12 @@ pub(crate) fn watch_sign_in(shared: &Arc<Shared>, harness: Harness) {
                 return;
             };
             let progress = match harness {
-                Harness::Codex => shared.setup_fixes.codex_sign_in_progress(false).await,
+                Harness::Codex | Harness::Muse => {
+                    shared
+                        .setup_fixes
+                        .harness_sign_in_progress(harness, false)
+                        .await
+                }
                 _ => shared.claude_setup.sign_in_progress(false).await,
             };
             if !matches!(progress, Some(SignInProgress::Waiting { .. })) {
@@ -379,6 +523,7 @@ impl Registry {
             FixAction::SignIn { method } => match harness {
                 Harness::ClaudeCode => self.sign_in_claude(method).await,
                 Harness::Codex => self.sign_in_codex().await,
+                Harness::Muse => self.sign_in_muse().await,
                 Harness::Pi => Err(Failure::new(FailureKind::Unsupported, NO_FIX)),
             },
             FixAction::StopSignIn => {
@@ -387,9 +532,11 @@ impl Registry {
                     Harness::ClaudeCode => {
                         to_the_end(async move { shared.claude_setup.stop_sign_in().await }).await;
                     }
-                    Harness::Codex => {
-                        to_the_end(async move { shared.setup_fixes.stop_codex_sign_in().await })
-                            .await;
+                    Harness::Codex | Harness::Muse => {
+                        to_the_end(async move {
+                            shared.setup_fixes.stop_harness_sign_in(harness).await;
+                        })
+                        .await;
                     }
                     Harness::Pi => {}
                 }
@@ -401,7 +548,9 @@ impl Registry {
     /// Stops every sign-in the daemon started.
     pub(crate) async fn cancel_sign_in(&self) {
         self.shared.claude_setup.stop_sign_in().await;
-        self.shared.setup_fixes.stop_codex_sign_in().await;
+        for harness in [Harness::Codex, Harness::Muse] {
+            self.shared.setup_fixes.stop_harness_sign_in(harness).await;
+        }
     }
 
     /// Starts the Install of `harness` the way `way` says, unless one runs.
@@ -423,6 +572,7 @@ impl Registry {
         let admitted = self.shared.admit()?;
         let started = match harness {
             Harness::ClaudeCode => ensemblr_claude::install(run_way(way), &context, None),
+            Harness::Muse => ensemblr_muse::install(run_way(way), &context, None),
             _ => ensemblr_codex::install(run_way(way), &context, None),
         };
         let run = started.map_err(|error| match error {
@@ -451,6 +601,14 @@ impl Registry {
 
     /// Starts `codex login`, which opens the browser, stopping one already
     /// waiting. [`Registry::check_setup`] says how it goes.
+    ///
+    /// The one waiting stops before the next starts: both would want the
+    /// browser, and the port it listens on.
+    ///
+    /// # Errors
+    ///
+    /// Codex isn't installed or ready, new work isn't admitted, or
+    /// `codex login` doesn't start.
     async fn sign_in_codex(&self) -> Result<(), Failure> {
         let Some(backend) = &self.shared.codex else {
             let found = self.shared.claude_setup.found_harness(Harness::Codex);
@@ -458,10 +616,8 @@ impl Registry {
             return Err(Failure::new(FailureKind::Unsupported, message));
         };
         let admitted = self.shared.admit()?;
-        let mut state = self.shared.setup_fixes.codex_sign_in.lock().await;
-        // The one waiting stops before the next starts: both would want the
-        // browser, and the port it listens on.
-        if let CodexSignIn::Waiting(run, _) = std::mem::take(&mut *state) {
+        let mut sign_ins = self.shared.setup_fixes.sign_ins.lock().await;
+        if let Some(HarnessSignIn::Waiting(run, _)) = sign_ins.remove(&Harness::Codex) {
             run.stop().await;
         }
         let run = backend.codex().sign_in(None).map_err(|error| {
@@ -471,9 +627,47 @@ impl Registry {
             )
         })?;
         tracing::info!("started codex login");
-        *state = CodexSignIn::Waiting(run, admitted);
-        drop(state);
+        sign_ins.insert(
+            Harness::Codex,
+            HarnessSignIn::Waiting(SignInRun::Codex(run), admitted),
+        );
+        drop(sign_ins);
         watch_sign_in(&self.shared, Harness::Codex);
+        Ok(())
+    }
+
+    /// Starts Muse Code's code and page sign-in, stopping one already
+    /// waiting. [`Registry::check_setup`] says the code and how it goes.
+    async fn sign_in_muse(&self) -> Result<(), Failure> {
+        let Some(backend) = &self.shared.muse else {
+            let found = self.shared.claude_setup.found_harness(Harness::Muse);
+            let message = if found { MUSE_RESTARTING } else { NO_MUSE };
+            return Err(Failure::new(FailureKind::Unsupported, message));
+        };
+        let admitted = self.shared.admit()?;
+        let mut sign_ins = self.shared.setup_fixes.sign_ins.lock().await;
+        if let Some(HarnessSignIn::Waiting(run, _)) = sign_ins.remove(&Harness::Muse) {
+            run.stop().await;
+        }
+        let code = Arc::new(StdMutex::new(None));
+        let (muse, told) = (backend.muse().clone(), Arc::clone(&code));
+        let task = tokio::spawn(async move {
+            muse.sign_in(MUSE_SIGN_IN_LIMIT, |shown| {
+                *told.lock().unwrap_or_else(PoisonError::into_inner) = Some(SignInCode {
+                    code: shown.code,
+                    url: shown.url,
+                });
+            })
+            .await
+            .map_err(|error| explain(&error))
+        });
+        tracing::info!("started the Muse Code sign-in");
+        sign_ins.insert(
+            Harness::Muse,
+            HarnessSignIn::Waiting(SignInRun::Muse(MuseRun { task, code }), admitted),
+        );
+        drop(sign_ins);
+        watch_sign_in(&self.shared, Harness::Muse);
         Ok(())
     }
 }

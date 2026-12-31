@@ -645,6 +645,10 @@ mod tests {
             Some("Sign in, then retry.")
         );
         assert_eq!(
+            failure_next(TurnFailure::NotSignedIn, Some(HarnessId::Muse)).as_deref(),
+            Some("Sign in, then retry.")
+        );
+        assert_eq!(
             failure_next(TurnFailure::Interrupted, Some(HarnessId::Codex)),
             None
         );

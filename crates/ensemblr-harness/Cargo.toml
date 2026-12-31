@@ -11,16 +11,18 @@ license = "Apache-2.0"
 [dependencies]
 async-trait.workspace = true
 ensemblr-base = { workspace = true, features = ["serde"] }
-rustix.workspace = true
+rustix = { workspace = true, features = ["fs"] }
+nix = { workspace = true, features = ["fs"] }
+tempfile.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["fs", "io-util", "macros", "process", "rt", "sync", "time"] }
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "process", "rt", "sync", "time"] }
 tracing.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
-tempfile.workspace = true
+rustix = { workspace = true, features = ["fs", "process"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [lints]

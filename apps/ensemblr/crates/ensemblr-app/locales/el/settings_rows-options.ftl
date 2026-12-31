@@ -39,6 +39,12 @@ settings-rows-options-claude-subagent-mode-ensemblr = Ως καρτέλες συ
 # The name of the "native" choice of the claude subagent mode setting.
 settings-rows-options-claude-subagent-mode-native = Ως δικοί του του Claude Code
 
+# Contributor mode, a choice: whatever the user set in Muse Code itself.
+settings-rows-options-muse-contributor-mode-as-in-muse = Όπως στο Muse Code
+
+# Contributor mode, a choice: off.
+settings-rows-options-muse-contributor-mode-off = Ανενεργή
+
 # The name of the "github-username" choice of the branch prefix source setting.
 settings-rows-options-branch-prefix-source-github-username = Το όνομα χρήστη σας στο GitHub ή στο GitLab
 
@@ -184,3 +190,9 @@ settings-rows-options-claude-subagent-mode-ensemblr-line = Κάθε υποπρά
 
 # The line under the "native" choice of the claude subagent mode setting.
 settings-rows-options-claude-subagent-mode-native-line = Το Claude Code τους εκτελεί μέσα στη συνεδρία του.
+
+# The line under As set in Muse Code. /settings is a command typed in Muse Code.
+settings-rows-options-muse-contributor-mode-as-in-muse-line = Ακολουθεί τη ρύθμιση στο /settings του ίδιου του Muse.
+
+# The line under Off.
+settings-rows-options-muse-contributor-mode-off-line = Η Meta δεν εκπαιδεύει μοντέλα με όσα στέλνουν οι συνεδρίες του Ensemblr. Ισχύει από την επόμενη εκκίνηση μιας συνεδρίας.

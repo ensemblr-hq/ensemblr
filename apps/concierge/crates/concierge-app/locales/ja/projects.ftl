@@ -77,7 +77,7 @@ projects-instructions-empty = 指示はまだありません。このプロジ�
 # The Instructions section's heading.
 projects-instructions-heading = 指示
 # The line under the Instructions heading. Keep CLAUDE.md as it is.
-projects-instructions-line = このプロジェクトのすべてのタスクで、Claude Code、Codex、Pi のどのエージェントもこれに従います。プロジェクトの CLAUDE.md です。
+projects-instructions-line = このプロジェクトのすべてのタスクで、どのエージェントもこれに従います。プロジェクトの CLAUDE.md です。
 # The button that opens the Instructions in the user's editor.
 projects-edit-in-editor = エディタで編集
 # The Memory section's heading.
@@ -189,7 +189,7 @@ projects-summary = { $folders ->
 # What the Memory section says when nothing is remembered yet.
 projects-memory-empty = まだ何もありません。このプロジェクトのタスクは、作業中に学んだことをここに保存し、すべてのエージェントがそれを読みます。
 # What the Memory section says under its title.
-projects-memory-line = このプロジェクトのタスクが、どのエージェントで実行されても記憶している内容です。Claude Code、Codex、Pi のすべてが読み取り、追記します。
+projects-memory-line = このプロジェクトのタスクが、どのエージェントで実行されても記憶している内容です。すべてのエージェントが読み取り、追記します。
 # The question before deleting a Memory file. $name is the file's name.
 projects-memory-delete-question = メモリから「{ $name }」を削除しますか？
 # What deleting a Memory file takes with it.

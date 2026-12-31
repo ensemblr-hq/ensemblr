@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 /// A message from Codex, sorted by who handles it.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Incoming {
+pub enum Incoming {
     /// The answer to a request this side sent: its result, or the error's
     /// message.
     Response {
@@ -36,7 +36,7 @@ pub(crate) enum Incoming {
 
 /// A JSON-RPC error with its original code and diagnostic.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct RpcError {
+pub struct RpcError {
     pub code: Option<i64>,
     pub message: String,
     /// Structured error details, or null when omitted.
@@ -44,7 +44,7 @@ pub(crate) struct RpcError {
 }
 
 /// Sorts one line Codex wrote, or `None` when it isn't a JSON-RPC message.
-pub(crate) fn parse(line: &str) -> Option<Incoming> {
+pub fn parse(line: &str) -> Option<Incoming> {
     let Value::Object(mut message) = serde_json::from_str(line).ok()? else {
         return None;
     };
@@ -75,7 +75,8 @@ pub(crate) fn parse(line: &str) -> Option<Incoming> {
 }
 
 /// A request this side sends.
-pub(crate) fn request(id: u64, method: &str, params: Value) -> Value {
+#[must_use]
+pub fn request(id: u64, method: &str, params: Value) -> Value {
     object([
         ("id", id.into()),
         ("method", method.into()),
@@ -84,15 +85,18 @@ pub(crate) fn request(id: u64, method: &str, params: Value) -> Value {
 }
 
 /// A notification this side sends.
-pub(crate) fn notification(method: &str) -> Value {
+#[must_use]
+pub fn notification(method: &str) -> Value {
     json!({"method": method})
 }
 
 /// The answer to Codex's request `id`.
-pub(crate) fn reply(id: &Value, result: Value) -> Value {
+#[must_use]
+pub fn reply(id: &Value, result: Value) -> Value {
     object([("id", id.clone()), ("result", result)])
 }
 
+/// Builds a JSON object from the supplied named fields.
 fn object<const N: usize>(fields: [(&str, Value); N]) -> Value {
     Value::Object(
         fields
@@ -103,10 +107,11 @@ fn object<const N: usize>(fields: [(&str, Value); N]) -> Value {
 }
 
 /// JSON-RPC's code for a method the other side doesn't have.
-pub(crate) const METHOD_NOT_FOUND: i64 = -32601;
+pub const METHOD_NOT_FOUND: i64 = -32601;
 
 /// Turns Codex's request `id` down with `message`.
-pub(crate) fn error_reply(id: &Value, code: i64, message: &str) -> Value {
+#[must_use]
+pub fn error_reply(id: &Value, code: i64, message: &str) -> Value {
     json!({"id": id, "error": {"code": code, "message": message}})
 }
 

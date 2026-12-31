@@ -24,7 +24,7 @@ aziende. I prestiti tecnici restano invariati al plurale.
 | Environment | ambiente | |
 | Fleet | flotta | |
 | Machine | macchina | |
-| Harness | harness | maschile, es. Claude Code, Codex, Pi |
+| Harness | harness | maschile, es. Claude Code, Codex, Pi, Muse Code |
 | Connector | connettore | |
 | Ensemblr Connector | connettore Ensemblr | |
 | Ensemblr Bridge | Ensemblr Bridge | nome proprio |

@@ -172,7 +172,7 @@ fn admits_from(
     Ok(match event {
         StoredEvent::Task(StoredTaskEvent::Created { task }) => !known(transaction, task.id)?,
         StoredEvent::Task(StoredTaskEvent::SessionStarted { task, session }) => {
-            runs_on_codex(transaction, *task)?
+            picks_its_session(transaction, *task)?
                 && !is_another_tasks_session(transaction, *task, *session)?
         }
         StoredEvent::Task(event) => match owners_only(event) {
@@ -221,12 +221,12 @@ fn known(transaction: &Transaction<'_>, task: Uuid) -> Result<bool, StoreError> 
         .query_row(params![key(task)], |row| row.get(0))?)
 }
 
-/// Whether `task` is a Codex Task here. Only Codex picks a session for a
-/// Task after it is created (ADR 0087).
-fn runs_on_codex(transaction: &Transaction<'_>, task: Uuid) -> Result<bool, StoreError> {
+/// Whether `task` is a Codex or Muse Code Task here. Only those two pick a
+/// session for a Task after it is created (ADR 0087, ADR 0324).
+fn picks_its_session(transaction: &Transaction<'_>, task: Uuid) -> Result<bool, StoreError> {
     Ok(transaction
         .prepare_cached(
-            "SELECT COALESCE(json_extract(record, '$.harness'), '') = 'codex' FROM tasks WHERE id = ?1",
+            "SELECT COALESCE(json_extract(record, '$.harness'), '') IN ('codex', 'muse') FROM tasks WHERE id = ?1",
         )?
         .query_row(params![key(task)], |row| row.get::<_, bool>(0))
         .optional()?

@@ -551,13 +551,20 @@ fn the_trust_list_clears_only_what_nothing_else_knows_on_its_own_harness() {
         harness: HarnessId::Codex,
         ..claude
     };
+    let muse = Moment {
+        harness: HarnessId::Muse,
+        ..claude
+    };
     let none = json!({});
-    let cases: [(&Moment<'_>, &str, Expect); 15] = [
+    let cases: [(&Moment<'_>, &str, Expect); 19] = [
+        (&muse, "mcp__docs__search", Pass),
+        (&muse, "Skill", Pass),
+        (&muse, "Workflow", Refuse(UNVOUCHED)),
+        (&muse, "Write", Refuse(PLAN)),
         (&claude, "mcp__docs__search", Pass),
         (&claude, "Workflow", Refuse(UNVOUCHED)),
         (&claude, "Skill", Pass),
         (&codex, "Skill", Refuse(UNVOUCHED)),
-        // A Pi extension's tool that only looks like a control tool.
         (&pi, "ensemblr_sync", Refuse(UNVOUCHED)),
         (&claude, "Write", Refuse(PLAN)),
         (&pi, "web_search", Pass),

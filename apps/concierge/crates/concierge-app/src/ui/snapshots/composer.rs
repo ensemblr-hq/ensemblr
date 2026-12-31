@@ -90,7 +90,7 @@ enum PickerScene {
     Harness,
     /// Favorites with nothing starred.
     FavoritesEmpty,
-    /// Favorites across the three Harnesses.
+    /// Favorites across the Harnesses.
     Favorites,
     /// A search that finds models of two Harnesses.
     Search,
@@ -102,6 +102,8 @@ enum PickerScene {
     Keyboard,
     /// The Task has sent: Codex's tab, its models held.
     Held,
+    /// Muse Code's tab.
+    Muse,
     /// The Access level's list open over the footer.
     Footer,
     /// Fast on, given to the picker by the scene: no Harness has it yet.
@@ -110,7 +112,7 @@ enum PickerScene {
 
 impl PickerScene {
     /// Every state, by the name its files take.
-    const ALL: [(Self, &'static str); 10] = [
+    const ALL: [(Self, &'static str); 11] = [
         (Self::Harness, "harness"),
         (Self::FavoritesEmpty, "favorites-empty"),
         (Self::Favorites, "favorites"),
@@ -119,6 +121,7 @@ impl PickerScene {
         (Self::Levels, "levels"),
         (Self::Keyboard, "keyboard"),
         (Self::Held, "held"),
+        (Self::Muse, "muse"),
         (Self::Footer, "footer"),
         (Self::Fast, "fast"),
     ];
@@ -142,6 +145,7 @@ impl PickerScene {
             }
             Self::Keyboard => picker.step(2, window, cx),
             Self::Held => picker.select_tab(Tab::Harness(1), window, cx),
+            Self::Muse => picker.select_tab(Tab::Harness(3), window, cx),
             Self::Footer => picker.toggle_footer(0, cx),
             Self::Fast => {
                 let mut data = picker.data().clone();
@@ -175,6 +179,7 @@ fn model_lists(scene: PickerScene) -> crate::model::harness::ModelLists {
                 "claude-code/sonnet".to_owned(),
                 "codex/gpt-6-codex".to_owned(),
                 "pi/openrouter/qwen3-coder-480b".to_owned(),
+                "muse/muse-spark-1.3".to_owned(),
             ]
         } else {
             Vec::new()
@@ -200,6 +205,13 @@ fn model_lists(scene: PickerScene) -> crate::model::harness::ModelLists {
                         true,
                     ),
                     other("google/gemini-3-pro", "Gemini 3 Pro", false),
+                ],
+            },
+            concierge_client::HarnessModels {
+                harness: Harness::Muse,
+                models: vec![
+                    other("muse-spark-1.3", "Muse Spark", true),
+                    other("muse-ember-1.0", "Muse Ember", true),
                 ],
             },
         ],

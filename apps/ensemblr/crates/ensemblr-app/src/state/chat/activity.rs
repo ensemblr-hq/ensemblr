@@ -25,6 +25,7 @@ static EMPTY: Activity = Activity {
     goal: None,
     background: Vec::new(),
     capabilities: SessionCapabilities {
+        goal_budget: false,
         goal: GoalCapability::None,
         stop_background: false,
         read_output: false,

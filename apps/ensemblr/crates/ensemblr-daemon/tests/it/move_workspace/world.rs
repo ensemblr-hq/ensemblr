@@ -46,6 +46,7 @@ pub(crate) struct Env {
 }
 
 impl Env {
+    /// Starts a daemon and client using `fixture` and fake Harness configuration `fake`.
     async fn start(fixture: Fixture, fake: &FakeConfig) -> Self {
         let homes = fixture.temp.path().join("homes");
         let config = Config {
@@ -54,6 +55,7 @@ impl Env {
                 home: homes.join("home"),
                 codex: homes.join("codex"),
                 pi: homes.join("pi"),
+                muse: homes.join("muse"),
             },
             ..fixture.config()
         };

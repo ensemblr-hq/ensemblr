@@ -359,7 +359,7 @@ A pickup's run lists the issues it started (**Started 1 of 2** when an agent did
 
 ## The built-in factory
 
-Three commands ship with Ensemblr and work on Claude Code, Codex and Pi. Only you or a pickup starts them, never a model on its own. They never merge a pull request, except `build` when you grant it. They are instructions to agents rather than checks in code, so your review before the merge is the last check.
+Three commands ship with Ensemblr and work on Claude Code, Codex, Pi and Muse Code. Only you or a pickup starts them, never a model on its own. They never merge a pull request, except `build` when you grant it. They are instructions to agents rather than checks in code, so your review before the merge is the last check.
 
 ### `/factory:adopt`
 

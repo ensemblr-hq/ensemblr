@@ -221,14 +221,16 @@ Two more write limits apply in every mode:
 
 ## What Ensemblr checks on every tool call
 
-Every tool call from every Harness (Claude Code, Codex and Pi) goes to the Ensemblr daemon before it runs. The daemon answers from what it already knows about the Session, so the check is fast and never waits for you. A call is judged in this order, and each step runs only if the earlier ones passed:
+Muse Code asks the daemon through two hooks, and a call runs only when both allow it. A hook in the repository's `.muse/hooks.json` doesn't run, and neither do your own Muse hooks and plugins. A repository's `.mcp.json` servers start before anything is asked, as they do for Claude Code, and their tools are checked like any other. A shell call that asks to leave Muse's sandbox is refused.
+
+Every tool call from every Harness (Claude Code, Codex, Pi and Muse Code) goes to the Ensemblr daemon before it runs. The daemon answers from what it already knows about the Session, so the check is fast and never waits for you. A call is judged in this order, and each step runs only if the earlier ones passed:
 
 1. **A Session you stopped** has its main agent's calls refused.
 2. **Ensemblr's own control tools** pass this check, because the control layer judges them itself.
 3. **Connectors set to Off** are refused.
 4. **A file tool's write into a linked directory or, from a Child worktree, another worktree** is refused.
 5. **Plan Mode's own tools.** Entering Plan Mode is refused. Submitting a plan is accepted only from a planning Session's main agent.
-6. **Other agents started from a shell** are refused: a command such as `codex exec`, `claude -p` or `pi -p`. An agent starts another agent as an Ensemblr Session, where you can see, steer and stop it.
+6. **Other agents started from a shell** are refused: a command such as `codex exec`, `claude -p`, `pi -p` or `muse exec` (`muse serve`, `muse acp` and `muse attach`, which bridges to a running Muse Code session, too). An agent starts another agent as an Ensemblr Session, where you can see, steer and stop it.
 7. **Plan Mode and Read only:** a write (except Plan Mode's scratch files), a command that isn't provably read-only and an unvouched tool are refused.
 8. **AFK:** questions and the commands under [Never merges](#never-merges) are refused.
 9. **The compute queue:** a heavy command is refused with an instruction to use the queue.
@@ -269,7 +271,7 @@ At the start of a turn Ensemblr adds a short block to the agent's instructions f
 
 ### Read-only tools
 
-Plan Mode and Read only refuse a Connector tool they can't show is safe. To vouch for a tool, add it to `app.providers.claudeReadOnlyTools` or `app.providers.piReadOnlyTools` in `config.json`. **Settings**, **Harnesses** shows each list under **Read-only tools** ("Tools you trust to only read, so agents may use them without asking."), on the **Claude Code** and **Pi** tabs. On Claude Code only Connector tools (`mcp__` names) and `Skill` count. On Claude Code, a tool its Connector itself declares read-only and not destructive also passes, without being listed. Codex has no list, so Plan Mode and Read only refuse all its Connector tools.
+Plan Mode and Read only refuse a Connector tool they can't show is safe. To vouch for a tool, add it to `app.providers.claudeReadOnlyTools` or `app.providers.piReadOnlyTools` in `config.json`. **Settings**, **Harnesses** shows each list under **Read-only tools** ("Tools you trust to only read, so agents may use them without asking."), on the **Claude Code**, **Pi** and **Muse Code** tabs. On Claude Code only Connector tools (`mcp__` names) and `Skill` count. On Claude Code, a tool its Connector itself declares read-only and not destructive also passes, without being listed. Muse Code has `app.providers.museReadOnlyTools`, shown on its tab, for MCP tools and `Skill`. Codex has no list, so Plan Mode and Read only refuse all its Connector tools.
 
 ![The Claude Code tab of the Harnesses pane with an empty Read-only tools list](images/agent-modes-read-only-tools.png)
 

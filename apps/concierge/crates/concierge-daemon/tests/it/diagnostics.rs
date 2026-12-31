@@ -202,6 +202,7 @@ async fn codex_and_pi_are_reported_as_missing_when_this_machine_has_neither() {
         [
             (concierge_core::Harness::Codex, HarnessStatus::Missing),
             (concierge_core::Harness::Pi, HarnessStatus::Missing),
+            (concierge_core::Harness::Muse, HarnessStatus::Missing),
         ]
     );
     assert!(harnesses.iter().all(|check| check.program.is_none()));

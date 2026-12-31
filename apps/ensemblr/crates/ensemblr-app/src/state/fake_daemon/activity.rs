@@ -10,6 +10,7 @@ use crate::model::chat::activity::Activity;
 
 /// The Harness's capabilities when it offers native activity operations.
 const CAPABILITIES: SessionCapabilities = SessionCapabilities {
+    goal_budget: true,
     goal: GoalCapability::Native,
     stop_background: true,
     read_output: true,

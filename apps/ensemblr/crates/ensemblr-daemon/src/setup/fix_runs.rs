@@ -12,7 +12,7 @@ use ensemblr_protocol::{Failure, Response};
 use tokio::runtime::Handle;
 use tokio::sync::oneshot;
 
-use super::fix_jobs::{Ended, Job};
+use super::fix_jobs::{CodeSink, Ended, Job};
 use super::{Inner, changed, run};
 use crate::shared::Shared;
 
@@ -95,7 +95,8 @@ pub(crate) fn start(
             return;
         };
         let sink = line_sink(&weak, program, token);
-        let ended = job.run(&shared, sink, stopped).await;
+        let code = code_sink(&weak, program, token);
+        let ended = job.run(&shared, sink, code, stopped).await;
         settle(&shared, program, token, ended);
     });
     Ok(Response::Done)
@@ -125,6 +126,25 @@ pub(crate) fn stop(shared: &Arc<Shared>, program: Program) -> Result<Response, F
         changed(shared, &mut inner);
     }
     Ok(Response::Done)
+}
+
+/// The sink that shows a run's one-time code, and the page to type it at.
+fn code_sink(shared: &Weak<Shared>, program: Program, token: u64) -> CodeSink {
+    let shared = Weak::clone(shared);
+    Arc::new(move |code, url| {
+        let Some(shared) = shared.upgrade() else {
+            return;
+        };
+        let mut inner = shared.settings.setup.lock();
+        if let Some(slot) = inner
+            .fixes
+            .get_mut(&program)
+            .filter(|slot| slot.token == token && slot.run.is_active())
+        {
+            slot.run.state = RunState::Code { code, url };
+            changed(&shared, &mut inner);
+        }
+    })
 }
 
 /// The sink a run's program prints to: its lines go into the run's details,

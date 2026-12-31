@@ -24,7 +24,7 @@ use crate::shared::Shared;
 
 /// Claude Code's ask rules: every tool that writes or runs something asks,
 /// even past a user's allow rule (deny > ask > allow), so the daemon
-/// decides each by the Workspace's mode. Codex and Pi ignore them.
+/// decides each by the Workspace's mode. The other Harnesses ignore them.
 ///
 /// `Bash` isn't among them: a rule for it stops every skill that runs a
 /// command while it loads, so the gate's hooks make its calls ask instead
@@ -120,6 +120,7 @@ pub(crate) fn settings(
         model: launch.model,
         effort: launch.thinking,
         thinking_text: true,
+        contributor_mode: super::contributor_mode(shared, Some(&layers)),
         environment,
         setting_sources: setting_sources(workspace),
         additional_directories: launch.linked,
@@ -138,12 +139,22 @@ pub(crate) fn settings(
 /// matching rule, the personal layer, the committed one. Terminals, scripts
 /// and Sessions all start from it.
 pub(crate) fn plain_variables(layers: &LayerData) -> BTreeMap<String, String> {
+    plain_variable_layers(layers)
+        .flat_map(Clone::clone)
+        .collect()
+}
+
+/// Returns the plain-variable maps in `layers`, lowest first, before any
+/// higher layer can replace a Contributor mode opt-out.
+pub(super) fn plain_variable_layers(
+    layers: &LayerData,
+) -> impl Iterator<Item = &BTreeMap<String, String>> {
     let config = &layers.config;
     let rule = config.rule_value(&layers.project_path, |settings| {
         settings.environment_variables.as_ref()
     });
-    let mut variables = config.environment.clone();
-    for layer in [
+    [
+        Some(&config.environment),
         config.repository_defaults.environment_variables.as_ref(),
         rule,
         layers.personal.environment_variables.as_ref(),
@@ -151,10 +162,6 @@ pub(crate) fn plain_variables(layers: &LayerData) -> BTreeMap<String, String> {
     ]
     .into_iter()
     .flatten()
-    {
-        variables.extend(layer.clone());
-    }
-    variables
 }
 
 /// Which of Claude Code's setting sources a Session loads (ADR 0104): all

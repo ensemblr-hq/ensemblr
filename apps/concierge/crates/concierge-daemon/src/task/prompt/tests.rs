@@ -379,7 +379,7 @@ fn a_codex_or_pi_task_in_a_project_is_told_where_its_memory_is_and_what_it_holds
         }),
         ..client()
     };
-    for harness in [Harness::Codex, Harness::Pi] {
+    for harness in [Harness::Codex, Harness::Pi, Harness::Muse] {
         let task = task(1, AccessLevel::FolderAccess).with_harness(harness);
 
         let prompt = system_prompt(&task, Some(&project()), Path::new("/s"), surroundings);
@@ -621,7 +621,7 @@ fn every_task_is_told_how_a_chart_block_draws_a_chart() {
 /// mode. Only a Sandboxed Codex or Pi Task that can ask is told of a shell.
 #[test]
 fn each_harness_is_told_what_its_level_reaches() {
-    for harness in [Harness::ClaudeCode, Harness::Codex, Harness::Pi] {
+    for harness in Harness::ALL {
         for mode in [
             ApprovalMode::Ask,
             ApprovalMode::Auto,
@@ -669,7 +669,7 @@ fn each_harness_is_told_what_its_level_reaches() {
 
 #[test]
 fn a_task_on_another_harness_is_not_told_it_has_the_browser() {
-    for harness in [Harness::Codex, Harness::Pi] {
+    for harness in [Harness::Codex, Harness::Pi, Harness::Muse] {
         let held = task(1, AccessLevel::FullAccess)
             .with_grant(Grant::BrowserControl)
             .unwrap()

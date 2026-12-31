@@ -353,7 +353,10 @@ main-window-task-delete-question = Удалить «{ $title }»?
 # The Setup screen's title.
 main-window-setup-title = Настройка Concierge
 # The Setup screen's first paragraph.
-main-window-setup-intro = Для работы Concierge установите Claude Code, Codex или Pi на этом компьютере и войдите в аккаунт. Ниже можно настроить Claude Code или Codex.
+main-window-setup-intro = Для работы Concierge установите на этом компьютере одного из агентов и войдите в аккаунт.
+
+# The Setup screen, last line on Muse Code's card. It names the Settings section "Defaults for new Tasks": write it as main-window-section-defaults does. Only English shortens it, to "Defaults", which saves the card a line.
+main-window-setup-muse-training = С подпиской Meta может обучать модели на том, что вы отправляете. Отключается в настройках: «Для новых задач».
 # What the Setup screen says while the daemon restarts to use a Harness it found. $harness is the Harness's name.
 main-window-setup-restarting = Найден { $harness }. Concierge перезапускает фоновую службу, чтобы использовать его…
 # The line beside the Pi documentation button.

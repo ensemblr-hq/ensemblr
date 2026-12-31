@@ -2,6 +2,9 @@
 
 # The main button of an Install. Keep it short.
 fixes-install = Установить
+
+# The main button of an install, when the program is there but too old.
+fixes-update = Обновить
 # The main button of a Sign-in. Keep it short.
 fixes-sign-in = Войти
 # The main button of a Sign-in the user already has. Keep it short.
@@ -32,6 +35,8 @@ fixes-use-from = Использовать { $from }
 fixes-working-git-installer = Ожидание установщика macOS. Завершите установку в открывшемся окне.
 # What an install run says while it goes on.
 fixes-working-installing = Установка…
+# What an update of a program that is too old says while it goes on.
+fixes-working-updating = Обновление…
 # What a sign-in run says before the browser opens.
 fixes-working-starting-sign-in = Запуск входа…
 # What a sign-in run says while it waits for the browser.
@@ -55,6 +60,8 @@ fixes-says-install-forge = { $forge ->
 fixes-says-install-harness-homebrew = Запускает cask { $cask } в Homebrew
 # The line under a way's buttons: Codex's own installer.
 fixes-says-install-codex = Запускает установщик OpenAI с chatgpt.com
+# What Install does for Muse Code: whose installer it runs, and from where.
+fixes-says-install-muse = Запускает установщик Meta с dev.meta.ai
 # The line under a way's buttons: Claude Code's own installer.
 fixes-says-install-claude-code = Запускает установщик Anthropic с claude.ai
 # The line under a way's buttons: another Harness's own installer. $harness is its name.
@@ -68,6 +75,9 @@ fixes-says-sign-in-forge = { $forge ->
 fixes-says-sign-in-console = Использует аккаунт Anthropic Console, а не подписку
 # The line under a way's buttons: a Harness's sign-in. $harness is its name.
 fixes-says-sign-in-harness = Открывает вход { $harness } в браузере
+
+# What Sign in does for Muse Code: a code shows here, and the user enters it on Meta's page.
+fixes-says-sign-in-muse = Показывает код, который нужно ввести на странице Meta
 
 # The line over one GitLab host's sign-in command in Setup. $host is the host, such as gitlab.com.
 fixes-sign-in-host = Войти в { $host }

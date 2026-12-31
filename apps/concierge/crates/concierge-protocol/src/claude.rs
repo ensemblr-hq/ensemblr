@@ -105,6 +105,17 @@ pub enum SignInMethod {
     Console,
     /// The program's own browser sign-in, the only one Codex has.
     Browser,
+    /// A code typed on a page the program names, the only one Muse Code has.
+    DeviceCode,
+}
+
+/// The code a [`SignInMethod::DeviceCode`] sign-in shows, and where to type it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignInCode {
+    /// The one-time code.
+    pub code: String,
+    /// The page that takes it.
+    pub url: String,
 }
 
 /// Where a sign-in the daemon started stands.
@@ -118,6 +129,10 @@ pub enum SignInProgress {
         method: SignInMethod,
         /// The last lines it printed, oldest first, for "Show details".
         lines: Vec<String>,
+        /// The code and page, once a [`SignInMethod::DeviceCode`] sign-in
+        /// has them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<SignInCode>,
     },
     /// It ended without signing in.
     Failed {

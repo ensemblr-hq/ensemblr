@@ -336,7 +336,7 @@ In the composer, the **Add Folder** button opens a menu with **Attach Folder…*
 - Linked directories are read only for the agent's file tools. A shell command can still write there unless your Permission mode asks first.
 - A change applies on the next send, and the row says **Applies on the next send** while a turn runs.
 
-Claude Code receives them as extra directories. Codex and Pi learn about them through the instructions Ensemblr sends with each turn. See [Sessions](sessions.md) for the composer.
+Claude Code receives them as extra directories. Codex, Pi and Muse Code learn about them through the instructions Ensemblr sends with each turn. See [Sessions](sessions.md) for the composer.
 
 ## Open in
 

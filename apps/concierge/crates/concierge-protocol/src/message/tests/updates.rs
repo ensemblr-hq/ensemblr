@@ -358,6 +358,7 @@ fn the_setup_check_names_each_harness_state() {
                 sign_in: Some(SignInProgress::Waiting {
                     method: SignInMethod::Subscription,
                     lines: Vec::new(),
+                    code: None,
                 }),
                 fixes: crate::Fixes::default(),
                 restarting: false,

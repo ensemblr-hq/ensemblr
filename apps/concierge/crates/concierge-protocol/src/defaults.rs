@@ -54,6 +54,22 @@ pub struct NewTaskDefaults {
         skip_serializing_if = "Option::is_none"
     )]
     pub account: Option<AccountChoice>,
+    /// Whether Muse Tasks follow the user's Contributor mode setting or turn
+    /// it off.
+    #[serde(default)]
+    pub muse_contributor_mode: MuseContributorMode,
+}
+
+/// What Muse Tasks do about Contributor mode, which lets Meta train on what a
+/// subscription sends. Concierge can turn it off, never on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MuseContributorMode {
+    /// As set in Muse Code's own settings.
+    #[default]
+    AsInMuse,
+    /// Off for Concierge's Tasks.
+    Off,
 }
 
 /// A star put on a model in the model picker, or taken off (ADR 0144).
@@ -81,12 +97,14 @@ mod tests {
     use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, ThinkingLevel};
     use serde_json::json;
 
-    use super::NewTaskDefaults;
+    use super::{MuseContributorMode, NewTaskDefaults};
     use crate::composer::ModelOption;
     use crate::message::{ClientFrame, RequestId};
     use crate::request::Request;
     use crate::response::Response;
 
+    /// Returns defaults with most fields away from their usual values, for the
+    /// wire round-trip tests.
     fn defaults() -> NewTaskDefaults {
         NewTaskDefaults {
             access: AccessLevel::HomeAccess,
@@ -97,6 +115,7 @@ mod tests {
             thinking_level: Some(ThinkingLevel::Xhigh),
             harness: Some(Harness::Codex),
             account: None,
+            muse_contributor_mode: MuseContributorMode::AsInMuse,
         }
     }
 
@@ -112,6 +131,7 @@ mod tests {
                 "model": "opus",
                 "thinking_level": "xhigh",
                 "harness": "codex",
+                "muse_contributor_mode": "as_in_muse",
             })
         );
     }

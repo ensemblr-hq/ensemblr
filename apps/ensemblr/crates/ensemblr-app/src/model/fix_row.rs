@@ -7,8 +7,8 @@
 
 use ensemblr_core::HarnessId;
 use ensemblr_core::setup::{
-    Check, CheckId, CheckState, Fact, Fix, FixKind, FixRun, Program, Step, Way,
-    harness_sign_in_ways,
+    Check, CheckId, CheckProblem, CheckState, Fact, Fix, FixKind, FixRun, HarnessProblem, Program,
+    Step, Way, harness_sign_in_ways,
 };
 
 use crate::strings::fixes as words;
@@ -63,6 +63,9 @@ pub(crate) enum Plan {
         run: FixRun,
         /// The command for the user to run themselves.
         copy: Option<String>,
+        /// Whether the check found its program too old, so an Install here
+        /// is an update.
+        update: bool,
     },
 }
 
@@ -140,7 +143,21 @@ fn offered(check: &Check) -> Option<(Program, FixKind, &[Step], &str)> {
     })
 }
 
-/// The buttons for `ways`.
+/// Whether `check` failed because its program is there but too old, so its
+/// Install is an update.
+const fn too_old(check: &Check) -> bool {
+    matches!(
+        check.state,
+        CheckState::Failed(
+            CheckProblem::GlabOld { .. }
+                | CheckProblem::Harness {
+                    problem: HarnessProblem::TooOld { .. }
+                }
+        )
+    )
+}
+
+/// The buttons for `ways`; `again` as [`words::first_choice`] takes it.
 fn choices(program: Program, kind: FixKind, ways: &[Step], again: bool) -> Vec<Choice> {
     ways.iter()
         .enumerate()
@@ -167,6 +184,7 @@ pub(crate) fn plan(check: &Check, runs: &[FixRun], own: bool) -> Plan {
         return Plan::Run {
             run: run.clone(),
             copy,
+            update: too_old(check),
         };
     }
     let hosts = terminal_hosts(check);
@@ -177,7 +195,7 @@ pub(crate) fn plan(check: &Check, runs: &[FixRun], own: bool) -> Plan {
         Some((program, kind, ways, _)) if !ways.is_empty() => Plan::Offer {
             program,
             kind,
-            choices: choices(program, kind, ways, false),
+            choices: choices(program, kind, ways, too_old(check)),
         },
         _ => Plan::Taken,
     }
@@ -192,6 +210,7 @@ pub(crate) fn sign_in_again(harness: HarnessId, runs: &[FixRun]) -> Option<Plan>
         Some(run) => Plan::Run {
             run: run.clone(),
             copy: Some(copy.to_owned()),
+            update: false,
         },
         None => Plan::Offer {
             program,
@@ -215,6 +234,7 @@ fn sign_in_ways(harness: HarnessId) -> Option<(Vec<Step>, &'static str)> {
     let copy = match harness {
         HarnessId::ClaudeCode => "claude auth login",
         HarnessId::Codex => "codex login",
+        HarnessId::Muse => "muse login",
         HarnessId::Pi | HarnessId::Fake => return None,
     };
     Some((ways, copy))
@@ -232,7 +252,7 @@ pub(crate) fn account(check: &Check) -> Option<&str> {
 mod tests {
     use ensemblr_core::setup::{Role, RunState};
 
-    use super::testing::{run, step};
+    use super::testing::{muse_install, run, step};
     use super::*;
     use crate::model::setup::testing::check;
 
@@ -312,6 +332,90 @@ mod tests {
     }
 
     #[test]
+    fn muse_code_says_whose_installer_runs_and_that_a_code_comes() {
+        let muse = Program::Harness(HarnessId::Muse);
+        let missing = check(
+            CheckId::Harness(HarnessId::Muse),
+            CheckState::Pending,
+            Role::OneOf,
+            vec![muse_install()],
+        );
+        let Plan::Offer { choices, .. } = plan(&missing, &[], true) else {
+            panic!("an Install offers buttons");
+        };
+        let Some(Plan::Offer { choices: again, .. }) = sign_in_again(HarnessId::Muse, &[]) else {
+            panic!("Muse Code signs in again");
+        };
+
+        assert_eq!(choices[0].says, "Runs Meta's installer from dev.meta.ai");
+        assert_eq!(choices[1].label, "Use Homebrew");
+        assert_eq!(choices[1].says, "Runs Homebrew's muse-code cask");
+        assert_eq!(again[0].says, "Shows a code to enter on Meta's page");
+        assert_eq!(sign_in_command(HarnessId::Muse), Some("muse login"));
+        assert_eq!(
+            words::working(
+                muse,
+                FixKind::SignIn,
+                &RunState::Code {
+                    code: "ABCD-1234".to_owned(),
+                    url: "https://example.com".to_owned(),
+                },
+                false,
+            ),
+            "Enter this code on the page:"
+        );
+    }
+
+    #[test]
+    fn a_muse_code_too_old_to_run_offers_an_update() {
+        let old = check(
+            CheckId::Harness(HarnessId::Muse),
+            CheckState::Failed(CheckProblem::Harness {
+                problem: HarnessProblem::TooOld {
+                    needed: "1.5.5".to_owned(),
+                },
+            }),
+            Role::OneOf,
+            vec![muse_install()],
+        );
+
+        let Plan::Offer { choices, .. } = plan(&old, &[], true) else {
+            panic!("an Install offers buttons");
+        };
+
+        assert_eq!(choices[0].label, "Update");
+        assert_eq!(choices[1].label, "Use Homebrew");
+    }
+
+    #[test]
+    fn an_update_on_its_way_says_it_is_updating() {
+        let old = check(
+            CheckId::Harness(HarnessId::Muse),
+            CheckState::Failed(CheckProblem::Harness {
+                problem: HarnessProblem::TooOld {
+                    needed: "1.5.5".to_owned(),
+                },
+            }),
+            Role::OneOf,
+            vec![muse_install()],
+        );
+        let running = run(
+            Program::Harness(HarnessId::Muse),
+            FixKind::Install,
+            RunState::Running,
+        );
+
+        let Plan::Run { run, update, .. } = plan(&old, &[running], true) else {
+            panic!("a run shows");
+        };
+
+        assert_eq!(
+            words::working(run.program, run.kind, &run.state, update),
+            "Updating…"
+        );
+    }
+
+    #[test]
     fn a_failed_run_keeps_the_command_to_copy() {
         let mut failed_run = run(
             Program::Harness(HarnessId::Codex),
@@ -324,7 +428,8 @@ mod tests {
         );
         failed_run.way = Way::Vendor;
 
-        let Some(Plan::Run { run, copy }) = sign_in_again(HarnessId::Codex, &[failed_run]) else {
+        let Some(Plan::Run { run, copy, .. }) = sign_in_again(HarnessId::Codex, &[failed_run])
+        else {
             panic!("a run shows");
         };
 

@@ -4,7 +4,7 @@
 memory-switch = Κοινή μνήμη
 
 # Under that label: what the switch does.
-memory-switch-line = Τα Claude Code, Codex και Pi μοιράζονται μία μνήμη σε όλο το Fleet σας. Όταν είναι ανενεργή, το καθένα χρησιμοποιεί ξανά τη δική του.
+memory-switch-line = Όλα τα Harness μοιράζονται μία μνήμη σε όλο το Fleet σας. Όταν είναι ανενεργή, το καθένα χρησιμοποιεί ξανά τη δική του.
 
 # Under the switch while it is off.
 memory-restart = Οι συνομιλίες που εκτελούνται ήδη συνεχίζουν να τη χρησιμοποιούν μέχρι να επανεκκινηθούν.

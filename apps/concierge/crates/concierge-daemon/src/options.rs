@@ -27,6 +27,10 @@ pub(crate) const CODEX_CACHE_KEY: &str = "offered_models_codex";
 /// others' for the same reason (ADR 0089).
 pub(crate) const PI_CACHE_KEY: &str = "offered_models_pi";
 
+/// The meta key of the models the latest `muse` offered, kept apart from the
+/// others' for the same reason.
+pub(crate) const MUSE_CACHE_KEY: &str = "offered_models_muse";
+
 /// The latest options any `claude` reported, for Tasks whose own hasn't
 /// run yet.
 ///

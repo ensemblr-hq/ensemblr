@@ -77,7 +77,7 @@ projects-instructions-empty = Δεν υπάρχουν ακόμα οδηγίες.
 # The Instructions section's heading.
 projects-instructions-heading = Οδηγίες
 # The line under the Instructions heading. Keep CLAUDE.md as it is.
-projects-instructions-line = Κάθε πράκτορας τις ακολουθεί σε κάθε εργασία αυτού του έργου: Claude Code, Codex και Pi. Είναι το CLAUDE.md του έργου.
+projects-instructions-line = Κάθε πράκτορας τις ακολουθεί σε κάθε εργασία αυτού του έργου. Είναι το CLAUDE.md του έργου.
 # The button that opens the Instructions in the user's editor.
 projects-edit-in-editor = Επεξεργασία στον επεξεργαστή
 # The Memory section's heading.
@@ -193,7 +193,7 @@ projects-summary = { $folders ->
 # What the Memory section says when nothing is remembered yet.
 projects-memory-empty = Τίποτα ακόμα. Οι εργασίες αυτού του έργου αποθηκεύουν εδώ όσα μαθαίνουν καθώς εργάζονται, και κάθε πράκτορας τα διαβάζει.
 # What the Memory section says under its title.
-projects-memory-line = Όσα θυμούνται οι εργασίες αυτού του έργου, όποιος πράκτορας κι αν τις εκτέλεσε. Τα Claude Code, Codex και Pi τη διαβάζουν και προσθέτουν σε αυτήν.
+projects-memory-line = Όσα θυμούνται οι εργασίες αυτού του έργου, όποιος πράκτορας κι αν τις εκτέλεσε. Κάθε πράκτορας τα διαβάζει και τα συμπληρώνει.
 # The question before deleting a Memory file. $name is the file's name.
 projects-memory-delete-question = Διαγραφή του «{ $name }» από τη μνήμη;
 # What deleting a Memory file takes with it.

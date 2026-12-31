@@ -1,6 +1,9 @@
 ## Install and Sign-in fixes: their buttons, the line under them, what a run in progress says and how a failure reads.
 # The main button of an Install. Keep it short.
 fixes-install = Installieren
+
+# The main button of an install, when the program is there but too old.
+fixes-update = Aktualisieren
 # The main button of a Sign-in. Keep it short.
 fixes-sign-in = Anmelden
 # The main button of a Sign-in the user already has. Keep it short.
@@ -29,6 +32,8 @@ fixes-use-from = { $from } nutzen
 fixes-working-git-installer = Wartet auf das macOS-Installationsprogramm. Schließen Sie es im geöffneten Fenster ab.
 # What an install run says while it goes on.
 fixes-working-installing = Installiert…
+# What an update of a program that is too old says while it goes on.
+fixes-working-updating = Aktualisiert…
 # What a sign-in run says before the browser opens.
 fixes-working-starting-sign-in = Startet die Anmeldung…
 # What a sign-in run says while it waits for the browser.
@@ -51,6 +56,8 @@ fixes-says-install-forge = { $forge ->
 fixes-says-install-harness-homebrew = Führt den Cask { $cask } von Homebrew aus
 # The line under a way's buttons: Codex's own installer.
 fixes-says-install-codex = Führt das Installationsprogramm von OpenAI von chatgpt.com aus
+# What Install does for Muse Code: whose installer it runs, and from where.
+fixes-says-install-muse = Führt das Installationsprogramm von Meta von dev.meta.ai aus
 # The line under a way's buttons: Claude Code's own installer.
 fixes-says-install-claude-code = Führt das Installationsprogramm von Anthropic von claude.ai aus
 # The line under a way's buttons: another Harness's own installer. $harness is its name.
@@ -64,6 +71,8 @@ fixes-says-sign-in-forge = { $forge ->
 fixes-says-sign-in-console = Nutzt ein Anthropic-Console-Konto, kein Abonnement
 # The line under a way's buttons: a Harness's sign-in. $harness is its name.
 fixes-says-sign-in-harness = Öffnet die Anmeldung von { $harness } in Ihrem Browser
+# What Sign in does for Muse Code: a code shows here, and the user enters it on Meta's page.
+fixes-says-sign-in-muse = Zeigt einen Code, den Sie auf der Seite von Meta eingeben
 # The line over one GitLab host's sign-in command in Setup. $host is the host, such as gitlab.com.
 fixes-sign-in-host = Bei { $host } anmelden
 # The tooltip of Run in a terminal on a GitLab host's sign-in: glab asks how to sign in there, so Ensemblr never sees the token.

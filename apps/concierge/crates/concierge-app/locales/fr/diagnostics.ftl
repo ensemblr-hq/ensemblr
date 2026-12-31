@@ -1,4 +1,4 @@
-## Settings > Diagnostics: the daemon, Claude Code, Codex and Pi, this machine, storage and logs.
+## Settings > Diagnostics: the daemon, the agents, this machine, storage and logs.
 
 # Line under the pane's top, beside the Refresh button.
 diagnostics-intro = Ce que Concierge, ses harnais et cette machine signalent à l’instant.
@@ -77,7 +77,7 @@ diagnostics-section-machine = Cette machine
 diagnostics-section-environment = Environnement
 
 # Line under the Environment title.
-diagnostics-environment-line = Claude Code, Codex et Pi s’exécutent avec l’environnement de votre shell de connexion. Le diagnostic n’en montre que le PATH.
+diagnostics-environment-line = Chaque agent s’exécute avec l’environnement de votre shell de connexion. Le diagnostic n’en montre que le PATH.
 
 # Row value when the daemon found no login shell PATH. PATH is the environment variable's name.
 diagnostics-path-none = Celui du démon : il n’a trouvé aucun PATH de shell de connexion.
@@ -191,8 +191,11 @@ diagnostics-word-off = Désactivé
 # Reason: the version of Claude Code is too old. { $oldest } is the oldest supported version.
 diagnostics-too-old-claude = Antérieure à { $oldest }, la plus ancienne version que Concierge prend en charge. Mettez-la à jour avec « claude update », ou comme vous l’avez installée
 
-# Reason: the version of Codex or Pi is too old. { $oldest } is the oldest supported version.
+# Reason: the version of Codex, Pi or Muse Code is too old. { $oldest } is the oldest supported version.
 diagnostics-too-old-harness = Antérieure à { $oldest }, la plus ancienne version que Concierge prend en charge. Mettez-la à jour comme vous l’avez installée
+
+# The same, where the update is offered below. $oldest is the oldest version that works.
+diagnostics-too-old-updatable = Antérieure à { $oldest }, la plus ancienne version que Concierge prend en charge
 
 # Reason under "Not installed". { $program } is the program's name, such as codex.
 diagnostics-not-installed-reason = Concierge détecte { $program } dès qu’il est dans votre PATH
