@@ -522,6 +522,8 @@ The **Background work** button counts running tasks: sub-agents, shell commands,
 
 A shell command that holds the turn can join this list. On Claude Code 2.1.358 or later its line in the chat gets a **Move to background** button once it has run for a few seconds. The command keeps running, and the agent goes on with its turn and reads what you sent meanwhile.
 
+![A running command's line with the pointer on its Move to background button](images/sessions-move-to-background.png)
+
 ## Tab names and summaries
 
 A new tab is named from its first message by the text generation model, which is separate from the Session's own model. Unset, it is a small model a ready Harness offers: Claude Code's Haiku first, then Codex's smallest, then a small Pi model, then Muse's Ember. Settings has a **Text generation model** with its own **Thinking** level, and **Title instructions** under **Advanced** that add to the title prompt. If no small model runs on your machine, tabs keep their first line. You can rename any tab yourself.
