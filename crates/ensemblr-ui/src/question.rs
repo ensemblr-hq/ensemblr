@@ -27,7 +27,7 @@ use gpui_component::{ActiveTheme as _, IconName, v_flex};
 
 use crate::focus::{FocusNext, FocusPrevious};
 use crate::language::FollowsLanguage as _;
-use crate::parts::attention_card;
+use crate::parts::{self, attention_card};
 use crate::theme;
 use crate::timeline::NEEDS_YOU_EDGE;
 use crate::words::{tr, tr_with};
@@ -93,6 +93,8 @@ pub struct Choice {
 pub struct Asked {
     /// The Harness's name, as text (ADR 0131).
     pub agent: SharedString,
+    /// Which sub-agent asks, in words, when it isn't the chat's own agent.
+    pub asker: Option<SharedString>,
     /// The Questions, in the agent's order.
     pub questions: Vec<Question>,
 }
@@ -189,6 +191,8 @@ pub struct QuestionCard {
     notes: Entity<InputState>,
     /// The Harness's name, for the words that say who asks.
     agent: SharedString,
+    /// Which sub-agent asks, in words, when it isn't the chat's own agent.
+    asker: Option<SharedString>,
     /// The Questions on screen and the answers to them.
     form: Option<Form>,
     /// The answer on its way. It stays once one arrived, until another
@@ -264,6 +268,7 @@ impl QuestionCard {
             other,
             notes,
             agent: SharedString::default(),
+            asker: None,
             form: None,
             sending: None,
             failed: false,
@@ -293,6 +298,7 @@ impl QuestionCard {
         self.form = waiting(cx).map(str::to_owned).map(|request| {
             let asked = asked(cx);
             self.agent = asked.agent;
+            self.asker = asked.asker;
             Form::new(request, asked.questions)
         });
         self.sending = None;
@@ -565,6 +571,10 @@ impl Render for QuestionCard {
             Step::Question(_) => choices::body_height(form, look.side_by_side),
             Step::Review => px(0.),
         };
+        let asker = self
+            .asker
+            .clone()
+            .map(|asker| parts::asker(asker, cx).flex_none());
         let header = frame::header(form, &self.agent, cx);
         let footer = footer::footer(form, &self.agent, look, cx);
         let title = SharedString::from(tr_with(
@@ -618,6 +628,7 @@ impl Render for QuestionCard {
             .min_h_0()
             .when_some(most, gpui::Styled::max_h)
             .child(measure)
+            .children(asker)
             .child(div().flex_none().child(header))
             .child(
                 v_flex()

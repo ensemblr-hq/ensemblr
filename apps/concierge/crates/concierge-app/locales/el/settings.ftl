@@ -769,6 +769,24 @@ settings-defaults-model-fallback = Το μοντέλο με το οποίο ξε
 # Defaults pane, label of the Model row.
 settings-defaults-model = Μοντέλο
 
+# Defaults pane, title of the section on the Subagents a Task's agent starts.
+settings-defaults-agents-title = Υποπράκτορες
+
+# Defaults pane, under that title.
+settings-defaults-agents-line = Πράκτορες που ξεκινά ο πράκτορας μιας εργασίας για να μοιραστούν τη δουλειά. Η αλλαγή ισχύει για κάθε εργασία σε αυτόν τον υπολογιστή από τον επόμενο γύρο της.
+
+# Defaults pane, label of the switch that lets a Task's agent start Subagents on other agents than its own, such as Codex from Claude Code.
+settings-defaults-cross-harness = Ενορχήστρωση μεταξύ Harness
+
+# Defaults pane, that switch's description.
+settings-defaults-cross-harness-line = Ο πράκτορας μιας εργασίας μπορεί να ξεκινά υποπράκτορες σε οποιονδήποτε πράκτορα είναι εγκατεστημένος εδώ. Όταν είναι ανενεργό, τους ξεκινά μόνο στον δικό του.
+
+# Defaults pane, label of the switch for the Subagents an agent has itself. `{ $harness }` is its name, such as Codex.
+settings-defaults-native-subagents = Οι υποπράκτορες του { $harness }
+
+# Defaults pane, that switch's description.
+settings-defaults-native-subagents-line = Το { $harness } μπορεί να ξεκινά υποπράκτορες και με τα δικά του εργαλεία. Όταν είναι ανενεργό, τους ξεκινά μόνο μέσω του Concierge.
+
 # Defaults pane, label of the row for Muse Code's Contributor mode, a setting of Muse Code's own.
 settings-defaults-contributor = Λειτουργία Contributor
 

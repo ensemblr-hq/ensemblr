@@ -21,7 +21,7 @@ use gpui_component::{
 
 use super::{Column, frame};
 use crate::icon_size::Row as _;
-use crate::parts::{Dense as _, attention_card};
+use crate::parts::{self, Dense as _, attention_card};
 use crate::status_mark::{self as marks, Shape, Tone};
 use crate::timeline::model::{Approval, ApprovalCard, Choice, ChoiceStyle, Id, ToolKind, WhyTone};
 use crate::timeline::words;
@@ -62,6 +62,7 @@ pub fn approval_card(column: &Column, id: &Id, card: &ApprovalCard, cx: &App) ->
     attention_card(cx)
         .border_color(marks::tone_color(Tone::Needs, cx).opacity(NEEDS_YOU_EDGE))
         .debug_selector(move || format!("permission-{request}"))
+        .children(card.asker.clone().map(|asker| parts::asker(asker, cx)))
         .child(heading(card, cx))
         // A routine reason waits under Details with the raw input; any
         // other says why in the open.
@@ -293,7 +294,7 @@ fn quoted(trigger: SharedString, cx: &App) -> AnyElement {
         .py_2()
         .rounded_md()
         // A half-strength fill vanished on the dark card.
-        .bg(crate::parts::sunken(cx))
+        .bg(parts::sunken(cx))
         .font_family(cx.theme().mono_font_family.clone())
         .text_small()
         .overflow_hidden()

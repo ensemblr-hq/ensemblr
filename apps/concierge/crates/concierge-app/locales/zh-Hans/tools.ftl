@@ -38,6 +38,17 @@ tools-used-skill = 已使用技能 { $target }
 tools-asking-helper = 正在请子智能体协助：{ $target }
 # A tool call's whole line once the agent asked a helper; $target is the helper's task.
 tools-asked-helper = 已请子智能体协助：{ $target }
+# Claude waits for the Subagents it started; the line has no target.
+tools-waiting-for-subagents = 正在等待子智能体
+tools-waited-for-subagents = 已等待子智能体
+# Claude stops a Subagent it started.
+tools-stopping-subagent = 正在停止子智能体
+tools-stopped-subagent = 已停止子智能体
+# Claude lists the agents, such as Codex, that it can start as Subagents.
+tools-listing-agents = 正在查看可启动的智能体
+tools-listed-agents = 已查看可启动的智能体
+# The working row, while a Subagent is being started.
+tools-under-way-subagent = 正在启动子智能体
 # A search pattern shown in quotes. $text is the pattern.
 tools-quoted = 「{ $text }」
 

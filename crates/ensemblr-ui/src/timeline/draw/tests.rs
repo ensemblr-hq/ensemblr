@@ -107,6 +107,7 @@ fn every_kind() -> Vec<Line> {
                 state: CallState::Done,
                 open: false,
                 stacked: false,
+                stoppable: false,
             }),
         ),
         line(
@@ -223,6 +224,56 @@ fn a_click_on_a_line_hands_its_id_to_the_app(cx: &mut TestAppContext) {
     let work = cx.debug_bounds("work-w").unwrap();
     cx.simulate_click(work.center(), Modifiers::default());
     assert_eq!(*toggled.borrow(), [Id::new(SharedString::from("w"), 7)]);
+}
+
+#[gpui::test]
+fn only_a_running_sub_agent_that_can_be_stopped_has_a_stop_and_it_opens_nothing(
+    cx: &mut TestAppContext,
+) {
+    cx.update(gpui_component::init);
+    let toggled: Rc<RefCell<Vec<Id>>> = Rc::default();
+    let stopped: Rc<RefCell<Vec<Id>>> = Rc::default();
+    let (opens, stops) = (Rc::clone(&toggled), Rc::clone(&stopped));
+    let actions = Actions {
+        toggle: Some(Rc::new(move |id, _, _| opens.borrow_mut().push(id.clone()))),
+        stop: Some(Rc::new(move |id, _, _| stops.borrow_mut().push(id.clone()))),
+        ..Actions::default()
+    };
+    let card = |key: &str, state: CallState, stoppable: bool| {
+        line(
+            key,
+            Entry::SubAgent(SubAgent {
+                asked: "Read the invoices".into(),
+                kind: Some("Codex".into()),
+                steps: 2,
+                took: Some(Duration::from_secs(4)),
+                state,
+                open: false,
+                stacked: false,
+                stoppable,
+            }),
+        )
+    };
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|_| Rows {
+            column: Column::new(Preset::concierge(), actions),
+            lines: vec![
+                card("mine", CallState::Running, true),
+                card("fixed", CallState::Running, false),
+                card("ended", CallState::Done, true),
+            ],
+        });
+        Root::new(view, window, cx)
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("stop-subagent-fixed").is_none());
+    assert!(cx.debug_bounds("stop-subagent-ended").is_none());
+
+    let stop = cx.debug_bounds("stop-subagent-mine").unwrap();
+    cx.simulate_click(stop.center(), Modifiers::default());
+
+    assert_eq!(*stopped.borrow(), [Id::new(SharedString::from("mine"), 7)]);
+    assert!(toggled.borrow().is_empty());
 }
 
 #[gpui::test]
@@ -450,6 +501,7 @@ fn pending(kind: ToolKind) -> Line {
         "p",
         Entry::Approval(Approval::Pending(ApprovalCard {
             request: "r".into(),
+            asker: None,
             kind,
             title: "Claude needs permission to go on".into(),
             subtitle: None,

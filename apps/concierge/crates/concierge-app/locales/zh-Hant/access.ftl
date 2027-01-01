@@ -119,6 +119,11 @@ access-asked-web-search = { $agent } 想搜尋網路
 # A permission prompt's sentence for a tool with no everyday words. $shown is the tool's name.
 access-asked-other = { $agent } 想使用 { $shown }
 
+# Over a permission prompt or Questions: the Subagent that asks, by its Harness, such as "Codex".
+access-asker = { $harness } 子代理程式
+# As above, with a few words on its work, such as "Check the totals".
+access-asker-at-work = { $harness } 子代理程式：{ $description }
+
 # The third answer on a permanent-delete prompt in Auto, when the scope is too long for the button.
 access-allow-for-task = 允許到此任務結束
 

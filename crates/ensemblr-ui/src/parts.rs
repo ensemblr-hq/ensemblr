@@ -95,10 +95,6 @@ pub fn picked_segment(cx: &App) -> (gpui::Hsla, gpui::Hsla) {
     (cx.theme().secondary_active, cx.theme().foreground)
 }
 
-/// The frame of a card that asks the user for something, above the
-/// composer: a permission request or Claude's Questions. It is the
-/// composer's neutral surface, so the two read as one place to answer in;
-/// the accent is left to what the user acts on inside it.
 /// What a Popover's `offset` must be for an 8 px gap between it and its
 /// trigger: gpui-component draws the popover's 1 px ring outside its box.
 pub const POPOVER_OFFSET: f32 = crate::space::INLINE + 1.;
@@ -128,6 +124,29 @@ pub fn attention_card(cx: &App) -> Div {
         .bg(cx.theme().popover)
         .shadow_sm()
 }
+
+/// The line of an [`attention_card`] that says which sub-agent asks, as
+/// `text` puts it, drawn from the theme in `cx`. Returns the line, which
+/// wraps rather than cut what it names.
+pub fn asker(text: impl Into<SharedString>, cx: &App) -> Div {
+    gpui_component::h_flex()
+        .debug_selector(|| "asker".to_owned())
+        .items_start()
+        .gap_2()
+        .text_small()
+        .text_color(cx.theme().muted_foreground)
+        .child(
+            Icon::new(IconName::Bot)
+                .small()
+                .mt(px(ASKER_ICON_DROP))
+                .flex_none(),
+        )
+        .child(div().flex_1().min_w_0().child(text.into()))
+}
+
+/// How far [`asker`]'s icon sits under the top of its first line, in px, so
+/// that the two share a middle.
+const ASKER_ICON_DROP: f32 = 2.;
 
 pub use crate::commands::{code_chip, command_chip, output_box};
 

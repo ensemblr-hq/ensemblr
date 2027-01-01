@@ -45,6 +45,8 @@ pub enum ApprovalOutcome {
 pub struct ApprovalCard {
     /// Handed back with the user's answer.
     pub request: SharedString,
+    /// Which sub-agent asks, in words, when it isn't the chat's own agent.
+    pub asker: Option<SharedString>,
     /// The call's kind, for its icon.
     pub kind: ToolKind,
     /// The call in words: "Claude wants to run a command".

@@ -42,6 +42,7 @@ use crate::state::task::{TaskFeed, TaskModel};
 use crate::ui::main_window::{MainWindow, confirm_delete_task};
 
 mod accounts;
+mod agents;
 mod approval;
 mod automation;
 mod automation_fixtures;
@@ -108,7 +109,7 @@ fn directory() -> PathBuf {
 /// Every scene renderer that writes its PNGs once, by the name
 /// `CONCIERGE_SCENES` picks it with. The Ensemblr Connector's scenes go
 /// through `shoot_with`, which renders each twice itself.
-const SCENES: [(&str, fn()); 41] = [
+const SCENES: [(&str, fn()); 42] = [
     ("main", render_the_main_window),
     ("accounts", accounts::render_the_accounts),
     ("approval", approval::render_approval),
@@ -151,6 +152,7 @@ const SCENES: [(&str, fn()); 41] = [
     ("star-invite", star_invite::render_the_star_invite),
     ("states-sheet", states_sheet::render_the_states_sheet),
     ("subagents", subagents::render_the_subagents),
+    ("agents", agents::render_the_agents),
     ("surface-dialogs", surfaces_dialogs::render_the_dialogs),
     ("surface-menus", surfaces_menus::render_the_menus),
     ("surface-popovers", surfaces_popovers::render_the_popovers),

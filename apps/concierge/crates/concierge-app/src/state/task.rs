@@ -365,6 +365,17 @@ impl TaskModel {
         );
     }
 
+    /// Stops the Subagent the call `call` started, and nothing else of the
+    /// Task's.
+    pub(crate) fn stop_subagent(&mut self, call: String, cx: &mut Context<'_, Self>) {
+        let task = self.id;
+        self.request(
+            cx,
+            move |client| async move { client.stop_subagent(task, call).await },
+            |_, _, _| {},
+        );
+    }
+
     /// Answers a permission request with Allow or Deny.
     pub(crate) fn answer(&mut self, request: String, allow: bool, cx: &mut Context<'_, Self>) {
         let answer = if allow {

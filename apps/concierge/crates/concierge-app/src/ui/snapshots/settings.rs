@@ -228,9 +228,8 @@ impl Scene {
             | Self::DiagnosticsFixes
             | Self::DiagnosticsMuseTooOld
             | Self::Network => 1880.,
-            Self::Defaults | Self::DefaultsEveryHarness | Self::Confirming | Self::ModelGone => {
-                1680.
-            }
+            Self::DefaultsEveryHarness => 2080.,
+            Self::Defaults | Self::Confirming | Self::ModelGone => 1680.,
             Self::General | Self::GeneralNix => 400.,
             Self::GeneralDictation => 750.,
             Self::NetworkReadOnly => 1240.,

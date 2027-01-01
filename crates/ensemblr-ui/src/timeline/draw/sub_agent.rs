@@ -2,24 +2,31 @@
 //! kind, "14 steps · 2m 11s" and a chevron. Cards started together share
 //! one frame, split by hairlines. Opened, its steps follow as ledger lines
 //! and then its result as Markdown. A finished one's mark is the check in
-//! ink, not green.
+//! ink, not green. A running one the user can stop has a Stop of its own.
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Styled,
     div, px,
 };
+use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, IconName, v_flex};
 
 use super::{Column, frame, text};
+use crate::parts::Dense as _;
 use crate::timeline::actions::TextPart;
 use crate::timeline::model::{CallState, Id, SubAgent, SubAgentResult};
 use crate::timeline::words;
+use crate::tooltip::Tipped as _;
 use crate::type_ramp::TypeRamp as _;
 use crate::words::msg;
 
 /// The least width what it was asked keeps before the rest gives way.
 const ASKED_MIN_WIDTH: f32 = 64.;
+
+/// How far the Stop button reaches past its icon on either side, so that the
+/// icon sits in the column of the other cards' marks.
+const STOP_REACH: f32 = (crate::parts::DENSE_CONTROL - frame::ICON) / 2.;
 
 /// The card of `card` at `id`; `joined` when a stacked card sits right
 /// above it. Cards that touch read as one block: the first rounds only its
@@ -60,21 +67,55 @@ pub(super) fn card(
                 .child(card.asked.clone()),
         )
         .child(
-            // The kind gives way first.
+            // The kind gives way first, so its tooltip has it whole.
             div()
+                .id(frame::element_id("subagent-kind", id))
                 .flex_1()
                 .min_w_0()
                 .truncate()
                 .text_small()
-                .children(card.kind.clone()),
+                .when_some(card.kind.clone(), |kind, whole| {
+                    kind.tip(whole.clone()).child(whole)
+                }),
         )
         .child(frame::figure(
             words::sub_agent_facts(card.steps, card.took),
             cx,
         ))
         .children(mark)
+        .children(stop(column, id, card))
         .child(frame::chevron(card.open, cx));
     frame::toggles(line, column, id, cx).into_any_element()
+}
+
+/// The Stop button of `card` at `id`, through `column`'s action: none unless
+/// it runs, it can be stopped and the app can stop it. It doesn't open the
+/// card.
+fn stop(column: &Column, id: &Id, card: &SubAgent) -> Option<AnyElement> {
+    let stop = column
+        .actions
+        .stop
+        .clone()
+        .filter(|_| card.stoppable && card.state == CallState::Running)?;
+    let (key, id) = (id.key.clone(), id.clone());
+    let button = Button::new(frame::element_id("stop-subagent", &id))
+        .ghost()
+        .dense()
+        .icon(frame::Drawn::Stop)
+        .accessibility_label(words::STOP_SUB_AGENT)
+        .tip(words::STOP_SUB_AGENT)
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            stop(&id, window, cx);
+        });
+    Some(
+        div()
+            .debug_selector(move || format!("stop-subagent-{key}"))
+            .flex_none()
+            .mx(px(-STOP_REACH))
+            .child(button)
+            .into_any_element(),
+    )
 }
 
 /// An opened card's end: its report as Markdown under how it ended, or a

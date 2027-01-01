@@ -17,7 +17,8 @@ use crate::model::timeline::ToolCall;
 use crate::model::tool_words::words;
 use crate::words::{tr, tr_with};
 
-/// What the card of `prompt` shows: `answering` while its answer is on its
+/// What the card of `prompt` shows, which `agent` asks unless it names a
+/// Subagent: `answering` while its answer is on its
 /// way, `held_back` while Computer use holds the Task's prompts back, and
 /// `details_open` when the user opened Details.
 pub(super) fn permission_card(
@@ -33,6 +34,10 @@ pub(super) fn permission_card(
     let why = PromptWhy::of(prompt);
     // The card leads with what the call does, when Claude said, and says
     // under it what kind of thing it is; the tool's name is in Details.
+    let agent = prompt
+        .agent
+        .as_ref()
+        .map_or(agent, |asker| asker.harness.agent());
     let asked = permission::asked(agent, &prompt.tool, &tool);
     let (title, subtitle) = match prompt.description.clone() {
         Some(description) => (description, Some(asked)),
@@ -49,6 +54,7 @@ pub(super) fn permission_card(
             tool: prompt.tool.clone(),
             input: prompt.input.clone(),
             result: None,
+            agent: None,
         },
         true,
         &[],
@@ -56,6 +62,10 @@ pub(super) fn permission_card(
     .kind;
     let card = ApprovalCard {
         request: prompt.request.clone().into(),
+        asker: prompt
+            .agent
+            .as_ref()
+            .map(|asker| permission::asker(asker).into()),
         kind,
         title: title.into(),
         subtitle: subtitle.map(Into::into),

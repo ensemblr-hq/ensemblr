@@ -120,6 +120,11 @@ access-asked-web-search = { $agent } möchte im Web suchen
 # A permission prompt's sentence for a tool with no everyday words. $shown is the tool's name.
 access-asked-other = { $agent } möchte { $shown } verwenden
 
+# Over a permission prompt or Questions: the Subagent that asks, by its Harness, such as "Codex".
+access-asker = Subagent auf { $harness }
+# As above, with a few words on its work, such as "Check the totals".
+access-asker-at-work = Subagent auf { $harness }: { $description }
+
 # The third answer on a permanent-delete prompt in Auto, when the scope is too long for the button.
 access-allow-for-task = Für den Rest dieser Aufgabe erlauben
 

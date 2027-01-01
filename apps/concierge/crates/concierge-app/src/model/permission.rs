@@ -2,7 +2,7 @@
 //! reason Concierge asked, the part of the call it quotes, and the answers
 //! on offer (ADR 0084).
 
-use concierge_client::{PermissionPrompt, Resolution};
+use concierge_client::{PermissionPrompt, PromptAgent, Resolution};
 use concierge_core::AskReason;
 use ensemblr_lang::Msg;
 
@@ -32,6 +32,22 @@ pub(crate) fn asked(agent: &str, tool: &str, shown: &str) -> String {
             "access-asked-other",
             &[("agent", agent.into()), ("shown", shown.into())],
         ),
+    }
+}
+
+/// Which of a Task's Subagents `agent` is, for a prompt or Questions of its
+/// own: its Harness, and its work when the call that started it gave any.
+pub(crate) fn asker(agent: &PromptAgent) -> String {
+    let harness = agent.harness.to_string();
+    match &agent.description {
+        Some(description) => tr_with(
+            "access-asker-at-work",
+            &[
+                ("harness", harness.into()),
+                ("description", description.into()),
+            ],
+        ),
+        None => tr_with("access-asker", &[("harness", harness.into())]),
     }
 }
 

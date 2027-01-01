@@ -64,6 +64,8 @@ timeline-approval-withdrawn = 取り下げ
 timeline-subagent-stopped = 何も報告しないまま停止しました。
 # What a Subagent's card says while it has no result.
 timeline-subagent-no-result = まだ結果はありません。
+# What the card of a Subagent that Concierge started says until it writes or does anything.
+timeline-subagent-starting = 起動しています…
 # What a held message says it waits for. $machine is the Machine's name.
 timeline-held-for-machine = { $machine } の処理が終わるまで待機中
 # What a held message says when it waits for a Machine the Task didn't name.

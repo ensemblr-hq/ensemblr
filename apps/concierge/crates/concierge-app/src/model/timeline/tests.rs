@@ -165,6 +165,7 @@ fn a_tool_result_completes_its_call() {
                 failed: false,
                 refused: false,
             }),
+            agent: None,
         })]
     );
 }
@@ -176,6 +177,7 @@ fn a_tool_call_is_summed_up_by_the_file_or_command_it_names() {
         tool: "Bash".to_owned(),
         input: input.to_owned(),
         result: None,
+        agent: None,
     };
 
     assert_eq!(
@@ -694,6 +696,7 @@ fn a_call_asking_questions_is_summed_up_by_the_first_question() {
         tool: "AskUserQuestion".to_owned(),
         input: r#"{"questions": [{"question": "Which format?", "header": "Format"}]}"#.to_owned(),
         result: None,
+        agent: None,
     };
 
     assert_eq!(call.summary(), "Which format?");

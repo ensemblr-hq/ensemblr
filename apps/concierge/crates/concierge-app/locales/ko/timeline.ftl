@@ -60,6 +60,8 @@ timeline-approval-withdrawn = 철회됨
 timeline-subagent-stopped = 아무 내용도 보고하지 않고 중지됐어요.
 # What a Subagent's card says while it has no result.
 timeline-subagent-no-result = 아직 결과가 없어요.
+# What the card of a Subagent that Concierge started says until it writes or does anything.
+timeline-subagent-starting = 시작하는 중…
 # What a held message says it waits for. $machine is the Machine's name.
 timeline-held-for-machine = { $machine } 기기에서 작업을 마칠 때까지 대기 중
 # What a held message says when it waits for a Machine the Task didn't name.

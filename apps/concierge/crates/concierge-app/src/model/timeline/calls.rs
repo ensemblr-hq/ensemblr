@@ -15,6 +15,7 @@ impl ToolCall {
                     tool: prompt.tool.clone(),
                     input: prompt.input.clone(),
                     result: None,
+                    agent: None,
                 };
                 asked.tool == self.tool && asked.summary() == self.summary()
             })
@@ -33,6 +34,7 @@ mod tests {
             tool: tool.to_owned(),
             input: input.to_owned(),
             result: None,
+            agent: None,
         }
     }
 

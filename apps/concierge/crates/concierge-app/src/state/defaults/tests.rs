@@ -83,6 +83,33 @@ fn a_change_shows_what_was_asked_until_the_daemon_stores_it(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn what_agents_may_start_is_saved_whole(cx: &mut TestAppContext) {
+    let fake = daemon(None);
+    let (_app, model, _runtime) = loaded(&fake, cx);
+
+    for change in [
+        DefaultsChange::CrossHarness(false),
+        DefaultsChange::NativeSubagents(Harness::Muse, false),
+    ] {
+        model.update(cx, |model, cx| {
+            assert_eq!(model.ask(change, cx), None);
+        });
+        wait_until(cx, |cx| {
+            model.read_with(cx, |model, _| !model.value.is_saving())
+        });
+    }
+
+    let sent = fake.requests("set_new_task_defaults");
+    assert_eq!(
+        sent.last().unwrap()["defaults"]["agents"],
+        json!({
+            "cross_harness": false,
+            "native": {"claude_code": true, "codex": true, "muse": false},
+        })
+    );
+}
+
+#[gpui::test]
 fn a_change_leaves_the_default_account_to_the_account_section(cx: &mut TestAppContext) {
     let fake = FakeDaemon::start(|request| match request["type"].as_str() {
         Some("new_task_defaults") => {

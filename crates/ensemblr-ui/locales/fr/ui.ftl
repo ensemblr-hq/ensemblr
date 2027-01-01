@@ -82,6 +82,9 @@ ui-timeline-thought-for = Réflexion de { $time }
 # A sub-agent card's facts: "14 steps · 2m 11s". $steps is the step count, $time a stopwatch time.
 ui-timeline-sub-agent-facts = { $steps } · { $time }
 
+# The tooltip of the Stop button on a running Subagent's row, which stops that one alone.
+ui-timeline-stop-sub-agent = Arrêter ce sous-agent
+
 # The task list's line: "Tasks · 3 of 7 done".
 ui-timeline-tasks = Tâches · { $done } sur { $all } terminées
 

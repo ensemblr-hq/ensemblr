@@ -20,6 +20,7 @@ fn round(round: u32, (steps, secs): (usize, u64), open: bool, stacked: bool) -> 
             state: CallState::Done,
             open,
             stacked,
+            stoppable: false,
         }),
     )
 }

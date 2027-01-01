@@ -27,7 +27,6 @@ use ensemblr_ui::timeline::{Part, fold as fold_parts};
 use crate::model::subagents::{self, SubagentState, is_subagent_call};
 use crate::model::timeline::{
     ASK_USER_QUESTION, Item, PendingMessage, Timeline, ToolCall, ToolResult, TurnEnd,
-    is_subagent_tool,
 };
 use crate::model::tool_words::under_way;
 use crate::words::{tr, tr_with};
@@ -319,9 +318,7 @@ pub(crate) fn activity(timeline: &Timeline, live: bool) -> Activity {
     let running: Vec<&ToolCall> = (start..items.len())
         .filter(|&index| timeline.owner(index).is_none())
         .filter_map(|index| match items.get(index) {
-            Some(Item::Tool(tool)) if tool.result.is_none() && !is_subagent_tool(&tool.tool) => {
-                Some(tool)
-            }
+            Some(Item::Tool(tool)) if tool.result.is_none() && !tool.is_subagent() => Some(tool),
             _ => None,
         })
         .collect();

@@ -388,6 +388,8 @@ pub struct SubAgent {
     pub open: bool,
     /// Whether another card started with it follows: the two share a frame.
     pub stacked: bool,
+    /// Whether the user can stop it, on its own, from its card.
+    pub stoppable: bool,
 }
 
 /// An opened sub-agent card's result.

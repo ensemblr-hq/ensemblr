@@ -5,6 +5,7 @@ use concierge_client::{QuestionAnswer, QuestionReply};
 use ensemblr_ui::question::{Answer, Asked, Choice, Place, Question, QuestionCard, Reply};
 use gpui::{App, AppContext as _, Context, Entity, Focusable as _, Window};
 
+use crate::model::permission;
 use crate::state::task::TaskModel;
 
 /// A card in `place` for the oldest Questions `model` waits on. New ones take
@@ -66,7 +67,14 @@ fn asked(model: &TaskModel) -> Asked {
     let prompt = model.timeline().questions().first();
     let questions = prompt.map_or(&[][..], |prompt| &prompt.questions);
     Asked {
-        agent: model.harness().agent().into(),
+        agent: prompt
+            .and_then(|prompt| prompt.agent.as_ref())
+            .map_or(model.harness(), |agent| agent.harness)
+            .agent()
+            .into(),
+        asker: prompt
+            .and_then(|prompt| prompt.agent.as_ref())
+            .map(|agent| permission::asker(agent).into()),
         questions: questions
             .iter()
             .map(|question| Question {

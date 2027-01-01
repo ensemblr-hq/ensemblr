@@ -748,6 +748,24 @@ settings-defaults-model-fallback = 新任務預設使用的模型。
 # Defaults pane, label of the Model row.
 settings-defaults-model = 模型
 
+# Defaults pane, title of the section on the Subagents a Task's agent starts.
+settings-defaults-agents-title = 子代理程式
+
+# Defaults pane, under that title.
+settings-defaults-agents-line = 任務的代理程式為分擔工作而啟動的代理程式。變更會從下一輪起套用到這部電腦上的所有任務。
+
+# Defaults pane, label of the switch that lets a Task's agent start Subagents on other agents than its own, such as Codex from Claude Code.
+settings-defaults-cross-harness = 跨執行工具協作
+
+# Defaults pane, that switch's description.
+settings-defaults-cross-harness-line = 任務的代理程式可以用這裡安裝的任何代理程式啟動子代理程式。關閉後，只能用自己的代理程式啟動。
+
+# Defaults pane, label of the switch for the Subagents an agent has itself. `{ $harness }` is its name, such as Codex.
+settings-defaults-native-subagents = { $harness } 內建的子代理程式
+
+# Defaults pane, that switch's description.
+settings-defaults-native-subagents-line = { $harness } 也可以用自己的工具啟動子代理程式。關閉後，只能透過 Concierge 啟動。
+
 # Defaults pane, label of the row for Muse Code's Contributor mode, a setting of Muse Code's own.
 settings-defaults-contributor = Contributor 模式
 

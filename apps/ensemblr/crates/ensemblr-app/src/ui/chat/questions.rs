@@ -86,6 +86,7 @@ fn asked(app: &Entity<AppState>, timeline: &Entity<SessionTimeline>, cx: &App) -
     let questions = waiting.map_or(&[][..], |waiting| &waiting.questions);
     Asked {
         agent: agent_name(harness(app, timeline, cx)).into(),
+        asker: None,
         questions: questions
             .iter()
             .map(|question| Question {

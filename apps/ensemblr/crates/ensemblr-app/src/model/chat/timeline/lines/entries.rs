@@ -496,6 +496,7 @@ fn subagent(
             state: state.clone(),
             open,
             stacked: false,
+            stoppable: false,
         }),
     );
     if !open {

@@ -131,11 +131,12 @@ pub(super) fn subagent(
     cx: &App,
 ) -> Line {
     let id = Id::new(item.to_string(), index);
-    let timeline = view.read(cx).model.read(cx).timeline();
+    let model = view.read(cx).model.read(cx);
+    let timeline = model.timeline();
     let Some(Item::Tool(call)) = timeline.items().get(item) else {
         return Line::new(id, Entry::Slot);
     };
-    let brief = Brief::of(call);
+    let brief = Brief::of(call, model.app().read(cx).model_lists());
     let took = subagents::took(timeline, item, state, now_ms(cx)).map(Duration::from_millis);
     Line::new(
         id,
@@ -147,6 +148,7 @@ pub(super) fn subagent(
             state: card_state(state),
             open,
             stacked,
+            stoppable: subagents::is_stoppable(timeline, &call.call),
         }),
     )
 }
@@ -162,22 +164,23 @@ const fn card_state(state: SubagentState) -> CallState {
 }
 
 /// The end of the opened card at `item`: the Subagent's result, or, with
-/// no steps and no result, a word on why there is nothing to show. Keyed by
-/// the card's item, which no message of its own uses.
+/// no steps and no result, a word on why there is nothing to show: one that
+/// Concierge started is still starting. Keyed by the card's item, which no message of its own uses.
 pub(super) fn subagent_end(
     view: &Entity<TaskView>,
     (index, item): (usize, usize),
     state: SubagentState,
     cx: &App,
 ) -> Line {
-    let result = match view.read(cx).model.read(cx).timeline().items().get(item) {
-        Some(Item::Tool(call)) => call.result.clone(),
-        _ => None,
+    let (result, ours) = match view.read(cx).model.read(cx).timeline().items().get(item) {
+        Some(Item::Tool(call)) => (call.result.clone(), call.agent.is_some()),
+        _ => (None, false),
     };
     let end = match result {
         None if state == SubagentState::Stopped => {
             SubAgentResult::Nothing(tr("timeline-subagent-stopped").into())
         }
+        None if ours => SubAgentResult::Nothing(tr("timeline-subagent-starting").into()),
         None => SubAgentResult::Nothing(tr("timeline-subagent-no-result").into()),
         Some(result) => SubAgentResult::Reported {
             state: ended(&result),

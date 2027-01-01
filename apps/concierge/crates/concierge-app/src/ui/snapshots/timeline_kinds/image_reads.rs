@@ -153,6 +153,7 @@ fn agent(key: &str, asked: &str, state: CallState) -> Line {
             state,
             open: true,
             stacked: false,
+            stoppable: false,
         }),
     )
 }

@@ -38,6 +38,17 @@ tools-used-skill = Ha usato la competenza { $target }
 tools-asking-helper = Richiesta a un sottoagente: { $target }
 # A tool call's whole line once the agent asked a helper; $target is the helper's task.
 tools-asked-helper = Ha chiesto a un sottoagente: { $target }
+# Claude waits for the Subagents it started; the line has no target.
+tools-waiting-for-subagents = In attesa dei sottoagenti
+tools-waited-for-subagents = Ha atteso i sottoagenti
+# Claude stops a Subagent it started.
+tools-stopping-subagent = Interruzione di un sottoagente
+tools-stopped-subagent = Ha interrotto un sottoagente
+# Claude lists the agents, such as Codex, that it can start as Subagents.
+tools-listing-agents = Controllo degli agenti disponibili
+tools-listed-agents = Ha controllato gli agenti disponibili
+# The working row, while a Subagent is being started.
+tools-under-way-subagent = Avvio di un sottoagente
 # A search pattern shown in quotes. $text is the pattern.
 tools-quoted = «{ $text }»
 

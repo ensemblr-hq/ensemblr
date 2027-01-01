@@ -779,6 +779,25 @@ settings-defaults-model-fallback = Das Modell, mit dem eine neue Aufgabe startet
 # Defaults pane, label of the Model row.
 settings-defaults-model = Modell
 
+# Defaults pane, title of the section on the Subagents a Task's agent starts.
+# Same as English.
+settings-defaults-agents-title = Subagents
+
+# Defaults pane, under that title.
+settings-defaults-agents-line = Agenten, die der Agent einer Aufgabe startet, um sich die Arbeit zu teilen. Eine Änderung gilt für jede Aufgabe auf diesem Computer ab ihrem nächsten Turn.
+
+# Defaults pane, label of the switch that lets a Task's agent start Subagents on other agents than its own, such as Codex from Claude Code.
+settings-defaults-cross-harness = Harness-übergreifende Orchestrierung
+
+# Defaults pane, that switch's description.
+settings-defaults-cross-harness-line = Der Agent einer Aufgabe kann Subagents auf jedem hier installierten Agenten starten. Ist das aus, startet er sie nur auf seinem eigenen.
+
+# Defaults pane, label of the switch for the Subagents an agent has itself. `{ $harness }` is its name, such as Codex.
+settings-defaults-native-subagents = Eigene Subagents von { $harness }
+
+# Defaults pane, that switch's description.
+settings-defaults-native-subagents-line = { $harness } kann Subagents auch mit eigenen Werkzeugen starten. Ist das aus, startet es sie nur über Concierge.
+
 # Defaults pane, label of the row for Muse Code's Contributor mode, a setting of Muse Code's own.
 settings-defaults-contributor = Contributor-Modus
 

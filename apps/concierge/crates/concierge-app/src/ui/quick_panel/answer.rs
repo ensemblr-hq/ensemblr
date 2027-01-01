@@ -218,6 +218,7 @@ impl QuickPanel {
 fn permission(agent: &str) -> ApprovalCard {
     ApprovalCard {
         request: PERMISSION.into(),
+        asker: None,
         kind: ToolKind::Other,
         title: tr_with(
             "composer-quick-permission-title",

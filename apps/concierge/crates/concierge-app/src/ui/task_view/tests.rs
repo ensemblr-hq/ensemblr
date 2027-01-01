@@ -557,6 +557,7 @@ fn a_deleted_task_draws_its_own_screen_and_never_waits_to_attach(cx: &mut TestAp
     });
 }
 
+mod agents;
 mod copying;
 mod file_grid;
 mod harness;
