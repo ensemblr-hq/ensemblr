@@ -17,7 +17,6 @@ review-panel-uncommitted-short = Χωρίς commit
 review-panel-choose-source = Επιλογή αλλαγών προς εμφάνιση
 
 # The chip that goes back to All changes.
-review-panel-show-all = Εμφάνιση όλων των αλλαγών
 
 # The grouping toggle, while the list is flat.
 review-panel-group-by-folder = Ομαδοποίηση ανά φάκελο

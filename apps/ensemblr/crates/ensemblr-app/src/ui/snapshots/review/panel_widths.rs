@@ -1,8 +1,8 @@
-//! The right panel at set widths (ADR 0291): its tabs stretched over the
-//! whole bar with the tools floating, narrowest and at the widest that
-//! stretches; wider, with tools that float because they don't fit the bar;
-//! and at its widest, with every tool in the bar. The rows of a scrolled
-//! list run under the tools, in increased contrast too.
+//! The right panel at set widths (ADR 0291, ADR 0333): its tabs stretched
+//! over the whole strip, narrowest and at the widest that stretches, with the
+//! island as wide as the panel; wider, with the tabs to the left and the
+//! island capped and centred. The rows of a scrolled list run under the
+//! island, and beside it when it is capped, in increased contrast too.
 
 use ensemblr_client::{DirEntryKind, DirListing};
 use ensemblr_core::WorktreeName;
@@ -24,9 +24,8 @@ use crate::ui::main_window::MainWindow;
 use crate::ui::snapshots::surface::{Driver, Surface};
 use crate::ui::snapshots::{Chromes, Scene};
 
-/// A panel past the stretch width, too narrow for a chip and a picker in
-/// the bar.
-const FLOATS_WIDE: f32 = 620.;
+/// A panel just past the stretch width and the island's cap.
+const PAST: f32 = 620.;
 
 /// How many files the long lists hold: more than any window shows.
 const MANY: usize = 80;
@@ -35,7 +34,7 @@ const MANY: usize = 80;
 /// a row is half under the tools.
 const SCROLLED: f32 = 250.;
 
-/// The sizes whose window leaves a panel [`FLOATS_WIDE`] its width.
+/// The sizes whose window leaves a panel [`PAST`] its width.
 const WIDE: &[(&str, f32, f32)] = &[SIZES[2], SIZES[3], SIZES[4]];
 
 /// The sizes whose window leaves a panel its widest.
@@ -59,10 +58,10 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("panel-560-commit", WIDE, |c, w, cx| {
             changes(RIGHT_DEFAULT_MAX, false, c, w, cx)
         }),
-        scene("panel-620-floating", WIDE, |c, w, cx| {
-            changes(FLOATS_WIDE, true, c, w, cx)
+        scene("panel-620-picker", WIDE, |c, w, cx| {
+            changes(PAST, true, c, w, cx)
         }),
-        scene("panel-960-bar", WIDEST, |c, w, cx| {
+        scene("panel-960-picker", WIDEST, |c, w, cx| {
             changes(RIGHT_MAX, true, c, w, cx)
         }),
     ]
@@ -73,42 +72,58 @@ fn open_picker(driver: &mut Driver<'_>) {
     driver.click("changes-worktree");
 }
 
-/// The scenes with the tools in the bar of the widest panel: one under the
-/// pointer, one with the keyboard on it and one with its menu open.
-fn in_bar() -> Vec<Surface> {
-    let scene = |name, act| Surface {
+/// The scenes of the widest panel, whose island is capped: rows scrolled
+/// under and beside it, All files, and the worktree menu open.
+fn widest() -> Vec<Surface> {
+    let scene = |name, build, act| Surface {
         name,
         sizes: WIDEST,
         chromes: Chromes::Both,
-        build: |c, w, cx| changes(RIGHT_MAX, true, c, w, cx),
-        act: Some(act),
+        build,
+        act,
     };
     vec![
-        scene("panel-960-hover", |d| d.hover("changes-grouping")),
-        scene("panel-960-focus", |d| {
-            d.tab_to("change-merge.rs");
-            d.keys("shift-tab");
-            d.keys("shift-tab");
-        }),
-        scene("panel-960-menu", open_picker),
+        scene(
+            "panel-960-scrolled",
+            |c, w, cx| long_list(RIGHT_MAX, c, w, cx),
+            Some(scroll),
+        ),
+        scene(
+            "panel-960-files",
+            |c, w, cx| long_tree(RIGHT_MAX, c, w, cx),
+            None,
+        ),
+        scene(
+            "panel-960-menu",
+            |c, w, cx| changes(RIGHT_MAX, true, c, w, cx),
+            Some(open_picker),
+        ),
     ]
 }
 
 /// The scenes a person's input makes. Shift+Tab reaches the tools from the
 /// first row, as Tab goes from them to it.
 pub(in crate::ui::snapshots) fn surfaces() -> Vec<Surface> {
-    floating().into_iter().chain(in_bar()).collect()
+    narrowest().into_iter().chain(widest()).collect()
 }
 
-/// The scenes with the tools floating in the narrowest panel, over a list at
-/// its top and over rows scrolled under them.
-fn floating() -> Vec<Surface> {
+/// The scenes of the narrowest panel, over a list at its top and over rows
+/// scrolled under the island.
+fn narrowest() -> Vec<Surface> {
     vec![
-        Surface::both("panel-320-scrolled", long_list, Some(scroll)),
-        Surface::both("panel-320-files", long_tree, None),
+        Surface::both(
+            "panel-320-scrolled",
+            |c, w, cx| long_list(RIGHT_MIN, c, w, cx),
+            Some(scroll),
+        ),
+        Surface::both(
+            "panel-320-files",
+            |c, w, cx| long_tree(RIGHT_MIN, c, w, cx),
+            None,
+        ),
         Surface::both(
             "panel-320-files-scrolled",
-            long_tree,
+            |c, w, cx| long_tree(RIGHT_MIN, c, w, cx),
             Some(|d| {
                 d.scroll_down("file-part_03.rs", SCROLLED);
                 d.move_onto("chat-timeline");
@@ -119,7 +134,7 @@ fn floating() -> Vec<Surface> {
             |c, w, cx| {
                 let (palette, code) = (Palette::default(), CodeTheme::default());
                 theme::apply(Look::Ensemblr, palette, Contrast::Increased, code, cx);
-                long_list(c, w, cx)
+                long_list(RIGHT_MIN, c, w, cx)
             },
             Some(scroll),
         ),
@@ -130,7 +145,7 @@ fn floating() -> Vec<Surface> {
         ),
         Surface::both(
             "panel-320-hover",
-            long_list,
+            |c, w, cx| long_list(RIGHT_MIN, c, w, cx),
             Some(|d| {
                 scroll(d);
                 d.hover("changes-grouping");
@@ -138,7 +153,7 @@ fn floating() -> Vec<Surface> {
         ),
         Surface::both(
             "panel-320-focus",
-            long_list,
+            |c, w, cx| long_list(RIGHT_MIN, c, w, cx),
             Some(|d| {
                 d.tab_to("change-part_00.rs");
                 d.keys("shift-tab");
@@ -183,7 +198,7 @@ fn sized(
     (main, review)
 }
 
-/// Changes of one commit in a panel `width` wide, its chip among the tools,
+/// Changes of one commit in a panel `width` wide, named on the island,
 /// with a long-named child picked when `picker`.
 fn changes(width: f32, picker: bool, chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
     let (main, review) = sized(width, picker, (chrome, w, cx));
@@ -210,9 +225,9 @@ fn rows_only() -> ensemblr_client::ChangeList {
     }
 }
 
-/// The narrowest panel over more changed files than it shows.
-fn long_list(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
-    let (main, review) = sized(RIGHT_MIN, false, (chrome, w, cx));
+/// A panel `width` wide over more changed files than it shows.
+fn long_list(width: f32, chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
+    let (main, review) = sized(width, false, (chrome, w, cx));
     review.update(cx, |review, cx| {
         let files = (0..MANY)
             .map(|n| file(&format!("src/panels/part_{n:02}.rs"), Modified, 48, 12))
@@ -222,10 +237,10 @@ fn long_list(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
     main.into()
 }
 
-/// The narrowest panel on All files, over a root of more files than it shows,
-/// with Go to file alone in the bar.
-fn long_tree(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
-    let (main, review) = sized(RIGHT_MIN, false, (chrome, w, cx));
+/// A panel `width` wide on All files, over a root of more files than it shows,
+/// with Go to file alone on the island.
+fn long_tree(width: f32, chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
+    let (main, review) = sized(width, false, (chrome, w, cx));
     review.update(cx, |review, cx| {
         let workspace = workspace_id(fixtures::SELECTED);
         let root = DirListing {

@@ -13,7 +13,6 @@ use ensemblr_ui::parts::DENSE_CONTROL;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::status_mark::{Shape, Tone as MarkTone};
-use ensemblr_ui::tab_strip::STRIP_HEIGHT;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_ui::{scrollbars, space};
 use gpui::prelude::FluentBuilder as _;
@@ -27,6 +26,7 @@ use gpui_component::scroll::ScrollbarHandle;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex};
 
 use super::palette;
+use crate::model::layout::RIGHT_DEFAULT_MAX;
 use crate::model::status::{shape, tone};
 use crate::state::review::ReviewState;
 use crate::strings::review::checks as checks_words;
@@ -328,8 +328,13 @@ const FLOAT_HEIGHT: f32 = DENSE_CONTROL + 2. * FLOAT_PAD + 2.;
 /// to the first row.
 const FLOAT_GAP: f32 = space::INLINE;
 
-/// The room a tab's content keeps at its top while its tools float there.
+/// The room a tab's content keeps at its top for the island.
 const FLOAT_ROOM: f32 = FLOAT_HEIGHT + 2. * FLOAT_GAP;
+
+/// The widest the island grows before it centres in the panel: how wide it is
+/// in the widest panel that opens by itself, so nothing changes up to there,
+/// and on a wider one what the tab shows stays near what can be done with it.
+const FLOAT_MOST: f32 = RIGHT_DEFAULT_MAX - 2. * FLOAT_GAP;
 
 /// How far down [`FLOAT_ROOM`] the shade under the island stays solid: past
 /// its middle, so a row is gone before it would show above the island.
@@ -338,18 +343,13 @@ const SHADE_SOLID: f32 = 0.6;
 /// How tall the line between two of the island's controls is.
 const DIVIDER: f32 = 16.;
 
-/// The room the shown tab's content keeps at its top, in px: the floating
-/// tools' while `review`'s tools float, none while they sit in the tab strip.
-pub(crate) fn tools_room(review: &ReviewState) -> Option<Pixels> {
-    review.tools_float().then_some(px(FLOAT_ROOM))
-}
+/// The room the shown tab's content keeps at its top for the island.
+pub(crate) const TOOLS_ROOM: Pixels = px(FLOAT_ROOM);
 
-/// [`tools_room`] for content that brings its own padding at its top, a
+/// [`TOOLS_ROOM`] for content that brings its own padding at its top, a
 /// banner, a line or the pull request's title: that much less, so it starts
 /// as far under the island as a list's first row does.
-pub(crate) fn padded_tools_room(review: &ReviewState) -> Option<Pixels> {
-    tools_room(review).map(|room| room - px(space::INLINE))
-}
+pub(crate) const PADDED_TOOLS_ROOM: Pixels = px(FLOAT_ROOM - space::INLINE);
 
 /// The bar of a tab's pane that scrolls `handle`, starting under the island
 /// while the pane keeps `room` for it, so its thumb is never behind it.
@@ -461,29 +461,21 @@ pub(crate) fn island_divider(cx: &App) -> Div {
         .bg(cx.theme().border)
 }
 
-/// A tab's `tools` after the tab strip, on a line with it.
-pub(crate) fn strip_tools(tools: AnyElement, cx: &App) -> Div {
-    h_flex()
-        .flex_none()
-        .h(px(STRIP_HEIGHT))
-        .pr_2()
-        .border_b_1()
-        .border_color(cx.theme().border)
-        .child(tools)
-}
-
-/// The island (ADR 0313): a tab's `tools` floating over the top of its content, on one
-/// opaque raised surface as wide as the panel, the same size and in the same
-/// place on every tab. Rows scroll under it. It keeps the pointer from the row
-/// beneath it but lets the wheel through.
+/// The island (ADR 0313, ADR 0333): a tab's `tools` floating over the top of
+/// its content, on one opaque raised surface as wide as the panel up to
+/// [`FLOAT_MOST`] and centred past that, the same size and in the same place
+/// on every tab. Rows scroll under it and beside it. It keeps the pointer from
+/// the row beneath it but lets the wheel through.
 pub(crate) fn floating_tools(tools: AnyElement, cx: &App) -> Div {
     h_flex()
         .absolute()
         .top(px(FLOAT_GAP))
         .left(px(FLOAT_GAP))
         .right(px(FLOAT_GAP))
+        .justify_center()
         .child(
             island_surface(cx)
+                .max_w(px(FLOAT_MOST))
                 .block_mouse_except_scroll()
                 .probe("panel-tools-floating")
                 .child(tools),

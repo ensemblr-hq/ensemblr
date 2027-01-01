@@ -365,11 +365,11 @@ the OS (§6 Q7). Reduce transparency is already read on macOS by `background_blu
 - **Sidebar:** 252 by default (Concierge's width), drag between 200 and 360, persisted; ⌘B hides it
   and the panel then insets 6 on the left too. Below 252 the change stats leave workspace rows.
 - **Right panel:** 30% of (window − sidebar) below 1920 wide, 40% from 1920, clamped to 320 to 960;
-  drag to resize; ⌥⌘B toggles it. Up to 560 its tabs fill the strip and the shown tab's tools float
-  over the top of the content on one island, 36 tall and as wide as the panel, 8 from the strip and
-  both edges, the same on every tab: what the tab shows on the left, what can be done on the right.
-  The content starts 8 below it and fades out under it (ADR 0313). Wider, the tabs keep to the left,
-  and the tools sit at the strip's end once every label and all of them fit (ADR 0291).
+  drag to resize; ⌥⌘B toggles it. Up to 560 its tabs fill the strip; wider, they keep to the left.
+  At every width the shown tab's tools float over the top of the content on one island, 36 tall,
+  8 from the strip and from both edges, at most 544 wide and centred past that, the same on every
+  tab: what the tab shows on the left, what can be done on the right. The content starts 8 below it
+  and fades out under it (ADR 0313, ADR 0333). Agents has no island while there is no agent.
 - **Centre:** never narrower than 520. Below 1101 px wide (252 + 6 + 2 + 320 + 1 + 520) the sidebar
   and the right panel take turns: opening one closes the other. No overlays, no drawers.
 - **Timeline column:** ≤ 720 wide, centred, 24 padding; the composer matches it. A short session
@@ -520,7 +520,7 @@ never hidden (ADR 0116). All labels go through the strings module (ADR 0115).
 | Workspace row (44) | 7 | §3.5 | 4.2% ink; pin and menu glyphs appear | 10% ink | 7% ink | archived: History only | drag within its project or within the pinned group, with the same landing line; context menu from the command table |
 | Chat tab (36) | 8 | mark, label 13 secondary, 96 to 220 wide; a sub-agent's not open: its bot or leaf icon alone, 38 wide (ADR 0160) | hover surface, close × (none on a working sub-agent or an icon alone) | | label ink, 2 px ink underline on the strip's hairline (Concierge's underline `TabBar`) | n/a | unread 600; an Orchestrator's sub-agents follow it, a hairline between groups; overflow into a "N more" menu |
 | Panel and dock tabs | 7, 9, 10 | the same tab, no close | | | | | dock tabs 24 tall in the 28 bar; panel tabs stretch up to a 560 panel |
-| Floating tab tools (36) | 10 | raised, opaque, `border` edge (`input` in dark), `radius.lg`, `shadow_sm` in both modes; ghost buttons 28, 3 in from the edge so a focus ring fits | each button's own | each button's own | | | the source chip and worktree picker have no outline here; the wheel passes through, a click doesn't (ADR 0291) |
+| Floating tab tools (36) | 10 | raised, opaque, `border` edge (`input` in dark), `radius.lg`, `shadow_sm` in both modes; ghost buttons 28, 3 in from the edge so a focus ring fits | each button's own | each button's own | | | the worktree picker has no outline here; the wheel passes through, a click doesn't (ADR 0291) |
 | Button, primary | all | `primary` fill, label 13/500, `theme.radius` | `primary.hover` | `primary.active` | | `secondary` fill, `disabled` label | one per view |
 | Button, secondary (inside the panel) | all | surface, `control` border | hover surface | `secondary.active` | `secondary` fill (toggles) | `disabled` label | |
 | Button, ghost | all | none | hover fill | pressed fill | 7% ink + ink label | `disabled` label | icon buttons square |

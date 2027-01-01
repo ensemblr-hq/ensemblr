@@ -341,22 +341,18 @@ fn no_toast_is_placed_before_the_views_fixed_top_has_drawn(cx: &mut TestAppConte
 }
 
 #[gpui::test]
-fn a_dragged_right_panel_floats_its_tools_or_takes_them_into_the_strip(cx: &mut TestAppContext) {
+fn a_dragged_right_panel_keeps_the_island_at_every_width(cx: &mut TestAppContext) {
     use ensemblr_ui::probe;
 
     let (_, main, cx) = crate::ui::keyboard::tab_order::every_region(cx);
     let layout = main.read_with(cx, |main, _| main.layout().clone());
-    for (width, floats) in [(560., true), (561., false), (700., false), (320., true)] {
+    for width in [560., 561., 700., 320.] {
         probe::clear();
         layout.update(cx, |layout, cx| {
             layout.update(|saved| saved.right_panel_width = Some(width), cx);
         });
         ensemblr_ui::test_support::draw(cx);
-        assert_eq!(
-            probe::bounds("panel-tools-floating").is_some(),
-            floats,
-            "{width}"
-        );
+        assert!(probe::bounds("panel-tools-floating").is_some(), "{width}");
     }
 }
 

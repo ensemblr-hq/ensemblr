@@ -16,7 +16,6 @@ review-panel-uncommitted-short = 未コミット
 review-panel-choose-source = 表示する変更を選択
 
 # The chip that goes back to All changes.
-review-panel-show-all = すべての変更を表示
 
 # The grouping toggle, while the list is flat.
 review-panel-group-by-folder = フォルダごとにグループ化

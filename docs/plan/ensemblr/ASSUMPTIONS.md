@@ -5310,3 +5310,13 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** after merging one Workspace, the user had to turn AFK off in the others and ask for a rebase by hand.
 - **How to undo:** revert the change; nothing is stored.
 - **ADR:** 0332.
+
+## The island stays at every width of the right panel (2027-01-01)
+
+- **Decision:** the user asked for the island at every width, capped and centred, and gone on Agents without agents. Chosen without the user:
+  - The cap is 544 px, the island's width in a 560 px panel.
+  - Past 560 px the tabs still keep to the left at their own widths.
+  - The island stays on Agents while agents are open and none is closed, and while the closed ones are hidden, because Show is on it.
+- **Why:** nothing changes up to the widest panel that opens by itself.
+- **How to undo:** revert the change; nothing is stored.
+- **ADR:** 0333.

@@ -16,7 +16,6 @@ review-panel-uncommitted-short = 커밋되지 않음
 review-panel-choose-source = 표시할 변경 사항 선택
 
 # The chip that goes back to All changes.
-review-panel-show-all = 모든 변경 사항 표시
 
 # The grouping toggle, while the list is flat.
 review-panel-group-by-folder = 폴더별로 묶기

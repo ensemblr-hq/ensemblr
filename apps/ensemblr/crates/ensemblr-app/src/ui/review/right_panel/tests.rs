@@ -1,8 +1,8 @@
-//! The shown tab's tools, floating over its content or in the strip
-//! (ADR 0291): what they cover, what a click and the keyboard reach, and
-//! what a new width moves.
+//! The shown tab's tools, floating over its content on the island
+//! (ADR 0333): where it sits at each width, what it covers, what a click and
+//! the keyboard reach, and what a new width leaves in place.
 
-use ensemblr_client::WorkspacesEvent;
+use ensemblr_client::{SessionState, WorkspacesEvent};
 use ensemblr_core::review::{ChangeStatus, DiffSource};
 use ensemblr_core::{WorktreeId, WorktreeState};
 use ensemblr_ui::focus::TabStops as _;
@@ -16,12 +16,14 @@ use gpui::{
 };
 
 use super::RightPanel;
+use crate::model::layout::RIGHT_MAX;
 use crate::model::review::PanelTab;
 use crate::model::review::changes::{Grouping, testing};
 use crate::model::workspaces::testing::{child_worktree, workspace, workspace_id};
 use crate::state::app::Feed;
 use crate::state::review::ReviewState;
 use crate::ui::chat::view::ChatTabsView;
+use crate::ui::chat::view::tests::session;
 use crate::ui::review::fixtures;
 use crate::ui::review::list_keys::tests::{
     Seen, click, enter, paths, press, ring_on, row, thirty_files, wheel,
@@ -29,10 +31,10 @@ use crate::ui::review::list_keys::tests::{
 use crate::ui::review::list_keys::tree_tests::open_menu_bounds;
 use crate::ui::review::tests::{offline, opened};
 
-/// The narrowest panel, whose tools float.
+/// The narrowest panel.
 const NARROW: f32 = 320.;
 
-/// A panel wide enough for every label and Changes' tools in the strip.
+/// A panel wider than the island grows.
 const WIDE: f32 = 700.;
 
 /// How tall the panel is: about eight rows.
@@ -41,7 +43,7 @@ const HEIGHT: f32 = 300.;
 /// How many files the Changes list holds: more than the panel shows.
 const FILES: usize = 40;
 
-/// The floating tools' surface.
+/// The island's probe, which measures inside its 1 px edges.
 const TOOLS: &str = "panel-tools-floating";
 
 /// The panel in a box of its own size.
@@ -74,6 +76,18 @@ type Shown<'a> = (
     Seen,
     &'a mut VisualTestContext,
 );
+
+/// Tells `review`'s app of `sessions`.
+fn give_sessions(
+    review: &Entity<ReviewState>,
+    sessions: Vec<ensemblr_client::SessionSummary>,
+    cx: &mut VisualTestContext,
+) {
+    let app = review.read_with(cx, |review, _| review.app().clone());
+    app.update(cx, |app, cx| {
+        app.receive(Feed::Event(WorkspacesEvent::SessionsChanged(sessions)), cx);
+    });
+}
 
 /// A window with the panel on `tab`, [`NARROW`], over [`FILES`] changed files
 /// and thirty files in the tree.
@@ -250,88 +264,110 @@ fn tab_goes_from_the_tabs_to_the_floating_tools_to_the_rows(cx: &mut TestAppCont
 }
 
 #[gpui::test]
-fn a_wide_panel_takes_the_tools_back_and_keeps_the_scroll(cx: &mut TestAppContext) {
-    let (host, _, _, cx) = shown(PanelTab::Changes, cx);
-    assert!(clear_of_tools("change-f00.rs"));
-    let narrow = row("change-f00.rs").top();
-    assert!(row(TOOLS).top() >= px(STRIP_HEIGHT));
-
-    resize(&host, WIDE, cx);
-    assert!(probe::bounds(TOOLS).is_none(), "nothing floats");
-    assert!(row("changes-grouping").bottom() <= px(STRIP_HEIGHT));
-    let room = row("change-f00.rs").top() - px(STRIP_HEIGHT);
-    assert!(room < px(8.), "{room:?} is left over the first row");
-    let shift = narrow - row("change-f00.rs").top();
-
-    scroll(point(px(40.), px(200.)), -140., cx);
-    let there = row("change-f08.rs").top();
-    resize(&host, NARROW, cx);
-    assert!(probe::bounds(TOOLS).is_some());
-    let moved = row("change-f08.rs").top() - there;
-    assert_eq!(moved, shift, "the rows moved by the tools' room alone");
-    resize(&host, WIDE, cx);
-    assert_eq!(
-        row("change-f08.rs").top(),
-        there,
-        "the rows kept their place"
-    );
+fn the_island_spans_a_narrow_panel_and_is_capped_and_centred_in_a_wide_one(
+    cx: &mut TestAppContext,
+) {
+    let (host, review, _, cx) = shown(PanelTab::Changes, cx);
+    give_sessions(&review, vec![session(1, SessionState::Idle, 0)], cx);
+    let widths = [
+        (NARROW, 302.),
+        (560., 542.),
+        (561., 542.),
+        (WIDE, 542.),
+        (RIGHT_MAX, 542.),
+    ];
+    for (width, island) in widths {
+        resize(&host, width, cx);
+        let mut first = None;
+        for tab in PanelTab::ALL {
+            review.update(cx, |review, cx| {
+                review.update_view(workspace_id(1), |view| view.tab = tab, cx);
+            });
+            redraw(cx);
+            let tools = row(TOOLS);
+            assert_eq!(tools.size.width, px(island), "{tab:?} at {width}");
+            let right = px(width) - tools.right();
+            assert!((tools.left() - right).abs() <= px(1.), "{tab:?} at {width}");
+            assert_eq!(*first.get_or_insert(tools), tools, "{tab:?} at {width}");
+        }
+    }
 }
 
 #[gpui::test]
-fn the_first_frame_at_a_new_width_has_the_tools_and_the_rows_in_place(cx: &mut TestAppContext) {
+fn a_drag_across_widths_keeps_the_rows_place_and_scroll(cx: &mut TestAppContext) {
     let (host, _, _, cx) = shown(PanelTab::Changes, cx);
-    for width in [WIDE, NARROW, WIDE, NARROW] {
+    scroll(point(px(40.), px(200.)), -140., cx);
+    let there = row("change-f08.rs").top();
+    for width in [WIDE, RIGHT_MAX, NARROW] {
+        resize(&host, width, cx);
+        assert_eq!(row("change-f08.rs").top(), there, "{width}");
+    }
+}
+
+#[gpui::test]
+fn the_first_frame_at_a_new_width_has_the_island_and_the_rows_in_place(cx: &mut TestAppContext) {
+    let (host, _, _, cx) = shown(PanelTab::Changes, cx);
+    for width in [WIDE, NARROW, WIDE] {
         probe::clear();
         let (tools, first) = cx.update(|window, cx| {
             give(&host, width, cx);
             let _drawn = window.draw(cx);
             (probe::bounds(TOOLS), probe::bounds("change-f00.rs"))
         });
+        let tools = tools.expect("the island drew in that frame");
         let first = first.expect("the first row drew in that frame").top();
-        if let Some(tools) = tools {
-            assert!(width <= NARROW, "the tools float at {width}");
-            assert!(first >= tools.bottom(), "{first:?} is under {tools:?}");
-        } else {
-            assert!(width >= WIDE, "no tools float at {width}");
-            assert!(first < px(STRIP_HEIGHT + 8.), "{first:?} keeps room");
-        }
+        assert_eq!(tools.size.width, px((width - 18.).min(542.)), "{width}");
+        assert!(first >= tools.bottom(), "{first:?} is under {tools:?}");
     }
 }
 
 #[gpui::test]
-fn a_tool_keeps_the_keyboard_as_it_moves_between_the_strip_and_the_content(
-    cx: &mut TestAppContext,
-) {
-    let (host, review, _, cx) = shown(PanelTab::Changes, cx);
-    let grouping =
-        |cx: &mut VisualTestContext| review.read_with(cx, |review, _| review.view().grouping);
-    click("change-f00.rs", cx);
-    press("shift-tab", cx);
+fn a_workspace_with_no_agent_has_no_island_until_the_first(cx: &mut TestAppContext) {
+    let (_, review, _, cx) = shown(PanelTab::Agents, cx);
+    assert!(probe::bounds(TOOLS).is_none());
+    let line = row("agents-empty").top();
+    assert!(line < px(STRIP_HEIGHT + 2.), "{line:?} keeps room");
 
-    resize(&host, WIDE, cx);
-    enter(cx);
-    assert_eq!(grouping(cx), Grouping::Folders, "in the strip");
-    resize(&host, NARROW, cx);
-    enter(cx);
-    assert_eq!(grouping(cx), Grouping::Flat, "floating again");
+    give_sessions(&review, vec![session(1, SessionState::Idle, 0)], cx);
+    redraw(cx);
+    assert!(probe::bounds(TOOLS).is_some());
+    assert!(probe::bounds("agents-closed").is_none(), "none closed");
 }
 
 #[gpui::test]
-fn the_source_keeps_the_keyboard_as_the_picker_turns_into_a_chip(cx: &mut TestAppContext) {
-    let (host, review, _, cx) = shown(PanelTab::Changes, cx);
-    let source =
-        |cx: &mut VisualTestContext| review.read_with(cx, |review, _| review.view().source);
+fn only_closed_hidden_agents_keep_the_island_and_its_room(cx: &mut TestAppContext) {
+    let (_, review, _, cx) = shown(PanelTab::Agents, cx);
+    let mut closed = session(1, SessionState::Closed, 0);
+    closed.closed_at = Some(1);
+    give_sessions(&review, vec![closed], cx);
+    redraw(cx);
+    assert!(probe::bounds("agents-closed").is_some(), "Show is there");
+    assert!(row("agents-empty").top() + px(8.) >= row(TOOLS).bottom());
+}
+
+#[gpui::test]
+fn the_source_keeps_the_keyboard_as_another_is_picked(cx: &mut TestAppContext) {
+    let (_, review, _, cx) = shown(PanelTab::Changes, cx);
+    let focused = |cx: &mut VisualTestContext| cx.update(|window, cx| window.focused(cx));
+    click("change-f00.rs", cx);
+    press("shift-tab shift-tab", cx);
+    let source = focused(cx);
+
     review.update(cx, |review, cx| {
         let source = DiffSource::Uncommitted;
         review.update_view(workspace_id(1), |view| view.source = source, cx);
     });
     redraw(cx);
-    click("change-f00.rs", cx);
-    press("shift-tab shift-tab", cx);
-
-    resize(&host, WIDE, cx);
+    assert!(probe::bounds("changes-source-uncommitted").is_some());
+    assert_eq!(focused(cx), source, "the same control has the keyboard");
+    press("tab", cx);
     enter(cx);
-    assert_eq!(source(cx), DiffSource::AllChanges, "the chip went back");
+    let grouping = review.read_with(cx, |review, _| review.view().grouping);
+    assert_eq!(
+        grouping,
+        Grouping::Folders,
+        "and it is the one before the toggle"
+    );
 }
 
 #[gpui::test]
@@ -372,20 +408,6 @@ fn a_long_worktree_name_is_cut_so_the_tools_stay_inside_the_narrowest_panel(
     }
     assert!(row(names[0]).left() >= tools.left());
     assert!(row(names[2]).right() <= tools.right());
-}
-
-#[gpui::test]
-fn the_island_keeps_its_size_and_place_on_every_tab(cx: &mut TestAppContext) {
-    let (_, review, _, cx) = shown(PanelTab::Changes, cx);
-    let island = row(TOOLS);
-    assert_eq!(island.left(), px(NARROW) - island.right(), "centred");
-    for tab in PanelTab::ALL {
-        review.update(cx, |review, cx| {
-            review.update_view(workspace_id(1), |view| view.tab = tab, cx);
-        });
-        redraw(cx);
-        assert_eq!(row(TOOLS), island, "{tab:?}");
-    }
 }
 
 #[gpui::test]

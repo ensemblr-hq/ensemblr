@@ -48,8 +48,6 @@ pub(crate) fn commit_subject(commit: &CommitInfo) -> String {
 pub(crate) const UNCOMMITTED_SHORT: Msg = msg("review-panel-uncommitted-short");
 /// The source menu's button.
 pub(crate) const CHOOSE_SOURCE: Msg = msg("review-panel-choose-source");
-/// The chip that goes back to All changes.
-pub(crate) const SHOW_ALL: Msg = msg("review-panel-show-all");
 /// The grouping toggle, while the list is flat.
 pub(crate) const GROUP_BY_FOLDER: Msg = msg("review-panel-group-by-folder");
 /// The grouping toggle, while the list is by folder.

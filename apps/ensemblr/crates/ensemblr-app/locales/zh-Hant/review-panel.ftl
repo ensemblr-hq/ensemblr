@@ -16,7 +16,6 @@ review-panel-uncommitted-short = 未提交
 review-panel-choose-source = 選擇要顯示的變更
 
 # The chip that goes back to All changes.
-review-panel-show-all = 顯示所有變更
 
 # The grouping toggle, while the list is flat.
 review-panel-group-by-folder = 依資料夾分組

@@ -16,7 +16,6 @@ review-panel-uncommitted-short = Senza commit
 review-panel-choose-source = Scegli le modifiche da mostrare
 
 # The chip that goes back to All changes.
-review-panel-show-all = Mostra tutte le modifiche
 
 # The grouping toggle, while the list is flat.
 review-panel-group-by-folder = Raggruppa per cartella

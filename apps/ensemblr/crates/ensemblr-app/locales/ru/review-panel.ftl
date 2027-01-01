@@ -16,7 +16,6 @@ review-panel-uncommitted-short = Без коммита
 review-panel-choose-source = Выбрать, какие изменения показывать
 
 # The chip that goes back to All changes.
-review-panel-show-all = Показать все изменения
 
 # The grouping toggle, while the list is flat.
 review-panel-group-by-folder = Группировать по папкам
