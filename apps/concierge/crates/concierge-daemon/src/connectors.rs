@@ -47,6 +47,28 @@ use crate::projects::unknown_project;
 use crate::registry::{Registry, Shared, internal, unknown_task};
 use crate::store::StoreFailure;
 
+/// What the names of the tools of every Codex app start with.
+const CODEX_APPS: &str = "mcp__codex_apps__";
+
+/// What a call reaches that nothing was decided about when its Harness started.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Undecided {
+    /// This MCP server, new to this Machine.
+    Server(ConnectorName),
+    /// Every MCP server, those new to this Machine too: a Pi call that reads
+    /// resources and names no server.
+    EveryServer,
+    /// A Codex app that the catalog doesn't have. Its tools' names don't say
+    /// which Connector it is.
+    CodexApp,
+}
+
+/// Whether `layers` allow every Connector that none of them names.
+pub(crate) fn allow_the_others(layers: &[ConnectorChoices]) -> bool {
+    let others = layers.iter().find_map(ConnectorChoices::others);
+    others.is_none_or(|setting| setting == ConnectorSetting::Allowed)
+}
+
 /// What a Task's running `claude` was started with for its Connectors.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Launched {
@@ -129,10 +151,19 @@ impl Launched {
         }
     }
 
-    /// The server the MCP call `tool` belongs to, when nothing was decided
-    /// about it: one new to this Machine when the Harness loaded it. `None`
-    /// for a decided one and for any other tool.
-    pub(crate) fn undecided_server(&self, tool: &str) -> Option<ConnectorName> {
+    /// What a call of `tool` with `input` reaches, when nothing was decided
+    /// about it. `None` for what was, and for a tool of no MCP server.
+    pub(crate) fn undecided_by(&self, tool: &str, input: &Value) -> Option<Undecided> {
+        if self.pi_names && pi::is_resource_tool(tool) {
+            let Some(server) = pi::named_server(input) else {
+                return Some(Undecided::EveryServer);
+            };
+            let known = self.decided.iter().any(|name| name.as_str() == server);
+            return ConnectorName::new(server)
+                .ok()
+                .filter(|_| !known)
+                .map(Undecided::Server);
+        }
         let (server, _) = tool.strip_prefix("mcp__")?.split_once("__")?;
         let known = self.decided.iter().any(|name| {
             tool.starts_with(&mcp_tool_prefix(name.as_str()))
@@ -144,7 +175,10 @@ impl Launched {
         if known {
             return None;
         }
-        ConnectorName::new(server).ok()
+        if self.reporter.harness == Harness::Codex && tool.starts_with(CODEX_APPS) {
+            return Some(Undecided::CodexApp);
+        }
+        ConnectorName::new(server).ok().map(Undecided::Server)
     }
 
     /// This, refusing the calls to the Connectors it was told to leave out.
@@ -264,7 +298,9 @@ impl Launched {
     /// The servers in `reported` its settings didn't decide about, each
     /// with the prefixes of the calls to its tools: those a Codex app
     /// reports, and the one Claude Code gives any other. A Codex report
-    /// that couldn't list its apps names none of them.
+    /// that couldn't list its apps names none of them. A Codex app is known by
+    /// its prefixes: a layer can name one that the catalog doesn't have, and
+    /// then nothing ties its calls to that name yet.
     pub(crate) fn undecided(
         &self,
         reported: &[McpServerStatus],
@@ -280,11 +316,20 @@ impl Launched {
                 };
                 Some((name, prefixes))
             })
-            .filter(|(name, _)| !self.decided.contains(name))
+            .filter(|(name, prefixes)| !self.decided.contains(name) || self.is_new_app(prefixes))
             .collect();
         names.sort();
         names.dedup_by(|left, right| left.0 == right.0);
         names
+    }
+
+    /// Whether `prefixes` are of a Codex app that it doesn't know by one of
+    /// them.
+    fn is_new_app(&self, prefixes: &[String]) -> bool {
+        prefixes.iter().any(|prefix| {
+            let mut known = self.app_prefixes.iter().map(|(known, _)| known);
+            prefix.starts_with(CODEX_APPS) && !known.any(|known| known == prefix)
+        })
     }
 
     /// Decides about `names`, new to it, each with the prefixes of its
@@ -297,6 +342,10 @@ impl Launched {
     ) {
         let refs: Vec<&ConnectorChoices> = layers.iter().collect();
         for (name, prefixes) in names {
+            if self.is_new_app(&prefixes) {
+                let app = prefixes.iter().map(|prefix| (prefix.clone(), name.clone()));
+                self.app_prefixes.extend(app);
+            }
             let decided = match ConnectorChoices::effective(&refs, &name) {
                 ConnectorSetting::Off => Some(&mut self.turned_off),
                 ConnectorSetting::AskFirst => Some(&mut self.ask_first),
@@ -310,15 +359,18 @@ impl Launched {
     }
 }
 
-/// The tool of the MCP server `server` that `name` calls, however the
-/// Harness writes that: with the server's name as Claude Code or as Pi spells
-/// it, or with the twelve digits Codex adds to a name two servers share.
+/// The tool of the MCP server `server` that `name` calls, however `harness`
+/// writes that: with the server's name as Claude Code or as Pi spells it, or
+/// with the twelve digits Codex alone adds to a name two servers share.
 /// Returns it, or `None` for any other tool.
-pub(crate) fn tool_of<'a>(server: &str, name: &'a str) -> Option<&'a str> {
+pub(crate) fn tool_of<'a>(server: &str, name: &'a str, harness: Harness) -> Option<&'a str> {
     [mcp_tool_prefix(server), pi::tool_prefix(server)]
         .iter()
         .find_map(|prefix| {
             name.strip_prefix(prefix.as_str()).or_else(|| {
+                if harness != Harness::Codex {
+                    return None;
+                }
                 let stem = prefix.strip_suffix("__")?;
                 let marked = name.strip_prefix(stem)?.strip_prefix('_')?;
                 let (hash, tool) = marked.split_once("__")?;

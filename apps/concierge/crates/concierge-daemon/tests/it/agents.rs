@@ -15,7 +15,6 @@ use concierge_client::{
 use concierge_core::{AccessLevel, ApprovalMode, Harness as TaskHarness};
 use serde_json::{Value, json};
 
-use crate::subagents::{agent_call, launched, started as subagent_started};
 use crate::support::agents::{
     HEARD, Row, Tools, answered, brief, calls, claude_making, idle, is_call, never_answers, row,
     row as row_of, runs, turn_of,
@@ -34,7 +33,7 @@ fn answer_of(harness: TaskHarness) -> &'static str {
 }
 
 /// A daemon with every Harness, whose `claude` plays `scenario`.
-fn every_harness(scenario: &str) -> Harness {
+pub(crate) fn every_harness(scenario: &str) -> Harness {
     Harness::with(&Fake {
         scenario,
         codex: true,
@@ -46,20 +45,20 @@ fn every_harness(scenario: &str) -> Harness {
 
 /// A Task on Claude Code in the middle of a turn in which it made calls, and
 /// the tools it makes them with.
-struct AtWork {
-    harness: Harness,
-    client: Client,
-    task: TaskInfo,
-    subscription: TaskSubscription,
-    tools: Tools,
+pub(crate) struct AtWork {
+    pub(crate) harness: Harness,
+    pub(crate) client: Client,
+    pub(crate) task: TaskInfo,
+    pub(crate) subscription: TaskSubscription,
+    pub(crate) tools: Tools,
     /// Lets the turn end.
-    turn: Gate,
+    pub(crate) turn: Gate,
 }
 
 impl AtWork {
     /// A Task in Auto whose agent made `made`, each a call's id, tool and
     /// arguments, and waits for their results.
-    async fn with(made: &[(&str, &str, Value)]) -> Self {
+    pub(crate) async fn with(made: &[(&str, &str, Value)]) -> Self {
         let turn = Gate::new();
         let steps: Vec<String> = made
             .iter()
@@ -87,19 +86,19 @@ impl AtWork {
     }
 
     /// Waits until the Subagents of `calls` run and no other.
-    async fn until_running(&mut self, calls: &[&str]) {
+    pub(crate) async fn until_running(&mut self, calls: &[&str]) {
         updates_until(&mut self.subscription, runs(calls)).await;
     }
 
     /// The row of the agent `call` started, as the Task's history has it.
-    async fn row(&self, call: &str) -> Row {
+    pub(crate) async fn row(&self, call: &str) -> Row {
         let entries = history(&self.client, self.task.id).await.unwrap();
         row(&entries, call).unwrap()
     }
 
     /// What the daemon wrote to the Task's own `claude`, the handed-over
     /// messages included, once it got `count` messages.
-    async fn told(&self, count: usize) -> Vec<String> {
+    pub(crate) async fn told(&self, count: usize) -> Vec<String> {
         let messages = || -> Vec<String> {
             self.harness
                 .stdin()
@@ -128,7 +127,6 @@ async fn an_agent_on_any_harness_works_under_its_call_and_its_answer_is_handed_o
             said.starts_with(&format!("agent-1 works on {harness}")),
             "{said}"
         );
-        // It ends during the turn, so its answer waits for the turn's end.
         at_work.until_running(&[]).await;
         at_work.turn.open();
         let updates = updates_until(&mut at_work.subscription, idle).await;
@@ -161,7 +159,6 @@ async fn an_agent_on_any_harness_works_under_its_call_and_its_answer_is_handed_o
             told[1].contains("agent-1") && told[1].contains(&answer),
             "{told:?}"
         );
-        // The history says what the user said, and nothing for them.
         assert_eq!(
             users_messages(&at_work.client, at_work.task.id).await,
             ["Share the work"]
@@ -335,7 +332,6 @@ async fn a_follow_up_goes_on_from_where_the_agent_was_and_has_a_row_of_its_own()
         assert_eq!(row.description, "Check the totals");
         assert_eq!(row.result, Some(("hi".to_owned(), false)), "{call}");
     }
-    // Both answers reached it in the turn, so no message hands them over.
     at_work.turn.open();
     updates_until(&mut at_work.subscription, idle).await;
     assert_eq!(at_work.told(1).await.len(), 1);
@@ -360,7 +356,6 @@ async fn a_follow_up_to_an_answer_nobody_read_brings_that_answer_along() {
         said.contains("From before your last message to it: agent-1") && said.ends_with("hi"),
         "{said}"
     );
-    // It is told once: the turn's end hands over the second answer alone.
     at_work.until_running(&[]).await;
     at_work.turn.open();
     let told = at_work.told(2).await;
@@ -368,7 +363,7 @@ async fn a_follow_up_to_an_answer_nobody_read_brings_that_answer_along() {
 }
 
 /// Whether `line`, which a Harness read, hands it how agents ended.
-fn hands_over(line: &Value) -> bool {
+pub(crate) fn hands_over(line: &Value) -> bool {
     line.to_string().contains("This message is from Concierge")
 }
 
@@ -383,7 +378,6 @@ async fn a_follow_up_never_runs_beside_what_is_left_of_the_agent() {
         ("toolu_2", "send_to_agent", second.clone()),
     ])
     .await;
-    // It takes its work, never answers, and doesn't go when it is asked to.
     let stays = at_work.harness.directory.path().join("stays");
     at_work.harness.play(&format!(
         "{}ignore-term\nrun touch '{}'\nrun sleep 600\n",
@@ -410,51 +404,6 @@ async fn a_follow_up_never_runs_beside_what_is_left_of_the_agent() {
     at_work.tools.call("send_to_agent", &second).await.unwrap();
 
     assert!(!alive(agent), "two processes had one session");
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_subagent_of_the_harness_can_start_an_agent_after_the_turn() {
-    let asked = brief(TaskHarness::Codex, "Check the totals");
-    let gate = Gate::new();
-    let nested = calls("toolu_n", "start_agent", &asked).replace(
-        r#""parent_tool_use_id":null"#,
-        r#""parent_tool_use_id":"toolu_a""#,
-    );
-    let scenario = [
-        HANDSHAKE.to_owned(),
-        turn_of(&[
-            agent_call("toolu_a", "Ask around"),
-            subagent_started("a1", "toolu_a"),
-            launched("toolu_a", "a1"),
-            nested,
-        ]),
-        gate.wait(),
-        answered("toolu_n", "Started", false).replace(
-            r#""parent_tool_use_id":null"#,
-            r#""parent_tool_use_id":"toolu_a""#,
-        ),
-        HEARD.to_owned(),
-    ]
-    .concat();
-    let harness = every_harness(&scenario);
-    let (client, task, mut subscription) = sent(&harness, ApprovalMode::Auto, "Share it").await;
-    updates_until(&mut subscription, |update| {
-        matches!(update, Update::TurnFinished { .. })
-    })
-    .await;
-    let tools = Tools::of_claude(&harness);
-
-    let said = tools.call("start_agent", &asked).await.unwrap();
-
-    assert!(said.starts_with("agent-1 works on Codex"), "{said}");
-    updates_until(&mut subscription, runs(&["toolu_a"])).await;
-    gate.open();
-    eventually(|| harness.stdin().iter().any(hands_over)).await;
-    let entries = history(&client, task.id).await.unwrap();
-    assert_eq!(
-        row(&entries, "toolu_n").unwrap().result,
-        Some(("hi".to_owned(), false))
-    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -488,7 +437,6 @@ async fn the_user_can_stop_one_agent_and_the_others_go_on() {
     eventually(|| !alive(a)).await;
     assert!(alive(b) && alive(main));
     assert_eq!(at_work.row("toolu_a").await.result, None);
-    // Stopping it again changes nothing, and the last one's end is idle.
     for call in ["toolu_a", "toolu_b"] {
         at_work
             .client
@@ -579,7 +527,6 @@ async fn an_agent_that_fails_says_why_in_its_row_and_to_the_agent_that_started_i
     );
     let (reason, failed) = at_work.row("toolu_s").await.result.unwrap();
     assert!(failed && reason.contains("Codex stopped"), "{reason}");
-    // The Task goes on.
     at_work.turn.open();
     let updates = updates_until(&mut at_work.subscription, idle).await;
     assert!(updates.iter().any(|update| matches!(
@@ -626,7 +573,6 @@ async fn a_harness_that_isnt_ready_is_refused_with_the_reason() {
     assert!(list.contains("- pi: Pi isn't installed"), "{list}");
     gate.open();
     updates_until(&mut subscription, idle).await;
-    // The call's own result says why in the history.
     let entries = history(&client, task.id).await.unwrap();
     let (reason, failed) = row(&entries, "toolu_c").unwrap().result.unwrap();
     assert!(failed && reason.contains("isn't signed in"), "{reason}");
@@ -652,7 +598,6 @@ async fn a_prompt_names_the_agent_that_asks_and_its_answer_reaches_no_other() {
         ("toolu_b", "start_agent", second.clone()),
     ])
     .await;
-    // Both ask with the same id, as the fake numbers its requests.
     fs::write(at_work.harness.directory.path().join("pi-ask"), "").unwrap();
     at_work.tools.call("start_agent", &first).await.unwrap();
     let asked = updates_until(&mut at_work.subscription, |update| {
@@ -675,7 +620,6 @@ async fn a_prompt_names_the_agent_that_asks_and_its_answer_reaches_no_other() {
         assert_eq!(agent.description.as_deref(), Some(description));
         assert_eq!(agent.harness, TaskHarness::Pi);
     }
-    // The end of the Task's own turn leaves both waiting.
     at_work.turn.open();
     updates_until(&mut at_work.subscription, |update| {
         matches!(update, Update::TurnFinished { .. })
@@ -747,7 +691,7 @@ async fn at_most_four_agents_work_at_once() {
 }
 
 /// Changes how the Tasks of `client`'s daemon start agents with `change`.
-async fn set_agents(client: &Client, change: impl Fn(AgentSettings) -> AgentSettings) {
+pub(crate) async fn set_agents(client: &Client, change: impl Fn(AgentSettings) -> AgentSettings) {
     let DefaultsWithModels { defaults, .. } = client.new_task_defaults().await.unwrap();
     client
         .set_new_task_defaults(NewTaskDefaults {
@@ -777,7 +721,6 @@ async fn without_cross_harness_orchestration_agents_run_on_the_tasks_own_harness
     updates_until(&mut subscription, is_call("toolu_1")).await;
     let tools = Tools::of_claude(&harness);
 
-    // A change reaches the next turn, not this one.
     set_agents(&client, |agents| AgentSettings {
         cross_harness: false,
         ..agents

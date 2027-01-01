@@ -391,6 +391,10 @@ struct Stale {
     /// didn't take a switch. Cleared when the Task's level is the one it
     /// runs at again before the next message. Otherwise like `settings`.
     effort: bool,
+    /// It was started with other settings for agents than the user has now.
+    /// They hold from the next turn, so like for `model`, a message sent while
+    /// a turn runs waits for the one that starts with them (ADR 0325).
+    agents: bool,
     /// It may be on another model than the Task's: it went back to the
     /// default from `--model`, or didn't take a switch. A message sent
     /// while a turn runs waits in `queued` for the one that starts once
@@ -408,13 +412,13 @@ struct Stale {
 impl Stale {
     /// Whether it is out of date at all.
     fn any(&self) -> bool {
-        self.ensemblr || self.settings || self.effort || self.model || !self.widened.is_empty()
+        self.settings || self.effort || self.holds_messages()
     }
 
     /// Whether a message sent while a turn runs waits for the next
     /// `claude` instead of going to this one.
     fn holds_messages(&self) -> bool {
-        self.ensemblr || self.model || !self.widened.is_empty()
+        self.ensemblr || self.model || self.agents || !self.widened.is_empty()
     }
 
     /// Notes `change`. One of the same kind replaces an earlier one, as

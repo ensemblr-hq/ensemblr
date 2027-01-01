@@ -291,6 +291,8 @@ impl Actor {
         }
     }
 
+    /// `claude` couldn't start, as `message` says: the turn that waited for it
+    /// fails. Agents at work go on, and so does the Task with them.
     pub(super) async fn start_failed(&mut self, message: String) {
         tracing::warn!(task = %self.task.id(), %message, "claude couldn't start");
         let working = self.is_working();
@@ -302,7 +304,12 @@ impl Actor {
             })
             .await;
         }
-        self.set_status(TaskStatus::Failed { message });
+        self.agents.not_handed_over();
+        if self.agents.is_running() {
+            self.settle_status();
+        } else {
+            self.set_status(TaskStatus::Failed { message });
+        }
     }
 
     /// Writes `text` to the running Harness. It counts as unread until
@@ -388,6 +395,11 @@ impl Actor {
         if self.resend_unread().await {
             return;
         }
+        let unread = &self.turn.unread;
+        if unread.iter().any(|text| self.agents.is_hand_over(text)) {
+            self.agents.not_handed_over();
+        }
+        self.agents.handed_over();
         self.queued.clear();
         if self.turn.is_running() {
             self.settle_outputs().await;

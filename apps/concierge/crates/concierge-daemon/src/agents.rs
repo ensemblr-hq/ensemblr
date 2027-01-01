@@ -41,6 +41,11 @@ pub(crate) const START_TOOL: &str = "start_agent";
 /// The tool that writes to an agent, and sets one that ended to work again.
 pub(crate) const SEND_TOOL: &str = "send_to_agent";
 
+/// Whether `name` is a tool of the server.
+pub(crate) fn is_tool(name: &str) -> bool {
+    tools::NAMES.contains(&name)
+}
+
 /// The variable that holds a launch's token.
 const TOKEN_VARIABLE: &str = "CONCIERGE_AGENTS_TOKEN";
 

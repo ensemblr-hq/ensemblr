@@ -36,7 +36,8 @@ const STOP_RING: f32 = 4.;
 /// above it. Cards that touch read as one block: the first rounds only its
 /// top, the last only its bottom, those between neither, and a hairline
 /// parts each from the next. Its hover keeps its corners, so it stays in
-/// its own band.
+/// its own band. Where the column is narrow the kind gives way first, and
+/// its tooltip has it whole.
 pub(super) fn card(
     column: &Column,
     id: &Id,
@@ -71,7 +72,6 @@ pub(super) fn card(
                 .child(card.asked.clone()),
         )
         .child(
-            // The kind gives way first, so its tooltip has it whole.
             div()
                 .id(frame::element_id("subagent-kind", id))
                 .flex_1()

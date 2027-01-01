@@ -196,9 +196,10 @@ impl Actor {
 
     /// Remembers Ensemblr tool call ids from `message` for failure correlation.
     pub(super) fn ensemblr_calls(&mut self, message: &ensemblr_harness::AssistantMessage) {
+        let harness = self.task.harness();
         for block in &message.message.content {
             if let ensemblr_harness::ContentBlock::ToolUse { id, name, .. } = block
-                && tool_of(concierge_core::ENSEMBLR_CONNECTOR, name).is_some()
+                && tool_of(concierge_core::ENSEMBLR_CONNECTOR, name, harness).is_some()
             {
                 self.ensemblr_restart.calls.insert(id.clone());
             }

@@ -11,6 +11,7 @@ use ensemblr_harness::{
 };
 use tokio::time::Instant;
 
+use super::agents::ONE_LEVEL;
 use super::{Actor, Asking, Conversation};
 use crate::task::record;
 
@@ -306,6 +307,7 @@ impl Actor {
         self.turn.failed_result_at = failed.then(Instant::now);
         self.deliver_held(held).await;
         self.agents.turn_over(&self.subagents);
+        self.agents.handed_over();
         self.hand_over().await;
         self.settle_status();
         self.restart_if_stale().await;
@@ -315,12 +317,18 @@ impl Actor {
     /// when it may be held, or else the Harness's own permission request. A
     /// call to a Connector that is Off is refused either way: one new to this
     /// `claude` loaded all the same, so its calls are refused whatever the
-    /// Approval mode (ADR 0056).
+    /// Approval mode (ADR 0056). A Subagent of the Harness's own starts and
+    /// steers no agents (ADR 0325).
     pub(super) async fn on_permission(
         &mut self,
         request: PermissionRequest,
         held_until: Option<Instant>,
     ) {
+        let asks = request.agent_id.as_deref();
+        if self.steers_agents(asks, &request.tool_name) && self.asked_by_subagent(&request) {
+            self.refuse_unasked(&request, ONE_LEVEL).await;
+            return;
+        }
         if let Some(name) = self
             .caller(request.agent_id.as_deref())
             .connectors

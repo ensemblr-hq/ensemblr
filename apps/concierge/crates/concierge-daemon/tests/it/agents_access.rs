@@ -34,7 +34,7 @@ struct WithAgent {
 /// A daemon with a stand-in sandbox and a Codex, and a Task in it at `level`
 /// with `folders` whose agent makes a call for each of `briefs`. Returns them
 /// with the tools the calls go to, and what ends the turn.
-async fn calling(
+pub(crate) async fn calling(
     level: AccessLevel,
     folders: &[&str],
     briefs: &[Value],
@@ -133,8 +133,6 @@ async fn an_agent_runs_at_the_tasks_access_level_in_a_sandbox_of_its_own() {
             continue;
         };
         assert_ne!(Some(&agents), own.as_ref(), "{level}: it ran in the Task's");
-        // Its sandbox shows its own state folder, and the Folder only at a
-        // level that reaches Folders.
         let given = agents.join("\n");
         let state = harness.data().join("agents").join(task.id.to_string());
         assert!(

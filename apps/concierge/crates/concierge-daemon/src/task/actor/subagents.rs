@@ -80,11 +80,6 @@ impl Subagents {
         !self.running.is_empty() || self.reports > 0
     }
 
-    /// Whether one runs.
-    pub(super) fn is_running(&self) -> bool {
-        !self.running.is_empty()
-    }
-
     /// Whether the one that the call `call` started runs.
     pub(super) fn runs(&self, call: &str) -> bool {
         self.get(call).is_some()
@@ -109,9 +104,17 @@ impl Subagents {
             .map(|running| running.asking(harness))
     }
 
-    /// [`Subagents::asking`] of the Subagent that the call `call` started.
-    pub(super) fn asking_under(&self, call: &str, harness: Harness) -> Option<PromptAgent> {
-        self.get(call).map(|running| running.asking(harness))
+    /// [`Subagents::asking`] of the Subagent that the call `call` started. Of
+    /// one that ended and goes on with a follow-up only the call is known.
+    pub(super) fn asking_under(&self, call: &str, harness: Harness) -> PromptAgent {
+        self.get(call).map_or_else(
+            || PromptAgent {
+                call: call.to_owned(),
+                description: None,
+                harness,
+            },
+            |running| running.asking(harness),
+        )
     }
 
     /// Whether the Subagent Claude Code knows as `id` runs.
@@ -434,8 +437,7 @@ impl Actor {
 
     /// The Subagents in `ended` ended: what they asked the user goes, so do
     /// the calls the hook let them make and they never made, and clients
-    /// hear it. After the turn, what they still asked of the Task's agents goes
-    /// with them. Once none runs, messages held while the user
+    /// hear it. Once none runs, messages held while the user
     /// stopped them go to Claude, unless a stopped run is still ending, whose
     /// Result delivers them. A `claude` waiting to move to the Task's model
     /// can, once nothing else holds it.
@@ -452,9 +454,6 @@ impl Actor {
                 .is_none_or(|agent| !ids.contains(&agent))
         });
         self.subagents_changed();
-        if !self.has_turn() {
-            self.agents.turn_over(&self.subagents);
-        }
         if !self.subagents.running.is_empty() {
             return;
         }

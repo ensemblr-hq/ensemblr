@@ -6,7 +6,7 @@ use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use concierge_core::{Harness, SessionId};
+use concierge_core::{ConnectorChange, ConnectorSetting, Harness, SessionId};
 use concierge_protocol::{ModelOption, TaskStatus};
 use ensemblr_harness::{
     AssistantMessage, ContentBlock, Event, PermissionRequest, PermissionRequestId, UserMessage,
@@ -19,6 +19,7 @@ use uuid::Uuid;
 use super::relabel::relabeled;
 use super::{Actor, Agent, Agents, End, Ended, Place, Signal, Slot, Stint, Waiter, told};
 use crate::agents::{Answer, Ask, Brief, Call, SEND_TOOL, START_TOOL};
+use crate::connectors::Launched;
 use crate::task::actor::gate::Allowance;
 use crate::task::actor::held::tests::waiting_actor_with_commands;
 use crate::task::outputs::Outputs;
@@ -49,6 +50,7 @@ fn at_work(agent: Agent, call: &str) -> Agent {
             messages: Vec::new(),
             started: None,
             said: None,
+            answers: Vec::new(),
             place: Place::default(),
             outputs: Outputs::new(PathBuf::from("/data/scratch")),
         }),
@@ -116,14 +118,14 @@ fn a_call_is_found_by_its_arguments_and_only_then_by_its_age() {
     let start = "mcp__concierge-agents__start_agent";
     let (first, second) = (json!({"prompt": "a"}), json!({"prompt": "b"}));
     let mut agents = Agents::default();
-    agents.called(&calling("one", start, &first));
-    agents.called(&calling("two", start, &second));
-    agents.called(&calling("other", "mcp__github__start_agent", &first));
-    agents.called(&calling(
-        "wait",
-        "mcp__concierge-agents__wait_for_agents",
-        &first,
-    ));
+    for (call, tool, arguments) in [
+        ("one", start, &first),
+        ("two", start, &second),
+        ("other", "mcp__github__start_agent", &first),
+        ("wait", "mcp__concierge-agents__wait_for_agents", &first),
+    ] {
+        agents.called(&calling(call, tool, arguments), Harness::ClaudeCode);
+    }
 
     let mut claim = |tool, arguments, exact| {
         let called = agents.claim(tool, arguments, exact);
@@ -140,18 +142,9 @@ fn a_call_is_found_by_its_arguments_and_only_then_by_its_age() {
 #[test]
 fn only_the_result_that_says_an_agent_started_is_left_out() {
     let mut agents = Agents::default();
-    agents.called(&calling(
-        "refused",
-        "mcp__concierge-agents__start_agent",
-        &json!({}),
-    ));
-    agents.called(&calling(
-        "started",
-        "mcp__concierge-agents__start_agent",
-        &json!({"prompt": "a"}),
-    ));
-    let started = agents.claim(START_TOOL, &json!({"prompt": "a"}), true);
-    agents.launching.extend(started);
+    let refused = calling("refused", "mcp__concierge-agents__start_agent", &json!({}));
+    agents.called(&refused, Harness::ClaudeCode);
+    agents.launching.insert("started".to_owned());
 
     assert_eq!(agents.launches_in(&answering("started")), ["started"]);
     assert_eq!(
@@ -162,7 +155,6 @@ fn only_the_result_that_says_an_agent_started_is_left_out() {
         agents.launches_in(&answering("refused")),
         Vec::<String>::new()
     );
-    // A call with a result starts nothing any more.
     assert!(agents.claim(START_TOOL, &json!({}), false).is_none());
 }
 
@@ -177,7 +169,7 @@ fn each_ending_is_told_once_and_a_stopped_agent_keeps_nobody_at_work() {
     };
     assert!(agents.is_busy());
 
-    let told = agents.tell_all().unwrap();
+    let told = agents.hand().unwrap();
 
     assert!(told.contains("agent-1") && told.contains("42"), "{told}");
     assert!(
@@ -185,7 +177,7 @@ fn each_ending_is_told_once_and_a_stopped_agent_keeps_nobody_at_work() {
         "{told}"
     );
     assert!(!agents.is_busy());
-    assert_eq!(agents.tell_all(), None);
+    assert_eq!(agents.hand(), None);
     agents.known = vec![ended("agent-3", End::Stopped)];
     assert!(!agents.is_busy(), "a stopped agent owes no answer");
 }
@@ -233,7 +225,6 @@ fn every_call_that_waits_for_an_agent_hears_how_it_ended() {
     }
     assert!(still_waits.try_recv().is_err());
     assert_eq!(agents.waiting.len(), 1);
-    // Nothing is left to wait for once it is gone, told or not.
     agents.known[1].stint = None;
     agents.answer_waiting();
     assert!(told_to(still_waits).contains("stopped"));
@@ -256,10 +247,30 @@ fn an_answer_nobody_read_outlives_the_follow_up_that_came_before_it_was() {
     agents.known[0].stint = None;
     agents.known[0].end(End::Done("43".to_owned()));
 
-    let both = agents.tell_all().unwrap();
+    let both = agents.hand().unwrap();
     assert!(both.contains("42") && both.contains("43"), "{both}");
     agents.known[0].end(End::Done("44".to_owned()));
     assert_eq!(agents.known[0].endings.len(), 1, "what it knows was kept");
+}
+
+#[tokio::test]
+async fn an_agent_that_fails_after_an_answer_keeps_that_answer() {
+    let (_folder, mut actor, _listener) = actor_with_token().await;
+    let mut agent = at_work(ended("agent-1", End::Stopped), "toolu_s");
+    agent.mark_known();
+    agent.stint.as_mut().unwrap().answers = vec!["The totals add up.".to_owned()];
+    actor.agents.known = vec![agent];
+    actor.prepare_nothing();
+
+    actor
+        .agent_ended("agent-1", End::Failed("It reached its limit.".to_owned()))
+        .await;
+
+    let told = actor.agents.untold(&["agent-1".to_owned()]).unwrap();
+    assert!(
+        told.ends_with("It reached its limit.\n\nBefore that it answered:\n\nThe totals add up."),
+        "{told}"
+    );
 }
 
 /// An actor that runs a Harness with a token for the tools. Returns the folder
@@ -365,7 +376,6 @@ async fn an_agent_that_cant_start_ends_every_wait_for_it() {
     );
     assert!(!actor.is_working());
     assert!(actor.agents.has("agent-1"), "one that ran was forgotten");
-    // One that never ran leaves nothing behind once its caller knows.
     let (started, _heard) = oneshot::channel();
     let mut agent = at_work(ended("agent-2", End::Stopped), "toolu_s");
     agent.endings.clear();
@@ -398,6 +408,52 @@ async fn a_call_to_a_new_server_is_refused_while_nothing_says_what_the_task_allo
     rename("unreadable", "runs");
     actor.agent_signal("agent-1", asks()).await;
     assert_eq!(actor.prompts.len(), 1);
+}
+
+#[tokio::test]
+async fn a_pi_agent_reads_no_resource_of_a_server_the_task_doesnt_allow() {
+    let (_folder, mut actor, _listener) = actor_with_token().await;
+    let on_pi = || {
+        let mut agent = at_work(ended("agent-1", End::Stopped), "toolu_s");
+        agent.harness = Harness::Pi;
+        let place = &mut agent.stint.as_mut().unwrap().place;
+        place.connectors = Launched::default().held_by(Harness::Pi);
+        vec![agent]
+    };
+    let asks = |tool: &str, input: &Value| {
+        let request = asking(tool, input.clone());
+        Signal::Event(Box::new(Some(Event::PermissionRequest(request))))
+    };
+    let every = ("list_mcp_resources", json!({}));
+    let one = (
+        "read_mcp_resource",
+        json!({"server": "new-service", "uri": "file:///x"}),
+    );
+
+    actor.agents.known = on_pi();
+    actor.agent_signal("agent-1", asks(every.0, &every.1)).await;
+    assert_eq!(actor.prompts.len(), 1, "nothing was Off yet");
+
+    actor
+        .set_connectors(false, &[every_other(ConnectorSetting::Off)])
+        .await
+        .unwrap();
+    actor.agents.known = on_pi();
+    actor.prompts.clear();
+    for (tool, input) in [&every, &one] {
+        actor.agent_signal("agent-1", asks(tool, input)).await;
+        assert_eq!(actor.prompts.len(), 0, "{tool} was asked about");
+    }
+    let connectors = actor.caller(Some("agent-1")).connectors;
+    assert!(connectors.turned_off_for_resources(one.0, &one.1).is_some());
+}
+
+/// The change that gives every Connector nobody names `setting`.
+fn every_other(setting: ConnectorSetting) -> ConnectorChange {
+    ConnectorChange {
+        connector: None,
+        setting: Some(setting),
+    }
 }
 
 #[tokio::test]

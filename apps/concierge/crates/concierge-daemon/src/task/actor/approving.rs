@@ -165,12 +165,7 @@ impl Actor {
     /// `held_until` is set for the hook's call.
     fn ask(&mut self, request: PermissionRequest, asked: Asked, held_until: Option<Instant>) {
         let watched = self.has_subscribers();
-        let agent = self.prompt_agent(
-            request.agent_id.as_deref(),
-            request
-                .subagent_call()
-                .or_else(|| self.maker_of(request.tool_use_id.as_deref())),
-        );
+        let agent = self.prompt_agent(request.agent_id.as_deref(), self.asked_under(&request));
         let prompt = PermissionPrompt {
             request: self.prompt_id(&request.id, request.agent_id.as_deref()),
             agent: agent.clone(),
@@ -200,9 +195,25 @@ impl Actor {
         }
     }
 
+    /// The call that started the Subagent which asks `request`, as its Harness
+    /// says or the history has it, for one without an id.
+    fn asked_under<'a>(&'a self, request: &'a PermissionRequest) -> Option<&'a str> {
+        let named = request.subagent_call();
+        named.or_else(|| self.maker_of(request.tool_use_id.as_deref()))
+    }
+
+    /// Whether a Subagent of the Task's own Harness asks `request`.
+    pub(super) fn asked_by_subagent(&self, request: &PermissionRequest) -> bool {
+        request.agent_id.as_deref().map_or_else(
+            || self.asked_under(request).is_some(),
+            |agent| !self.agents.has(agent),
+        )
+    }
+
     /// Who a prompt or Questions of `agent` say is asking: an agent the
     /// Task's agent started, or a Subagent of the Task's own Harness. One whose
-    /// Harness doesn't name it is known by `under`, the call that started it.
+    /// Harness doesn't name it is known by `under`, the call that started it,
+    /// also when that call has its result and the Subagent went on.
     /// `None` when Claude asks.
     pub(super) fn prompt_agent(
         &self,
@@ -215,15 +226,15 @@ impl Actor {
                 let started = self.agents.asking(agent);
                 started.or_else(|| self.subagents.asking(agent, harness))
             })
-            .or_else(|| self.subagents.asking_under(under?, harness))
+            .or_else(|| Some(self.subagents.asking_under(under?, harness)))
     }
 
     /// What clients know the request `id` of `agent` by. Two Harnesses may
-    /// pick the same id, so one of an agent the Task's agent started carries
-    /// that agent's.
+    /// pick the same id, and so may two processes of one, so that of an agent
+    /// the Task's agent started carries the call it works under.
     pub(super) fn prompt_id(&self, id: &PermissionRequestId, agent: Option<&str>) -> String {
-        match agent.filter(|agent| self.agents.has(agent)) {
-            Some(agent) => format!("{agent}/{}", id.as_str()),
+        match agent.and_then(|agent| self.agents.call_of(agent)) {
+            Some(call) => format!("{call}/{}", id.as_str()),
             None => id.as_str().to_owned(),
         }
     }

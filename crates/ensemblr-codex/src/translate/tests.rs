@@ -980,6 +980,60 @@ fn a_file_change_asked_about_before_its_item_is_asked_as_a_delete() {
     assert_eq!(asked(&unrooted)[0].2["command"], "rm -- '.'");
 }
 
+#[test]
+fn every_request_of_a_subagents_thread_names_the_call_that_started_it() {
+    let mut translator = Translator::new(None, json!({}));
+    translator.attach(THREAD.to_owned(), MODEL.to_owned());
+    translator.user_message("tidy up");
+    let mut heard = |line: Value| translator.incoming(wire::parse(&line.to_string()).unwrap());
+    let started = |thread: &str, item: Value| {
+        json!({"method": "item/started",
+            "params": {"threadId": thread, "turnId": "t", "item": item}})
+    };
+    let echo = |id: &str| {
+        json!({"type": "mcpToolCall", "id": id, "server": "echo", "tool": "echo",
+            "arguments": {"say": "hi"}, "status": "inProgress"})
+    };
+    heard(started(
+        THREAD,
+        json!({"type": "subAgentActivity", "id": "call-agent", "agentThreadId": "child",
+            "agentPath": "/root/tidy", "kind": "started"}),
+    ));
+    heard(started("child", echo("child-echo")));
+    heard(started(THREAD, echo("own-echo")));
+    let mut asks = |id: u64, method: &str, params: Value| {
+        let outputs = heard(json!({"id": id, "method": method, "params": params}));
+        outputs.into_iter().find_map(|output| match output {
+            Output::Event(Event::PermissionRequest(request)) => Some((
+                request.tool_use_id.clone(),
+                request.subagent_call().map(str::to_owned),
+            )),
+            _ => None,
+        })
+    };
+    let approval = |thread: &str| {
+        json!({"threadId": thread, "serverName": "echo",
+            "_meta": {"codex_approval_kind": "mcp_tool_call", "tool_name": "echo",
+                "tool_params": {"say": "hi"}}})
+    };
+    let by_subagent = Some("call-agent".to_owned());
+
+    let change = json!({"threadId": "child", "turnId": "t", "itemId": "patch"});
+    assert_eq!(
+        asks(1, "item/fileChange/requestApproval", change),
+        Some((None, by_subagent.clone())),
+        "a file change asked about before its item"
+    );
+    assert_eq!(
+        asks(2, "mcpServer/elicitation/request", approval("child")),
+        Some((Some("child-echo".to_owned()), by_subagent))
+    );
+    assert_eq!(
+        asks(3, "mcpServer/elicitation/request", approval(THREAD)),
+        Some((Some("own-echo".to_owned()), None))
+    );
+}
+
 /// Returns the line [`describe`] makes of each event among `outputs`, in
 /// order.
 fn described(outputs: &[Output]) -> Vec<String> {

@@ -137,9 +137,12 @@ impl Actor {
                 return;
             }
         };
-        let Some(call) = self.agents.claim(START_TOOL, arguments, exact) else {
-            let _gone = answer.send(Answer::Unseen);
-            return;
+        let call = match self.own_call(START_TOOL, arguments, exact) {
+            Ok(call) => call,
+            Err(refused) => {
+                let _gone = answer.send(refused);
+                return;
+            }
         };
         self.agents.started += 1;
         let id = format!("agent-{}", self.agents.started);
@@ -185,11 +188,30 @@ impl Actor {
             let _gone = answer.send(Answer::Refused(why));
             return;
         }
-        let Some(call) = self.agents.claim(SEND_TOOL, arguments, exact) else {
-            let _gone = answer.send(Answer::Unseen);
-            return;
+        let call = match self.own_call(SEND_TOOL, arguments, exact) {
+            Ok(call) => call,
+            Err(refused) => {
+                let _gone = answer.send(refused);
+                return;
+            }
         };
         self.begin_stint(&id, call, text, answer).await;
+    }
+
+    /// The id of the call of `tool` that a request with `arguments` is, found
+    /// as [`Agents::claim`] does.
+    ///
+    /// # Errors
+    ///
+    /// What to answer instead: that the history doesn't show it yet, or that a
+    /// Subagent of the Task's Harness made it, which starts no agents: they are
+    /// one level deep, each with a row of its own.
+    fn own_call(&mut self, tool: &str, arguments: &Value, exact: bool) -> Result<String, Answer> {
+        match self.agents.claim(tool, arguments, exact) {
+            None => Err(Answer::Unseen),
+            Some(called) if called.by.is_some() => Err(Answer::Refused(told::ONE_LEVEL.to_owned())),
+            Some(called) => Ok(called.call),
+        }
     }
 
     /// Stops the agent `id` for the Task's agent, which then knows how it
@@ -208,7 +230,9 @@ impl Actor {
         Answer::Said(format!("Stopped {id}."))
     }
 
-    /// Whether a stint may begin on `harness` now.
+    /// Whether a stint may begin on `harness` now. None does while a change that
+    /// widens what the Task can do waits for its turn to end (ADR 0083): it
+    /// would start with what the Task's own Harness doesn't have yet.
     ///
     /// # Errors
     ///
@@ -220,6 +244,9 @@ impl Actor {
         }
         if self.stop_hold.holds() {
             return Err(STOPPED.to_owned());
+        }
+        if !self.stale.widened.is_empty() {
+            return Err(told::AFTER_THIS_TURN.to_owned());
         }
         if harness != own && !self.agents_launched.settings.cross_harness {
             return Err(told::own_harness_only(own));

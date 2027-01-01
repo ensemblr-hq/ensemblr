@@ -46,7 +46,7 @@ fn subagent_reads(parent: &str, call: &str, says: &str) -> String {
 }
 
 /// Claude Code says the Subagent `id` of `call` ended with `status`.
-fn ended(id: &str, call: &str, status: &str, summary: &str) -> String {
+pub(crate) fn ended(id: &str, call: &str, status: &str, summary: &str) -> String {
     format!(
         r#"> {{"type":"system","subtype":"task_notification","task_id":"{id}","tool_use_id":"{call}","status":"{status}","summary":"{summary}","session_id":"{{{{session_id}}}}"}}
 "#
@@ -594,10 +594,14 @@ async fn a_subagents_permission_request_outlives_claudes_turn_and_its_answer_rea
 
     let first = updates_until(&mut subscription, nth_turn_finished(1)).await;
 
-    assert!(first.iter().any(|update| matches!(
-        update,
-        Update::PermissionRequested { prompt } if prompt.request == "perm-1"
-    )));
+    let prompt = first.iter().find_map(|update| match update {
+        Update::PermissionRequested { prompt } if prompt.request == "perm-1" => Some(prompt),
+        _ => None,
+    });
+    let agent = prompt.unwrap().agent.as_ref().unwrap();
+    assert_eq!(agent.call, "toolu_a");
+    assert_eq!(agent.description.as_deref(), Some("Make a file"));
+    assert_eq!(agent.harness, concierge_core::Harness::ClaudeCode);
     let tasks = client.list_tasks(false).await.unwrap();
     assert_eq!(tasks[0].status, TaskStatus::AwaitingApproval);
     client
@@ -699,9 +703,9 @@ async fn a_report_whose_turn_never_comes_stops_holding_the_task_at_work() {
     );
 }
 
-/// What a Codex that runs within its turn a Subagent on the thread `child`,
-/// whose command its hook asks about first and its file change after: the shell
-/// the fake runs.
+/// What a Codex that runs within its turn a Subagent on the thread `child`
+/// does: its hook asks about a command, Codex about a file change, and the hook
+/// again in the turn of a follow-up after it ended. The shell the fake runs.
 const CODEX_SUBAGENT_ASKS: &str = r#"
 activity='"type":"subAgentActivity","id":"call-agent","agentThreadId":"child","agentPath":"/root/tidy_receipts"'
 printf '{"method":"item/started","params":{"threadId":"%s","turnId":"%s","item":{%s,"kind":"started"}}}\n' "$thread" "$turn" "$activity"
@@ -711,6 +715,9 @@ change='"type":"fileChange","id":"call-edit","changes":[{"path":"/tmp/a.txt","ki
 printf '{"method":"item/started","params":{"threadId":"child","turnId":"child-turn","item":{%s,"status":"inProgress"}}}\n' "$change"
 ask_call 901 item/fileChange/requestApproval '{"threadId":"child","turnId":"child-turn","itemId":"call-edit","reason":null}'
 printf '{"method":"item/started","params":{"threadId":"%s","turnId":"%s","item":{%s,"kind":"completed"}}}\n' "$thread" "$turn" "$activity"
+printf '{"method":"turn/completed","params":{"threadId":"child","turn":{"id":"child-turn","status":"completed"}}}\n'
+printf '{"method":"turn/started","params":{"threadId":"child","turn":{"id":"child-again","status":"inProgress"}}}\n'
+hook_call two Bash call-again '{"command":"rm -r /tmp/invoices"}' child-again
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
@@ -742,7 +749,11 @@ async fn a_prompt_of_a_codex_subagent_names_it_from_the_hook_and_from_codex() {
         .await
         .unwrap();
 
-    for call in ["the hook's", "Codex's own"] {
+    for (call, description) in [
+        ("the hook's", Some("tidy_receipts")),
+        ("Codex's own", Some("tidy_receipts")),
+        ("a follow-up's", None),
+    ] {
         let updates = updates_until(&mut subscription, |update| {
             matches!(update, Update::PermissionRequested { .. })
         })
@@ -753,7 +764,7 @@ async fn a_prompt_of_a_codex_subagent_names_it_from_the_hook_and_from_codex() {
         let agent = prompt.agent.as_ref();
         let agent = agent.unwrap_or_else(|| panic!("{call} request names nobody: {prompt:?}"));
         assert_eq!(agent.call, "call-agent", "{call}");
-        assert_eq!(agent.description.as_deref(), Some("tidy_receipts"));
+        assert_eq!(agent.description.as_deref(), description, "{call}");
         assert_eq!(agent.harness, concierge_core::Harness::Codex);
         client
             .answer_permission(task.id, prompt.request.clone(), PermissionAnswer::Allow)

@@ -16,6 +16,14 @@ pub(super) const NEVER_STARTED: &str = "The agent was stopped before it started.
 /// What `wait_for_agents` is answered when there is nobody to wait for.
 pub(super) const NOBODY_WORKS: &str = "No agent is at work in this Task.";
 
+/// Why a Subagent of the Task's own Harness can't use the tools.
+pub(in crate::task::actor) const ONE_LEVEL: &str = "Only the Task's own agent starts and steers \
+     agents, and you are a subagent of it. Say in your answer what you would hand to one.";
+
+/// Why no agent starts while a change to what the Task can do waits.
+pub(super) const AFTER_THIS_TURN: &str = "The user just gave this Task more to work with. That \
+     starts with your next turn, and so do new agents. Finish this turn without starting any.";
+
 /// What the call that began a stint of `agent` is answered once its Harness
 /// runs.
 pub(super) fn started(agent: &Agent) -> String {

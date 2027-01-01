@@ -17,6 +17,7 @@ mod relabel;
 mod stints;
 mod told;
 
+use std::collections::HashSet;
 use std::future::poll_fn;
 use std::mem;
 use std::path::PathBuf;
@@ -28,6 +29,8 @@ use concierge_protocol::{PromptAgent, RunningSubagent};
 use ensemblr_harness::{AssistantMessage, ContentBlock, Session, UserMessage};
 use serde_json::Value;
 use tokio::sync::{oneshot, watch};
+
+pub(super) use told::ONE_LEVEL;
 
 use super::subagents::Subagents;
 use super::{Actor, Signal, Slot, next_signal};
@@ -52,9 +55,15 @@ pub(super) struct Agents {
     calls: Vec<Called>,
     /// The calls that started a stint and haven't had their own result, which
     /// only says so.
-    launching: Vec<Called>,
+    launching: HashSet<String>,
     /// The calls that wait for agents to end.
     waiting: Vec<Waiter>,
+    /// How agents ended, in a message on its way to the Task's agent, until it
+    /// read that.
+    handed: Option<String>,
+    /// The same of a message that no Harness could start for. It goes with the
+    /// next hand-over. Until then the Task isn't at work for it.
+    undelivered: Option<String>,
 }
 
 /// An agent, at work or not.
@@ -126,6 +135,9 @@ struct Stint {
     started: Option<oneshot::Sender<Answer>>,
     /// The last thing it said.
     said: Option<String>,
+    /// What it answered before a message that came while it worked, oldest
+    /// first. The Task's agent gets one answer for all of it.
+    answers: Vec<String>,
     /// What its Harness runs with, once it runs.
     place: Place,
     /// The file tools it called and has no result of.
@@ -268,13 +280,14 @@ impl Agents {
         }
     }
 
-    /// Notes the calls in `message` that may start a stint.
-    fn called(&mut self, message: &AssistantMessage) {
+    /// Notes the calls in `message`, which `harness` sent, that may start a
+    /// stint.
+    fn called(&mut self, message: &AssistantMessage, harness: Harness) {
         for block in &message.message.content {
             if let ContentBlock::ToolUse {
                 id, name, input, ..
             } = block
-                && let Some(tool) = starting_tool(name)
+                && let Some(tool) = starting_tool(name, harness)
             {
                 self.calls.push(Called {
                     call: id.clone(),
@@ -287,13 +300,14 @@ impl Agents {
     }
 
     /// Takes the oldest noted call of `tool` with these very `arguments`, or
-    /// unless it has to be `exact` the oldest of `tool`. Returns it.
+    /// unless it has to be `exact` the oldest of `tool` that the Task's agent
+    /// made itself. Returns it.
     fn claim(&mut self, tool: &str, arguments: &Value, exact: bool) -> Option<Called> {
         let same = |called: &Called| called.tool == tool && called.input == *arguments;
         let index = self.calls.iter().position(same).or_else(|| {
             self.calls
                 .iter()
-                .position(|called| !exact && called.tool == tool)
+                .position(|called| !exact && called.tool == tool && called.by.is_none())
         })?;
         Some(self.calls.remove(index))
     }
@@ -313,8 +327,7 @@ impl Agents {
         let mut launches = Vec::new();
         for call in answered {
             self.calls.retain(|called| called.call != call);
-            let index = self.launching.iter().position(|each| each.call == call);
-            launches.extend(index.map(|index| self.launching.remove(index).call));
+            launches.extend(self.launching.take(call));
         }
         launches
     }
@@ -328,20 +341,23 @@ impl Agents {
     }
 
     /// The turn of the Task's agent is over, and so are its calls. Those of its
-    /// Harness's own `subagents` at work go on. A call that waits doesn't say
-    /// who made it, so each is kept while one of them works.
+    /// Harness's own `subagents` at work go on, to be turned down by name.
     pub(super) fn turn_over(&mut self, subagents: &Subagents) {
-        let goes_on = |called: &Called| called.by.as_deref().is_some_and(|by| subagents.runs(by));
-        self.calls.retain(goes_on);
-        self.launching.retain(goes_on);
-        if !subagents.is_running() {
-            self.waiting.clear();
-        }
+        self.calls
+            .retain(|called| called.by.as_deref().is_some_and(|by| subagents.runs(by)));
+        self.launching.clear();
+        self.waiting.clear();
     }
 
     /// Whether the Task's agent still has to hear how one ended.
     fn owes_answers(&self) -> bool {
         self.known.iter().any(Agent::owes_answer)
+    }
+
+    /// Whether something waits to be handed to the Task's agent: how one ended,
+    /// or a message that never reached it.
+    fn has_to_hand_over(&self) -> bool {
+        self.owes_answers() || self.undelivered.is_some()
     }
 
     /// Nobody is told any more how those that ended did, unless the Task's
@@ -374,12 +390,44 @@ impl Agents {
         }
     }
 
-    /// [`Agents::untold`] of them all, which the Task's agent then knows.
-    fn tell_all(&mut self) -> Option<String> {
+    /// Takes what the Task's agent still has to hear, [`Agents::untold`] of
+    /// them all after what never reached it, for a message that is handed to it
+    /// now. Returns the text, or `None` when there is nothing.
+    fn hand(&mut self) -> Option<String> {
         let ids: Vec<String> = self.known.iter().map(|agent| agent.id.clone()).collect();
-        let endings = self.untold(&ids);
+        let endings: Vec<String> = [self.undelivered.take(), self.untold(&ids)]
+            .into_iter()
+            .flatten()
+            .collect();
         self.heard(&ids);
-        endings
+        self.handed = (!endings.is_empty()).then(|| endings.join("\n\n"));
+        self.handed.clone()
+    }
+
+    /// The Task's agent read the message that hands over how agents ended, or
+    /// the turn it began was stopped.
+    pub(super) fn handed_over(&mut self) {
+        self.handed = None;
+    }
+
+    /// Nothing is handed over any more, as the user stopped the Task.
+    pub(super) fn forget_hand_over(&mut self) {
+        self.handed = None;
+        self.undelivered = None;
+    }
+
+    /// No Harness could start for the message that hands over how agents
+    /// ended, so that waits for the next one.
+    pub(super) fn not_handed_over(&mut self) {
+        if let Some(endings) = self.handed.take() {
+            self.undelivered = Some(endings);
+        }
+    }
+
+    /// Whether the message `text` is the one that hands over how agents ended.
+    pub(super) fn is_hand_over(&self, text: &str) -> bool {
+        let handed = self.handed.as_deref();
+        handed.is_some_and(|endings| text == told::handed_over(endings))
     }
 
     /// Answers the calls that have nothing left to wait for: each one whose
@@ -442,10 +490,10 @@ impl Agent {
     }
 }
 
-/// The tool of Concierge's server that `name` is, if it is one that can start
-/// a stint.
-fn starting_tool(name: &str) -> Option<&'static str> {
-    let tool = connectors::tool_of(SERVER_NAME, name)?;
+/// The tool of Concierge's server that `name` is on `harness`, if it is one
+/// that can start a stint.
+fn starting_tool(name: &str, harness: Harness) -> Option<&'static str> {
+    let tool = connectors::tool_of(SERVER_NAME, name, harness)?;
     [START_TOOL, SEND_TOOL]
         .into_iter()
         .find(|starting| *starting == tool)
@@ -535,7 +583,7 @@ impl Actor {
     /// start an agent.
     pub(super) fn agents_called(&mut self, message: &AssistantMessage) {
         if self.agents_launched.registration.is_some() {
-            self.agents.called(message);
+            self.agents.called(message, self.task.harness());
         }
     }
 
@@ -551,7 +599,8 @@ impl Actor {
         let ours = agent.is_some_and(|agent| self.agents.has(agent));
         !ours
             && self.agents_launched.registration.is_some()
-            && connectors::tool_of(SERVER_NAME, tool).is_some()
+            && connectors::tool_of(SERVER_NAME, tool, self.task.harness())
+                .is_some_and(crate::agents::is_tool)
     }
 
     /// The running Harness was started with other settings for agents than
@@ -562,7 +611,7 @@ impl Actor {
                 .agents_launched
                 .is_outdated(self.task.harness(), self.shared.agents.settings())
         {
-            self.stale.settings = true;
+            self.stale.agents = true;
         }
     }
 }

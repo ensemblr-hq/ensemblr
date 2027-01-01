@@ -88,6 +88,7 @@ impl Actor {
         };
         self.withdraw_prompts().await;
         self.forget_subagents();
+        self.agents.handed_over();
         self.open_calls.clear();
         self.refused.clear();
         self.allowances.clear();

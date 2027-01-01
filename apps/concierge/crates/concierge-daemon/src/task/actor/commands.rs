@@ -50,11 +50,12 @@ pub(super) fn describe_first(text: &str, attachments: &[PathBuf]) -> String {
 
 impl Actor {
     /// Writes a message to the running `claude`, or keeps it for the next
-    /// one to start.
+    /// one to start. A `claude` on the wrong model, with other settings for
+    /// agents than the user has now, or without a change that widened what the
+    /// Task can do, would merge it into its next turn; it waits for the one that
+    /// starts once the running turn ends.
     pub(super) async fn deliver(&mut self, text: String) {
-        // A `claude` on the wrong model, or without a change that widened
-        // what the Task can do, would merge it into its next turn; it waits
-        // for the one that starts once the running turn ends.
+        self.note_agent_settings();
         if matches!(self.session, Slot::Running(_)) && !self.stale.holds_messages() {
             self.write_message(&text).await;
         } else {
@@ -122,6 +123,7 @@ impl Actor {
             return Ok(());
         }
         self.shared.computer_use.interrupted(self.task.id());
+        self.agents.forget_hand_over();
         self.stop_agents().await;
         if !self.has_turn() {
             self.stop_hold.arm(false);

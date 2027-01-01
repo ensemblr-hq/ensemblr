@@ -17,6 +17,9 @@ const WAIT_TOOL: &str = "wait_for_agents";
 /// The tool that stops an agent.
 const STOP_TOOL: &str = "stop_agent";
 
+/// Every tool's name.
+pub(super) const NAMES: [&str; 5] = [LIST_TOOL, START_TOOL, SEND_TOOL, WAIT_TOOL, STOP_TOOL];
+
 /// The longest description an agent's row carries, in characters.
 const DESCRIPTION_LENGTH: usize = 80;
 

@@ -2,7 +2,7 @@
 
 use std::mem;
 
-use concierge_core::{ConnectorName, Grant, Harness, Task};
+use concierge_core::{ConnectorChoices, ConnectorName, Grant, Harness, Task};
 use concierge_event::TaskActivity;
 use ensemblr_harness::{
     AssistantMessage, ContentBlock, Event as ClaudeEvent, PermissionRequest, SessionError,
@@ -11,9 +11,9 @@ use ensemblr_harness::{
 use tokio::sync::{oneshot, watch};
 
 use super::relabel::relabeled;
-use super::{Agent, Called, End, Leaving, Place, Stint, told};
+use super::{Agent, End, Leaving, Place, Stint, told};
 use crate::agents::Answer;
-use crate::connectors;
+use crate::connectors::{self, Undecided};
 use crate::task::actor::events::{describe_result, keep_read_pictures, text_in};
 use crate::task::actor::session::send_with_memory;
 use crate::task::actor::{Actor, Signal, Slot, Started, Starting, describe};
@@ -24,10 +24,35 @@ use crate::task::record;
 /// What the answer of an agent that wrote nothing reads as.
 const NO_ANSWER: &str = "It ended without writing an answer.";
 
+/// Why an agent's call that reads the resources of every MCP server is refused
+/// when the Task doesn't allow every one.
+const NAME_A_SERVER: &str = "A call that names no server reaches every one, and this Task doesn't \
+     allow them all, so Concierge refused it. Name the server you want.";
+
+/// Why an agent's call to a Codex app new to this Machine is refused when the
+/// Task's Connectors set any apart.
+const UNKNOWN_APP: &str = "Concierge doesn't know this Codex app yet, so it can't tell what this \
+     Task allows of it, and refused this call. Say so in your answer: a Task on Codex makes it known.";
+
 /// Why an agent's call to an MCP server new to its Harness is refused while
 /// nothing says what the Task allows of that server.
 const UNDECIDED: &str = "Concierge couldn't read this Task's Connectors, so it refused this call. \
      Try it again.";
+
+impl Stint {
+    /// `how` it ended, with what it answered before. One that was stopped has
+    /// no answer.
+    fn ending(&self, how: End) -> End {
+        let earlier = self.answers.join("\n\n");
+        match how {
+            End::Done(answer) if !earlier.is_empty() => End::Done(format!("{earlier}\n\n{answer}")),
+            End::Failed(reason) if !earlier.is_empty() => {
+                End::Failed(format!("{reason}\n\nBefore that it answered:\n\n{earlier}"))
+            }
+            how => how,
+        }
+    }
+}
 
 impl Agent {
     /// `task` as this agent runs it: on its own Harness, session and model,
@@ -43,14 +68,14 @@ impl Agent {
 }
 
 impl Actor {
-    /// Begins a stint of the agent `id` under the call `called`: its Harness
+    /// Begins a stint of the agent `id` under the call `call`: its Harness
     /// starts in the background, once no process of an earlier stint is left,
     /// and is then told `message`. `started` hears once it runs, or why it
     /// doesn't.
     pub(super) async fn begin_stint(
         &mut self,
         id: &str,
-        called: Called,
+        call: String,
         message: String,
         started: oneshot::Sender<Answer>,
     ) {
@@ -63,7 +88,7 @@ impl Actor {
         };
         let activity = TaskActivity::AgentStarted {
             task: self.task.id(),
-            call: called.call.clone(),
+            call: call.clone(),
             harness: agent.harness,
             model: agent.model.as_ref().map(ToString::to_string),
             description: agent.description.clone(),
@@ -81,15 +106,16 @@ impl Actor {
             agent.leaving.clone(),
         );
         agent.stint = Some(Stint {
-            call: called.call.clone(),
+            call: call.clone(),
             slot: Slot::Starting(starting),
             messages: vec![message],
             started: Some(started),
             said: None,
+            answers: Vec::new(),
             place: Place::default(),
             outputs: Outputs::new(self.shared.layout.scratch(self.task.id())),
         });
-        self.agents.launching.push(called);
+        self.agents.launching.insert(call);
         self.record_activities(vec![activity]).await;
         self.subagents_changed();
     }
@@ -164,9 +190,7 @@ impl Actor {
         };
         let first = agent.endings.is_empty();
         agent.end(End::Failed(reason.clone()));
-        self.agents
-            .launching
-            .retain(|launched| launched.call != stint.call);
+        self.agents.launching.remove(&stint.call);
         self.agents.answer_waiting();
         let hears = stint.started;
         if hears.is_some_and(|hears| hears.send(Answer::Refused(reason)).is_ok()) {
@@ -182,7 +206,8 @@ impl Actor {
 
     /// Sends the agent `id` everything that waits for it, as one message, so
     /// that its next result answers all of it. `memory` goes in front of a
-    /// Harness's first.
+    /// Harness's first. One that exited is left to the end of its events, which
+    /// says why.
     async fn brief_agent(&mut self, id: &str, mut memory: Option<String>) {
         let Some(agent) = self.agents.get_mut(id) else {
             return;
@@ -199,7 +224,6 @@ impl Actor {
         });
         match sent.await {
             Ok(_prefix) => agent.resumable |= agent.harness == Harness::ClaudeCode,
-            // The end of its events says why it exited.
             Err(SessionError::Exited) => {}
             Err(error) => {
                 let reason = format!("It couldn't be told its work: {}", describe(&error));
@@ -298,13 +322,14 @@ impl Actor {
         self.record_activities(activities).await;
     }
 
-    /// Decides about the MCP server that `request`, the agent `id`'s, calls a
-    /// tool of, when the catalog didn't know it as the agent's Harness started:
-    /// as the Task's Connectors say, before the call itself is decided about.
-    /// Returns whether the call can be: without those, it is refused here.
+    /// Decides about what `request`, the agent `id`'s, reaches that the
+    /// catalog didn't know as the agent's Harness started: as the Task's
+    /// Connectors say, before the call itself is decided about. Returns whether
+    /// the call can be. One that they don't settle, or that came while they
+    /// can't be read, is refused here.
     async fn decides_server_of(&mut self, id: &str, request: &PermissionRequest) -> bool {
-        let tool = &request.tool_name;
-        let Some(server) = self.caller(Some(id)).connectors.undecided_server(tool) else {
+        let connectors = self.caller(Some(id)).connectors;
+        let Some(reached) = connectors.undecided_by(&request.tool_name, &request.input) else {
             return true;
         };
         let task = self.task.clone();
@@ -313,23 +338,30 @@ impl Actor {
             .store
             .read(move |reader| connectors::task_layers(reader, &task))
             .await;
-        match layers {
-            Ok(layers) => {
+        let refusal = match (layers, reached) {
+            (Err(error), _) => {
+                tracing::warn!(task = %self.task.id(), agent = id, %error, "couldn't read the Task's Connectors; refusing an agent's call to what is new");
+                Some(UNDECIDED)
+            }
+            (Ok(layers), Undecided::Server(server)) => {
                 let prefixes = vec![mcp_tool_prefix(ConnectorName::as_str(&server))];
                 if let Some(stint) = self.agents.stint_mut(id) {
-                    stint
-                        .place
-                        .connectors
-                        .decide(vec![(server, prefixes)], &layers);
+                    let connectors = &mut stint.place.connectors;
+                    connectors.decide(vec![(server, prefixes)], &layers);
                 }
-                true
+                None
             }
-            Err(error) => {
-                tracing::warn!(task = %self.task.id(), agent = id, %error, "couldn't read the Task's Connectors; refusing an agent's call to a new server");
-                self.refuse_unasked(request, UNDECIDED).await;
-                false
+            (Ok(layers), Undecided::EveryServer) => {
+                (!connectors::allow_the_others(&layers)).then_some(NAME_A_SERVER)
             }
+            (Ok(layers), Undecided::CodexApp) => {
+                (!layers.iter().all(ConnectorChoices::is_empty)).then_some(UNKNOWN_APP)
+            }
+        };
+        if let Some(message) = refusal {
+            self.refuse_unasked(request, message).await;
         }
+        refusal.is_none()
     }
 
     /// The agent `id` ended its turn with `result`. What was written to it
@@ -346,15 +378,19 @@ impl Actor {
         if result.is_error || result.subtype.is_error() {
             let reason = describe_result(result, name);
             self.agent_ended(id, End::Failed(reason)).await;
-        } else if stint.messages.is_empty() {
-            let answer = result
-                .result
-                .clone()
-                .filter(|text| !text.trim().is_empty())
-                .or_else(|| stint.said.take())
-                .unwrap_or_else(|| NO_ANSWER.to_owned());
+            return;
+        }
+        let answer = result
+            .result
+            .clone()
+            .filter(|text| !text.trim().is_empty())
+            .or_else(|| stint.said.take());
+        if stint.messages.is_empty() {
+            let answer = answer.unwrap_or_else(|| NO_ANSWER.to_owned());
             self.agent_ended(id, End::Done(answer)).await;
         } else {
+            stint.answers.extend(answer);
+            stint.said = None;
             self.brief_agent(id, None).await;
         }
     }
@@ -406,6 +442,7 @@ impl Actor {
         if let Some(waiting) = stint.started.take() {
             let _gone = waiting.send(Answer::Refused(told::NEVER_STARTED.to_owned()));
         }
+        let how = stint.ending(how);
         tracing::info!(task = %self.task.id(), agent = id, stopped = how == End::Stopped, "an agent ended");
         let reason = match &how {
             End::Failed(reason) => Some(reason.as_str()),
@@ -478,12 +515,12 @@ impl Actor {
             || self.subagents.stop_by.is_some()
             || self.stop_hold.holds()
             || self.shared.is_stopping()
-            || !self.agents.owes_answers()
+            || !self.agents.has_to_hand_over()
         {
             return;
         }
         self.drop_stale_process().await;
-        let Some(endings) = self.agents.tell_all() else {
+        let Some(endings) = self.agents.hand() else {
             return;
         };
         tracing::info!(task = %self.task.id(), "handing over how agents ended");

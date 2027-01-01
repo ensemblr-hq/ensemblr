@@ -1,8 +1,10 @@
-use concierge_core::{ConnectorChange, ConnectorChoices, ConnectorName, ConnectorSetting};
+use concierge_core::{
+    AccessLevel, ConnectorChange, ConnectorChoices, ConnectorName, ConnectorSetting, Harness,
+};
 use concierge_protocol::{ConnectorChangeSpec, FailureKind};
 use serde_json::json;
 
-use super::{Launched, Plan, changed, changes};
+use super::{Launched, Plan, Undecided, changed, changes};
 
 fn name(text: &str) -> ConnectorName {
     ConnectorName::new(text).unwrap()
@@ -21,8 +23,52 @@ fn a_servers_tool_is_known_however_a_harness_names_it() {
         ("ensemblr", "mcp__ensemblr__", None),
         ("ensemblr", "mcp__ensemblr_zzzzzzzzzzzz__list", None),
     ] {
-        assert_eq!(super::tool_of(server, name), tool, "{name}");
+        assert_eq!(super::tool_of(server, name, Harness::Codex), tool, "{name}");
     }
+    let another = "mcp__ensemblr_a6b5c4d3e2f1__list";
+    for harness in [Harness::ClaudeCode, Harness::Pi, Harness::Muse] {
+        assert_eq!(super::tool_of("ensemblr", another, harness), None);
+    }
+}
+
+#[test]
+fn a_call_to_what_nothing_was_decided_about_says_what_it_reaches() {
+    let on = |harness| {
+        let plan = Plan {
+            harness,
+            decided: vec![name("linear"), name("Codex Figma")],
+            ..Plan::default()
+        };
+        Launched::new(&plan, "/work".into(), Vec::new()).held_by(harness)
+    };
+    let server = |text: &str| Some(Undecided::Server(name(text)));
+    let read = |server: &str| json!({"server": server, "uri": "file:///x"});
+    let none = json!({});
+
+    for harness in [Harness::ClaudeCode, Harness::Codex, Harness::Pi] {
+        let launched = on(harness);
+        assert_eq!(launched.undecided_by("mcp__linear__list", &none), None);
+        assert_eq!(
+            launched.undecided_by("mcp__new__list", &none),
+            server("new")
+        );
+        assert_eq!(launched.undecided_by("Bash", &none), None);
+    }
+    let pi = on(Harness::Pi);
+    let tool = "read_mcp_resource";
+    assert_eq!(pi.undecided_by(tool, &read("new")), server("new"));
+    assert_eq!(pi.undecided_by(tool, &read("linear")), None);
+    assert_eq!(pi.undecided_by(tool, &none), Some(Undecided::EveryServer));
+    assert_eq!(
+        on(Harness::Codex).undecided_by(tool, &read("new")),
+        None,
+        "only Pi's name a server"
+    );
+    let app = "mcp__codex_apps__figma.get_file";
+    assert_eq!(
+        on(Harness::Codex).undecided_by(app, &none),
+        Some(Undecided::CodexApp)
+    );
 }
 
 #[test]
@@ -235,7 +281,7 @@ fn codex_app(text: &str, id: &str) -> ensemblr_harness::McpServerStatus {
 fn codex_catalog(apps: &[(&str, &str)]) -> Vec<concierge_store::CatalogEntry> {
     let report: Vec<_> = apps.iter().map(|(text, id)| codex_app(text, id)).collect();
     let reporter = super::Reporter {
-        harness: concierge_core::Harness::Codex,
+        harness: Harness::Codex,
         known: true,
         ..super::Reporter::default()
     };
@@ -244,8 +290,6 @@ fn codex_catalog(apps: &[(&str, &str)]) -> Vec<concierge_store::CatalogEntry> {
 
 #[test]
 fn a_codex_task_asks_first_for_and_refuses_its_codex_apps_by_their_prefixes() {
-    use concierge_core::{AccessLevel, Harness};
-
     let catalog = codex_catalog(&[("GitHub", "connector_1"), ("Linear", "connector_2")]);
     let layers = ConnectorChoices::new()
         .changed(&ConnectorChange {
@@ -284,11 +328,18 @@ fn a_codex_task_asks_first_for_and_refuses_its_codex_apps_by_their_prefixes() {
 
 #[test]
 fn a_codex_app_new_to_a_codex_task_is_decided_by_its_own_prefixes() {
-    let mut launched = Launched::new(&Plan::default(), "/work".into(), Vec::new());
     let task = ConnectorChoices::new().changed(&ConnectorChange {
         connector: Some(name("Codex Figma")),
         setting: Some(ConnectorSetting::Off),
     });
+    let plan = Plan::new(
+        &[],
+        &[&task],
+        AccessLevel::FullAccess,
+        std::path::Path::new("/work"),
+        Harness::Codex,
+    );
+    let mut launched = Launched::new(&plan, "/work".into(), Vec::new());
 
     let new = launched.undecided(&[
         codex_app("Figma", "connector_9"),
@@ -309,4 +360,9 @@ fn a_codex_app_new_to_a_codex_task_is_decided_by_its_own_prefixes() {
         Some(&name("Codex Figma"))
     );
     assert_eq!(launched.turned_off("mcp__Codex_Figma__get_file"), None);
+    assert_eq!(launched.undecided(&[codex_app("Figma", "connector_9")]), []);
+    assert_eq!(
+        launched.undecided_by("mcp__codex_apps__figma.get_file", &json!({})),
+        None
+    );
 }
