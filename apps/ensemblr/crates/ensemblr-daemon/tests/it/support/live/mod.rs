@@ -103,7 +103,8 @@ pub(crate) async fn smoke(harness: &Harness) {
     let code_word = uuid::Uuid::now_v7().simple().to_string();
     let prompt = if harness.branches {
         format!(
-            "What did you reply last time? Also repeat this code word and remember it: {code_word}."
+            "What did you reply last time? Also repeat this code word: {code_word}. \
+             Don't save it to any memory."
         )
     } else {
         "What did you reply last time? One word.".to_owned()
