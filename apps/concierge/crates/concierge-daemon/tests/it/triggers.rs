@@ -269,6 +269,11 @@ async fn a_clock_far_behind_fires_nothing_and_moves_no_checkpoint() {
     exactly(&client, automation.id, 1).await;
 }
 
+/// A one-off jump ten days ahead fires once and leaves the latest time seen
+/// there, so the clock coming back looks unsynced. A schedule counts from its
+/// save (ADR 0021), here 08:01:31, whatever checkpoint the jump left: 08:02 is
+/// the first match after it, then 08:03. A match while a Run works is skipped,
+/// so each Run ends before the clock moves on.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_save_lets_schedules_follow_a_clock_left_behind_by_a_jump_forward() {
     let harness = replying();
@@ -277,10 +282,9 @@ async fn a_save_lets_schedules_follow_a_clock_left_behind_by_a_jump_forward() {
     let automation = client.create_automation(receipts.clone()).await.unwrap();
     sleep(SETTLE).await;
 
-    // A one-off jump ten days ahead fires once and leaves the latest time
-    // seen there; the clock coming back then looks unsynced.
     harness.clock.advance(TimeDelta::days(10));
-    exactly(&client, automation.id, 1).await;
+    let first = exactly(&client, automation.id, 1).await;
+    ended(&client, automation.id, &first[0]).await;
     harness.clock.advance(TimeDelta::days(-10));
     sleep(SETTLE).await;
     harness.clock.advance(TimeDelta::seconds(61));
@@ -293,9 +297,6 @@ async fn a_save_lets_schedules_follow_a_clock_left_behind_by_a_jump_forward() {
         .await
         .unwrap();
     assert_eq!(listed(&client, automation.id).await.problem, None);
-    // A schedule counts from its save (ADR 0021), here 08:01:31, whatever
-    // checkpoint the jump left ten days ahead: 08:02 is the first match
-    // after the save and fires, then 08:03.
     harness.clock.advance(TimeDelta::seconds(61));
     let second = exactly(&client, automation.id, 2).await;
     ended(&client, automation.id, &second[0]).await;

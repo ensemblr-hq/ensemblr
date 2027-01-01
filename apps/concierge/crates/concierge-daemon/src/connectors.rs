@@ -798,8 +798,8 @@ async fn for_defaults(shared: &Shared, working_directory: &Path) -> Result<Plan,
 /// What a plain new Chat's `claude` starts with for its Connectors: the
 /// defaults alone, at Full access in the home directory, as [`for_launch`]
 /// would plan it for a Chat that says nothing of its own and is in no
-/// Project. A store that can't be read gives `None`, and no warm spare is
-/// offered.
+/// Project. A store that can't be read gives `None`: then no warm spare is
+/// offered, and Claude Code's models aren't listed without one (ADR 0327).
 pub(crate) async fn for_plain_chat(shared: &Shared) -> Option<Plan> {
     match for_defaults(shared, shared.layout.home()).await {
         Ok(plan) => Some(plan),
