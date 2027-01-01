@@ -80,13 +80,11 @@ impl StoredFailureCause {
         }
     }
 
-    /// The cause this stands for.
+    /// The cause this stands for. Another Machine may have written it, so its
+    /// detail is bounded and stripped of terminal controls again.
     pub(super) fn to_cause(&self) -> FailureCause {
-        FailureCause {
-            failure: self.failure.to_failure(),
-            detail: self.detail.clone(),
-            http_status: self.http_status,
-        }
+        let detail = self.detail.as_deref().unwrap_or_default();
+        FailureCause::said(self.failure.to_failure(), detail).with_status(self.http_status)
     }
 }
 
@@ -193,6 +191,9 @@ mod tests {
     use crate::codec::{StoredEvent, from_json, to_json};
     use crate::event::{Event, TaskActivity};
 
+    /// The most bytes of a detail that are kept.
+    const DETAIL_MAX: usize = 4 * 1024;
+
     /// A failed turn's notice with `cause`.
     fn notice(cause: Option<FailureCause>) -> Event {
         Event::Activity(TaskActivity::Notice {
@@ -269,6 +270,22 @@ mod tests {
                 notice(Some(FailureCause::said(TurnFailure::Other, "what it said")))
             );
         }
+    }
+
+    /// Another Machine's event is bounded here too, whatever wrote it.
+    #[test]
+    fn a_detail_from_another_machine_is_bounded_and_plain_again() {
+        let short = json_of(&notice(Some(FailureCause::said(TurnFailure::Other, "it"))));
+        let long = format!("\\u001b[31m{}", "x".repeat(2 * DETAIL_MAX));
+        let read = read(&short.replace(r#""detail":"it""#, &format!(r#""detail":"{long}""#)));
+
+        assert_eq!(
+            read,
+            notice(Some(FailureCause::said(
+                TurnFailure::Other,
+                &"x".repeat(DETAIL_MAX)
+            )))
+        );
     }
 
     /// What an older Concierge reads is the event without the cause, which it

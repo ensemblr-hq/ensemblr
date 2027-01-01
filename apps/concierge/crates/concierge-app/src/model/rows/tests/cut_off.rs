@@ -36,6 +36,7 @@ fn failure(rows: &[Row]) -> Option<String> {
     })
 }
 
+/// What the daemon recorded stands for the turn's end.
 #[test]
 fn a_turn_whose_claude_died_says_why_once_in_a_row_of_its_own() {
     let reason = "Claude stopped. Send a message to start it again. (stopped by a signal)";
@@ -58,7 +59,6 @@ fn a_turn_whose_claude_died_says_why_once_in_a_row_of_its_own() {
         },
     });
 
-    // What the daemon recorded stands for the turn's end; nothing is added.
     assert_eq!(timeline.items().len(), 3);
     assert!(matches!(
         timeline.items().get(2),
@@ -94,9 +94,9 @@ fn a_turn_the_daemon_cut_off_reads_back_failed_with_its_notice() {
     assert!(rows.contains(&item(2)));
 }
 
+/// The history is that of a turn cut off before the daemon recorded it.
 #[test]
 fn a_call_a_finished_turn_left_without_a_result_reads_cut_off_not_running() {
-    // As the history of a turn cut off before the daemon recorded it.
     let timeline = timeline(vec![
         says(Author::User, "Count the files"),
         calls("c1", "Bash"),

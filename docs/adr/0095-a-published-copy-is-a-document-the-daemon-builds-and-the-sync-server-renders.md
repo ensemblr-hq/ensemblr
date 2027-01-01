@@ -1,5 +1,7 @@
 # A Published copy is a document the daemon builds and the Sync server renders
 
+Amended by ADR 0327: a copy also keeps the notice that says why a turn failed.
+
 ADR 0065 put Published copies on the Sync server and gave its config a `[published]` section that says who may open them. ADR 0079 decided how a Task is removed from the server for good. Phase 20 builds both. This records what a copy holds, who builds it, how the server shows it and to whom, and how a removal reaches every Machine.
 
 ## Decision

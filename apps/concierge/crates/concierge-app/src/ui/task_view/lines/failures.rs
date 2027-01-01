@@ -54,5 +54,6 @@ fn around(
             .sign_in_after(harness, timeline.stamp(item)),
         details: this.history.is_open(details),
         picked_up: timeline.user_wrote_after(item),
+        writes: model.can_write(),
     }
 }

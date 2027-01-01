@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use concierge_core::{FailureCause, Harness, Model, SessionId, Task, TurnFailure};
 use concierge_event::TaskEvent;
-use concierge_protocol::TaskStatus;
+use concierge_protocol::{TaskStatus, TurnOutcome};
 use ensemblr_harness::{Event as ClaudeEvent, Exit, SessionStart, exit_summary, plain_text};
 use tokio::sync::oneshot;
 use tokio::time::{Instant, timeout_at};
@@ -353,7 +353,8 @@ impl Actor {
 
     /// Tears down the Harness after EOF and reports that it stopped.
     /// Preserves the settled status if the Harness exits within `WIND_DOWN`
-    /// of a failed Result with no pending work or subsequent send.
+    /// of a failed Result with no pending work or subsequent send, and reports
+    /// nothing wrong when the user had stopped the turn it exits in.
     /// Unread messages can retry, and messages held after an interrupt
     /// go to the next Harness.
     pub(super) async fn exited(&mut self) {
@@ -403,17 +404,34 @@ impl Actor {
         self.note_hand_over();
         self.agents.keep_endings();
         self.queued.clear();
+        let was_stopped = self.turn.is_running() && self.turn.interrupting;
         if self.turn.is_running() {
-            self.settle_outputs().await;
-            let failed = self.turn.heard.settle(message.clone(), crash);
-            self.fail_turn(failed).await;
+            self.end_unfinished_turn(message.clone(), crash).await;
         }
         let held = mem::take(&mut self.turn.held);
         self.turn = Turn::default();
-        if !settled {
+        if !was_stopped && !settled {
             self.set_status(TaskStatus::Failed { message });
         }
         self.deliver_held(held).await;
+        if was_stopped {
+            self.settle_status();
+        }
+    }
+
+    /// Ends the turn whose Harness exited without a result: as interrupted when
+    /// the user had stopped it, and else as failed, which `message` says and
+    /// `crash` sorts unless the Harness said why before.
+    async fn end_unfinished_turn(&mut self, message: String, crash: FailureCause) {
+        self.settle_outputs().await;
+        if self.turn.interrupting {
+            let said = self.turn.heard.recovered();
+            self.record_activities(said).await;
+            self.finish_turn(TurnOutcome::Interrupted).await;
+        } else {
+            let failed = self.turn.heard.settle(message, crash);
+            self.fail_turn(failed).await;
+        }
     }
 
     /// The Task's agent has read how its agents ended, unless the message that

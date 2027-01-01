@@ -152,7 +152,9 @@ fn scratch_output(
     (!parts.is_empty()).then(|| (parts.join("/"), *change))
 }
 
-/// What a copy keeps of `kind`, or `None` for what stays out.
+/// What a copy keeps of `kind`, or `None` for what stays out. Of the notices it
+/// keeps the ones that say why a turn failed, in the place of the answer that
+/// never came.
 fn kept(kind: &EntryKind) -> Option<PublishedEntryKind> {
     Some(match kind {
         EntryKind::Message {
@@ -168,6 +170,11 @@ fn kept(kind: &EntryKind) -> Option<PublishedEntryKind> {
             author: Author::Claude,
             text,
             ..
+        }
+        | EntryKind::Notice {
+            text,
+            cause: Some(_),
+            ..
         } => PublishedEntryKind::ClaudeMessage { text: cut(text) },
         EntryKind::ToolCall { call, tool, input } => PublishedEntryKind::ToolCall {
             call: call.clone(),
@@ -179,7 +186,7 @@ fn kept(kind: &EntryKind) -> Option<PublishedEntryKind> {
             output,
             failed,
             refused,
-            cause: None,
+            ..
         } => PublishedEntryKind::ToolResult {
             call: call.clone(),
             output: cut(output),
@@ -227,8 +234,8 @@ fn cut(text: &str) -> String {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use concierge_core::{MachineId, OutputChange};
-    use concierge_protocol::{AnsweredQuestion, Author, Entry, EntryId, EntryKind};
+    use concierge_core::{FailureCause, MachineId, OutputChange, TurnFailure};
+    use concierge_protocol::{AnsweredQuestion, Author, Entry, EntryCause, EntryId, EntryKind};
     use ensemblr_sync::wire::{MAX_PUBLISHED_TEXT, PublishedEntryKind, PublishedFile};
     use uuid::Uuid;
 
@@ -274,6 +281,56 @@ mod tests {
 
     fn kinds(draft: &Draft) -> Vec<&PublishedEntryKind> {
         draft.entries.iter().map(|entry| &entry.kind).collect()
+    }
+
+    /// A missing sign-in the Harness said `text` of, on this Machine.
+    fn signed_out(text: &str) -> EntryCause {
+        EntryCause {
+            cause: FailureCause::said(TurnFailure::NotSignedIn, text),
+            here: true,
+        }
+    }
+
+    #[test]
+    fn a_failed_turn_and_a_failed_agent_keep_what_they_said() {
+        let history = [
+            message(1, Author::User, "hello"),
+            entry(
+                2,
+                EntryKind::ToolResult {
+                    call: "c1".to_owned(),
+                    output: "token expired".to_owned(),
+                    failed: true,
+                    refused: false,
+                    cause: Some(signed_out("token expired")),
+                },
+            ),
+            entry(
+                3,
+                EntryKind::Notice {
+                    text: "The turn failed: Login expired".to_owned(),
+                    remedy: None,
+                    cause: Some(signed_out("Login expired")),
+                },
+            ),
+        ];
+
+        let copy = draft(&history, Path::new(SCRATCH));
+
+        assert_eq!(
+            kinds(&copy)[1..],
+            [
+                &PublishedEntryKind::ToolResult {
+                    call: "c1".to_owned(),
+                    output: "token expired".to_owned(),
+                    failed: true,
+                    refused: false,
+                },
+                &PublishedEntryKind::ClaudeMessage {
+                    text: "The turn failed: Login expired".to_owned(),
+                },
+            ]
+        );
     }
 
     #[test]

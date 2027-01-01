@@ -167,7 +167,8 @@ impl QuickPanel {
         let state = self.state.read(cx);
         let (failed, at) = state.answer().failure.as_ref()?;
         let harness = state.harness(cx)?;
-        let app = state.chat()?.read(cx).app().read(cx);
+        let chat = state.chat()?.read(cx);
+        let app = chat.app().read(cx);
         let sign_in = match app.sign_in_after(harness, *at) {
             SignIn::Shown => SignIn::Needed,
             stands => stands,
@@ -179,6 +180,7 @@ impl QuickPanel {
                 sign_in,
                 details: self.details_open,
                 picked_up: false,
+                writes: chat.can_write(),
             },
         );
         Some(Failure {
@@ -216,7 +218,8 @@ impl QuickPanel {
     /// How the panel's lines draw and what their presses do: the work line
     /// and the permission card pop the chat out into the Main window, where
     /// both are answered; a failure's Details open here; Copy copies the
-    /// answer.
+    /// answer. Its text shows the Chat's pictures, which the daemon resolves,
+    /// and opens its links' files as the Task's are.
     fn column(cx: &Context<'_, Self>) -> Column {
         let pop = |cx: &Context<'_, Self>| {
             let panel = cx.entity().downgrade();
@@ -259,8 +262,6 @@ impl QuickPanel {
                 let _gone = copy.update(cx, QuickPanel::copy_answer);
             })),
             text: Some(Rc::new(move |_, _, text: &SharedString, cx: &mut App| {
-                // The Chat's pictures, resolved by the daemon; its links'
-                // files opened as the Task's are.
                 let (media, app) = drawn
                     .upgrade()
                     .and_then(|panel| {

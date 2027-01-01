@@ -372,27 +372,42 @@ impl TaskView {
         &self.connectors
     }
 
-    /// Claude's Questions, the permission requests, what went wrong, the
-    /// composer and, under it, the Task's context line.
-    fn footer(&self, prompts: &[PermissionPrompt], cx: &Context<'_, Self>) -> impl IntoElement {
+    /// Why the Task's agent stopped, unless the failed turn right above says the
+    /// same. An agent that stopped on its own later says something new.
+    fn stopped(&self, cx: &Context<'_, Self>) -> Option<String> {
         let model = self.model.read(cx);
-        // Why the agent stopped, unless the turn it failed says so right above,
-        // then whatever request of the user's failed.
-        let said = matches!(model.timeline().items().last(), Some(Item::Failure(_)));
-        let stopped = match model.info().map(|info| &info.status) {
-            Some(TaskStatus::Failed { message }) if !said => Some(tr_with(
+        let Some(TaskStatus::Failed { message }) = model.info().map(|info| &info.status) else {
+            return None;
+        };
+        let is_said = matches!(
+            model.timeline().items().last(),
+            Some(Item::Failure(failed)) if failed.message == *message
+        );
+        (!is_said).then(|| {
+            tr_with(
                 "timeline-agent-stopped",
                 &[
                     ("agent", model.harness().agent().into()),
                     ("reason", message.trim_end_matches('.').into()),
                 ],
-            )),
-            _ => None,
-        };
-        let error = stopped.into_iter().chain(model.error().map(str::to_owned));
-        // The footer gives way before the window does: when it is taller
-        // than the room under the header, Claude's Questions scroll inside
-        // their card, and the composer stays on screen.
+            )
+        })
+    }
+
+    /// Claude's Questions, the permission requests, what went wrong, the
+    /// composer and, under it, the Task's context line.
+    ///
+    /// The footer gives way before the window does: when it is taller than the
+    /// room under the header, Claude's Questions scroll inside their card. A
+    /// permission request scrolls inside its own box too, which leaves room for
+    /// the card's shadow, so the composer stays on screen and whole, chips that
+    /// wrap in a narrow window included.
+    fn footer(&self, prompts: &[PermissionPrompt], cx: &Context<'_, Self>) -> impl IntoElement {
+        let model = self.model.read(cx);
+        let error = self
+            .stopped(cx)
+            .into_iter()
+            .chain(model.error().map(str::to_owned));
         no_text_selection(v_flex())
             .min_h_0()
             .w_full()
@@ -401,9 +416,6 @@ impl TaskView {
             .pt_1()
             .gap_3()
             .items_center()
-            // A permission request gives way too, scrolling inside its own
-            // box, so a composer whose chips wrap in a narrow window stays
-            // whole.
             .children(prompts.iter().map(|prompt| {
                 readable(
                     div()
@@ -413,14 +425,16 @@ impl TaskView {
                         )))
                         .min_h_0()
                         .overflow_y_scroll()
-                        // The scroll box clips: room for the card's shadow.
                         .m(px(-4.))
                         .p_1()
                         .child({
                             let (id, card) = permission_card(
                                 prompt,
                                 model.harness().agent(),
-                                (model.is_answering(&prompt.request), model.outside_session(cx)),
+                                (
+                                    model.is_answering(&prompt.request),
+                                    model.outside_session(cx),
+                                ),
                                 self.open_details.contains(&prompt.request),
                             );
                             ensemblr_ui::timeline::approval_card(&self.cards, &id, &card, cx)

@@ -25,6 +25,21 @@ const SIGN_IN_EXPIRED: &str = r#"<
 > {"type":"result","subtype":"success","is_error":true,"api_error_status":401,"result":"Login expired · Please run /login","session_id":"{{session_id}}"}
 "#;
 
+/// Claude Code fills its context window, and ends the turn like one that went
+/// well.
+const CONTEXT_FULL: &str = r#"<
+> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
+> {"type":"result","subtype":"success","is_error":false,"terminal_reason":"prompt_too_long","result":"Prompt is too long","session_id":"{{session_id}}"}
+"#;
+
+/// Claude Code says it hit a limit, and answers all the same.
+const GOES_ON: &str = r#"<
+> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
+> {"type":"assistant","message":{"id":"m1","model":"<synthetic>","content":[{"type":"text","text":"Rate limited"}]},"error":"rate_limit","session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"assistant","message":{"id":"m2","model":"opus","content":[{"type":"text","text":"Here it is."}]},"session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"result","subtype":"success","is_error":false,"result":"Here it is.","session_id":"{{session_id}}"}
+"#;
+
 /// The history of `task`, oldest first, but for its creation, its title and
 /// the user's own message.
 async fn told(client: &Client, task: TaskId) -> Vec<EntryKind> {
@@ -78,6 +93,59 @@ async fn a_lost_sign_in_is_kept_with_what_was_said_and_said_once() {
     harness.stop().await;
     harness.restart();
     assert_eq!(told(&harness.client().await, task).await, expected);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_that_only_its_driver_knows_failed_is_kept_as_failed() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{CONTEXT_FULL}"));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
+
+    fail(&client, task).await;
+
+    assert_eq!(
+        told(&client, task).await,
+        [EntryKind::Notice {
+            text: "The turn failed: Prompt is too long".to_owned(),
+            remedy: None,
+            cause: Some(EntryCause {
+                cause: FailureCause::said(TurnFailure::ContextFull, "Prompt is too long"),
+                here: true,
+            }),
+        }]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_went_wrong_before_an_answer_is_said_in_its_place_and_fails_nothing() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{GOES_ON}"));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
+    let mut subscription = client.subscribe_task(task).await.unwrap();
+
+    client
+        .send_message(task, "hello", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, |update| {
+        matches!(
+            update,
+            Update::TurnFinished {
+                outcome: TurnOutcome::Completed
+            }
+        )
+    })
+    .await;
+
+    let said: Vec<String> = told(&client, task)
+        .await
+        .into_iter()
+        .map(|kind| match kind {
+            EntryKind::Message { text, .. } => text,
+            other => format!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(said, ["Rate limited", "Here it is."]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

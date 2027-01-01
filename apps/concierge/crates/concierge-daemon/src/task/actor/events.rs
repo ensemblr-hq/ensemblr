@@ -2,13 +2,11 @@
 
 use std::mem;
 
-use concierge_core::{FailureCause, TurnFailure};
 use concierge_event::TaskActivity;
 use concierge_protocol::{QuestionPrompt, QuestionResolution, Resolution, TurnOutcome, Update};
 use ensemblr_harness::{
     AssistantMessage, Background, ContentBlock, Delta, Event as ClaudeEvent, PartialMessage,
-    PermissionRequest, PermissionRequestId, QuestionRequest, ResultSubtype, StreamEvent,
-    TurnResult, UserMessage, plain_text,
+    PermissionRequest, PermissionRequestId, QuestionRequest, StreamEvent, TurnResult, UserMessage,
 };
 use tokio::time::Instant;
 
@@ -103,12 +101,13 @@ impl Actor {
         self.track_file_tools(message).await;
         self.subagents_called(message);
         self.agents_called(message);
-        let activities = record::assistant_activities(self.task.id(), message);
-        if own && message.error.is_some() {
-            self.turn.heard.instead_of_answer(activities);
+        let wrote = record::assistant_activities(self.task.id(), message);
+        let activities = if own {
+            self.turn.heard.wrote(message, wrote)
         } else {
-            self.record_activities(activities).await;
-        }
+            wrote
+        };
+        self.record_activities(activities).await;
         if own && wrote_text {
             self.answers.end();
         }
@@ -290,12 +289,12 @@ impl Actor {
         };
         self.settle_outputs().await;
         let interrupted = self.turn.interrupting;
-        let failed = (!interrupted && (result.is_error || result.subtype.is_error())).then(|| {
-            let message = describe_result(result, self.task.harness().agent());
-            let otherwise = FailureCause::said(TurnFailure::Other, &message);
-            self.turn.heard.settle(message, otherwise)
-        });
-        let instead = self.turn.heard.recovered();
+        let ended = if interrupted {
+            Ok(self.turn.heard.recovered())
+        } else {
+            let agent = self.task.harness().agent();
+            self.turn.heard.finish(result, agent)
+        };
         self.turn.started = false;
         self.turn.interrupting = false;
         self.turn.stop_by = None;
@@ -306,17 +305,18 @@ impl Actor {
         self.withdraw_turn_prompts().await;
         self.end_turn_allowances();
         self.subagents.turn_ended(interrupted);
-        let did_fail = failed.is_some();
-        if let Some(failed) = failed {
-            self.fail_turn(failed).await;
-        } else {
-            self.record_activities(instead).await;
-            self.finish_turn(if interrupted {
-                TurnOutcome::Interrupted
-            } else {
-                TurnOutcome::Completed
-            })
-            .await;
+        let did_fail = ended.is_err();
+        match ended {
+            Ok(said) => {
+                self.record_activities(said).await;
+                self.finish_turn(if interrupted {
+                    TurnOutcome::Interrupted
+                } else {
+                    TurnOutcome::Completed
+                })
+                .await;
+            }
+            Err(failed) => self.fail_turn(failed).await,
         }
         self.turn.failed_result_at = did_fail.then(Instant::now);
         self.deliver_held(held).await;
@@ -398,19 +398,6 @@ pub(super) fn text_in(content: &[ContentBlock]) -> String {
         })
         .collect();
     texts.join("\n")
-}
-
-/// Why `agent`'s turn failed, as its result says.
-pub(super) fn describe_result(result: &TurnResult, agent: &str) -> String {
-    if !result.errors.is_empty() {
-        return plain_text(&result.errors.join("; "));
-    }
-    match (result.result.as_deref(), &result.subtype) {
-        (Some(text), _) if !text.trim().is_empty() => plain_text(text),
-        (_, ResultSubtype::ErrorMaxTurns) => format!("{agent} took as many steps as it may."),
-        (_, ResultSubtype::ErrorMaxBudgetUsd) => format!("{agent} reached its spending limit."),
-        _ => format!("{agent} stopped with an error. Send a message to try again."),
-    }
 }
 
 /// Keeps the pictures the calls whose results are in `message` returned,

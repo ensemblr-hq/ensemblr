@@ -356,6 +356,7 @@ fn a_stopped_turn_is_remembered_as_stopped() {
     assert!(timeline.was_interrupted(0));
 }
 
+/// Its `claude` may have ended between turns, after the last one went fine.
 #[test]
 fn a_task_read_while_failed_marks_no_turn_failed() {
     let failed = TaskState {
@@ -377,8 +378,6 @@ fn a_task_read_while_failed_marks_no_turn_failed() {
         &failed,
     );
 
-    // Its `claude` may have ended between turns, after the last one went
-    // fine.
     assert!(
         timeline
             .items()

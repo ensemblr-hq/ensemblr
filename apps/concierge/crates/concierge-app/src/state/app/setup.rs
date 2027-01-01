@@ -4,8 +4,8 @@
 //! installing and signing in to them.
 
 use concierge_client::{
-    ClaudeStatus, FixAction, HarnessCheck, HarnessFix, InstallProgress, InstallWay, SetupCheck,
-    SignInMethod, SignInProgress,
+    ClaudeStatus, FixAction, HarnessCheck, HarnessFix, HarnessStatus, InstallProgress, InstallWay,
+    SetupCheck, SignInMethod, SignInProgress,
 };
 use concierge_core::Harness;
 use ensemblr_lang::Msg;
@@ -65,13 +65,12 @@ impl AppState {
     ) {
         match checked {
             Ok(check) => {
-                let waited = self.signing_in();
-                self.new_task_harness
-                    .set_ready(ready_among(&check.claude, &check.harnesses));
+                let ready = ready_among(&check.claude, &check.harnesses);
+                self.new_task_harness.set_ready(ready.clone());
                 self.claude = Some(check.claude);
                 self.harnesses = check.harnesses;
                 self.claude_failure = None;
-                self.note_signed_in(&waited);
+                self.note_signed_in(&ready);
                 self.showed_setup |= self.setup().is_some();
             }
             Err(message) => {
@@ -83,21 +82,19 @@ impl AppState {
         cx.notify();
     }
 
-    /// The Harnesses whose sign-in waits for the user.
-    fn signing_in(&self) -> Vec<Harness> {
-        Harness::ALL
-            .into_iter()
-            .filter(|&harness| matches!(self.fix_for(harness), Some(Fix::SigningIn { .. })))
-            .collect()
-    }
-
-    /// Notes which of `waited`, the Harnesses whose sign-in waited until this
-    /// check, are signed in now: nothing is left to fix, and the user didn't
-    /// stop it.
-    fn note_signed_in(&mut self, waited: &[Harness]) {
-        for &harness in waited {
-            if self.fix_for(harness).is_none() && !self.stopped_sign_ins.remove(&harness) {
+    /// Notes which of the sign-ins started here this check shows done: the
+    /// Harness is among `ready`, and nothing is left to fix. One that failed is
+    /// over too. While the Harness can't say, neither is known.
+    fn note_signed_in(&mut self, ready: &[Harness]) {
+        let asked: Vec<Harness> = self.asked_sign_ins.iter().copied().collect();
+        for harness in asked {
+            let fix = self.fix_for(harness);
+            let is_done = fix.is_none() && ready.contains(&harness);
+            if is_done {
                 self.signed_in.insert(harness, now_ms());
+            }
+            if is_done || matches!(fix, Some(Fix::SignIn { .. })) {
+                self.asked_sign_ins.remove(&harness);
             }
         }
     }
@@ -109,7 +106,9 @@ impl AppState {
             self.fix_for(harness),
             Some(Fix::SignIn { .. } | Fix::SigningIn { .. })
         );
-        if signs_in {
+        if self.lacks(harness) {
+            SignIn::Unavailable
+        } else if signs_in {
             SignIn::Shown
         } else if self
             .signed_in
@@ -200,10 +199,16 @@ impl AppState {
         if !self.fixing.insert(harness) {
             return;
         }
+        let signs_in = matches!(action, FixAction::SignIn { .. });
         self.request(
             failure,
             move |client| async move { client.fix_harness(HarnessFix { harness, action }).await },
-            |this, (), cx| this.recheck_setup(cx),
+            move |this, (), cx| {
+                if signs_in {
+                    this.asked_sign_ins.insert(harness);
+                }
+                this.recheck_setup(cx);
+            },
             move |this| {
                 this.fixing.remove(&harness);
             },
@@ -244,7 +249,6 @@ impl AppState {
         method: SignInMethod,
         cx: &mut Context<'_, Self>,
     ) {
-        self.stopped_sign_ins.remove(&harness);
         self.fix_harness(
             harness,
             FixAction::SignIn { method },
@@ -255,7 +259,7 @@ impl AppState {
 
     /// Stops the sign-in waiting for the browser, or forgets how it failed.
     pub(crate) fn stop_sign_in(&mut self, harness: Harness, cx: &mut Context<'_, Self>) {
-        self.stopped_sign_ins.insert(harness);
+        self.asked_sign_ins.remove(&harness);
         self.fix_harness(
             harness,
             FixAction::StopSignIn,
@@ -334,9 +338,20 @@ impl AppState {
     /// Whether the daemon says Claude Code isn't on this Machine, so what
     /// only it can do, such as its own MCP servers as Connectors, is off.
     pub(crate) fn lacks_claude_code(&self) -> bool {
-        self.claude
-            .as_ref()
-            .is_some_and(|check| check.status == ClaudeStatus::Missing && !check.restarting)
+        self.lacks(Harness::ClaudeCode)
+    }
+
+    /// Whether the daemon says `harness` isn't on this Machine.
+    fn lacks(&self, harness: Harness) -> bool {
+        if harness == Harness::ClaudeCode {
+            return self
+                .claude
+                .as_ref()
+                .is_some_and(|check| check.status == ClaudeStatus::Missing && !check.restarting);
+        }
+        self.harnesses.iter().any(|check| {
+            check.harness == harness && check.status == HarnessStatus::Missing && !check.restarting
+        })
     }
 
     /// Whether the daemon is being asked about the Harnesses.

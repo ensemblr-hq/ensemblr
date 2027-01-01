@@ -21,7 +21,8 @@ pub const TURN: f32 = space::PAGE;
 pub const BETWEEN: f32 = space::STACK;
 
 /// The room above `this`, which follows `before` (`None` for the first
-/// line).
+/// line). An opened ledger's rows hang from their head with no gap; words among
+/// them keep their room.
 #[must_use]
 pub fn gap_above(before: Option<&Line>, this: &Line) -> f32 {
     let Some(before) = before else {
@@ -33,8 +34,6 @@ pub fn gap_above(before: Option<&Line>, this: &Line) -> f32 {
     {
         return TURN;
     }
-    // An opened ledger's rows hang from their head with no gap; words
-    // among them keep their room.
     if this.step && (before.step || opens_ledger(&before.entry)) {
         return if is_words(&before.entry) || is_words(&this.entry) {
             BETWEEN

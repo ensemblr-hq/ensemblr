@@ -70,6 +70,10 @@ pub(crate) struct Answer {
 impl Answer {
     /// The answer to the `question`th question of `timeline`, counting from
     /// one. Empty until that question is in the history.
+    ///
+    /// The turn ends where the next question starts, such as one asked in the
+    /// Main window. What a Subagent writes and the tools it calls are its own;
+    /// the panel shows Claude's answer, or what a local slash command printed.
     pub(crate) fn to_question(timeline: &Timeline, question: usize) -> Self {
         let waiting = Self {
             needs_permission: !timeline.prompts().is_empty(),
@@ -81,18 +85,13 @@ impl Answer {
         };
         let mut answer = waiting;
         let mut parts: Vec<&str> = Vec::new();
-        // The turn ends where the next question starts, such as one asked
-        // in the Main window.
         let next = question_index(timeline.items(), question + 1);
         let end = next.unwrap_or(timeline.items().len());
-        // What a Subagent writes and the tools it calls are its own; the
-        // panel shows Claude's answer.
         let claudes = (start + 1..end)
             .filter(|&index| timeline.owner(index).is_none())
             .filter_map(|index| Some((index, timeline.items().get(index)?)));
         for (index, item) in claudes {
             match item {
-                // A local slash command's output answers the question too.
                 Item::Message {
                     author: Author::Claude,
                     text,

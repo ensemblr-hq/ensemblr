@@ -91,14 +91,16 @@ impl Column {
     /// The row at `index` of `lines`: its entry, in the reading column,
     /// with the room above it the spacing rules give. It is the hover
     /// group [`ROW_GROUP`], so what it shows on hover follows the whole row.
+    ///
+    /// Between two steps the room sits inside the rail, which runs on unbroken
+    /// down the ledger, and in a card's frame, which has no gap. A card under a
+    /// stacked card joins its frame and squares its top.
     pub fn row(&self, lines: &[Line], index: usize, cx: &mut App) -> Div {
         let Some(line) = lines.get(index) else {
             return div();
         };
         let before = index.checked_sub(1).and_then(|before| lines.get(before));
         let gap = gap_above(before, line);
-        // Between two steps the room sits inside the rail, which runs on
-        // unbroken down the ledger, and in a card's frame, which has no gap.
         let (outside, inside) = if line.step
             && (line.in_card != InCard::Outside || before.is_some_and(|before| before.step))
         {
@@ -106,7 +108,6 @@ impl Column {
         } else {
             (gap, 0.)
         };
-        // A card under a stacked card joins its frame: it squares its top.
         let joined = before.is_some_and(|before| joins_card(before, line));
         let content = match &line.entry {
             Entry::SubAgent(card) if joined => sub_agent::card(self, &line.id, card, true, cx),

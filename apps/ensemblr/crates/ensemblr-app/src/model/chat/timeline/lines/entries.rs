@@ -449,7 +449,8 @@ fn waiting(
     }
 }
 
-/// A Subagent's card, and once opened its steps and its result.
+/// A Subagent's card, and once opened its steps and its result. One that its
+/// turn's end stopped has no honest duration, so it gets none.
 fn subagent(
     row: &EntryRow,
     description: &str,
@@ -473,7 +474,6 @@ fn subagent(
         Some(SubagentOutcome::Stopped) | None => CallState::Stopped,
     };
     let at_work = state == CallState::Running;
-    // There is no honest duration for one its turn's end stopped.
     let took = end
         .map(|(ended, ..)| ended.at)
         .or_else(|| at_work.then_some(facts.now))
@@ -504,7 +504,6 @@ fn subagent(
         return vec![card];
     }
     let running = at_work.then_some(entry.turn);
-    // Each call's results, found once for the card, not once per call.
     let mut results: HashMap<&str, Vec<TimelineEntry>> = HashMap::new();
     for step in &row.steps {
         if let EntryKind::ToolResult { call, .. } = &step.kind {

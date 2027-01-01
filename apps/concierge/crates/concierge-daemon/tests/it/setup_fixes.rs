@@ -49,7 +49,8 @@ const FAKE_CLAUDE: &str = r#"case "$1 $2" in
 esac"#;
 
 /// A stand-in `codex`: version, `login status` that follows the file
-/// `signed-in` beside it, and a `login` that runs `login`.
+/// `signed-in` beside it, or can't say while a file `unsure` is, and a `login`
+/// that runs `login`.
 fn fake_codex(program: &Path, login: &str) {
     executable(
         program,
@@ -59,6 +60,7 @@ case "$1" in
 --version) echo 'codex-cli 0.166.0' ;;
 login)
   if [ "$2" = status ]; then
+    [ -f "$dir/unsure" ] && exit 2
     [ -f "$dir/signed-in" ] && exit 0
     echo 'Not logged in' >&2; exit 1
   fi
@@ -683,6 +685,34 @@ async fn a_codex_sign_in_that_renews_a_login_outlives_the_old_ones_word() {
         "{check:?}"
     );
     assert_eq!(codex_of(&rig.check().await).sign_in, None);
+}
+
+/// A Codex that couldn't be asked may claim its old login a moment later.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_sign_in_started_while_codex_cannot_say_outlives_its_word() {
+    let rig = Rig::start("exit 0", false, Some("exec sleep 60")).await;
+    fs::write(rig.path("signed-in"), "").unwrap();
+    fs::write(rig.path("unsure"), "").unwrap();
+    rig.fix(
+        Harness::Codex,
+        FixAction::SignIn {
+            method: SignInMethod::Browser,
+        },
+    )
+    .await;
+
+    fs::remove_file(rig.path("unsure")).unwrap();
+    let check = rig.check().await;
+    rig.fix(Harness::Codex, FixAction::StopSignIn).await;
+
+    assert_eq!(codex_of(&check).status, HarnessStatus::Ready);
+    assert!(
+        matches!(
+            codex_of(&check).sign_in,
+            Some(SignInProgress::Waiting { .. })
+        ),
+        "{check:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

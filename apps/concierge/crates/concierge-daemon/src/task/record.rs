@@ -324,8 +324,9 @@ fn agent_started(activity: &TaskActivity) -> Option<EntryKind> {
     })
 }
 
-/// What clients see of `activity`, with its files where `roots` has them, or
-/// `None` for a kind this version doesn't know.
+/// What clients see of `activity`, or `None` for a kind this version doesn't
+/// know. An Output is recorded on any Machine, at that Machine's path; it shows
+/// where `roots` has it here, when it does (ADR 0076).
 fn activity_kind(activity: &TaskActivity, roots: &Roots) -> Option<EntryKind> {
     Some(match activity {
         TaskActivity::AgentStarted { .. } => return agent_started(activity),
@@ -367,8 +368,6 @@ fn activity_kind(activity: &TaskActivity, roots: &Roots) -> Option<EntryKind> {
             cause: cause.clone().map(failures::entry_cause),
         },
         TaskActivity::OutputRecorded { output, .. } => {
-            // Recorded on any Machine, at that Machine's path; shown at
-            // where this one has it, when it does (ADR 0076).
             let path = match roots.locate(output.path()) {
                 Located::Here(path) => path,
                 Located::Elsewhere => output.path().to_owned(),

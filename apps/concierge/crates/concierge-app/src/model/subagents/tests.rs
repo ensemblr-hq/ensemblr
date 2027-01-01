@@ -245,6 +245,7 @@ fn a_turn_that_ended_while_subagents_run_keeps_them_running_and_claude_at_work()
     assert_eq!(activity(&timeline, true).label(), "1 Subagent running");
 }
 
+/// A stopped one took as long as its last step.
 #[test]
 fn a_history_read_again_gives_the_same_cards_done_failed_and_stopped() {
     let entries = history(vec![
@@ -279,7 +280,6 @@ fn a_history_read_again_gives_the_same_cards_done_failed_and_stopped() {
             },
         ]
     );
-    // Stopped, it took as long as its last step.
     assert_eq!(
         took(&read_again, 3, SubagentState::Stopped, 99_000),
         Some(2_000)

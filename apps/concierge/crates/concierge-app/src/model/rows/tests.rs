@@ -135,6 +135,7 @@ fn shown(timeline: &Timeline, live: bool) -> Vec<Row> {
     rows_of(timeline, live, live, &[])
 }
 
+/// The row of the item at `item`, no part of a turn's work.
 fn item(item: usize) -> Row {
     Row::Item {
         item,
@@ -624,6 +625,7 @@ fn answered_questions_stay_in_view_when_the_turn_folds() {
     assert_eq!(rows.get(2..), Some(&[item(2), answer(4)][..]));
 }
 
+/// Withdrawn Questions leave a result and no Questions in the history.
 #[test]
 fn a_call_whose_questions_wait_hides_behind_their_card() {
     let mut timeline = timeline(vec![
@@ -632,7 +634,6 @@ fn a_call_whose_questions_wait_hides_behind_their_card() {
     ]);
     assert_eq!(shown(&timeline, true), [item(0), Row::Working]);
 
-    // Withdrawn: the call has a result and no Questions in the history.
     add(&mut timeline, 3, returns("q1", true));
     assert_eq!(
         shown(&timeline, true),

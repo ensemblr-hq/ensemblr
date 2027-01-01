@@ -518,11 +518,11 @@ async fn a_message_written_after_the_one_claude_replayed_goes_to_the_next_claude
     assert_eq!(written(&harness, "second"), 1);
 }
 
+/// `claude` reads the message without replaying it, takes the interrupt, then
+/// exits.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_interrupted_turn_whose_claude_exits_before_it_read_the_message_does_not_send_it_again()
 {
-    // `claude` reads the message without replaying it, takes the
-    // interrupt, then exits.
     let harness = Harness::start(&format!("{HANDSHAKE}<!\n<\n{ACKNOWLEDGES}exit 0\n"));
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
@@ -542,13 +542,15 @@ async fn an_interrupted_turn_whose_claude_exits_before_it_read_the_message_does_
         .expect("an answer to the interrupt in time")
         .unwrap();
     let ended = updates_until(&mut subscription, turn_finished).await;
+    let after = updates_until(&mut subscription, is_idle).await;
 
     assert!(
-        !ended.contains(&Update::TurnFinished {
-            outcome: TurnOutcome::Completed
+        ended.contains(&Update::TurnFinished {
+            outcome: TurnOutcome::Interrupted
         }),
         "{ended:?}"
     );
+    assert!(!after.iter().any(failed), "{after:?}");
     assert_eq!(harness.started().len(), 1, "{:?}", harness.invocations());
     assert_eq!(written(&harness, "hello"), 1);
 }

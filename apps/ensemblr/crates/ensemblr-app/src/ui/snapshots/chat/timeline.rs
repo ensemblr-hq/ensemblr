@@ -44,6 +44,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("timeline-failures-codes-1", failure_scenes::codes_one),
         scene("timeline-failures-codes-2", failure_scenes::codes_two),
         scene("timeline-failures-codes-3", failure_scenes::codes_three),
+        scene("timeline-failures-codes-4", failure_scenes::codes_four),
         scene("timeline-failures-details", failure_scenes::details),
         scene("timeline-failure-signing-in", failure_scenes::signing_in),
         scene("timeline-notices-harness", failure_scenes::notices),

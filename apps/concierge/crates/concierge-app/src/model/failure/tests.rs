@@ -38,6 +38,7 @@ const fn around(harness: Harness) -> Around {
         sign_in: SignIn::Needed,
         details: false,
         picked_up: false,
+        writes: true,
     }
 }
 
@@ -224,6 +225,40 @@ fn a_turn_the_user_picked_up_offers_no_continue() {
     };
 
     assert_eq!(offers(&turn(&limited, later)), Vec::<&str>::new());
+}
+
+#[test]
+fn a_turn_the_user_picked_up_offers_no_sign_in_but_an_agent_still_does() {
+    let _serial = ensemblr_lang::serial();
+    let later = Around {
+        picked_up: true,
+        ..around(Harness::Codex)
+    };
+    let lost = cause(TurnFailure::NotSignedIn, EXPIRED, true);
+
+    let of_turn = turn(&failed(TurnFailure::NotSignedIn, EXPIRED, true), later);
+    let of_agent = agent(&returned(EXPIRED, Some(lost)), later);
+
+    assert_eq!(offers(&of_turn), Vec::<&str>::new());
+    assert_eq!(offers(&of_agent), ["sign-in"]);
+}
+
+#[test]
+fn nothing_is_offered_that_this_machine_cannot_do() {
+    let _serial = ensemblr_lang::serial();
+    let gone = Around {
+        sign_in: SignIn::Unavailable,
+        writes: false,
+        ..around(Harness::Codex)
+    };
+    for failure in [
+        TurnFailure::NotSignedIn,
+        TurnFailure::RateLimit { resets_at: None },
+        TurnFailure::ModelUnavailable,
+    ] {
+        let row = turn(&failed(failure, "it said", true), gone);
+        assert_eq!(offers(&row), Vec::<&str>::new(), "{failure:?}");
+    }
 }
 
 #[test]

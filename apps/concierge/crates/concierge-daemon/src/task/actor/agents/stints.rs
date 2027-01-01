@@ -17,7 +17,7 @@ use super::relabel::relabeled;
 use super::{Agent, End, Place, Stint, told};
 use crate::agents::Answer;
 use crate::connectors::{self, Undecided};
-use crate::task::actor::events::{describe_result, keep_read_pictures, text_in};
+use crate::task::actor::events::{keep_read_pictures, text_in};
 use crate::task::actor::session::send_with_memory;
 use crate::task::actor::{Actor, Signal, Slot, Started, Starting, describe};
 use crate::task::failed::{Failed, Heard};
@@ -232,8 +232,12 @@ impl Actor {
         let Some(call) = self.agents.call_of(id) else {
             return;
         };
+        let is_own = matches!(
+            &event,
+            ClaudeEvent::Assistant(message) if message.parent_tool_use_id.is_none()
+        );
         match relabeled(event, id, &call) {
-            ClaudeEvent::Assistant(message) => self.agent_wrote(id, &message).await,
+            ClaudeEvent::Assistant(message) => self.agent_wrote(id, &message, is_own).await,
             ClaudeEvent::User(message) => self.agent_heard(id, &message).await,
             ClaudeEvent::PermissionRequest(request) => {
                 if self.decides_server_of(id, &request).await {
@@ -261,22 +265,20 @@ impl Actor {
         }
     }
 
-    /// Records `message`, which the agent `id` wrote, and notes the files its
-    /// calls may write. One that says what went wrong in an answer's place
-    /// waits for the result, whose failure says the same.
-    async fn agent_wrote(&mut self, id: &str, message: &AssistantMessage) {
+    /// Records `message`, which the agent `id` wrote, or a Subagent of its
+    /// Harness unless it `is_own`, and notes the files its calls may write. One
+    /// of its own that says what went wrong in an answer's place waits for the
+    /// result, whose failure says the same.
+    async fn agent_wrote(&mut self, id: &str, message: &AssistantMessage, is_own: bool) {
         let home = self.shared.layout.home().to_owned();
-        let activities = record::assistant_activities(self.task.id(), message);
-        if message.error.is_some() {
-            if let Some(stint) = self.agents.stint_mut(id) {
-                stint.heard.instead_of_answer(activities);
-            }
-            return;
-        }
+        let mut activities = record::assistant_activities(self.task.id(), message);
         if let Some(stint) = self.agents.stint_mut(id) {
-            let said = text_in(&message.message.content);
-            if !said.trim().is_empty() {
-                stint.said = Some(said);
+            if is_own {
+                activities = stint.heard.wrote(message, activities);
+                let said = text_in(&message.message.content);
+                if message.error.is_none() && !said.trim().is_empty() {
+                    stint.said = Some(said);
+                }
             }
             let directory = stint.place.working_directory.clone().unwrap_or(home);
             for block in &message.message.content {
@@ -380,14 +382,14 @@ impl Actor {
         let Some(stint) = &mut agent.stint else {
             return;
         };
-        if result.is_error || result.subtype.is_error() {
-            let reason = describe_result(result, name);
-            let otherwise = FailureCause::said(TurnFailure::Other, &reason);
-            let failed = stint.heard.settle(reason, otherwise);
-            self.agent_ended(id, End::Failed(failed)).await;
-            return;
-        }
-        let instead = stint.heard.recovered();
+        let said = match stint.heard.finish(result, name) {
+            Ok(said) => said,
+            Err(failed) => {
+                stint.answers.extend(answer_beside(&failed, result));
+                self.agent_ended(id, End::Failed(failed)).await;
+                return;
+            }
+        };
         let answer = result
             .result
             .clone()
@@ -398,7 +400,7 @@ impl Actor {
             stint.answers.extend(answer.clone());
             stint.said = None;
         }
-        self.record_activities(instead).await;
+        self.record_activities(said).await;
         if is_done {
             let answer = answer.unwrap_or_else(|| NO_ANSWER.to_owned());
             self.agent_ended(id, End::Done(answer)).await;
@@ -435,4 +437,16 @@ impl Actor {
         let failed = stint.heard.settle(reason, crash);
         self.agent_ended(id, End::Failed(failed)).await;
     }
+}
+
+/// The answer in `result` that the message of `failed` doesn't give: a turn
+/// stopped after its answer still has one for whoever started the agent.
+fn answer_beside(failed: &Failed, result: &TurnResult) -> Option<String> {
+    result
+        .result
+        .clone()
+        .filter(|answer| {
+            !result.is_error && !result.subtype.is_error() && *answer != failed.message
+        })
+        .filter(|answer| !answer.trim().is_empty())
 }

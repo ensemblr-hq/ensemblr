@@ -96,6 +96,7 @@ fn subagent_row(seq: u64, outcome: SubagentOutcome, said: &str) -> Row {
     )
 }
 
+/// Its Details fold by the entry that ended it, so the card stays open.
 #[test]
 fn an_opened_failed_subagent_shows_the_failure_row_in_the_block_of_its_neighbours() {
     let rows = [
@@ -121,7 +122,6 @@ fn an_opened_failed_subagent_shows_the_failure_row_in_the_block_of_its_neighbour
     let detail = closed.detail.unwrap();
     assert_eq!(detail.text, ["API Error: 500"]);
     assert!(!detail.open);
-    // Its Details fold by the entry that ended it, so the card stays open.
     assert!(failure(&[4, 5]).detail.unwrap().open);
 }
 

@@ -40,8 +40,9 @@ const STOP_RING: f32 = 4.;
 /// top, the last only its bottom, those between neither, and a hairline
 /// parts each from the next. An opened card's own lines close its frame
 /// ([`in_frame`]). Its hover keeps its corners, so it stays in
-/// its own band. Where the column is narrow the kind gives way first, and
-/// its tooltip has it whole.
+/// its own band. The line keeps its own reach into the gutter, so its icon,
+/// figures and mark sit in the same columns as every other line's. Where the
+/// column is narrow the kind gives way first, and its tooltip has it whole.
 pub(super) fn card(
     column: &Column,
     id: &Id,
@@ -56,8 +57,6 @@ pub(super) fn card(
     };
     let line = frame::line("subagent", id, cx)
         .debug_selector(move || format!("subagent-{key}"))
-        // The line's own reach into the gutter, so its icon, figures and
-        // mark sit in the same columns as every other line's.
         .h(px(frame::LINE + 4.))
         .bg(cx.theme().secondary)
         .when(joined, Styled::rounded_t_none)

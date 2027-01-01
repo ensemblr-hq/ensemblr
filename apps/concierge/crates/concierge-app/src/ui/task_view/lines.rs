@@ -97,7 +97,8 @@ const fn as_step(line: Line, step: Step) -> Line {
 }
 
 /// The line of the item at `item`, a message, a notice or a failed turn;
-/// `answer` when it is Claude's answer to a turn that is over.
+/// `answer` when it is Claude's answer to a turn that is over. A notice of a turn
+/// the user picked up again needs no second Continue.
 fn item_line(
     view: &Entity<TaskView>,
     index: usize,
@@ -132,7 +133,6 @@ fn item_line(
             ..Answer::default()
         }),
         Some(Item::Notice { text, remedy }) => {
-            // A turn the user picked up again needs no second Continue.
             let remedy = remedy.filter(|remedy| {
                 !matches!(remedy, NoticeRemedy::Continue)
                     || !model.timeline().user_wrote_after(item)

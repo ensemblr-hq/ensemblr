@@ -162,14 +162,14 @@ fn history(kinds: Vec<(EntryKind, Option<&'static str>)>) -> Vec<Entry> {
         .collect()
 }
 
-/// The folds the user opened in `scene`.
+/// The folds the user opened in `scene`. A turn's failure comes after the prompt
+/// and its one call.
 fn opened(scene: Scene) -> Vec<Fold<'static>> {
     let card = Fold::Call("a2".into());
     match scene {
         Scene::Agents(_, Extent::Closed) | Scene::Turn(_, false) => Vec::new(),
         Scene::Agents(_, Extent::Card) | Scene::SigningIn | Scene::Focused(_) => vec![card],
         Scene::Agents(_, Extent::Details) => vec![card, Fold::Details("a2".into())],
-        // The turn's failure comes after the prompt and its one call.
         Scene::Turn(_, true) => vec![Fold::Message(2)],
     }
 }

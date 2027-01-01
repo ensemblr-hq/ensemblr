@@ -483,6 +483,12 @@ impl StoredActivity {
         }
     }
 
+    /// The activity this stands for, or `None` for a kind this version doesn't
+    /// know.
+    ///
+    /// # Errors
+    ///
+    /// [`Corrupt`] when a value in it can't be read.
     pub(super) fn to_activity(&self) -> Result<Option<TaskActivity>, Corrupt> {
         let task = |id: &Uuid| TaskId::from_uuid(*id);
         Ok(Some(match self {

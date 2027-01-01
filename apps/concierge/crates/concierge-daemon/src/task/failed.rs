@@ -4,7 +4,9 @@
 
 use concierge_core::{FailureCause, TurnFailure};
 use concierge_event::TaskActivity;
-use ensemblr_harness::HarnessFailure;
+use ensemblr_harness::{
+    AssistantMessage, FailureKind, HarnessFailure, ResultSubtype, TurnResult, plain_text,
+};
 
 /// A failure as it goes into the history.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,31 +39,98 @@ impl From<String> for Failed {
     }
 }
 
-/// What a Harness said of why its turn is failing, kept until the turn's
-/// result says whether it did.
+/// The stop reason of a message that says the model refused.
+const REFUSAL: &str = "refusal";
+
+/// What a Harness said of why its turn is failing, kept until it goes on or the
+/// turn's result says whether it failed.
 #[derive(Debug, Default)]
 pub(crate) struct Heard {
-    /// The first failure its driver sorted.
+    /// The failure its driver sorted.
     failure: Option<HarnessFailure>,
     /// What its messages that stand in for an answer said. The failure says
     /// the same, so history gets them only when the turn didn't fail.
     instead_of_answers: Vec<TaskActivity>,
+    /// Whether it did any of the turn's work.
+    worked: bool,
 }
 
 impl Heard {
-    /// Takes in `failure`. The first one holds; a later one can only add the
-    /// HTTP status the first came without.
+    /// Takes in `failure`. The first one holds, and a later one can only add
+    /// the HTTP status the first came without. An account limit that came after
+    /// work is the exception: a later failure that says more takes its place, as
+    /// a full context window does, which continuing wouldn't get past.
     pub(crate) fn failure(&mut self, failure: HarnessFailure) {
         match &mut self.failure {
+            Some(first)
+                if self.worked
+                    && is_account_limit(first.kind)
+                    && failure.kind != FailureKind::Other
+                    && !is_account_limit(failure.kind) =>
+            {
+                *first = failure;
+            }
             Some(first) => first.http_status = first.http_status.or(failure.http_status),
             None => self.failure = Some(failure),
         }
     }
 
-    /// Keeps `activities`, a message that says what went wrong in an answer's
-    /// place, out of the history for now.
-    pub(crate) fn instead_of_answer(&mut self, activities: Vec<TaskActivity>) {
-        self.instead_of_answers.extend(activities);
+    /// Takes in `message`, the Harness's own and not a Subagent's, which the
+    /// history would get as `activities`. Returns what it gets now.
+    ///
+    /// A message that says what went wrong in an answer's place waits. Any other
+    /// shows that the Harness got past what it said before, so that goes in
+    /// first and no longer says why the turn failed. One in which the model
+    /// refuses is the failure's own words, so the failure holds.
+    pub(crate) fn wrote(
+        &mut self,
+        message: &AssistantMessage,
+        activities: Vec<TaskActivity>,
+    ) -> Vec<TaskActivity> {
+        if message.error.is_some() {
+            self.instead_of_answers.extend(activities);
+            return Vec::new();
+        }
+        if message.message.stop_reason.as_deref() == Some(REFUSAL) {
+            return activities;
+        }
+        self.worked = true;
+        self.failure = None;
+        std::mem::take(&mut self.instead_of_answers)
+            .into_iter()
+            .chain(activities)
+            .collect()
+    }
+
+    /// How the turn of `agent` ended, by its `result`: what its messages said
+    /// that the history still lacks.
+    ///
+    /// # Errors
+    ///
+    /// Why it failed. The result needn't call itself an error for that: Claude
+    /// Code ends a turn whose context window is full, or that a hook stopped,
+    /// like one that went well, and only the driver's failure tells them apart.
+    pub(crate) fn finish(
+        &mut self,
+        result: &TurnResult,
+        agent: &str,
+    ) -> Result<Vec<TaskActivity>, Failed> {
+        let message = if result.is_error || result.subtype.is_error() {
+            describe_result(result, agent)
+        } else {
+            let Some(failure) = &mut self.failure else {
+                return Ok(self.recovered());
+            };
+            if says_its_answer(failure, result) {
+                failure.text = None;
+            }
+            failure
+                .text
+                .clone()
+                .unwrap_or_else(|| format!("{agent} ended the turn early."))
+        };
+        let otherwise = FailureCause::said(TurnFailure::Other, &message);
+        Err(self.settle(message, otherwise))
     }
 
     /// The turn didn't fail after all. Returns what its messages said, for the
@@ -76,7 +145,7 @@ impl Heard {
         let cause = match std::mem::take(self).failure {
             Some(failure) => FailureCause::said(
                 failure.kind.into(),
-                failure.text.as_deref().unwrap_or(&message),
+                failure.text.as_deref().unwrap_or_default(),
             )
             .with_status(failure.http_status),
             None => otherwise,
@@ -85,10 +154,41 @@ impl Heard {
     }
 }
 
+/// Why `agent`'s turn failed, as its result says.
+fn describe_result(result: &TurnResult, agent: &str) -> String {
+    if !result.errors.is_empty() {
+        return plain_text(&result.errors.join("; "));
+    }
+    match (result.result.as_deref(), &result.subtype) {
+        (Some(text), _) if !text.trim().is_empty() => plain_text(text),
+        (_, ResultSubtype::ErrorMaxTurns) => format!("{agent} took as many steps as it may."),
+        (_, ResultSubtype::ErrorMaxBudgetUsd) => format!("{agent} reached its spending limit."),
+        _ => format!("{agent} stopped with an error. Send a message to try again."),
+    }
+}
+
+/// Whether `kind` is a limit of the account, which leaves the turn's work as it
+/// is.
+const fn is_account_limit(kind: FailureKind) -> bool {
+    matches!(kind, FailureKind::RateLimit | FailureKind::Billing)
+}
+
+/// Whether all that `failure` says is the answer in `result`, which the history
+/// has: a turn stopped after its answer says nothing else.
+fn says_its_answer(failure: &HarnessFailure, result: &TurnResult) -> bool {
+    matches!(
+        failure.kind,
+        FailureKind::Cancelled { .. } | FailureKind::Limit(_)
+    ) && failure.text.as_deref().map(str::trim) == result.result.as_deref().map(str::trim)
+}
+
 #[cfg(test)]
 mod tests {
-    use concierge_core::{FailureCause, TurnFailure};
-    use ensemblr_harness::{FailureKind, HarnessFailure};
+    use concierge_core::{FailureCause, TaskId, TurnFailure};
+    use concierge_event::TaskActivity;
+    use ensemblr_harness::{AssistantMessage, FailureKind, HarnessFailure, TurnResult};
+    use serde_json::{Value, json};
+    use uuid::Uuid;
 
     use super::{Failed, Heard};
 
@@ -99,6 +199,117 @@ mod tests {
             text: Some(text.to_owned()),
             http_status: status,
         }
+    }
+
+    /// The Harness's own message `text`, with the fields of `more`.
+    fn message(text: &str, more: &Value) -> AssistantMessage {
+        let mut frame = json!({
+            "message": {"id": "m1", "model": "opus", "content": [{"type": "text", "text": text}]},
+            "session_id": "s1",
+        });
+        for (key, value) in more.as_object().unwrap() {
+            if key == "stop_reason" {
+                frame["message"][key] = value.clone();
+            } else {
+                frame[key] = value.clone();
+            }
+        }
+        serde_json::from_value(frame).unwrap()
+    }
+
+    /// What the history gets of a message that says `text`.
+    fn said(text: &str) -> Vec<TaskActivity> {
+        vec![TaskActivity::Notice {
+            task: TaskId::from_uuid(Uuid::from_u128(1)),
+            text: text.to_owned(),
+            remedy: None,
+            cause: None,
+        }]
+    }
+
+    /// A result that calls itself a success and says `text`.
+    fn went_well(text: &str) -> TurnResult {
+        serde_json::from_value(json!({
+            "subtype": "success", "is_error": false, "result": text, "session_id": "s1",
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_harness_that_goes_on_got_past_its_failure_and_what_it_said_comes_first() {
+        let mut heard = Heard::default();
+        heard.failure(failure(FailureKind::RateLimit, "429", None));
+        let error = message("Rate limited", &json!({"error": "rate_limit"}));
+        assert_eq!(heard.wrote(&error, said("Rate limited")), []);
+
+        let recorded = heard.wrote(&message("Here it is.", &json!({})), said("Here it is."));
+
+        assert_eq!(
+            recorded,
+            [said("Rate limited"), said("Here it is.")].concat()
+        );
+        let crash = FailureCause::bare(TurnFailure::Crash { exit: Some(1) });
+        assert_eq!(
+            heard.settle("it stopped".to_owned(), crash.clone()).cause,
+            crash
+        );
+    }
+
+    #[test]
+    fn a_refusal_holds_through_the_message_that_says_it() {
+        let mut heard = Heard::default();
+        heard.failure(failure(
+            FailureKind::Refusal,
+            "I can't help with that.",
+            None,
+        ));
+        let refusal = message(
+            "I can't help with that.",
+            &json!({"stop_reason": "refusal"}),
+        );
+
+        let recorded = heard.wrote(&refusal, said("I can't help with that."));
+        let ended = heard.finish(&went_well("I can't help with that."), "Claude Code");
+
+        assert_eq!(recorded, said("I can't help with that."));
+        assert_eq!(ended.unwrap_err().cause.failure, TurnFailure::Refusal);
+    }
+
+    #[test]
+    fn a_full_context_window_takes_the_place_of_a_limit_that_came_after_work() {
+        let limit = || failure(FailureKind::RateLimit, "429", None);
+        let full = || failure(FailureKind::ContextFull, "Prompt is too long", None);
+        let result = went_well("Prompt is too long");
+
+        let mut worked = Heard::default();
+        worked.wrote(&message("Half of it", &json!({})), Vec::new());
+        worked.failure(limit());
+        worked.failure(full());
+        let mut idle = Heard::default();
+        idle.failure(limit());
+        idle.failure(full());
+
+        let after_work = worked.finish(&result, "Claude Code").unwrap_err();
+        let at_once = idle.finish(&result, "Claude Code").unwrap_err();
+        assert_eq!(after_work.cause.failure, TurnFailure::ContextFull);
+        assert_eq!(
+            at_once.cause.failure,
+            TurnFailure::RateLimit { resets_at: None }
+        );
+    }
+
+    #[test]
+    fn a_turn_a_hook_stopped_after_its_answer_does_not_give_the_answer_as_the_reason() {
+        let mut heard = Heard::default();
+        let stopped = FailureKind::Cancelled { by_hook: true };
+        heard.failure(failure(stopped, "All done.", None));
+
+        let failed = heard
+            .finish(&went_well("All done."), "Claude Code")
+            .unwrap_err();
+
+        assert_eq!(failed.message, "Claude Code ended the turn early.");
+        assert_eq!(failed.cause, FailureCause::bare(stopped.into()));
     }
 
     #[test]

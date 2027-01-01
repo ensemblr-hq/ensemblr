@@ -165,8 +165,9 @@ pub(crate) struct AppState {
     /// When a sign-in started here was last seen to work, by its Harness, in
     /// milliseconds since the Unix epoch.
     signed_in: HashMap<Harness, u64>,
-    /// The Harnesses whose sign-in the user stopped, until its end is seen.
-    stopped_sign_ins: HashSet<Harness>,
+    /// The Harnesses whose sign-in was started here, until its end is seen or
+    /// the user stops it.
+    asked_sign_ins: HashSet<Harness>,
     /// The version the daemon said it is, once it has.
     daemon_version: Option<String>,
     /// A restart of the daemon the user asked for.
@@ -315,7 +316,7 @@ impl AppState {
             fixing: HashSet::new(),
             details_open: HashSet::new(),
             signed_in: HashMap::new(),
-            stopped_sign_ins: HashSet::new(),
+            asked_sign_ins: HashSet::new(),
             daemon_version: None,
             restart: Restart::None,
             supervisor: None,
@@ -439,13 +440,14 @@ impl AppState {
     /// deleted while the daemon was away. A Run stays in the history, as "Task
     /// deleted". Whatever shows Connectors follows their revision and asks
     /// again, and what another Machine changed is read again, as after a change
-    /// made here.
+    /// made here. A daemon that was away took its sign-ins with it.
     pub(crate) fn receive(&mut self, feed: ListFeed, cx: &mut Context<'_, Self>) {
         match feed {
             ListFeed::Connected { client, tasks } => {
                 tracing::info!(socket = %client.socket().display(), "connected to the daemon");
                 self.client = Some(client);
                 self.connection = Connection::Ready;
+                self.asked_sign_ins.clear();
                 self.generation += 1;
                 self.take_list(tasks, cx);
                 self.daemon_answered(cx);

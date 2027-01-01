@@ -275,11 +275,12 @@ impl SetupFixes {
         }
     }
 
-    /// Notes whether `harness` says it is signed in, `signed_in`, as its
-    /// sign-in starts.
-    fn starts_signed_in(&self, harness: Harness, signed_in: bool) {
+    /// Notes whether the sign-in to `harness` that starts `renews` a login: the
+    /// Harness didn't say that it is signed out. One that couldn't be asked may
+    /// claim its old login the next time.
+    fn note_renews(&self, harness: Harness, renews: bool) {
         let mut renewed = self.renewed.lock().unwrap_or_else(PoisonError::into_inner);
-        if signed_in {
+        if renews {
             renewed.insert(harness);
         } else {
             renewed.remove(&harness);
@@ -650,9 +651,9 @@ impl Registry {
             return Err(Failure::new(FailureKind::Unsupported, message));
         };
         let admitted = self.shared.admit()?;
-        let signed_in = matches!(
+        let renews = !matches!(
             backend.codex().login_status().await,
-            Ok(LoginStatus::LoggedIn)
+            Ok(LoginStatus::LoggedOut)
         );
         let mut sign_ins = self.shared.setup_fixes.sign_ins.lock().await;
         if let Some(HarnessSignIn::Waiting(run, _)) = sign_ins.remove(&Harness::Codex) {
@@ -666,7 +667,7 @@ impl Registry {
         })?;
         tracing::info!("started codex login");
         let fixes = &self.shared.setup_fixes;
-        fixes.starts_signed_in(Harness::Codex, signed_in);
+        fixes.note_renews(Harness::Codex, renews);
         sign_ins.insert(
             Harness::Codex,
             HarnessSignIn::Waiting(SignInRun::Codex(run), admitted),
@@ -685,7 +686,7 @@ impl Registry {
             return Err(Failure::new(FailureKind::Unsupported, message));
         };
         let admitted = self.shared.admit()?;
-        let signed_in = matches!(backend.muse().signed_in().await, Ok(true));
+        let renews = !matches!(backend.muse().signed_in().await, Ok(false));
         let mut sign_ins = self.shared.setup_fixes.sign_ins.lock().await;
         if let Some(HarnessSignIn::Waiting(run, _)) = sign_ins.remove(&Harness::Muse) {
             run.stop().await;
@@ -704,7 +705,7 @@ impl Registry {
         });
         tracing::info!("started the Muse Code sign-in");
         let fixes = &self.shared.setup_fixes;
-        fixes.starts_signed_in(Harness::Muse, signed_in);
+        fixes.note_renews(Harness::Muse, renews);
         sign_ins.insert(
             Harness::Muse,
             HarnessSignIn::Waiting(SignInRun::Muse(MuseRun { task, code }), admitted),

@@ -34,7 +34,7 @@ const SIGNED_OUT: &str =
     r#"{"loggedIn": false, "authMethod": "none", "apiProvider": "firstParty"}"#;
 
 /// A `claude` at `program` that says it is `version`, is signed in while a
-/// file `signed-in` is beside it, writes the arguments of `auth login` to
+/// file `signed-in` is beside it, can't say while a file `unsure` is, writes the arguments of `auth login` to
 /// `login-arguments` there and then runs `login`.
 fn write_claude(program: &Path, version: &str, login: &str) {
     let script = format!(
@@ -43,6 +43,7 @@ fn write_claude(program: &Path, version: &str, login: &str) {
          case \"$1 $2\" in\n\
          '--version '*) echo '{version} (Claude Code)' ;;\n\
          'auth status')\n\
+           [ -f \"$dir/unsure\" ] && exit 2\n\
            if [ -f \"$dir/signed-in\" ]; then echo '{SIGNED_IN}'; else echo '{SIGNED_OUT}'; exit 1; fi ;;\n\
          'auth login')\n\
            echo \"$@\" > \"$dir/login-arguments\"\n\
@@ -403,6 +404,27 @@ async fn a_sign_in_that_renews_a_login_outlives_the_old_ones_word() {
         "{check:?}"
     );
     assert_eq!(setup.check().await.sign_in, None);
+}
+
+/// A Claude Code that couldn't be asked may claim its old login a moment later.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_started_while_claude_code_cannot_say_outlives_its_word() {
+    let setup = Setup::with_claude("2.1.296", WAITS).await;
+    fs::write(setup.path("signed-in"), "").unwrap();
+    fs::write(setup.path("unsure"), "").unwrap();
+    setup.sign_in(SignInMethod::Subscription).await.unwrap();
+    let pid = setup.login_pid().await;
+
+    fs::remove_file(setup.path("unsure")).unwrap();
+    let check = setup.check().await;
+    setup.cancel_sign_in().await.unwrap();
+    gone(&pid).await;
+
+    assert_eq!(check.status, ClaudeStatus::Ready);
+    assert!(
+        matches!(check.sign_in, Some(SignInProgress::Waiting { .. })),
+        "{check:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

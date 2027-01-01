@@ -84,6 +84,9 @@ pub(crate) enum SignIn {
     Shown,
     /// The user signed in since.
     Done,
+    /// This Machine no longer has the Harness, so there is nothing to sign in
+    /// to.
+    Unavailable,
 }
 
 /// What a failure's row depends on besides the failure.
@@ -96,8 +99,10 @@ pub(crate) struct Around {
     /// Whether the user opened Details.
     pub(crate) details: bool,
     /// Whether the user wrote to the Task after it, so nothing is left to
-    /// continue.
+    /// continue, and a sign-in still missing shows in a newer row.
     pub(crate) picked_up: bool,
+    /// Whether the user can write to the Task from here.
+    pub(crate) writes: bool,
 }
 
 /// The row of the turn `failed`, as `around` has it. The newest failure's first
@@ -111,6 +116,7 @@ pub(crate) fn turn(failed: &FailedTurn, around: Around) -> Failure {
     };
     let recoveries = ways(cause, around)
         .into_iter()
+        .filter(|way| !(around.picked_up && *way == Way::SignIn))
         .zip(std::iter::once(first).chain(std::iter::repeat(ChoiceStyle::Outline)))
         .map(|(way, style)| button(way, style, around.sign_in))
         .collect();
@@ -164,19 +170,23 @@ pub(crate) fn agent(result: &ToolResult, around: Around) -> Failure {
 }
 
 /// The ways on from `cause`, as `around` has it, in the order their buttons
-/// show. Signing in and Diagnostics help only on the Machine it failed on.
+/// show. Signing in and Diagnostics help only on the Machine it failed on, and
+/// what the composer does only where the user can write.
 fn ways(cause: &EntryCause, around: Around) -> Vec<Way> {
-    let signs_in = around.harness != Harness::Pi && around.sign_in != SignIn::Done;
+    let signs_in =
+        around.harness != Harness::Pi && matches!(around.sign_in, SignIn::Needed | SignIn::Shown);
     let way = match cause.cause.failure {
         TurnFailure::NotSignedIn => (cause.here && signs_in).then_some(Way::SignIn),
         TurnFailure::RateLimit { .. }
         | TurnFailure::Billing
         | TurnFailure::LimitReached { .. }
-        | TurnFailure::Cancelled { .. } => (!around.picked_up).then_some(Way::Continue),
+        | TurnFailure::Cancelled { .. } => {
+            (around.writes && !around.picked_up).then_some(Way::Continue)
+        }
         TurnFailure::ProviderUnavailable => {
             failures::status_page(around.harness).map(|_| Way::StatusPage)
         }
-        TurnFailure::ModelUnavailable => Some(Way::SwitchModel),
+        TurnFailure::ModelUnavailable => around.writes.then_some(Way::SwitchModel),
         TurnFailure::ContextFull => Some(Way::NewChat),
         TurnFailure::Crash { .. } => cause.here.then_some(Way::Diagnostics),
         TurnFailure::Refusal

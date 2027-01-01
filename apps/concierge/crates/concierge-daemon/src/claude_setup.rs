@@ -441,10 +441,7 @@ impl Registry {
             return Err(Failure::new(FailureKind::Unsupported, message));
         };
         let admitted = self.shared.admit()?;
-        let renews = matches!(
-            backend.cli().auth_status().await,
-            Ok(AuthStatus::LoggedIn(_))
-        );
+        let renews = !matches!(backend.cli().auth_status().await, Ok(AuthStatus::LoggedOut));
         let mut state = self.shared.claude_setup.sign_in.lock().await;
         if let SignInState::Waiting { sign_in, .. } = std::mem::take(&mut *state) {
             sign_in.stop().await;

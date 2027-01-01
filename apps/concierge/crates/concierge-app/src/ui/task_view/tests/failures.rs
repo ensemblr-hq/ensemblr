@@ -175,6 +175,24 @@ fn a_failed_turn_says_it_once_and_opens_diagnostics(cx: &mut TestAppContext) {
     );
 }
 
+/// An agent that stops on its own after a failed turn says something new.
+#[gpui::test]
+fn an_agent_that_stops_later_says_so_under_the_failed_turn(cx: &mut TestAppContext) {
+    let (_view, model, cx, _kept) = task_view(cx);
+    attach(
+        &model,
+        failed_turn(TurnFailure::Other, "out of luck"),
+        TaskStatus::Failed {
+            message: "Claude stopped. Send a message to start it again.".to_owned(),
+        },
+        cx,
+    );
+    draw(cx);
+
+    assert!(cx.debug_bounds("failure-1").is_some());
+    assert!(cx.debug_bounds("task-error").is_some());
+}
+
 #[gpui::test]
 fn continue_on_a_failed_turn_sends_it_and_then_goes(cx: &mut TestAppContext) {
     let fake = FakeDaemon::start(|request| match request["type"].as_str() {
