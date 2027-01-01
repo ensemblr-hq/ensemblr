@@ -15,6 +15,11 @@ pub struct StoredAnsweredQuestion {
 }
 
 impl StoredAnsweredQuestion {
+    /// `questions` as the log keeps them, in order.
+    pub(super) fn from_questions(questions: &[AnsweredQuestion]) -> Vec<Self> {
+        questions.iter().map(Self::from_question).collect()
+    }
+
     pub(super) fn from_question(question: &AnsweredQuestion) -> Self {
         Self {
             header: question.header.clone(),

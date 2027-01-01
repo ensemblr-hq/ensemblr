@@ -41,6 +41,7 @@ fn prompt(request: &str) -> QuestionPrompt {
                 options: vec![option("Totals"), option("Charts")],
             },
         ],
+        agent: None,
     }
 }
 

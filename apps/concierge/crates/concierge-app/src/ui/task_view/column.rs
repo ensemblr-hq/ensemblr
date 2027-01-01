@@ -72,6 +72,15 @@ pub(super) fn history(
                 view.copy_answer(*item, true, cx);
             }
         })),
+        stop: Some(on(|view, row, _, _, cx| {
+            if let Row::Subagent { item, .. } = row
+                && let Some(Item::Tool(call)) = view.model.read(cx).timeline().items().get(*item)
+            {
+                let call = call.call.clone();
+                view.model
+                    .update(cx, |model, cx| model.stop_subagent(call, cx));
+            }
+        })),
         act: Some(on(|view, row, _, _, cx| {
             if let Row::Item { item, .. } = row {
                 view.follow_remedy(*item, cx);

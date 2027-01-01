@@ -23,6 +23,7 @@ fn delete_prompt(allow_for_task: Option<&str>) -> PermissionPrompt {
         why: AskReason::PermanentDelete,
         trigger: Some("rm -r 2025-archive".to_owned()),
         allow_for_task: allow_for_task.map(str::to_owned),
+        agent: None,
     }
 }
 

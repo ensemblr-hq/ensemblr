@@ -153,6 +153,10 @@ fn every_request_survives_the_wire() {
             limit: 20,
         },
         Request::Interrupt { task: task() },
+        Request::StopSubagent {
+            task: task(),
+            call: "toolu_start".to_owned(),
+        },
         Request::AnswerPermission {
             task: task(),
             request: "r1".to_owned(),

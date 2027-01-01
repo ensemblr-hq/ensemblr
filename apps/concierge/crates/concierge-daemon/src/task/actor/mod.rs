@@ -7,7 +7,7 @@
 //! or stops it, `session` starts `claude`, `ending` stops it, `events` reads
 //! what it says, `gate` decides about the calls its hook asks about, `connectors`
 //! asks it about its MCP servers, `subagents` follows the Subagents Claude
-//! starts, `state` records it and tells subscribers, `cut_off` keeps
+//! starts, `agents` runs the ones it starts on any Harness, `state` records it and tells subscribers, `cut_off` keeps
 //! what a crash would cut off, and `remote` follows what the Account's other
 //! Machines do in the Task: their events and their turns. `sending` takes
 //! the user's messages in, `begin` prepares the turn one starts, `held` keeps
@@ -15,6 +15,7 @@
 //! Machine's lease on the turn (ADR 0077).
 
 mod account;
+mod agents;
 mod answers;
 mod approving;
 mod begin;
@@ -43,6 +44,7 @@ mod state;
 mod stop;
 mod subagents;
 mod thinking;
+mod turn;
 mod widening;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -69,7 +71,8 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use super::outputs::Outputs;
-use super::{Command, Gone, TaskHandle, stopped};
+use super::{AgentLine, Command, Gone, TaskHandle, stopped};
+use crate::agents::Launched as AgentsLaunched;
 use crate::computer_use::launch::Registration;
 use crate::connection::Subscriber;
 use crate::connectors::Launched;
@@ -80,6 +83,7 @@ use crate::sync::turns::Lease;
 use crate::task::Sandboxed;
 use crate::task::launch::Given;
 use crate::task::record::Senders;
+use agents::{Agents, next_agent_signal};
 use answers::Answers;
 use begin::{Preparing, next_prepared};
 use connectors::{McpStatus, next_mcp_status};
@@ -94,6 +98,7 @@ use remote::Reload;
 use sending::Outgoing;
 use sharing::Company;
 use subagents::Subagents;
+use turn::Turn;
 
 /// Where a Task stands when its actor starts.
 #[derive(Debug)]
@@ -122,6 +127,8 @@ pub(crate) struct Initial {
     /// What the user allowed to delete for the rest of the Task, on any
     /// Machine (ADR 0084).
     pub(crate) allowed_for_task: BTreeSet<String>,
+    /// How many times an agent of its agent was set to work, on any Machine.
+    pub(crate) agents_started: u32,
     /// Who shares the Task with whom (ADR 0066).
     pub(crate) sharing: TaskSharing,
     /// Which Machines are another Account's.
@@ -156,6 +163,8 @@ pub(crate) struct Warm {
     pub(crate) effort: Option<ThinkingLevel>,
     /// What it was started with for its Connectors.
     pub(crate) connectors: Launched,
+    /// What it can start agents with (ADR 0326).
+    pub(crate) agents: AgentsLaunched,
     /// How long the Task keeps the `claude` without a message. A Chat
     /// opened and abandoned would otherwise hold a process until the
     /// daemon stops.
@@ -195,6 +204,7 @@ fn prepare_actor(
         )
     });
     let launched_level = initial.warm.as_ref().map(|_| AccessLevel::FullAccess);
+    let agents = agents_of(initial.warm.as_ref(), &me);
     let (session, working_directory, unused_until, launched_model, effort, connectors) =
         match initial.warm {
             Some(warm) => (
@@ -268,6 +278,8 @@ fn prepare_actor(
         stop_hold: StopHold::default(),
         turn: Turn::default(),
         subagents: Subagents::default(),
+        agents: Agents::after(initial.agents_started),
+        agents_launched: agents,
         answers: Answers::default(),
         prompts: Vec::new(),
         allowances: HashMap::new(),
@@ -280,6 +292,16 @@ fn prepare_actor(
         last_at: initial.last_at,
         marked: false,
     }
+}
+
+/// What a `claude` taken from the `warm` spare starts agents with, its calls
+/// sent to `me` from now on; nothing when the Task took none.
+fn agents_of(warm: Option<&Warm>, me: &mpsc::WeakUnboundedSender<Command>) -> AgentsLaunched {
+    let agents = warm.map(|warm| warm.agents.clone()).unwrap_or_default();
+    if let Some(registration) = &agents.registration {
+        registration.connect(AgentLine::new(me.clone(), registration.launch()));
+    }
+    agents
 }
 
 /// The Task's `claude`.
@@ -334,6 +356,8 @@ struct Started {
     sandbox: Option<Sandboxed>,
     computer_use: Option<Registration>,
     ensemblr: Option<Box<Attached>>,
+    /// What it was started with for starting agents.
+    agents: AgentsLaunched,
     notices: Vec<String>,
     /// What it was started with for its Connectors.
     connectors: Launched,
@@ -345,89 +369,6 @@ struct Started {
     effort: Option<ThinkingLevel>,
     /// The Access level it was started at.
     level: AccessLevel,
-}
-
-/// The turn Claude is on, and the messages it hasn't taken yet.
-///
-/// Claude merges messages written while a turn runs into its next turn and
-/// answers them with one result, so results can't be counted against
-/// messages. Instead `claude` replays what it takes from stdin, and a
-/// replay acknowledges the messages it echoes and every one written
-/// before them, but none written after. A local slash
-/// command such as `/mcp` is the exception: Claude Code takes it without a
-/// replay, and its result, which names the command, acknowledges it.
-#[derive(Debug, Default)]
-struct Turn {
-    /// The snapshot prefix to remove from a replay before matching user text.
-    memory_prefix: Option<String>,
-    /// Messages written to `claude` that no replay has acknowledged yet,
-    /// oldest first, as `claude` was given them. A `claude` that exits
-    /// before it takes any of them hands them to the next one.
-    unread: Vec<String>,
-    /// The messages in `unread` went to a `claude` that exited without
-    /// reading them already, so they go to no third: another such exit
-    /// fails the turn.
-    resent: bool,
-    /// Claude took a message, by its turn's `Init` or a replay, and the
-    /// turn's result hasn't arrived yet.
-    started: bool,
-    /// When a failed Result last settled, while no later message has been written.
-    failed_result_at: Option<Instant>,
-    /// A client interrupted it, so its end is an interruption.
-    interrupting: bool,
-    /// When `claude` is stopped if the interrupted turn hasn't ended by
-    /// then. Set once `claude` takes the interrupt.
-    stop_by: Option<Instant>,
-    /// Messages sent after an interrupt, held until the interrupted turn
-    /// ends, or until the `claude` stopped for not ending it is replaced.
-    /// Written now, they would end with that turn or with its `claude`.
-    held: Vec<String>,
-}
-
-impl Turn {
-    /// Whether Claude is working on a turn, or has messages to start one.
-    const fn is_running(&self) -> bool {
-        !self.unread.is_empty() || self.started
-    }
-
-    /// Claude took every message written to it so far.
-    fn all_read(&mut self) {
-        self.unread.clear();
-        self.resent = false;
-    }
-
-    /// Claude replayed `replayed`: it took the messages that make it up and
-    /// every one written before them. A replay that matches none of them
-    /// takes them all, as a replay did before the daemon kept their text.
-    fn replayed(&mut self, replayed: &str) {
-        let replayed = self
-            .memory_prefix
-            .as_deref()
-            .and_then(|prefix| replayed.strip_prefix(prefix))
-            .unwrap_or(replayed);
-        let taken = taken_by(&self.unread, replayed).unwrap_or(self.unread.len());
-        self.unread.drain(..taken);
-        if self.unread.is_empty() {
-            self.resent = false;
-        }
-    }
-}
-
-/// How many of the oldest `unread` messages a replay of `replayed` takes:
-/// up to the oldest one it is, or the run of them it is made of when
-/// Claude merged several into one turn. `None` when it matches neither.
-fn taken_by(unread: &[String], replayed: &str) -> Option<usize> {
-    if let Some(index) = unread.iter().position(|text| text == replayed) {
-        return Some(index + 1);
-    }
-    let mut rest = replayed.trim_start();
-    for (index, text) in unread.iter().enumerate() {
-        rest = rest.strip_prefix(text.as_str())?.trim_start();
-        if rest.is_empty() {
-            return Some(index + 1);
-        }
-    }
-    None
 }
 
 /// Why the Task's `claude` is out of date and starts again before the next
@@ -452,6 +393,10 @@ struct Stale {
     /// didn't take a switch. Cleared when the Task's level is the one it
     /// runs at again before the next message. Otherwise like `settings`.
     effort: bool,
+    /// It was started with other settings for agents than the user has now.
+    /// They hold from the next turn, so like for `model`, a message sent while
+    /// a turn runs waits for the one that starts with them (ADR 0326).
+    agents: bool,
     /// It may be on another model than the Task's: it went back to the
     /// default from `--model`, or didn't take a switch. A message sent
     /// while a turn runs waits in `queued` for the one that starts once
@@ -469,13 +414,13 @@ struct Stale {
 impl Stale {
     /// Whether it is out of date at all.
     fn any(&self) -> bool {
-        self.ensemblr || self.settings || self.effort || self.model || !self.widened.is_empty()
+        self.settings || self.effort || self.holds_messages()
     }
 
     /// Whether a message sent while a turn runs waits for the next
     /// `claude` instead of going to this one.
     fn holds_messages(&self) -> bool {
-        self.ensemblr || self.model || !self.widened.is_empty()
+        self.ensemblr || self.model || self.agents || !self.widened.is_empty()
     }
 
     /// Notes `change`. One of the same kind replaces an earlier one, as
@@ -517,6 +462,9 @@ struct Asking {
     /// What Claude asked, which the answer is built from.
     request: QuestionRequest,
     prompt: QuestionPrompt,
+    /// The agent that asks, one of [`Agents`], or `None` when the Task's own
+    /// does.
+    agent: Option<String>,
 }
 
 #[derive(Debug)]
@@ -632,6 +580,11 @@ struct Actor {
     turn: Turn,
     /// The Subagents running in the Task's `claude`.
     subagents: Subagents,
+    /// The agents the Task's agent started on any Harness (ADR 0326).
+    agents: Agents,
+    /// What the running `claude` was started with for starting them. Dropped
+    /// once it has stopped, which takes its token back.
+    agents_launched: AgentsLaunched,
     /// The answer being streamed, and those before it.
     answers: Answers,
     prompts: Vec<Waiting>,
@@ -704,6 +657,9 @@ impl Actor {
                         None => self.exited().await,
                     },
                 },
+                (agent, signal) = next_agent_signal(&mut self.agents) => {
+                    self.agent_signal(&agent, signal).await;
+                }
             }
             self.mark_work().await;
             self.reload_if_due().await;
@@ -755,6 +711,14 @@ impl Actor {
             Command::Interrupt { reply } => {
                 let _gone = reply.send(self.interrupt().await);
             }
+            Command::StopSubagent { call, reply } => {
+                let _gone = reply.send(self.stop_subagent(&call).await);
+            }
+            Command::Agents {
+                launch,
+                call,
+                answer,
+            } => self.agents_asked(launch, call, answer).await,
             Command::ReleaseBridge => self.release_bridge().await,
             Command::Answer {
                 request,

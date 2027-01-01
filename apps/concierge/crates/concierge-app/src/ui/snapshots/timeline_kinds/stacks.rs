@@ -15,11 +15,13 @@ fn round(round: u32, (steps, secs): (usize, u64), open: bool, stacked: bool) -> 
         Entry::SubAgent(SubAgent {
             asked: format!("Council r{round}: Claude member").into(),
             kind: Some("general-purpose".into()),
+            mark: None,
             steps,
             took: Some(Duration::from_secs(secs)),
             state: CallState::Done,
             open,
             stacked,
+            stoppable: false,
         }),
     )
 }

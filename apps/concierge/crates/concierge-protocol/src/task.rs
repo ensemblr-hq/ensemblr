@@ -189,12 +189,11 @@ pub struct TaskState {
     /// replace it.
     #[serde(default)]
     pub context_window: Option<ContextWindowUsage>,
-    /// The Subagents running at that moment, by the call that started
-    /// each, in the order they started. Later
-    /// [`Update::SubagentsChanged`](crate::Update::SubagentsChanged)
+    /// The Subagents running at that moment, in the order they started.
+    /// Later [`Update::SubagentsChanged`](crate::Update::SubagentsChanged)
     /// updates replace it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub subagents: Vec<String>,
+    pub subagents: Vec<RunningSubagent>,
     /// The messages written here that wait for another Machine's turn in
     /// the Task to end, oldest first. Later
     /// [`Update::HeldChanged`](crate::Update::HeldChanged) updates replace
@@ -217,6 +216,31 @@ pub struct TaskState {
     /// replace it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub typing: Vec<String>,
+}
+
+/// A Subagent at work in a Task: one the Harness's own tool started, or an
+/// agent Concierge started on any Harness (ADR 0326).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunningSubagent {
+    /// The call that started it, which its entries name as
+    /// [`Entry::subagent`].
+    pub call: String,
+    /// Whether [`Request::StopSubagent`](crate::Request::StopSubagent) can
+    /// stop it and leave the rest at work.
+    pub stoppable: bool,
+}
+
+/// The Subagent that asks the user something, for a prompt to name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PromptAgent {
+    /// The call that started it.
+    pub call: String,
+    /// A few words on its work, when the call gave any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// The Harness it runs on.
+    #[serde(with = "wire::harness")]
+    pub harness: Harness,
 }
 
 /// Who shares a Task with whom (ADR 0066, 0086). A Task nobody shares has
@@ -501,6 +525,22 @@ pub enum EntryKind {
         /// Whether the user declined to answer them all.
         declined: bool,
     },
+    /// A tool call started an agent on a Harness through Concierge, or set
+    /// one that had ended to work again (ADR 0326). What the agent writes and
+    /// calls names `call` as its [`Entry::subagent`], and its answer is the
+    /// call's result.
+    AgentStarted {
+        /// The call that started it.
+        call: String,
+        /// The Harness it runs on.
+        #[serde(with = "wire::harness")]
+        harness: Harness,
+        /// The model it was given, or `None` for the Harness's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        /// A few words on its work.
+        description: String,
+    },
     /// The Task stopped to ask the user before a tool call, and the prompt
     /// ended (ADR 0084).
     PermissionAsked {
@@ -618,6 +658,9 @@ pub struct PermissionPrompt {
     /// `find -delete`, or the MCP tool. `None` when it isn't offered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow_for_task: Option<String>,
+    /// The Subagent that asks, or `None` when the Task's own agent does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<PromptAgent>,
 }
 
 /// The user's answer to a [`PermissionPrompt`].

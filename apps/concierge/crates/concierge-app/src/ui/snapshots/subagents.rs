@@ -9,7 +9,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use concierge_client::{
-    Author, ClaudeOptions, Entry, EntryId, EntryKind, TaskState, TaskStatus, Update,
+    Author, ClaudeOptions, Entry, EntryId, EntryKind, RunningSubagent, TaskState, TaskStatus,
+    Update,
 };
 use concierge_core::MachineId;
 use gpui::px;
@@ -286,7 +287,13 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                     history: history(scene),
                     state: Box::new(TaskState {
                         options: ClaudeOptions::default(),
-                        subagents: running.iter().map(|&call| call.to_owned()).collect(),
+                        subagents: running
+                            .iter()
+                            .map(|&call| RunningSubagent {
+                                call: call.to_owned(),
+                                stoppable: true,
+                            })
+                            .collect(),
                         ..super::task_state(concierge_client::TaskInfo {
                             status: status.clone(),
                             ..tasks().remove(0)

@@ -7,7 +7,9 @@
 # `MUSE_CONTRIBUTOR_MODE` and `SCRIPTED_LAYER`. MCP headers are left out of
 # what is recorded. A turn whose text holds `[hold]` waits for the file
 # `release`; one that holds `[gate]` puts a write and a control call to both
-# hooks and answers with what they said.
+# hooks and answers with what they said. A file `muse-calls` is run within each
+# turn, as shell, and `muse-agents` holds the `Authorization` the Session was
+# given for Concierge's server of agents.
 dir="$FAKE_MUSE_DIR"
 exec 3>&1
 case "$1" in
@@ -103,6 +105,7 @@ turn() {
     rm -f "$dir/release" ;;
   esac
   answer_text=hi
+  [ -f "$dir/muse-calls" ] && . "$dir/muse-calls"
   case "$text" in
   *'[gate]'*)
     write=$(ask_hooks "$session" "$command_id" "write_$command_id" write_file '{"path":"denied.txt","content":"x"}')
@@ -135,6 +138,8 @@ while IFS= read -r line; do
     notify account/loginCompleted '{"outcome":"granted"}' ;;
   session/start | session/resume)
     session=$(field .params.sessionId)
+    agents=$(field '.params.config.mcpServers["concierge-agents"].headers.Authorization')
+    [ -n "$agents" ] && printf '%s\n' "$agents" > "$dir/muse-agents"
     if [ -n "$(field .params.config.mcpServers.ensemblr)" ]; then
       listed='{"name":"ensemblr","source":"session"}'
       running='{"name":"ensemblr","state":"connected"}'

@@ -150,6 +150,7 @@ impl Changes {
             harness: current.harness,
             account: None,
             muse_contributor_mode: current.muse_contributor_mode,
+            agents: current.agents,
         }
     }
 }
@@ -261,6 +262,7 @@ mod tests {
             harness: None,
             account: None,
             muse_contributor_mode: concierge_client::MuseContributorMode::default(),
+            agents: concierge_client::AgentSettings::default(),
         }
     }
 

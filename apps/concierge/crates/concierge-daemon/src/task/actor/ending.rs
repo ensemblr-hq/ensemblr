@@ -18,15 +18,21 @@ impl Actor {
     /// Stops `claude` because the Task was archived, the daemon stops, or a
     /// change narrowed what the Task can do. A turn in progress is
     /// interrupted first, and what Claude says until it ends is recorded
-    /// like anything else.
+    /// like anything else. The agents the Task's agent started stop too, and
+    /// no process of one is left once this returns. An answer of theirs that
+    /// it never got isn't handed to a `claude` on its way out.
     pub(super) async fn stop_session(&mut self) {
         self.turn.held.clear();
+        self.agents.forget_endings();
         if self.turn.is_running() {
             self.wind_down().await;
         }
         self.refuse_held(CLOSING, |_| true).await;
+        let cut_off = self.agents.is_running();
+        self.close_agents().await;
+        self.agents.forget_endings();
         self.stop_running().await;
-        self.session_stopped().await;
+        self.session_stopped(cut_off).await;
     }
 
     /// Takes in what `claude` has already said, without waiting for more,
@@ -62,7 +68,7 @@ impl Actor {
                 }
             }
         }
-        self.session_stopped().await;
+        self.session_stopped(false).await;
         let held = mem::take(&mut self.turn.held);
         self.deliver_held(held).await;
     }
@@ -72,8 +78,10 @@ impl Actor {
     /// `claude` ran in goes. Messages held after an interrupt stay, so the
     /// Task keeps working for them. The calls it left open read as stopped,
     /// as their turn does, and a process that is gone has no Stop to hold.
-    async fn session_stopped(&mut self) {
-        let working = self.is_working();
+    /// `cut_off` says that agents were stopped at work, which ends the Task's
+    /// work as interrupted too.
+    async fn session_stopped(&mut self, cut_off: bool) {
+        let working = cut_off || self.is_working();
         self.queued.clear();
         self.turn = Turn {
             held: mem::take(&mut self.turn.held),
@@ -81,6 +89,7 @@ impl Actor {
         };
         self.withdraw_prompts().await;
         self.forget_subagents();
+        self.agents.handed_over();
         self.open_calls.clear();
         self.refused.clear();
         self.allowances.clear();
@@ -88,11 +97,8 @@ impl Actor {
             self.settle_outputs().await;
             self.finish_turn(TurnOutcome::Interrupted).await;
         }
-        self.working_directory = None;
         self.unused_until = None;
-        self.sandbox = None;
-        self.computer_use = None;
-        self.ensemblr = None;
+        self.release_places();
         self.stale.widened.clear();
         self.stop_hold.reset();
         self.settle_status();
@@ -131,8 +137,7 @@ impl Actor {
             match event {
                 ClaudeEvent::PermissionRequest(_) | ClaudeEvent::Question(_) => continue,
                 ClaudeEvent::ToolGate(request) => {
-                    self.refuse_unasked(&request.id, request.tool_use_id, CLOSING)
-                        .await;
+                    self.refuse_unasked(&request, CLOSING).await;
                     continue;
                 }
                 _ => {}

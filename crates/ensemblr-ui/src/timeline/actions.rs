@@ -153,6 +153,8 @@ pub struct Actions {
     pub branch: Option<OnLine>,
     /// Restores a checkpoint.
     pub restore: Option<OnLine>,
+    /// Stops a running sub-agent whose card says it can be stopped.
+    pub stop: Option<OnLine>,
     /// Follows a notice's link.
     pub act: Option<OnLine>,
     /// Takes a recovery: a failure's, or a refused prompt's.
@@ -192,6 +194,7 @@ impl fmt::Debug for Actions {
             .field("toggle", &on(self.toggle.is_some()))
             .field("details", &on(self.details.is_some()))
             .field("copy", &on(self.copy.is_some()))
+            .field("stop", &on(self.stop.is_some()))
             .field("recover", &on(self.recover.is_some()))
             .field("answer", &on(self.answer.is_some()))
             .field("file", &on(self.file.is_some()))

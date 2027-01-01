@@ -135,17 +135,9 @@ impl Rig {
         updates_until(&mut subscription, turn_finished).await;
     }
 
-    /// The server `claude` was told to start, from its `--mcp-config`.
+    /// The Computer use server `claude` was told to start, if it was.
     fn server(&self) -> Option<Value> {
-        let arguments = self.harness.arguments();
-        let configs: Vec<&String> = arguments
-            .iter()
-            .filter(|argument| argument.starts_with("--mcp-config"))
-            .collect();
-        assert!(configs.len() <= 1, "{arguments:?}");
-        let config = configs.first()?.strip_prefix("--mcp-config=").unwrap();
-        let config: Value = serde_json::from_str(config).unwrap();
-        Some(config["mcpServers"]["concierge-computer-use"].clone())
+        self.harness.mcp_servers().remove("concierge-computer-use")
     }
 
     /// A Task with Computer use whose `claude` has started, and the MCP

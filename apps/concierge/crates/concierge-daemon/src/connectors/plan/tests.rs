@@ -79,7 +79,10 @@ fn with_nothing_said_every_connector_is_allowed_and_nothing_is_added() {
             programs: Vec::new(),
             ..plan.clone()
         },
-        Plan::default()
+        Plan {
+            agents: true,
+            ..Plan::default()
+        }
     );
     assert_eq!(plan.settings(), None);
 }

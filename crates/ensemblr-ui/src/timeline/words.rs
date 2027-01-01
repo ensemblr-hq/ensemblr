@@ -238,6 +238,9 @@ pub const COPY_PLAIN: Msg = msg("ui-timeline-copy-plain");
 /// See [`COPY`].
 pub const MORE_COPY: Msg = msg("ui-timeline-more-copy");
 
+/// The tooltip of a running sub-agent's own Stop button.
+pub const STOP_SUB_AGENT: Msg = msg("ui-timeline-stop-sub-agent");
+
 /// A checkpoint's action.
 pub const RESTORE: Msg = msg("ui-timeline-restore");
 /// [`RESTORE`]'s tooltip: what the press does to the files.

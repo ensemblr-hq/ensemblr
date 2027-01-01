@@ -29,6 +29,7 @@ use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep};
 use uuid::Uuid;
 
+use crate::agents;
 use crate::config::WarmSpareSetup;
 use crate::connectors::{self, Launched, Plan};
 use crate::registry::Shared;
@@ -101,6 +102,9 @@ struct Reservation {
     start: ChatStart,
     /// What it was started with for its Connectors.
     connectors: Plan,
+    /// What it can start agents with (ADR 0326). Its token reaches the Chat
+    /// that takes it.
+    agents: agents::Launched,
     settings: SpawnSettings,
     /// The `claude` binary it was started from.
     build: Option<Build>,
@@ -141,6 +145,7 @@ enum Reason {
     DefaultsChanged,
     ConnectorsChanged,
     SkillsChanged,
+    AgentsChanged,
 }
 
 impl fmt::Display for Reason {
@@ -155,6 +160,7 @@ impl fmt::Display for Reason {
             }
             Self::ConnectorsChanged => "new Chats start with other Connectors now",
             Self::SkillsChanged => "the Concierge Skills changed since it started",
+            Self::AgentsChanged => "how Tasks start agents changed since it started",
         })
     }
 }
@@ -239,6 +245,20 @@ impl Reserve {
     }
 }
 
+/// What the Chat that takes `reservation` knows of its `claude`'s Connectors.
+fn launched(reservation: &Reservation) -> Launched {
+    let launched = Launched::new(
+        &reservation.connectors,
+        reservation.settings.working_directory.clone(),
+        Vec::new(),
+    );
+    if reservation.agents.registration.is_some() {
+        launched.with_agents()
+    } else {
+        launched
+    }
+}
+
 impl Inner {
     async fn adopt(&self, request: &Task) -> Option<Adoption> {
         if self.shared.is_stopping() || !launch::is_plain_chat(request) {
@@ -265,16 +285,14 @@ impl Inner {
         self.wake.notify_one();
         let session = adopted?;
         tracing::info!(task = %reservation.task, "a new Chat took the warm spare");
+        let connectors = launched(&reservation);
         Some(Adoption {
             task: reservation.task,
             scratch: reservation.scratch,
             warm: Warm {
                 session,
-                connectors: Launched::new(
-                    &reservation.connectors,
-                    reservation.settings.working_directory.clone(),
-                    Vec::new(),
-                ),
+                connectors,
+                agents: reservation.agents,
                 working_directory: reservation.settings.working_directory,
                 model: reservation.settings.model,
                 effort: reservation.settings.effort,
@@ -310,6 +328,7 @@ impl Inner {
             self.shared.terminal_client.as_deref(),
             skills.as_deref(),
             &connectors,
+            &reservation.agents,
         );
         if planned.as_ref() != Some(&reservation.settings) {
             tracing::warn!("a plain Chat wouldn't start like the warm spare; starting its own");
@@ -345,6 +364,9 @@ impl Inner {
         }
         if self.shared.skills.generation() != reservation.skills {
             return Some(Reason::SkillsChanged);
+        }
+        if self.shared.agents.settings() != reservation.agents.settings {
+            return Some(Reason::AgentsChanged);
         }
         let backend = self.shared.backend.as_ref()?;
         (backend.cli().build().await != reservation.build).then_some(Reason::ClaudeChanged)
@@ -449,6 +471,15 @@ impl Inner {
         // Read once they are written: a later write makes the spare stale.
         let skills = crate::skills::prepared(&self.shared).await;
         let generation = self.shared.skills.generation();
+        let agents = agents::Launched {
+            settings: self.shared.agents.settings(),
+            registration: connectors
+                .agents
+                .then(|| self.shared.agents.register())
+                .flatten()
+                .map(Arc::new),
+            projects: Vec::new(),
+        };
         let Some(settings) = launch::plain_chat_settings(
             &candidate,
             self.shared.layout.home(),
@@ -456,6 +487,7 @@ impl Inner {
             self.shared.terminal_client.as_deref(),
             skills.as_deref(),
             &connectors,
+            &agents,
         ) else {
             self.remove_scratch(&scratch).await;
             return Err(PrepareError::NotPlain);
@@ -467,6 +499,7 @@ impl Inner {
             scratch: scratch.clone(),
             start,
             connectors,
+            agents,
             settings: settings.clone(),
             build,
             skills: generation,

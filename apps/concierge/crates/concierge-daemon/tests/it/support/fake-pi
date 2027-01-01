@@ -23,6 +23,8 @@
 #                         exists beside FAKE_PI_ASK's, the prompt is
 #                         refused as Pi refuses one it has no API key
 #                         for: an error, and no session file.
+#                         A file `pi-calls` beside FAKE_PI_ASK's is run
+#                         within each turn, as shell.
 #   anything else         an empty success
 #
 # `--session <file>` resumes the session in that file; `--session-id`
@@ -145,6 +147,9 @@ while IFS= read -r line; do
 		echo '{"type":"message_end","message":{"role":"user","content":[]}}'
 		if [ -n "$FAKE_PI_ASK" ] && [ -e "$FAKE_PI_ASK" ]; then
 			ask
+		fi
+		if [ -n "$FAKE_PI_ASK" ] && [ -e "${FAKE_PI_ASK%/*}/pi-calls" ]; then
+			. "${FAKE_PI_ASK%/*}/pi-calls"
 		fi
 		echo '{"type":"message_start","message":{"role":"assistant","content":[],"provider":"fake","model":"pi-fake"}}'
 		printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"%s"}],"provider":"fake","model":"pi-fake","usage":%s,"stopReason":"stop"}}\n' "$reply" "$usage"

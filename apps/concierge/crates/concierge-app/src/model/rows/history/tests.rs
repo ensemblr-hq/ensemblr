@@ -132,6 +132,7 @@ fn waiting_questions_end_the_history_with_their_card() {
         prompt: concierge_client::QuestionPrompt {
             request: "q1".into(),
             questions: vec![],
+            agent: None,
         },
     });
     let (gone, elsewhere) = (HashSet::new(), HashMap::new());
@@ -155,6 +156,7 @@ fn an_answer_that_grew_with_another_change_is_measured_too() {
         prompt: concierge_client::QuestionPrompt {
             request: "q1".into(),
             questions: vec![],
+            agent: None,
         },
     });
     assert_eq!(

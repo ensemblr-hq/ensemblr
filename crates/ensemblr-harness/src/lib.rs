@@ -100,7 +100,8 @@ pub use options::{
     SlashCommand, default_model,
 };
 pub use permission::{
-    PATCH_CALL, PermissionDecision, PermissionRequest, PermissionRequestId, WAITED_SECS,
+    PATCH_CALL, PermissionDecision, PermissionRequest, PermissionRequestId, SUBAGENT_CALL,
+    WAITED_SECS,
 };
 pub use plain_text::plain_text;
 pub use probe::{LoginStatus, ask, check_version, probe};

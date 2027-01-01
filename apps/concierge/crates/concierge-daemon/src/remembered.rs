@@ -12,7 +12,9 @@
 //! follow a Task: they change only when the user sets the defaults.
 
 use concierge_core::{AccessLevel, AccountChoice, ApprovalMode, Grant, Harness};
-use concierge_protocol::{Failure, FailureKind, MuseContributorMode, NewTaskDefaults};
+use concierge_protocol::{
+    AgentSettings, Failure, FailureKind, MuseContributorMode, NewTaskDefaults,
+};
 
 use crate::grants;
 use crate::options;
@@ -39,6 +41,8 @@ const HARNESS_KEY: &str = "new_task_harness";
 
 /// The meta key of what Muse Code Tasks do about Contributor mode.
 const MUSE_CONTRIBUTOR_KEY: &str = "new_task_muse_contributor_mode";
+/// How the agents in Tasks start other agents, as JSON (ADR 0326).
+const AGENTS_KEY: &str = "agent_settings";
 
 /// The Access level a new Task starts with when none is stored.
 const DEFAULT_ACCESS: AccessLevel = AccessLevel::FullAccess;
@@ -210,6 +214,7 @@ pub(crate) async fn read(shared: &Shared) -> Result<NewTaskDefaults, Failure> {
         harness: stored_harness(store).await?,
         account: Some(account::default_account(shared).await?),
         muse_contributor_mode: muse_contributor_mode(store).await?,
+        agents: shared.agents.settings(),
     })
 }
 
@@ -259,6 +264,7 @@ pub(crate) async fn set(
         .append_with_meta(Vec::new(), pairs)
         .await
         .map_err(|error| internal(&error))?;
+    shared.agents.set_settings(stored.agents);
     Ok(NewTaskDefaults {
         account: Some(account::default_account(shared).await?),
         ..stored
@@ -307,6 +313,10 @@ fn meta(defaults: &NewTaskDefaults) -> Vec<(String, String)> {
         (
             MUSE_CONTRIBUTOR_KEY.to_owned(),
             contributor_word(defaults.muse_contributor_mode).to_owned(),
+        ),
+        (
+            AGENTS_KEY.to_owned(),
+            serde_json::to_string(&defaults.agents).unwrap_or_default(),
         ),
         (
             HARNESS_KEY.to_owned(),
@@ -379,6 +389,29 @@ pub(crate) async fn muse_contributor_mode(
         None | Some("as_in_muse") => MuseContributorMode::AsInMuse,
         Some(_) => MuseContributorMode::Off,
     })
+}
+
+/// How the agents in Tasks start other agents, as `store` has it: the
+/// defaults when nothing was stored, or what was can't be read, which is
+/// logged.
+pub(crate) fn agent_settings(store: &StoreHandle) -> AgentSettings {
+    let stored = match store.meta_now(AGENTS_KEY) {
+        Ok(stored) => stored,
+        Err(error) => {
+            tracing::warn!(%error, "couldn't read how Tasks start agents; using the defaults");
+            None
+        }
+    };
+    stored
+        .filter(|stored| !stored.is_empty())
+        .and_then(|stored| {
+            serde_json::from_str(&stored)
+                .inspect_err(|error| {
+                    tracing::warn!(%error, "how Tasks start agents was stored in a way this version can't read; using the defaults");
+                })
+                .ok()
+        })
+        .unwrap_or_default()
 }
 
 /// The word `mode` is stored as.

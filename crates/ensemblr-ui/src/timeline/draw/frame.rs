@@ -284,6 +284,10 @@ const SHIELD_MINUS: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox
 
 const FILE_PLUS: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M9 15h6"/><path d="M12 18v-6"/></svg>"##;
 
+/// The filled square that stops something, as a media player draws it.
+/// Lucide's outlined one reads as an empty checkbox on a row.
+const STOP: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3" fill="#000"/></svg>"##;
+
 /// An icon drawn from one of the SVGs above.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Drawn {
@@ -293,6 +297,7 @@ pub(super) enum Drawn {
     ShieldX,
     ShieldMinus,
     FilePlus,
+    Stop,
 }
 
 impl From<Drawn> for Icon {
@@ -305,6 +310,7 @@ impl From<Drawn> for Icon {
             Drawn::ShieldX => SHIELD_X,
             Drawn::ShieldMinus => SHIELD_MINUS,
             Drawn::FilePlus => FILE_PLUS,
+            Drawn::Stop => STOP,
         })
     }
 }

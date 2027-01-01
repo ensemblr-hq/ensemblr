@@ -3,8 +3,8 @@
 
 use super::{TASK, Update, round_trip, task};
 use crate::request::Request;
-use crate::task::{EntryKind, PermissionAnswer, PermissionPrompt, Resolution};
-use concierge_core::{ApprovalMode, AskReason};
+use crate::task::{EntryKind, PermissionAnswer, PermissionPrompt, PromptAgent, Resolution};
+use concierge_core::{ApprovalMode, AskReason, Harness};
 use serde_json::json;
 
 fn delete_prompt() -> PermissionPrompt {
@@ -19,6 +19,7 @@ fn delete_prompt() -> PermissionPrompt {
         why: AskReason::PermanentDelete,
         trigger: Some("rm -r archive".to_owned()),
         allow_for_task: Some("rm".to_owned()),
+        agent: None,
     }
 }
 
@@ -130,4 +131,40 @@ fn a_prompt_that_ended_is_tagged_and_names_its_reason_in_snake_case() {
             "resolution": "denied",
         })
     );
+}
+
+#[test]
+fn a_prompt_names_the_subagent_that_asks_and_its_harness() {
+    let agent = PromptAgent {
+        call: "toolu_start".to_owned(),
+        description: Some("Check the totals".to_owned()),
+        harness: Harness::Codex,
+    };
+
+    assert_eq!(
+        round_trip(&agent),
+        json!({"call": "toolu_start", "description": "Check the totals", "harness": "codex"})
+    );
+}
+
+#[test]
+fn an_entry_names_the_harness_and_model_of_the_agent_a_call_started() {
+    let started = |model: Option<&str>| EntryKind::AgentStarted {
+        call: "toolu_start".to_owned(),
+        harness: Harness::Codex,
+        model: model.map(str::to_owned),
+        description: "Check the totals".to_owned(),
+    };
+
+    assert_eq!(
+        round_trip(&started(Some("gpt-6.3-astra"))),
+        json!({
+            "type": "agent_started",
+            "call": "toolu_start",
+            "harness": "codex",
+            "model": "gpt-6.3-astra",
+            "description": "Check the totals",
+        })
+    );
+    assert!(round_trip(&started(None)).get("model").is_none());
 }

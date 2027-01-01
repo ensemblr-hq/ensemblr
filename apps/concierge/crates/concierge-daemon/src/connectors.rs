@@ -15,6 +15,7 @@ mod applies;
 mod fold;
 mod hosting;
 mod info;
+pub(crate) mod loopback;
 mod notice;
 pub(crate) mod pi;
 mod plan;
@@ -45,6 +46,28 @@ use crate::layout::Layout;
 use crate::projects::unknown_project;
 use crate::registry::{Registry, Shared, internal, unknown_task};
 use crate::store::StoreFailure;
+
+/// What the names of the tools of every Codex app start with.
+const CODEX_APPS: &str = "mcp__codex_apps__";
+
+/// What a call reaches that nothing was decided about when its Harness started.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Undecided {
+    /// This MCP server, new to this Machine.
+    Server(ConnectorName),
+    /// Every MCP server, those new to this Machine too: a Pi call that reads
+    /// resources and names no server.
+    EveryServer,
+    /// A Codex app that the catalog doesn't have. Its tools' names don't say
+    /// which Connector it is.
+    CodexApp,
+}
+
+/// Whether `layers` allow every Connector that none of them names.
+pub(crate) fn allow_the_others(layers: &[ConnectorChoices]) -> bool {
+    let others = layers.iter().find_map(ConnectorChoices::others);
+    others.is_none_or(|setting| setting == ConnectorSetting::Allowed)
+}
 
 /// What a Task's running `claude` was started with for its Connectors.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -109,6 +132,55 @@ impl Launched {
         }
     }
 
+    /// This with Concierge's tools for starting agents among its servers
+    /// (ADR 0326). They are Concierge's own, so its reports say nothing about
+    /// them to the catalog, and nothing is left to decide about them.
+    #[must_use]
+    pub(crate) fn with_agents(self) -> Self {
+        let Ok(name) = ConnectorName::new(crate::agents::SERVER_NAME) else {
+            return self;
+        };
+        let overridden = [self.reporter.overridden, vec![name.clone()]].concat();
+        Self {
+            reporter: Reporter {
+                overridden,
+                ..self.reporter
+            },
+            decided: [self.decided, vec![name]].concat(),
+            ..self
+        }
+    }
+
+    /// What a call of `tool` with `input` reaches, when nothing was decided
+    /// about it. `None` for what was, and for a tool of no MCP server.
+    pub(crate) fn undecided_by(&self, tool: &str, input: &Value) -> Option<Undecided> {
+        if self.pi_names && pi::is_resource_tool(tool) {
+            let Some(server) = pi::named_server(input) else {
+                return Some(Undecided::EveryServer);
+            };
+            let known = self.decided.iter().any(|name| name.as_str() == server);
+            return ConnectorName::new(server)
+                .ok()
+                .filter(|_| !known)
+                .map(Undecided::Server);
+        }
+        let (server, _) = tool.strip_prefix("mcp__")?.split_once("__")?;
+        let known = self.decided.iter().any(|name| {
+            tool.starts_with(&mcp_tool_prefix(name.as_str()))
+                || (self.pi_names && tool.starts_with(&pi::tool_prefix(name.as_str())))
+        }) || self
+            .app_prefixes
+            .iter()
+            .any(|(prefix, _)| tool.starts_with(prefix.as_str()));
+        if known {
+            return None;
+        }
+        if self.reporter.harness == Harness::Codex && tool.starts_with(CODEX_APPS) {
+            return Some(Undecided::CodexApp);
+        }
+        ConnectorName::new(server).ok().map(Undecided::Server)
+    }
+
     /// This, refusing the calls to the Connectors it was told to leave out.
     /// Claude Code's settings leave them out; another Harness reads its own
     /// configuration, so its calls to them are refused instead (ADR 0087).
@@ -136,6 +208,17 @@ impl Launched {
         Self {
             pi_names: true,
             ..self
+        }
+    }
+
+    /// This, as the calls of a Harness on `harness` are judged by it. Claude
+    /// Code leaves out what it was told to and names tools as the plan does.
+    #[must_use]
+    pub(crate) fn held_by(self, harness: Harness) -> Self {
+        match harness {
+            Harness::ClaudeCode => self,
+            Harness::Codex | Harness::Muse => self.refusing_denied(),
+            Harness::Pi => self.refusing_denied().naming_tools_as_pi(),
         }
     }
 
@@ -215,7 +298,9 @@ impl Launched {
     /// The servers in `reported` its settings didn't decide about, each
     /// with the prefixes of the calls to its tools: those a Codex app
     /// reports, and the one Claude Code gives any other. A Codex report
-    /// that couldn't list its apps names none of them.
+    /// that couldn't list its apps names none of them. A Codex app is known by
+    /// its prefixes: a layer can name one that the catalog doesn't have, and
+    /// then nothing ties its calls to that name yet.
     pub(crate) fn undecided(
         &self,
         reported: &[McpServerStatus],
@@ -231,11 +316,20 @@ impl Launched {
                 };
                 Some((name, prefixes))
             })
-            .filter(|(name, _)| !self.decided.contains(name))
+            .filter(|(name, prefixes)| !self.decided.contains(name) || self.is_new_app(prefixes))
             .collect();
         names.sort();
         names.dedup_by(|left, right| left.0 == right.0);
         names
+    }
+
+    /// Whether `prefixes` are of a Codex app that it doesn't know by one of
+    /// them.
+    fn is_new_app(&self, prefixes: &[String]) -> bool {
+        prefixes.iter().any(|prefix| {
+            let mut known = self.app_prefixes.iter().map(|(known, _)| known);
+            prefix.starts_with(CODEX_APPS) && !known.any(|known| known == prefix)
+        })
     }
 
     /// Decides about `names`, new to it, each with the prefixes of its
@@ -248,6 +342,10 @@ impl Launched {
     ) {
         let refs: Vec<&ConnectorChoices> = layers.iter().collect();
         for (name, prefixes) in names {
+            if self.is_new_app(&prefixes) {
+                let app = prefixes.iter().map(|prefix| (prefix.clone(), name.clone()));
+                self.app_prefixes.extend(app);
+            }
             let decided = match ConnectorChoices::effective(&refs, &name) {
                 ConnectorSetting::Off => Some(&mut self.turned_off),
                 ConnectorSetting::AskFirst => Some(&mut self.ask_first),
@@ -259,6 +357,28 @@ impl Launched {
             self.decided.push(name);
         }
     }
+}
+
+/// The tool of the MCP server `server` that `name` calls, however `harness`
+/// writes that: with the server's name as Claude Code or as Pi spells it, or
+/// with the twelve digits Codex alone adds to a name two servers share.
+/// Returns it, or `None` for any other tool.
+pub(crate) fn tool_of<'a>(server: &str, name: &'a str, harness: Harness) -> Option<&'a str> {
+    [mcp_tool_prefix(server), pi::tool_prefix(server)]
+        .iter()
+        .find_map(|prefix| {
+            name.strip_prefix(prefix.as_str()).or_else(|| {
+                if harness != Harness::Codex {
+                    return None;
+                }
+                let stem = prefix.strip_suffix("__")?;
+                let marked = name.strip_prefix(stem)?.strip_prefix('_')?;
+                let (hash, tool) = marked.split_once("__")?;
+                let digits = hash.len() == 12 && hash.bytes().all(|byte| byte.is_ascii_hexdigit());
+                digits.then_some(tool)
+            })
+        })
+        .filter(|tool| !tool.is_empty() && !tool.contains("__"))
 }
 
 /// What the layers of a scope say, the scope's own first and the defaults
@@ -689,300 +809,4 @@ pub(crate) async fn for_plain_chat(shared: &Shared) -> Option<Plan> {
 }
 
 #[cfg(test)]
-mod tests {
-    use concierge_core::{ConnectorChange, ConnectorChoices, ConnectorName, ConnectorSetting};
-    use concierge_protocol::{ConnectorChangeSpec, FailureKind};
-    use serde_json::json;
-
-    use super::{Launched, Plan, changed, changes};
-
-    fn name(text: &str) -> ConnectorName {
-        ConnectorName::new(text).unwrap()
-    }
-
-    #[test]
-    fn a_name_no_connector_can_have_is_an_invalid_request() {
-        let failure = changes(vec![ConnectorChangeSpec {
-            connector: Some("  ".to_owned()),
-            setting: Some(ConnectorSetting::Off),
-        }])
-        .unwrap_err();
-
-        assert_eq!(failure.kind, FailureKind::InvalidRequest);
-    }
-
-    #[test]
-    fn replacing_forgets_what_was_said_before_the_changes() {
-        let current = ConnectorChoices::only([name("linear")]);
-        let change = ConnectorChange {
-            connector: Some(name("rea")),
-            setting: Some(ConnectorSetting::AskFirst),
-        };
-
-        let kept = changed(current.clone(), false, std::slice::from_ref(&change));
-        let replaced = changed(current, true, &[change]);
-
-        assert_eq!(kept.others(), Some(ConnectorSetting::Off));
-        assert_eq!(replaced.others(), None);
-        assert_eq!(replaced.get(&name("linear")), None);
-        assert_eq!(replaced.get(&name("rea")), Some(ConnectorSetting::AskFirst));
-    }
-
-    #[test]
-    fn only_the_tools_of_an_ask_first_connector_ask_first() {
-        let plan = Plan {
-            ask_first: vec![name("plugin:hm:mailspring")],
-            ..Plan::default()
-        };
-        let launched = Launched::new(&plan, "/work".into(), Vec::new());
-        let cases = [
-            (
-                "mcp__plugin_hm_mailspring__send_draft",
-                Some(name("plugin:hm:mailspring")),
-            ),
-            ("mcp__plugin_hm_mailspring_two__send", None),
-            ("Bash", None),
-        ];
-        for (tool, expected) in cases {
-            assert_eq!(launched.asks_first(tool).cloned(), expected, "{tool}");
-        }
-    }
-
-    #[test]
-    fn a_pi_task_matches_the_tools_of_a_dashed_connector_by_pis_name_too() {
-        let plan = Plan {
-            ask_first: vec![name("brave-search")],
-            denied: vec![name("computer-use")],
-            ..Plan::default()
-        };
-        let launched = Launched::new(&plan, "/work".into(), Vec::new());
-        let pi = launched.clone().refusing_denied().naming_tools_as_pi();
-
-        assert_eq!(
-            pi.asks_first("mcp__brave_search__search"),
-            Some(&name("brave-search"))
-        );
-        assert_eq!(
-            pi.asks_first("mcp__brave-search__search"),
-            Some(&name("brave-search"))
-        );
-        assert_eq!(
-            pi.turned_off("mcp__computer_use__screenshot"),
-            Some(&name("computer-use"))
-        );
-        assert_eq!(pi.asks_first("mcp__brave_search_two__search"), None);
-        // Claude Code's tools keep the dash, so another server's isn't taken
-        // for this one's.
-        assert_eq!(launched.asks_first("mcp__brave_search__search"), None);
-        let codex = launched.refusing_denied();
-        assert_eq!(codex.turned_off("mcp__computer_use__screenshot"), None);
-        assert_eq!(
-            codex.turned_off("mcp__computer-use__screenshot"),
-            Some(&name("computer-use"))
-        );
-    }
-
-    #[test]
-    fn a_pi_task_reaches_a_connectors_resources_through_the_server_argument() {
-        let plan = Plan {
-            ask_first: vec![name("brave-search")],
-            denied: vec![name("linear")],
-            ..Plan::default()
-        };
-        let pi = Launched::new(&plan, "/work".into(), Vec::new())
-            .refusing_denied()
-            .naming_tools_as_pi();
-        let read = |server: &str| json!({ "server": server, "uri": "file:///x" });
-
-        assert_eq!(
-            pi.turned_off_for_resources("read_mcp_resource", &read(" linear\n")),
-            Some(&name("linear"))
-        );
-        assert_eq!(
-            pi.turned_off_for_resources("read_mcp_resource", &read("brave-search")),
-            None
-        );
-        assert_eq!(
-            pi.asks_first_for_resources("read_mcp_resource", &read("brave-search")),
-            Some(&name("brave-search"))
-        );
-        assert_eq!(
-            pi.asks_first_for_resources("read_mcp_resource", &read("rea")),
-            None
-        );
-        // A listing that names no server reaches every one of them, an
-        // Off or Ask first Connector's included.
-        for listing in ["list_mcp_resources", "list_mcp_resource_templates"] {
-            assert!(pi.turned_off_for_resources(listing, &json!({})).is_some());
-            assert!(
-                pi.asks_first_for_resources(listing, &json!({"server": ""}))
-                    .is_some()
-            );
-            assert!(
-                pi.turned_off_for_resources(listing, &json!({"server": "rea"}))
-                    .is_none()
-            );
-        }
-        assert_eq!(pi.turned_off_for_resources("Bash", &json!({})), None);
-    }
-
-    #[test]
-    fn only_a_pi_task_reads_resources_through_the_server_argument() {
-        let plan = Plan {
-            denied: vec![name("linear")],
-            ..Plan::default()
-        };
-        let codex = Launched::new(&plan, "/work".into(), Vec::new()).refusing_denied();
-
-        assert_eq!(
-            codex.turned_off_for_resources("read_mcp_resource", &json!({"server": "linear"})),
-            None
-        );
-    }
-
-    #[test]
-    fn a_server_new_to_a_claude_follows_its_tasks_layers() {
-        use ensemblr_harness::{McpServerConfig, McpServerState, McpServerStatus};
-
-        let reported = |text: &str| McpServerStatus {
-            name: text.to_owned(),
-            state: McpServerState::Connected,
-            error: None,
-            error_code: None,
-            scope: Some("user".to_owned()),
-            source: Some("user".to_owned()),
-            config: McpServerConfig::Http {
-                url: "https://example.com/".to_owned(),
-            },
-            tools: Vec::new(),
-        };
-        let plan = Plan {
-            decided: vec![name("plugin:hm:mailspring")],
-            ..Plan::default()
-        };
-        let mut launched = Launched::new(&plan, "/work".into(), Vec::new());
-        let automation =
-            ConnectorChoices::only([name("plugin:hm:mailspring")]).changed(&ConnectorChange {
-                connector: Some(name("rea")),
-                setting: Some(ConnectorSetting::AskFirst),
-            });
-
-        let new = launched.undecided(&[
-            reported("plugin:hm:mailspring"),
-            reported("linear"),
-            reported("rea"),
-        ]);
-        let names: Vec<&ConnectorName> = new.iter().map(|(name, _)| name).collect();
-        assert_eq!(names, [&name("linear"), &name("rea")]);
-        launched.decide(new, &[automation]);
-
-        assert_eq!(
-            launched.turned_off("mcp__linear__list_issues"),
-            Some(&name("linear"))
-        );
-        assert_eq!(launched.turned_off("mcp__plugin_hm_mailspring__send"), None);
-        assert!(launched.asks_first("mcp__rea__decompile").is_some());
-        assert_eq!(launched.undecided(&[reported("linear")]), []);
-    }
-
-    fn codex_app(text: &str, id: &str) -> ensemblr_harness::McpServerStatus {
-        use ensemblr_harness::{McpServerConfig, McpServerState, McpServerStatus};
-
-        McpServerStatus {
-            name: format!("Codex {text}"),
-            state: McpServerState::Connected,
-            error: None,
-            error_code: None,
-            scope: None,
-            source: Some("codex".to_owned()),
-            config: McpServerConfig::CodexApp {
-                ids: if id.is_empty() {
-                    Vec::new()
-                } else {
-                    vec![id.to_owned()]
-                },
-                tool_prefixes: vec![format!("mcp__codex_apps__{}.", text.to_lowercase())],
-            },
-            tools: Vec::new(),
-        }
-    }
-
-    fn codex_catalog(apps: &[(&str, &str)]) -> Vec<concierge_store::CatalogEntry> {
-        let report: Vec<_> = apps.iter().map(|(text, id)| codex_app(text, id)).collect();
-        let reporter = super::Reporter {
-            harness: concierge_core::Harness::Codex,
-            known: true,
-            ..super::Reporter::default()
-        };
-        super::fold::fold(&[], &report, &reporter, 1).save
-    }
-
-    #[test]
-    fn a_codex_task_asks_first_for_and_refuses_its_codex_apps_by_their_prefixes() {
-        use concierge_core::{AccessLevel, Harness};
-
-        let catalog = codex_catalog(&[("GitHub", "connector_1"), ("Linear", "connector_2")]);
-        let layers = ConnectorChoices::new()
-            .changed(&ConnectorChange {
-                connector: Some(name("Codex GitHub")),
-                setting: Some(ConnectorSetting::AskFirst),
-            })
-            .changed(&ConnectorChange {
-                connector: Some(name("Codex Linear")),
-                setting: Some(ConnectorSetting::Off),
-            });
-        let plan = Plan::new(
-            &catalog,
-            &[&layers],
-            AccessLevel::FullAccess,
-            std::path::Path::new("/work"),
-            Harness::Codex,
-        );
-
-        let codex = Launched::new(&plan, "/work".into(), Vec::new()).refusing_denied();
-
-        assert_eq!(codex.reporter.harness, Harness::Codex);
-        assert_eq!(
-            codex.asks_first("mcp__codex_apps__github.get_issue"),
-            Some(&name("Codex GitHub"))
-        );
-        assert_eq!(
-            codex.turned_off("mcp__codex_apps__linear.list_issues"),
-            Some(&name("Codex Linear"))
-        );
-        assert_eq!(
-            codex.asks_first("mcp__codex_apps__linear.list_issues"),
-            None
-        );
-        assert_eq!(codex.turned_off("mcp__codex_apps__github.get_issue"), None);
-    }
-
-    #[test]
-    fn a_codex_app_new_to_a_codex_task_is_decided_by_its_own_prefixes() {
-        let mut launched = Launched::new(&Plan::default(), "/work".into(), Vec::new());
-        let task = ConnectorChoices::new().changed(&ConnectorChange {
-            connector: Some(name("Codex Figma")),
-            setting: Some(ConnectorSetting::Off),
-        });
-
-        let new = launched.undecided(&[
-            codex_app("Figma", "connector_9"),
-            // Codex couldn't list its apps: nothing to decide about.
-            codex_app("Apps", ""),
-        ]);
-        assert_eq!(
-            new,
-            [(
-                name("Codex Figma"),
-                vec!["mcp__codex_apps__figma.".to_owned()]
-            )]
-        );
-        launched.decide(new, &[task]);
-
-        assert_eq!(
-            launched.turned_off("mcp__codex_apps__figma.get_file"),
-            Some(&name("Codex Figma"))
-        );
-        assert_eq!(launched.turned_off("mcp__Codex_Figma__get_file"), None);
-    }
-}
+mod tests;

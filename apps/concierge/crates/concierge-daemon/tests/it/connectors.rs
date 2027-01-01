@@ -125,6 +125,17 @@ fn flag(harness: &Harness, flag: &str) -> Option<String> {
         .find_map(|argument| argument.strip_prefix(&prefix).map(str::to_owned))
 }
 
+/// The file the last `claude` was given with the servers that stand for the
+/// Programs the daemon hosts, if it hosts any.
+fn hosting(harness: &Harness) -> Option<String> {
+    harness
+        .arguments()
+        .iter()
+        .filter_map(|argument| argument.strip_prefix("--mcp-config="))
+        .find(|config| !config.starts_with('{'))
+        .map(str::to_owned)
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_claudes_report_of_its_mcp_servers_lands_in_the_connectors() {
     let harness = harness(false);
@@ -490,7 +501,7 @@ async fn below_full_access_a_program_runs_on_the_host_in_place_of_the_users() {
 
     // `--mcp-config` names a file the sandbox shows, never the servers
     // themselves: their tokens stay off the command line.
-    let given = flag(&harness, "--mcp-config").expect("a server in rea's place");
+    let given = hosting(&harness).expect("a server in rea's place");
     assert!(given.ends_with("/mcp.json"), "{given}");
     let file = session(&harness).join("mcp.json");
     assert_eq!(
@@ -546,7 +557,7 @@ async fn at_full_access_with_a_read_only_folder_a_program_runs_on_the_host() {
         harness.sandbox_arguments().is_some(),
         "an unsandboxed claude"
     );
-    let given = flag(&harness, "--mcp-config").expect("a server in rea's place");
+    let given = hosting(&harness).expect("a server in rea's place");
     let config: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(given).unwrap()).unwrap();
     let rea = &config["mcpServers"]["rea"];
@@ -573,7 +584,7 @@ async fn below_full_access_a_program_that_asks_first_stays_in_the_sandbox_and_as
 
     // Nothing runs it on the host: anything in the sandbox could reach it
     // there without the question.
-    assert_eq!(flag(&harness, "--mcp-config"), None);
+    assert_eq!(hosting(&harness), None);
     let settings = sandbox_settings(&harness);
     let ask = settings["permissions"]["ask"].as_array().unwrap();
     assert!(ask.contains(&serde_json::json!("mcp__rea")), "{settings}");
@@ -938,7 +949,7 @@ async fn the_probe_after_a_launch_waits_for_its_answer_and_starts_what_it_hosted
         .unwrap()
         .id;
     say(&client, task, "hello").await;
-    assert!(flag(&harness, "--mcp-config").is_some(), "rea isn't hosted");
+    assert!(hosting(&harness).is_some(), "rea isn't hosted");
 
     assert_eq!(probes(&harness), 1);
 

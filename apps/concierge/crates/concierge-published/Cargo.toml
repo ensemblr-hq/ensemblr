@@ -10,6 +10,8 @@ license = "Apache-2.0"
 
 [dependencies]
 chrono.workspace = true
+# Names the Harness an agent ran on.
+ensemblr-base.workspace = true
 # Draws a `chart` block as an SVG (ADR 0132).
 ensemblr-chart.workspace = true
 ensemblr-sync.workspace = true

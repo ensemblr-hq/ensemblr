@@ -4,12 +4,13 @@
 use ensemblr_base::ThinkingLevel;
 use ensemblr_harness::Turns;
 use ensemblr_harness::{
-    AssistantError, AssistantMessage, ContentBlock, Delta, Event, PermissionDecision, Reply,
-    StreamEvent, UserMessage,
+    AssistantError, AssistantMessage, ContentBlock, Delta, Event, PermissionDecision,
+    PermissionRequest, PermissionRequestId, Reply, StreamEvent, UserMessage,
 };
 use serde_json::{Value, json};
 
 use super::{Output, Translator};
+use crate::gate::TURN;
 use crate::wire;
 
 const MODEL: &str = "gpt-6-luna";
@@ -534,6 +535,60 @@ fn a_subagent_is_an_agent_call_its_thread_answers_under() {
     assert_eq!(result, Some((json!("pong"), None)));
 }
 
+/// What the hook of a call in `turn` asks, as the translator hands it on.
+fn hooked(translator: &Translator, turn: &str) -> PermissionRequest {
+    let mut extra = serde_json::Map::new();
+    extra.insert(TURN.to_owned(), turn.into());
+    let asked = PermissionRequest {
+        id: PermissionRequestId::new("gate-1".to_owned()),
+        tool_name: "Bash".to_owned(),
+        input: json!({"command": "ls"}),
+        tool_use_id: Some("call_7".to_owned()),
+        display_name: None,
+        description: None,
+        decision_reason: None,
+        blocked_path: None,
+        agent_id: None,
+        extra,
+    };
+    match translator.naming_subagent(Event::ToolGate(asked)) {
+        Event::ToolGate(asked) => asked,
+        other => panic!("not a hook's any more: {other:?}"),
+    }
+}
+
+#[test]
+fn a_hooks_call_names_the_subagent_whose_turn_it_is_in() {
+    let recorded: Vec<Value> = include_str!("../../tests/fixtures/subagent.jsonl")
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let thread = recorded[0]["params"]["threadId"].as_str().unwrap();
+    let mut translator = Translator::new(None, json!({}));
+    translator.attach(thread.to_owned(), MODEL.to_owned());
+    translator.user_message("Spawn one sub-agent that replies pong.");
+    let (own, child): (Vec<&Value>, Vec<&Value>) = recorded
+        .iter()
+        .filter(|message| message["method"] == "turn/started")
+        .map(|message| &message["params"])
+        .partition(|params| params["threadId"] == thread);
+    let turn_of = |params: &Value| params["turn"]["id"].as_str().unwrap().to_owned();
+    let (own, child) = (turn_of(own[0]), turn_of(child[0]));
+    let mut named = Vec::new();
+
+    for message in &recorded {
+        translator.incoming(wire::parse(&message.to_string()).unwrap());
+        let asked = hooked(&translator, &child);
+        assert!(!asked.extra.contains_key(TURN), "{asked:?}");
+        named.push(asked.subagent_call().map(str::to_owned));
+        assert_eq!(hooked(&translator, &own).subagent_call(), None);
+    }
+
+    let call = "call_35a65467c52a497cbc25eb8b326c586d";
+    named.dedup();
+    assert_eq!(named, [None, Some(call.to_owned()), None]);
+}
+
 #[test]
 fn an_mcp_tool_is_asked_about_under_its_claude_code_name() {
     let run = run(
@@ -923,6 +978,60 @@ fn a_file_change_asked_about_before_its_item_is_asked_as_a_delete() {
     assert_eq!(tool, "Bash");
     assert_eq!(input["command"], r#"rm -- '/w/it'"'"'s'"#);
     assert_eq!(asked(&unrooted)[0].2["command"], "rm -- '.'");
+}
+
+#[test]
+fn every_request_of_a_subagents_thread_names_the_call_that_started_it() {
+    let mut translator = Translator::new(None, json!({}));
+    translator.attach(THREAD.to_owned(), MODEL.to_owned());
+    translator.user_message("tidy up");
+    let mut heard = |line: Value| translator.incoming(wire::parse(&line.to_string()).unwrap());
+    let started = |thread: &str, item: Value| {
+        json!({"method": "item/started",
+            "params": {"threadId": thread, "turnId": "t", "item": item}})
+    };
+    let echo = |id: &str| {
+        json!({"type": "mcpToolCall", "id": id, "server": "echo", "tool": "echo",
+            "arguments": {"say": "hi"}, "status": "inProgress"})
+    };
+    heard(started(
+        THREAD,
+        json!({"type": "subAgentActivity", "id": "call-agent", "agentThreadId": "child",
+            "agentPath": "/root/tidy", "kind": "started"}),
+    ));
+    heard(started("child", echo("child-echo")));
+    heard(started(THREAD, echo("own-echo")));
+    let mut asks = |id: u64, method: &str, params: Value| {
+        let outputs = heard(json!({"id": id, "method": method, "params": params}));
+        outputs.into_iter().find_map(|output| match output {
+            Output::Event(Event::PermissionRequest(request)) => Some((
+                request.tool_use_id.clone(),
+                request.subagent_call().map(str::to_owned),
+            )),
+            _ => None,
+        })
+    };
+    let approval = |thread: &str| {
+        json!({"threadId": thread, "serverName": "echo",
+            "_meta": {"codex_approval_kind": "mcp_tool_call", "tool_name": "echo",
+                "tool_params": {"say": "hi"}}})
+    };
+    let by_subagent = Some("call-agent".to_owned());
+
+    let change = json!({"threadId": "child", "turnId": "t", "itemId": "patch"});
+    assert_eq!(
+        asks(1, "item/fileChange/requestApproval", change),
+        Some((None, by_subagent.clone())),
+        "a file change asked about before its item"
+    );
+    assert_eq!(
+        asks(2, "mcpServer/elicitation/request", approval("child")),
+        Some((Some("child-echo".to_owned()), by_subagent))
+    );
+    assert_eq!(
+        asks(3, "mcpServer/elicitation/request", approval(THREAD)),
+        Some((Some("own-echo".to_owned()), None))
+    );
 }
 
 /// Returns the line [`describe`] makes of each event among `outputs`, in

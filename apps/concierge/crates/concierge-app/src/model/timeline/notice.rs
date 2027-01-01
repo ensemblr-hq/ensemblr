@@ -120,6 +120,7 @@ impl Change {
             | EntryKind::Output { .. }
             | EntryKind::CommandOutput { .. }
             | EntryKind::Notice { .. }
+            | EntryKind::AgentStarted { .. }
             | EntryKind::PermissionAsked { .. }
             | EntryKind::Questions { .. } => return None,
         })

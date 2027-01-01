@@ -36,6 +36,7 @@ fn defaults(
         harness: None,
         account: Some(concierge_core::AccountChoice::ThisMachineOnly),
         muse_contributor_mode: concierge_client::MuseContributorMode::default(),
+        agents: concierge_client::AgentSettings::default(),
     }
 }
 

@@ -414,7 +414,8 @@ impl MuseSession {
         };
         let running = item["controlStatus"] == "running" && item["status"] == "inProgress";
         if running && !self.closed_children.contains(id) {
-            self.gate.child_started(id);
+            let task = item["itemId"].as_str().unwrap_or(id);
+            self.gate.child_started(id, task);
         } else if item["controlStatus"] == "resultReady"
             || item["status"]
                 .as_str()

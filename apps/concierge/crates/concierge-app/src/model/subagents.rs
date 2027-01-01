@@ -1,17 +1,20 @@
 //! The Subagents a Task's history shows, one card each: what Claude asked
 //! for, how far it got, how long it has taken and how many tools it called.
 //!
-//! A card stands for the `Agent` call that started its Subagent. Its steps
+//! A card stands for the call that started its Subagent: its Harness's own
+//! `Agent`, or Concierge's tool, which starts one on any Harness. Its steps
 //! are what the Subagent wrote and the tools it called, nested Subagents'
 //! included; its result is that call's result. Plain data, read from the
 //! timeline.
 
 use concierge_client::Author;
-use concierge_core::Harness;
-
-use crate::model::timeline::{Item, Timeline, ToolCall, is_subagent_tool};
-use crate::words::{msg, tr_with};
 use ensemblr_lang::Msg;
+use ensemblr_ui::harness_mark::Mark;
+
+use crate::model::harness::ModelLists;
+use crate::model::picker;
+use crate::model::timeline::{Item, StartedAgent, Timeline, ToolCall};
+use crate::words::{msg, tr_with};
 
 /// What a card says when Claude gave its Subagent no description.
 const UNDESCRIBED: Msg = msg("timeline-subagent-undescribed");
@@ -35,13 +38,24 @@ pub(crate) struct Brief {
     /// A few words on the work, such as "Read alpha".
     pub(crate) description: String,
     /// The kind of Subagent, such as "general-purpose", when Claude named
-    /// one.
+    /// one; of one that Concierge started, its Harness and model.
     pub(crate) kind: Option<String>,
+    /// The logo of the Harness that `kind` names.
+    pub(crate) mark: Option<Mark>,
 }
 
 impl Brief {
-    /// The brief in the call `tool`'s input.
-    pub(crate) fn of(tool: &ToolCall) -> Self {
+    /// The brief of the Subagent the call `tool` started: what Concierge
+    /// recorded of it, its model by its name in `lists`, or else what the
+    /// call's input says.
+    pub(crate) fn of(tool: &ToolCall, lists: &ModelLists) -> Self {
+        if let Some(agent) = &tool.agent {
+            return Self {
+                description: agent.description.clone(),
+                kind: Some(runs_on(agent, lists)),
+                mark: Some(picker::mark(agent.harness)),
+            };
+        }
         let input = serde_json::from_str::<serde_json::Value>(&tool.input).ok();
         let field = |name: &str| {
             input
@@ -54,13 +68,33 @@ impl Brief {
         Self {
             description: field("description").unwrap_or_else(|| UNDESCRIBED.get().to_owned()),
             kind: field("subagent_type"),
+            mark: None,
         }
+    }
+}
+
+/// What `agent` runs on, in words: its Harness, and the model it was given,
+/// by its name in `lists`.
+fn runs_on(agent: &StartedAgent, lists: &ModelLists) -> String {
+    let harness = agent.harness.to_string();
+    match &agent.model {
+        Some(model) => format!("{harness} · {}", lists.name_of(agent.harness, model)),
+        None => harness,
     }
 }
 
 /// Whether `item` is a call that started a Subagent.
 pub(crate) fn is_subagent_call(item: &Item) -> bool {
-    matches!(item, Item::Tool(tool) if is_subagent_tool(&tool.tool))
+    matches!(item, Item::Tool(tool) if tool.is_subagent())
+}
+
+/// Whether the user can stop the Subagent the call `call` started, and leave
+/// the rest of the Task at work.
+pub(crate) fn is_stoppable(timeline: &Timeline, call: &str) -> bool {
+    timeline
+        .running()
+        .iter()
+        .any(|running| running.stoppable && running.call == call)
 }
 
 /// Where the Subagent whose card is at `card` is: running while the daemon
@@ -76,7 +110,13 @@ pub(crate) fn state(timeline: &Timeline, card: usize) -> SubagentState {
         Some(result) if result.refused => SubagentState::Stopped,
         Some(result) if result.failed => SubagentState::Failed,
         Some(_) => SubagentState::Done,
-        None if timeline.running().contains(&tool.call) => SubagentState::Running,
+        None if timeline
+            .running()
+            .iter()
+            .any(|running| running.call == tool.call) =>
+        {
+            SubagentState::Running
+        }
         None => SubagentState::Stopped,
     }
 }
@@ -139,12 +179,6 @@ pub(crate) fn took(
 /// How many Subagents are running, in words: "1 Subagent running".
 pub(crate) fn running_label(running: usize) -> String {
     tr_with("timeline-subagents-running", &[("count", running.into())])
-}
-
-/// How many of a Task's `running` Subagents the view shows: all of them,
-/// except in a Task on a Harness that has none (ADR 0089).
-pub(crate) const fn shown_running(harness: Harness, running: usize) -> usize {
-    if harness.has_subagents() { running } else { 0 }
 }
 
 #[cfg(test)]

@@ -445,6 +445,17 @@ pub enum Request {
         #[serde(with = "wire::id")]
         task: TaskId,
     },
+    /// Stops one running Subagent of a Task and leaves the rest at work. One
+    /// that ended meanwhile is left as it is. One that can't be stopped by
+    /// itself ([`RunningSubagent::stoppable`](crate::RunningSubagent::stoppable))
+    /// is refused.
+    StopSubagent {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        task: TaskId,
+        /// The call that started it.
+        call: String,
+    },
     /// Answers one of a Task's permission requests.
     AnswerPermission {
         /// The Task.

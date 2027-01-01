@@ -3,6 +3,8 @@
 use super::{Actor, describe};
 use concierge_event::TaskEvent;
 use concierge_protocol::{Failure, FailureKind, TaskStatus, TurnOutcome, Update};
+use std::io::ErrorKind;
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
 impl Actor {
@@ -48,6 +50,7 @@ impl Actor {
         self.subscribers.clear();
         self.shared.publish_deleted(task);
         crate::ensemblr::task_left(&self.shared, task).await;
+        remove_agent_states(self.shared.layout.agent_states_of(task)).await;
         tracing::info!(task = %task, "deleted a task");
         Ok(())
     }
@@ -68,5 +71,17 @@ impl Actor {
         self.archived = archived;
         self.changed();
         Ok(true)
+    }
+}
+
+/// Removes `states`, the state folders of a deleted Task's agents (ADR 0326).
+/// What can't be removed is logged, and goes when the daemon next starts.
+async fn remove_agent_states(states: PathBuf) {
+    match tokio::fs::remove_dir_all(&states).await {
+        Ok(()) => {}
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => {
+            tracing::warn!(%error, folder = %states.display(), "couldn't remove the state folders of a deleted Task's agents");
+        }
     }
 }

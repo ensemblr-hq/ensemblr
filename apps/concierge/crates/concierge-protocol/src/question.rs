@@ -4,6 +4,8 @@
 pub use ensemblr_base::{RECOMMENDED, plain_label};
 use serde::{Deserialize, Serialize};
 
+use crate::task::PromptAgent;
+
 /// Claude asks the user one to four Questions at once and waits for the
 /// answers: Claude Code's `AskUserQuestion` tool.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -13,6 +15,9 @@ pub struct QuestionPrompt {
     /// The Questions, in the order Claude asked them. Answers go back in
     /// the same order.
     pub questions: Vec<Question>,
+    /// The Subagent that asks, or `None` when the Task's own agent does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<PromptAgent>,
 }
 
 /// One Question with the options Claude offers for it.

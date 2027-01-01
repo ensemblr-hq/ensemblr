@@ -6,6 +6,7 @@
 use concierge_client::{ClaudeCheck, ClaudeStatus, HarnessCheck};
 use concierge_core::Harness;
 
+use crate::model::defaults::models::model_name;
 use crate::model::setup::can_run;
 use crate::words::tr_with;
 
@@ -18,6 +19,19 @@ pub(crate) struct ModelLists {
     pub(crate) starred: Vec<String>,
     /// Each installed Harness's models.
     pub(crate) harnesses: Vec<concierge_client::HarnessModels>,
+}
+
+impl ModelLists {
+    /// What to call `model` of `harness`: its display name where the Harness
+    /// offers it, else what [`model_name`] makes of its value.
+    pub(crate) fn name_of(&self, harness: Harness, model: &str) -> String {
+        let offered = self
+            .harnesses
+            .iter()
+            .find(|listed| listed.harness == harness)
+            .map_or(&[][..], |listed| listed.models.as_slice());
+        model_name(model, offered)
+    }
 }
 
 /// The Harnesses this Machine has and the default for new Tasks: what a

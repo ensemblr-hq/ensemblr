@@ -3,17 +3,19 @@
 //! (ADR 0084).
 
 use std::collections::HashSet;
+use std::path::PathBuf;
 
 use concierge_core::{ApprovalMode, AskReason, Decision};
 use concierge_event::TaskActivity;
-use concierge_protocol::{Failure, FailureKind, Resolution, Update};
+use concierge_protocol::{Failure, FailureKind, PermissionPrompt, PromptAgent, Resolution, Update};
 use ensemblr_harness::{PermissionDecision, PermissionRequest, PermissionRequestId};
 use serde_json::Value;
 use tokio::time::Instant;
 
 use super::gate::{Allowance, UNANSWERED};
-use super::{Actor, Slot, Waiting, describe};
+use super::{Actor, Waiting, describe};
 use crate::connectors::{ENSEMBLR_SETTINGS_TOOL, pi::named_server};
+use crate::ensemblr::Attached;
 use crate::task::approval::{self, Context};
 use crate::task::record;
 
@@ -62,6 +64,7 @@ impl Actor {
         held_until: Option<Instant>,
     ) {
         if let Some(name) = self
+            .caller(request.agent_id.as_deref())
             .connectors
             .turned_off_for_resources(&request.tool_name, &request.input)
         {
@@ -74,20 +77,20 @@ impl Actor {
                 "The Connector \"{}\" is off for this Task, so its resources can't be used here.{hint}",
                 name.title()
             );
-            self.refuse_unasked(&request.id, request.tool_use_id, &message)
-                .await;
+            self.refuse_unasked(&request, &message).await;
             return;
         }
         if held_until.is_none() && self.take_allowance(&request) {
-            self.allow(&request.id).await;
+            self.allow(&request).await;
             return;
         }
-        match self.rule(&request.tool_name, &request.input) {
+        match self.rule(
+            request.agent_id.as_deref(),
+            &request.tool_name,
+            &request.input,
+        ) {
             Ruling::GoAhead => self.go_ahead(request, held_until.is_some()).await,
-            Ruling::Refuse => {
-                self.refuse_unasked(&request.id, request.tool_use_id, REFUSED_IN_NEVER_ASK)
-                    .await;
-            }
+            Ruling::Refuse => self.refuse_unasked(&request, REFUSED_IN_NEVER_ASK).await,
             Ruling::Ask(asked) => self.ask(request, asked, held_until),
         }
     }
@@ -95,16 +98,15 @@ impl Actor {
     /// Lets `request` go ahead without asking, and for the hook's call
     /// remembers that it did.
     async fn go_ahead(&mut self, request: PermissionRequest, hook: bool) {
+        let attached = self.ensemblr_of(request.agent_id.as_deref());
         if let Err(failure) =
-            approve_ensemblr_settings(self.ensemblr.as_deref(), &request.tool_name, &request.input)
-                .await
+            approve_ensemblr_settings(attached, &request.tool_name, &request.input).await
         {
             tracing::warn!(task = %self.task.id(), %failure, "couldn't authorize Ensemblr's settings change");
-            self.refuse_unasked(&request.id, request.tool_use_id, SETTINGS_NOT_APPROVED)
-                .await;
+            self.refuse_unasked(&request, SETTINGS_NOT_APPROVED).await;
             return;
         }
-        if self.allow(&request.id).await
+        if self.allow(&request).await
             && hook
             && let Some(call) = request.tool_use_id
         {
@@ -119,19 +121,37 @@ impl Actor {
         }
     }
 
-    /// Refuses `request` without asking anyone, and tells Claude
-    /// `message`. Its call records as refused.
-    pub(super) async fn refuse_unasked(
+    /// The Ensemblr server of the Harness that `agent` names, as
+    /// [`Actor::session_of`] finds it: an agent the Task's agent started has
+    /// none.
+    fn ensemblr_of(&self, agent: Option<&str>) -> Option<&Attached> {
+        self.ensemblr
+            .as_deref()
+            .filter(|_| !agent.is_some_and(|agent| self.agents.has(agent)))
+    }
+
+    /// Refuses `request` without asking anyone, and tells the Harness that
+    /// asks `message`. Its call records as refused.
+    pub(super) async fn refuse_unasked(&mut self, request: &PermissionRequest, message: &str) {
+        let asks = request.agent_id.as_deref();
+        self.refuse_call(&request.id, request.tool_use_id.clone(), asks, message)
+            .await;
+    }
+
+    /// [`Actor::refuse_unasked`] for the request `id` of `agent`, or of
+    /// Claude when that is `None`, about the call `call`.
+    pub(super) async fn refuse_call(
         &mut self,
-        request: &PermissionRequestId,
+        id: &PermissionRequestId,
         call: Option<String>,
+        agent: Option<&str>,
         message: &str,
     ) {
-        let Slot::Running(session) = &mut self.session else {
+        let Some(session) = self.session_of(agent) else {
             return;
         };
         match session
-            .answer_permission(request, PermissionDecision::deny(message))
+            .answer_permission(id, PermissionDecision::deny(message))
             .await
         {
             Ok(()) => self.refused.extend(call),
@@ -145,23 +165,24 @@ impl Actor {
     /// `held_until` is set for the hook's call.
     fn ask(&mut self, request: PermissionRequest, asked: Asked, held_until: Option<Instant>) {
         let watched = self.has_subscribers();
-        let prompt = record::permissions::prompt(
-            &request,
-            asked.why,
-            asked.trigger.as_deref(),
-            asked.allow_for_task,
-        );
-        let subagent = request
-            .agent_id
-            .as_deref()
-            .and_then(|agent| self.subagents.call_of(agent));
+        let agent = self.prompt_agent(request.agent_id.as_deref(), self.asked_under(&request));
+        let prompt = PermissionPrompt {
+            request: self.prompt_id(&request.id, request.agent_id.as_deref()),
+            agent: agent.clone(),
+            ..record::permissions::prompt(
+                &request,
+                asked.why,
+                asked.trigger.as_deref(),
+                asked.allow_for_task,
+            )
+        };
         self.prompts.push(Waiting {
             id: request.id,
             input: request.input,
             prompt: prompt.clone(),
             call: request.tool_use_id,
             agent: request.agent_id,
-            subagent,
+            subagent: agent.map(|agent| agent.call),
             deleter: asked.deleter,
             held_until,
         });
@@ -174,23 +195,70 @@ impl Actor {
         }
     }
 
-    /// What approval rules about a call of `tool` with `input` now. A
-    /// Connector set to Ask first asks whatever the Approval mode, Never ask
-    /// included (ADR 0056).
-    fn rule(&self, tool: &str, input: &Value) -> Ruling {
+    /// The call that started the Subagent which asks `request`, as its Harness
+    /// says or the history has it, for one without an id.
+    fn asked_under<'a>(&'a self, request: &'a PermissionRequest) -> Option<&'a str> {
+        let named = request.subagent_call();
+        named.or_else(|| self.maker_of(request.tool_use_id.as_deref()))
+    }
+
+    /// Whether a Subagent of the Task's own Harness asks `request`.
+    pub(super) fn asked_by_subagent(&self, request: &PermissionRequest) -> bool {
+        request.agent_id.as_deref().map_or_else(
+            || self.asked_under(request).is_some(),
+            |agent| !self.agents.has(agent),
+        )
+    }
+
+    /// Who a prompt or Questions of `agent` say is asking: an agent the
+    /// Task's agent started, or a Subagent of the Task's own Harness. One whose
+    /// Harness doesn't name it is known by `under`, the call that started it,
+    /// also when that call has its result and the Subagent went on.
+    /// `None` when Claude asks.
+    pub(super) fn prompt_agent(
+        &self,
+        agent: Option<&str>,
+        under: Option<&str>,
+    ) -> Option<PromptAgent> {
+        let harness = self.task.harness();
+        agent
+            .and_then(|agent| {
+                let started = self.agents.asking(agent);
+                started.or_else(|| self.subagents.asking(agent, harness))
+            })
+            .or_else(|| Some(self.subagents.asking_under(under?, harness)))
+    }
+
+    /// What clients know the request `id` of `agent` by. Two Harnesses may
+    /// pick the same id, and so may two processes of one, so that of an agent
+    /// the Task's agent started carries the call it works under.
+    pub(super) fn prompt_id(&self, id: &PermissionRequestId, agent: Option<&str>) -> String {
+        match agent.and_then(|agent| self.agents.call_of(agent)) {
+            Some(call) => format!("{call}/{}", id.as_str()),
+            None => id.as_str().to_owned(),
+        }
+    }
+
+    /// What approval rules about a call of `tool` with `input` that `agent`
+    /// makes now, or Claude when that is `None`. A Connector set to Ask first
+    /// asks whatever the Approval mode, Never ask included (ADR 0056). The
+    /// calls that start and steer agents go ahead: what an agent does is
+    /// ruled on call by call (ADR 0326).
+    fn rule(&self, agent: Option<&str>, tool: &str, input: &Value) -> Ruling {
         let scratch = self.shared.layout.scratch(self.task.id());
         let home = self.shared.layout.home();
+        let caller = self.caller(agent);
         let context = Context {
             scratch: &scratch,
-            working_directory: self.working_directory.as_deref().unwrap_or(home),
+            working_directory: caller.working_directory.map_or(home, PathBuf::as_path),
             home,
             allowed: &self.allowed_for_task,
         };
         let sorted = approval::sort(tool, input, &context);
-        if let Some(name) = self
+        if let Some(name) = caller
             .connectors
             .asks_first(tool)
-            .or_else(|| self.connectors.asks_first_for_resources(tool, input))
+            .or_else(|| caller.connectors.asks_first_for_resources(tool, input))
         {
             return Ruling::Ask(Asked {
                 why: AskReason::ConnectorAsksFirst,
@@ -199,11 +267,12 @@ impl Actor {
                 allow_for_task: None,
             });
         }
+        if self.steers_agents(agent, tool) {
+            return Ruling::GoAhead;
+        }
         let mode = self.task.approval_mode();
         let level = self.task.access().level();
-        let reach = self
-            .launched_level
-            .map_or(level, |launched| launched.min(level));
+        let reach = caller.level.map_or(level, |launched| launched.min(level));
         match mode.decide(approval::action(tool, sorted.kind, reach)) {
             Decision::GoAhead => Ruling::GoAhead,
             Decision::Refuse => Ruling::Refuse,
@@ -232,7 +301,11 @@ impl Actor {
             .prompts
             .iter()
             .map(|waiting| {
-                let ruling = self.rule(&waiting.prompt.tool, &waiting.input);
+                let ruling = self.rule(
+                    waiting.agent.as_deref(),
+                    &waiting.prompt.tool,
+                    &waiting.input,
+                );
                 (waiting.prompt.request.clone(), ruling)
             })
             .collect();
@@ -306,36 +379,34 @@ impl Actor {
             .iter()
             .position(|waiting| waiting.prompt.request == request)
             .ok_or_else(unknown)?;
-        if !matches!(self.session, Slot::Running(_)) {
-            return Err(unknown());
-        }
+        let waiting = self.prompts.get(index).ok_or_else(unknown)?;
+        let agent = waiting.agent.clone();
         if matches!(&decision, PermissionDecision::Allow { .. }) {
-            let waiting = self.prompts.get(index).ok_or_else(unknown)?;
             let tool = waiting.prompt.tool.clone();
             let input = waiting.input.clone();
-            approve_ensemblr_settings(self.ensemblr.as_deref(), &tool, &input).await?;
+            let attached = self.ensemblr_of(agent.as_deref());
+            approve_ensemblr_settings(attached, &tool, &input).await?;
         }
         let held_until = self
             .prompts
             .get(index)
             .and_then(|waiting| waiting.held_until);
         let (decision, resolution) = within_hold(held_until, Instant::now(), decision, resolution);
-        let Slot::Running(session) = &mut self.session else {
+        let id = waiting.id.clone();
+        let allows = matches!(&decision, PermissionDecision::Allow { .. });
+        let asks = self.caller(agent.as_deref()).harness.agent();
+        let Some(session) = self.session_of(agent.as_deref()) else {
             return Err(unknown());
         };
+        let answered = session.answer_permission(&id, decision).await;
         let waiting = self.prompts.remove(index);
-        let allows = matches!(&decision, PermissionDecision::Allow { .. });
-        if let Err(error) = session.answer_permission(&waiting.id, decision).await {
+        if let Err(error) = answered {
             self.prompt_ended(waiting, Resolution::Withdrawn).await;
             return Err(match error {
                 ensemblr_harness::SessionError::UnknownPermissionRequest(_) => unknown(),
                 other => Failure::new(
                     FailureKind::Internal,
-                    format!(
-                        "Couldn't pass the answer to {}. ({})",
-                        self.task.harness().agent(),
-                        describe(&other)
-                    ),
+                    format!("Couldn't pass the answer to {asks}. ({})", describe(&other)),
                 ),
             });
         }
@@ -397,7 +468,7 @@ impl Actor {
 /// do not honor it for MCP calls. It borrows only the attachment across the
 /// call, so the Task actor itself need not be `Sync`.
 async fn approve_ensemblr_settings(
-    attached: Option<&crate::ensemblr::Attached>,
+    attached: Option<&Attached>,
     tool: &str,
     input: &Value,
 ) -> Result<(), Failure> {

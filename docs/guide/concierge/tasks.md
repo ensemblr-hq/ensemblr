@@ -211,11 +211,21 @@ Press `Shift+Tab` or `Tab` at the ends of the card to leave it. A declined quest
 
 ## Subagents
 
-A Subagent is a helper Claude starts in a Task with Claude Code's `Agent` tool. It works on part of the Task in a conversation of its own. It can keep going after Claude's turn ends, and the Task stays at work until it finishes.
+A Subagent is a helper the agent starts in a Task. It works on part of the Task in a conversation of its own. It can keep going after the turn ends, and the Task stays at work until it finishes.
 
-In the history, each Subagent is a row with its description, its kind, a step count and how long it ran. A check mark means it finished and a red mark means it failed. Click the row to open its messages and tool calls, which sit under the call that started it. While Subagents run, a line at the end of the history reads "1 Subagent running" with the time, and the same line shows at the top of the Task. A Subagent that ended without a report says "Stopped before it reported anything.", and one with no answer yet says "No result yet."
+Claude Code, Codex and Muse Code have Subagents of their own. Concierge also lets the agent in any Task start one on any Harness you have set up, with a model it picks: Claude can hand a second reading to Codex, or Codex a quick job to a model in Pi. Ask for it in your message, for example "have Codex check the totals". Up to four of these work at once in a Task, each with the Task's Access level, Approval mode, Folders and Connectors, and without Computer use. When one finishes after the turn has ended, the agent starts a new turn with its answer.
+
+In the history, each Subagent is a row with its description, its kind, a step count and how long it ran. For one that Concierge started, the kind is the Harness and the model, with the Harness's logo in front. A check mark means it finished and a red mark means it failed. Click the row to open its messages and tool calls, which sit under the call that started it. While Subagents run, a line at the end of the history reads "1 Subagent running" with the time, and the same line shows at the top of the Task. A Subagent that ended without a report says "Stopped before it reported anything.", and one with no answer yet says "No result yet.", or "Starting…" while its Harness starts.
+
+To stop one Subagent, click the square on its row. The square shows while the Subagent runs and its Harness can stop it by itself. **Stop** in the Composer stops the turn and every Subagent.
+
+When a Subagent asks for permission or has a Question, the card says which one it is, such as "Subagent on Codex: Check the totals". Your answer goes to that Subagent only.
+
+Two kinds of switches in Settings, under **Defaults for new Tasks**, decide what agents can start. Turn **Cross-Harness orchestration** off and the agent can start Subagents only on the Task's own Harness. Each Harness with Subagents of its own has a switch too, such as **Codex's own Subagents**. Turn that off and the Harness starts them only through Concierge. All of them are on at first, and a change reaches every Task from its next turn.
 
 ![Three Subagent rows, one finished, one expanded and one failed, with the count of running Subagents below and at the top](images/tasks-subagents.png)
+
+![Five Subagents that Concierge started on Codex, Muse Code, Claude Code and Pi, each with its Harness's logo: two at work with a Stop square, one finished, one failed and one stopped](images/tasks-subagents-harnesses.png)
 
 ## The Context window
 

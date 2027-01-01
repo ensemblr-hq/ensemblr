@@ -410,11 +410,13 @@ fn sub_agents_started_together_share_a_frame() {
     let card = |stacked| SubAgent {
         asked: "Read the invoices".into(),
         kind: None,
+        mark: None,
         steps: 3,
         took: None,
         state: CallState::Running,
         open: false,
         stacked,
+        stoppable: false,
     };
     let first = line("s1", Entry::SubAgent(card(true)));
     let second = line("s2", Entry::SubAgent(card(false)));
@@ -476,6 +478,7 @@ impl gpui::Render for ApprovalReplacement {
             &Id::new(request.clone(), 0),
             &ApprovalCard {
                 request,
+                asker: None,
                 kind: ToolKind::Read,
                 title: "Approval".into(),
                 subtitle: None,

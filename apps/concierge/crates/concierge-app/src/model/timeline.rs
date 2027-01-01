@@ -26,7 +26,7 @@ use std::path::PathBuf;
 
 use concierge_client::{
     AnsweredQuestion, Author, Entry, EntryId, EntryKind, HeldMessage, NoticeRemedy,
-    PermissionPrompt, QuestionPrompt, TaskState, TaskStatus, TurnOutcome, Update,
+    PermissionPrompt, QuestionPrompt, RunningSubagent, TaskState, TaskStatus, TurnOutcome, Update,
     turn_failed_notice,
 };
 use concierge_core::{Harness, OutputChange};
@@ -112,6 +112,19 @@ pub(crate) struct ToolCall {
     pub(crate) input: String,
     /// What it returned, once it finished.
     pub(crate) result: Option<ToolResult>,
+    /// The agent it set to work through Concierge, when it did (ADR 0326).
+    pub(crate) agent: Option<StartedAgent>,
+}
+
+/// An agent a call set to work through Concierge, on any Harness.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StartedAgent {
+    /// The Harness it runs on.
+    pub(crate) harness: Harness,
+    /// The model it was given, or `None` for the Harness's default.
+    pub(crate) model: Option<String>,
+    /// A few words on its work.
+    pub(crate) description: String,
 }
 
 /// The tool Claude asks the user Questions with.
@@ -120,7 +133,7 @@ pub(crate) const ASK_USER_QUESTION: &str = "AskUserQuestion";
 /// The tool Claude starts a Subagent with.
 pub(crate) const SUBAGENT_TOOL: &str = "Agent";
 
-/// Whether `tool` starts a Subagent: `Agent`, or `Task` as Claude Code
+/// Whether `tool` is a Harness's own that starts a Subagent: `Agent`, or `Task` as Claude Code
 /// called it before.
 pub(crate) fn is_subagent_tool(tool: &str) -> bool {
     tool == SUBAGENT_TOOL || tool == "Task"
@@ -143,6 +156,23 @@ const SUMMARY_FIELDS: [&str; 8] = [
 const SUMMARY_LENGTH: usize = 160;
 
 impl ToolCall {
+    /// The call `call` of `tool` with `input`, which has returned nothing yet.
+    const fn new(call: String, tool: String, input: String) -> Self {
+        Self {
+            call,
+            tool,
+            input,
+            result: None,
+            agent: None,
+        }
+    }
+
+    /// Whether the call started a Subagent: with its Harness's own tool, or
+    /// through Concierge.
+    pub(crate) fn is_subagent(&self) -> bool {
+        self.agent.is_some() || is_subagent_tool(&self.tool)
+    }
+
     /// One line on what the call does: the file, command or query its input
     /// names, or else the start of the input.
     pub(crate) fn summary(&self) -> String {
@@ -272,7 +302,7 @@ pub(crate) struct Timeline {
     /// when its result comes.
     called: HashMap<usize, u64>,
     /// The Subagents running, by their call, in the order they started.
-    running: Vec<String>,
+    running: Vec<RunningSubagent>,
     /// How the turns that didn't end the usual way ended, by the turn's
     /// first item. The history doesn't keep it, so only turns that ended
     /// since it was read are here.
@@ -400,7 +430,7 @@ impl Timeline {
     }
 
     /// The Subagents running, by their call, in the order they started.
-    pub(crate) fn running(&self) -> &[String] {
+    pub(crate) fn running(&self) -> &[RunningSubagent] {
         &self.running
     }
 
@@ -575,16 +605,7 @@ impl Timeline {
                     self.subagent_calls.insert(call.clone(), self.items.len());
                     self.called.insert(self.items.len(), at);
                 }
-                self.push_owned(
-                    Item::Tool(ToolCall {
-                        call,
-                        tool,
-                        input,
-                        result: None,
-                    }),
-                    at,
-                    owner,
-                );
+                self.push_owned(Item::Tool(ToolCall::new(call, tool, input)), at, owner);
             }
             EntryKind::ToolResult {
                 call,
@@ -636,20 +657,39 @@ impl Timeline {
     }
 
     /// Adds the line the history shows for a change to the Task, or for a
-    /// permission prompt that ended; an entry that is neither adds nothing.
+    /// permission prompt that ended, and turns the call that set an agent to
+    /// work into its card; any other entry adds nothing.
     fn add_system_line(&mut self, kind: EntryKind, at: u64) {
-        if let EntryKind::PermissionAsked {
-            why,
-            trigger,
-            deleter,
-            resolution,
-            ..
-        } = kind
-        {
-            let line = PermissionLine::new(why, trigger.as_deref(), deleter.as_deref(), resolution);
-            self.push(Item::Permission(line), at);
-        } else if let Some(change) = Change::of(kind, self.harness) {
-            self.push_notice(NoticeText::Changed(change), None, at);
+        match kind {
+            EntryKind::PermissionAsked {
+                why,
+                trigger,
+                deleter,
+                resolution,
+                ..
+            } => {
+                let (trigger, deleter) = (trigger.as_deref(), deleter.as_deref());
+                let line = PermissionLine::new(why, trigger, deleter, resolution);
+                self.push(Item::Permission(line), at);
+            }
+            EntryKind::AgentStarted {
+                call,
+                harness,
+                model,
+                description,
+            } => {
+                let agent = StartedAgent {
+                    harness,
+                    model,
+                    description,
+                };
+                self.agent_started(call, agent, at);
+            }
+            kind => {
+                if let Some(change) = Change::of(kind, self.harness) {
+                    self.push_notice(NoticeText::Changed(change), None, at);
+                }
+            }
         }
     }
 
@@ -715,10 +755,31 @@ impl Timeline {
                     tool: String::new(),
                     input: String::new(),
                     result: Some(result),
+                    agent: None,
                 }),
                 at,
                 owner,
             ),
+        }
+    }
+
+    /// Makes the call `call` the card of `agent`, which it set to work at
+    /// `at`. A call on a page nobody read gets a card of its own here.
+    fn agent_started(&mut self, call: String, agent: StartedAgent, at: u64) {
+        let called = self
+            .items
+            .iter()
+            .rposition(|item| matches!(item, Item::Tool(tool) if tool.call == call));
+        let card = match called {
+            Some(index) => {
+                self.subagent_calls.insert(call, index);
+                self.called.insert(index, at);
+                index
+            }
+            None => self.card_of(call, at),
+        };
+        if let Some(Item::Tool(tool)) = self.items.get_mut(card) {
+            tool.agent = Some(agent);
         }
     }
 
@@ -732,15 +793,8 @@ impl Timeline {
         let index = self.items.len();
         self.subagent_calls.insert(call.clone(), index);
         self.called.insert(index, at);
-        self.push(
-            Item::Tool(ToolCall {
-                call,
-                tool: SUBAGENT_TOOL.to_owned(),
-                input: String::new(),
-                result: None,
-            }),
-            at,
-        );
+        let call = ToolCall::new(call, SUBAGENT_TOOL.to_owned(), String::new());
+        self.push(Item::Tool(call), at);
         index
     }
 

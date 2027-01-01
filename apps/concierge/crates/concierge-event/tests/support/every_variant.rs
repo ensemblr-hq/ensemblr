@@ -33,6 +33,7 @@ pub(crate) fn every_variant() -> Vec<(&'static str, Event)> {
         task_sharing(),
         messages_and_tools(),
         outputs(),
+        agents(),
         notices_and_prompts(),
         automations(),
         runs(),
@@ -652,6 +653,31 @@ fn outputs() -> Vec<(&'static str, Event)> {
                 output: Output::new("/home/ada/notes/notes.md", OutputChange::Changed).unwrap(),
             }
             .into(),
+        ),
+    ]
+}
+
+/// An agent started on another Harness with a model, and one on its
+/// Harness's default.
+fn agents() -> Vec<(&'static str, Event)> {
+    let started = |harness, model: Option<&str>| -> Event {
+        TaskActivity::AgentStarted {
+            task: task_id(1),
+            call: text("toolu_start"),
+            harness,
+            model: model.map(text),
+            description: text("Check the totals"),
+        }
+        .into()
+    };
+    vec![
+        (
+            "activity-agent-started",
+            started(Harness::Codex, Some("gpt-6.3-astra")),
+        ),
+        (
+            "activity-agent-started-default-model",
+            started(Harness::ClaudeCode, None),
         ),
     ]
 }

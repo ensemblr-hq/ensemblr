@@ -555,6 +555,7 @@ fn apply_activity(
         StoredActivity::ToolCalled { task, .. }
         | StoredActivity::Notice { task, .. }
         | StoredActivity::CommandOutput { task, .. }
+        | StoredActivity::AgentStarted { task, .. }
         | StoredActivity::PermissionAsked { task, .. } => (task, None),
         StoredActivity::OutputRecorded { task, path, change } => {
             record_output(transaction, *task, path, *change, machine)?;

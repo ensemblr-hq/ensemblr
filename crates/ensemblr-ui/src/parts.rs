@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use crate::harness_mark::Mark;
 use crate::type_ramp::TypeRamp as _;
 use crate::words::msg;
 
@@ -95,10 +96,6 @@ pub fn picked_segment(cx: &App) -> (gpui::Hsla, gpui::Hsla) {
     (cx.theme().secondary_active, cx.theme().foreground)
 }
 
-/// The frame of a card that asks the user for something, above the
-/// composer: a permission request or Claude's Questions. It is the
-/// composer's neutral surface, so the two read as one place to answer in;
-/// the accent is left to what the user acts on inside it.
 /// What a Popover's `offset` must be for an 8 px gap between it and its
 /// trigger: gpui-component draws the popover's 1 px ring outside its box.
 pub const POPOVER_OFFSET: f32 = crate::space::INLINE + 1.;
@@ -128,6 +125,40 @@ pub fn attention_card(cx: &App) -> Div {
         .bg(cx.theme().popover)
         .shadow_sm()
 }
+
+/// Which sub-agent asks, for [`asker`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asker {
+    /// What it is, in words.
+    pub text: SharedString,
+    /// The logo of the program it runs on, which the text names.
+    pub mark: Mark,
+}
+
+/// The line of an [`attention_card`] that says which sub-agent asks, as
+/// `asker` puts it, drawn from the theme in `cx`. Returns the line, which
+/// wraps rather than cut what it names.
+pub fn asker(asker: &Asker, cx: &App) -> Div {
+    gpui_component::h_flex()
+        .debug_selector(|| "asker".to_owned())
+        .items_start()
+        .gap_2()
+        .text_small()
+        .text_color(cx.theme().muted_foreground)
+        .child(
+            asker
+                .mark
+                .icon()
+                .small()
+                .mt(px(ASKER_ICON_DROP))
+                .flex_none(),
+        )
+        .child(div().flex_1().min_w_0().child(asker.text.clone()))
+}
+
+/// How far [`asker`]'s icon sits under the top of its first line, in px, so
+/// that the two share a middle.
+const ASKER_ICON_DROP: f32 = 2.;
 
 pub use crate::commands::{code_chip, command_chip, output_box};
 

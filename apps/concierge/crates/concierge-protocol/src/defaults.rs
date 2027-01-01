@@ -58,6 +58,82 @@ pub struct NewTaskDefaults {
     /// it off.
     #[serde(default)]
     pub muse_contributor_mode: MuseContributorMode,
+    /// How the agents in every Task on this Machine start other agents. Not
+    /// only new Tasks follow it: each does from its next turn.
+    #[serde(default)]
+    pub agents: AgentSettings,
+}
+
+/// How the agents in this Machine's Tasks start other agents (ADR 0326).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSettings {
+    /// Whether a Task's agent can start agents on another Harness than the
+    /// Task's own.
+    pub cross_harness: bool,
+    /// The Harnesses that keep their own Subagents.
+    pub native: NativeSubagents,
+}
+
+impl Default for AgentSettings {
+    /// Returns what a Machine starts with: everything on.
+    fn default() -> Self {
+        Self {
+            cross_harness: true,
+            native: NativeSubagents::default(),
+        }
+    }
+}
+
+/// Which Harnesses keep the Subagents they have themselves. One that doesn't
+/// starts agents only through Concierge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NativeSubagents {
+    /// Claude Code's.
+    pub claude_code: bool,
+    /// Codex's.
+    pub codex: bool,
+    /// Muse Code's.
+    pub muse: bool,
+}
+
+impl Default for NativeSubagents {
+    /// Returns every Harness keeping its own.
+    fn default() -> Self {
+        Self {
+            claude_code: true,
+            codex: true,
+            muse: true,
+        }
+    }
+}
+
+impl NativeSubagents {
+    /// Returns whether `harness` keeps its own Subagents, or `None` for Pi,
+    /// which has none.
+    #[must_use]
+    pub const fn of(self, harness: Harness) -> Option<bool> {
+        match harness {
+            Harness::ClaudeCode => Some(self.claude_code),
+            Harness::Codex => Some(self.codex),
+            Harness::Muse => Some(self.muse),
+            Harness::Pi => None,
+        }
+    }
+
+    /// Returns this with `harness`'s own Subagents `on` or off. Pi changes
+    /// nothing.
+    #[must_use]
+    pub const fn with(self, harness: Harness, on: bool) -> Self {
+        match harness {
+            Harness::ClaudeCode => Self {
+                claude_code: on,
+                ..self
+            },
+            Harness::Codex => Self { codex: on, ..self },
+            Harness::Muse => Self { muse: on, ..self },
+            Harness::Pi => self,
+        }
+    }
 }
 
 /// What Muse Tasks do about Contributor mode, which lets Meta train on what a
@@ -97,7 +173,7 @@ mod tests {
     use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, ThinkingLevel};
     use serde_json::json;
 
-    use super::{MuseContributorMode, NewTaskDefaults};
+    use super::{AgentSettings, MuseContributorMode, NativeSubagents, NewTaskDefaults};
     use crate::composer::ModelOption;
     use crate::message::{ClientFrame, RequestId};
     use crate::request::Request;
@@ -116,6 +192,10 @@ mod tests {
             harness: Some(Harness::Codex),
             account: None,
             muse_contributor_mode: MuseContributorMode::AsInMuse,
+            agents: AgentSettings {
+                cross_harness: false,
+                native: NativeSubagents::default().with(Harness::Codex, false),
+            },
         }
     }
 
@@ -132,8 +212,25 @@ mod tests {
                 "thinking_level": "xhigh",
                 "harness": "codex",
                 "muse_contributor_mode": "as_in_muse",
+                "agents": {
+                    "cross_harness": false,
+                    "native": {"claude_code": true, "codex": false, "muse": true},
+                },
             })
         );
+    }
+
+    #[test]
+    fn each_harness_but_pi_has_its_own_subagents_switch() {
+        let all = NativeSubagents::default();
+        for harness in Harness::ALL {
+            let off = all.with(harness, false);
+            let expected = (harness != Harness::Pi).then_some(false);
+            assert_eq!(off.of(harness), expected, "{harness}");
+            for other in Harness::ALL.into_iter().filter(|other| *other != harness) {
+                assert_eq!(off.of(other), all.of(other), "{harness} changed {other}");
+            }
+        }
     }
 
     #[test]

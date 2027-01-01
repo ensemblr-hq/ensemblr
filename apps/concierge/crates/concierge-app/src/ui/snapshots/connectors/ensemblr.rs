@@ -339,6 +339,7 @@ fn settings_prompt() -> PermissionPrompt {
         why: AskReason::ConnectorAsksFirst,
         trigger: None,
         allow_for_task: None,
+        agent: None,
     }
 }
 

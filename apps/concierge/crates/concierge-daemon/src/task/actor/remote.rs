@@ -42,12 +42,26 @@ impl Reload {
     }
 }
 
+/// Whether `recorded`, in the order it was written, leaves the Task archived.
+fn archives(recorded: &[Recorded]) -> bool {
+    let last = recorded
+        .iter()
+        .rev()
+        .find_map(|recorded| match &recorded.event {
+            Event::Task(TaskEvent::Archived { .. }) => Some(true),
+            Event::Task(TaskEvent::Unarchived { .. }) => Some(false),
+            _ => None,
+        });
+    last == Some(true)
+}
+
 impl Actor {
     /// Other Machines wrote `recorded` in the Task, and `rebuilt` says the
     /// store folded its rows again. Breaks when one of them deleted it. A
     /// first message elsewhere fixes the Harness here at once, before the Task
     /// is read again, and who is in the Task is read before the fold, which
-    /// names who sent each message by it.
+    /// names who sent each message by it. An archive ends the agents the Task's
+    /// agent started at once, and lets a turn that runs here finish.
     pub(super) async fn remote(
         &mut self,
         recorded: Vec<Recorded>,
@@ -78,6 +92,10 @@ impl Actor {
             rebuilt,
             stale_claude: activity,
         });
+        if archives(&recorded) && self.agents.is_busy() {
+            self.stop_agents().await;
+            self.settle_status();
+        }
         if !self.narrowed_elsewhere(&recorded, rebuilt).await {
             self.reload_if_due().await;
         }
@@ -160,6 +178,7 @@ impl Actor {
         self.last_entry = fresh.last_entry.or(self.last_entry);
         self.last_at = self.last_at.max(fresh.last_at);
         self.conversation = self.conversation.max(fresh.conversation);
+        self.agents.number_on_from(fresh.agents_started);
         self.take_sharing(fresh.sharing, fresh.senders);
         // Another Machine moved the Task to another Harness before its
         // first message (ADR 0088).

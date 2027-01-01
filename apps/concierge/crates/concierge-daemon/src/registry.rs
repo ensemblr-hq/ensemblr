@@ -156,6 +156,9 @@ pub(crate) struct Shared {
     /// The Ensemblr Connector's link to Ensemblr, and the Bridge Task
     /// (ADR 0124).
     pub(crate) ensemblr: crate::ensemblr::Bridge,
+    /// The tools Tasks' agents start other agents with, and how they may
+    /// (ADR 0326).
+    pub(crate) agents: Arc<crate::agents::Hub>,
     /// The pictures being fetched for Tasks' answers now (ADR 0132).
     pub(crate) media: crate::media::Fetches,
     /// How long a Chat's Harness runs with nothing to do before it stops
@@ -490,6 +493,7 @@ impl Registry {
             run: beginning.run,
             warm,
             allowed_for_task: BTreeSet::new(),
+            agents_started: 0,
             sharing: TaskSharing::default(),
             senders: record::Senders::default(),
         };
@@ -695,6 +699,7 @@ pub(crate) fn load(reader: &Reader, task: TaskId) -> Result<Option<Initial>, Sto
         run: None,
         warm: None,
         allowed_for_task: reader.allowed_for_task(task)?,
+        agents_started: reader.agents_started(task)?,
         sharing: reader.sharing(task)?,
         senders: record::Senders::of(reader.other_accounts_machines()?),
     }))

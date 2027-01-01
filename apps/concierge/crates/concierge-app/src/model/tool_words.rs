@@ -196,6 +196,9 @@ fn other_tool(
 ) -> (ToolKind, String, Option<String>, CallInput) {
     match mcp(tool) {
         Some((server, name)) => {
+            if let Some((verb, target)) = agents_words(&server, &name, input, running) {
+                return (ToolKind::SubAgent, verb, target, json);
+            }
             let (verb, target) = mcp_words(&server, &name, input, running);
             (
                 ToolKind::Mcp {
@@ -213,6 +216,51 @@ fn other_tool(
             json,
         ),
     }
+}
+
+/// The name of the server whose tools start and steer agents on any Harness
+/// (ADR 0326). Pi writes it with an underscore.
+const AGENTS_SERVER: &str = "concierge-agents";
+
+/// A call of the tool `name` of `server` in words, when it is one of
+/// Concierge's that start and steer agents: the line's words, `running` while
+/// it has no result, and what stands in the target's place, from `input`.
+fn agents_words(
+    server: &str,
+    name: &str,
+    input: &Value,
+    running: bool,
+) -> Option<(String, Option<String>)> {
+    if server.replace('_', "-") != AGENTS_SERVER {
+        return None;
+    }
+    let asked = match name {
+        "start_agent" => "description",
+        "send_to_agent" => "message",
+        _ => return steered(name, running).map(|words| (words.to_owned(), None)),
+    };
+    let words = if running {
+        tr_with("tools-asking-helper", &target())
+    } else {
+        tr_with("tools-asked-helper", &target())
+    };
+    let work = input.get(asked).and_then(Value::as_str);
+    let line = work.and_then(|work| work.lines().map(str::trim).find(|line| !line.is_empty()));
+    Some((words, Some(line.unwrap_or_default().to_owned())))
+}
+
+/// A call of `name`, one of the tools that wait for, stop or list agents, in
+/// words: `running` while it has no result.
+fn steered(name: &str, running: bool) -> Option<&'static str> {
+    Some(match (name, running) {
+        ("wait_for_agents", true) => tr("tools-waiting-for-subagents"),
+        ("wait_for_agents", false) => tr("tools-waited-for-subagents"),
+        ("stop_agent", true) => tr("tools-stopping-subagent"),
+        ("stop_agent", false) => tr("tools-stopped-subagent"),
+        ("list_harnesses", true) => tr("tools-listing-agents"),
+        ("list_harnesses", false) => tr("tools-listed-agents"),
+        _ => return None,
+    })
 }
 
 /// A shell call's kind, verb, target and Details: what it ran, in a few
@@ -244,6 +292,11 @@ pub(crate) fn under_way(tool: &str) -> String {
         "TodoWrite" => tr("tools-under-way-task-list"),
         tool => {
             return match mcp(tool) {
+                Some((server, name)) if server.replace('_', "-") == AGENTS_SERVER => {
+                    steered(&name, true)
+                        .unwrap_or(tr("tools-under-way-subagent"))
+                        .to_owned()
+                }
                 Some((server, _)) => tr_with(
                     "tools-under-way-server",
                     &[("server", server_name(&server).into())],
@@ -433,6 +486,7 @@ mod tests {
             tool: tool.to_owned(),
             input: input.to_owned(),
             result: None,
+            agent: None,
         }
     }
 
@@ -441,6 +495,31 @@ mod tests {
             Some(target) => format!("{}{target}{}", words.verb, words.verb_after),
             None => words.verb.clone(),
         }
+    }
+
+    #[test]
+    fn the_tools_that_steer_agents_read_as_what_they_do() {
+        let agents = |name: &str| format!("mcp__concierge-agents__{name}");
+        let said = |tool: &str, input: &str, running: bool| {
+            sentence(&words(&call(tool, input), running, &[]))
+        };
+        let refused = said(&agents("start_agent"), r#"{"description": "Check"}"#, false);
+        assert_eq!(refused, "Asked a helper: Check");
+        let told = said(
+            &agents("send_to_agent"),
+            r#"{"agent": "agent-1", "message": "\nNow April.\nAll of it."}"#,
+            true,
+        );
+        assert_eq!(told, "Asking a helper: Now April.");
+        let waits = agents("wait_for_agents");
+        assert_eq!(said(&waits, "{}", true), "Waiting for Subagents");
+        assert_eq!(said(&waits, "{}", false), "Waited for Subagents");
+        assert_eq!(under_way(&waits), "Waiting for Subagents");
+        assert_eq!(
+            said("mcp__concierge_agents__stop_agent", "{}", false),
+            "Stopped a Subagent"
+        );
+        assert_eq!(under_way(&agents("start_agent")), "Starting a Subagent");
     }
 
     #[test]

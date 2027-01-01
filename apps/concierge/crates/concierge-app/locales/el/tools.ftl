@@ -38,6 +38,17 @@ tools-used-skill = Χρησιμοποιήθηκε η δεξιότητα { $targe
 tools-asking-helper = Ερώτηση σε βοηθό: { $target }
 # A tool call's whole line once the agent asked a helper; $target is the helper's task.
 tools-asked-helper = Ρώτησε έναν βοηθό: { $target }
+# Claude waits for the Subagents it started; the line has no target.
+tools-waiting-for-subagents = Αναμονή για υποπράκτορες
+tools-waited-for-subagents = Περίμενε τους υποπράκτορες
+# Claude stops a Subagent it started.
+tools-stopping-subagent = Διακοπή υποπράκτορα
+tools-stopped-subagent = Διέκοψε έναν υποπράκτορα
+# Claude lists the agents, such as Codex, that it can start as Subagents.
+tools-listing-agents = Έλεγχος των διαθέσιμων πρακτόρων
+tools-listed-agents = Έλεγξε τους διαθέσιμους πράκτορες
+# The working row, while a Subagent is being started.
+tools-under-way-subagent = Εκκίνηση υποπράκτορα
 # A search pattern shown in quotes. $text is the pattern.
 tools-quoted = «{ $text }»
 

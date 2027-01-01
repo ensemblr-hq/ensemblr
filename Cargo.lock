@@ -1556,6 +1556,7 @@ version = "0.3.7"
 dependencies = [
  "chrono",
  "concierge-event",
+ "ensemblr-base",
  "ensemblr-chart",
  "ensemblr-sync",
  "markdown",

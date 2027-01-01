@@ -17,7 +17,7 @@ use std::collections::{HashMap, HashSet};
 
 use ensemblr_harness::{
     Event, PATCH_CALL, PermissionDecision, PermissionRequest, PermissionRequestId, QUESTION_TOOL,
-    QuestionRequest, SessionError, mcp_tool_prefix,
+    QuestionRequest, SUBAGENT_CALL, SessionError, mcp_tool_prefix,
 };
 use serde_json::{Map, Value, json};
 
@@ -81,7 +81,7 @@ impl Translator {
                 self.call(&call, parent.as_deref(), "Bash", input.clone(), out);
                 let reason = params.get("reason").and_then(Value::as_str);
                 let asked = vec![permission("Bash", input, Some(call), reason)];
-                self.ask(id, Kind::Command, asked, out);
+                self.ask(id, Kind::Command, asked, parent.as_deref(), out);
             }
             "item/fileChange/requestApproval" => {
                 let item = text(params.get("itemId"));
@@ -111,9 +111,9 @@ impl Translator {
                 } else {
                     asked
                 };
-                self.ask(id, Kind::FileChange, asked, out);
+                self.ask(id, Kind::FileChange, asked, parent.as_deref(), out);
             }
-            "mcpServer/elicitation/request" => self.elicitation(id, params, out),
+            "mcpServer/elicitation/request" => self.elicitation(id, params, parent.as_deref(), out),
             "item/tool/requestUserInput" => self.questions(id, params, parent.as_deref(), out),
             "item/permissions/requestApproval" => {
                 tracing::debug!("codex asked for more permissions; granting none");
@@ -133,9 +133,21 @@ impl Translator {
     }
 
     /// An MCP tool call waiting for approval, which Codex asks as an
-    /// elicitation. A server's own elicitation is declined: Concierge has
-    /// no form to show it in.
-    fn elicitation(&mut self, id: &Value, params: &Value, out: &mut Vec<Output>) {
+    /// elicitation, for the Subagent that the call `parent` started or for
+    /// itself. A server's own elicitation is declined: Concierge has no form
+    /// to show it in.
+    ///
+    /// It is about the open call of the same thread, tool and arguments, as far
+    /// as it says. With none, or with calls of several tools, it is named after
+    /// the tool it names, which the daemon's Connector checks and its delete
+    /// check read like any other.
+    fn elicitation(
+        &mut self,
+        id: &Value,
+        params: &Value,
+        parent: Option<&str>,
+        out: &mut Vec<Output>,
+    ) {
         let approval = params
             .pointer("/_meta/codex_approval_kind")
             .and_then(Value::as_str);
@@ -147,13 +159,12 @@ impl Translator {
         let prefix = mcp_tool_prefix(text(params.get("serverName")));
         let named = elicited_tool(params).map(|tool| format!("{prefix}{tool}"));
         let arguments = params.pointer("/_meta/tool_params");
-        // Only the open calls this request is about: same tool, same
-        // arguments, as far as it says.
         let matching: Vec<&Open> = self
             .open
             .iter()
             .filter(|open| {
-                open.tool.starts_with(&prefix)
+                open.parent.as_deref() == parent
+                    && open.tool.starts_with(&prefix)
                     && named.as_ref().is_none_or(|named| open.tool == *named)
                     && arguments.is_none_or(|arguments| open.input == *arguments)
             })
@@ -169,14 +180,11 @@ impl Translator {
                 None,
             )
         } else {
-            // No call, or calls of several tools: named after the tool the
-            // request names, which the daemon's Connector checks and its
-            // delete check read like any other.
             let tool = named.unwrap_or_else(|| format!("{prefix}{UNKNOWN_TOOL}"));
             let input = arguments.cloned().unwrap_or(json!({}));
             permission(&tool, input, None, None)
         };
-        self.ask(id, Kind::McpTool, vec![asked], out);
+        self.ask(id, Kind::McpTool, vec![asked], parent, out);
     }
 
     fn questions(
@@ -259,12 +267,14 @@ impl Translator {
     }
 
     /// Hands on `asked` as permission requests, each under its own id, and
-    /// remembers they answer Codex's request `id`.
+    /// remembers they answer Codex's request `id`. Each names the Subagent that
+    /// asks by `parent`, the call that started it, when one does.
     fn ask(
         &mut self,
         id: &Value,
         kind: Kind,
         asked: Vec<PermissionRequest>,
+        parent: Option<&str>,
         out: &mut Vec<Output>,
     ) {
         let key = id.to_string();
@@ -276,6 +286,9 @@ impl Translator {
             } else {
                 format!("codex-{key}")
             });
+            request
+                .extra
+                .extend(parent.map(|call| (SUBAGENT_CALL.to_owned(), call.into())));
             self.asks
                 .by_permission
                 .insert(request.id.clone(), key.clone());

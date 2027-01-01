@@ -38,6 +38,17 @@ tools-used-skill = 스킬 { $target } 사용함
 tools-asking-helper = 하위 에이전트에게 요청 중 · { $target }
 # A tool call's whole line once the agent asked a helper; $target is the helper's task.
 tools-asked-helper = 하위 에이전트에게 요청함 · { $target }
+# Claude waits for the Subagents it started; the line has no target.
+tools-waiting-for-subagents = 하위 에이전트 기다리는 중
+tools-waited-for-subagents = 하위 에이전트를 기다림
+# Claude stops a Subagent it started.
+tools-stopping-subagent = 하위 에이전트 중지 중
+tools-stopped-subagent = 하위 에이전트 중지함
+# Claude lists the agents, such as Codex, that it can start as Subagents.
+tools-listing-agents = 시작할 수 있는 에이전트 확인 중
+tools-listed-agents = 시작할 수 있는 에이전트 확인함
+# The working row, while a Subagent is being started.
+tools-under-way-subagent = 하위 에이전트 시작 중
 # A search pattern shown in quotes. $text is the pattern.
 tools-quoted = '{ $text }'
 

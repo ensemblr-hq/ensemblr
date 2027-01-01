@@ -36,14 +36,17 @@ impl Actor {
     /// it says until it ends is recorded before the change. Returns whether
     /// that stopped Claude at work, for [`Actor::narrowed`]. A `claude`
     /// that is still starting says nothing, and [`Actor::narrowed`] starts
-    /// it again.
+    /// it again. The agents the Task's agent started stop with it, whether
+    /// it runs or not. What they answered before is still told when it doesn't.
     pub(super) async fn stop_for_narrowing(&mut self) -> bool {
-        if !matches!(self.session, Slot::Running(_)) {
-            return false;
-        }
         let working = self.is_working();
-        self.stop_session().await;
-        working
+        if matches!(self.session, Slot::Running(_)) {
+            self.stop_session().await;
+            return working;
+        }
+        let cut_off = self.agents.is_running();
+        self.close_agents().await;
+        cut_off
     }
 
     /// A change that narrows what the Task can do was recorded. If it

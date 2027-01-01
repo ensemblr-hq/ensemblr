@@ -67,6 +67,8 @@ timeline-approval-withdrawn = Zurückgezogen
 timeline-subagent-stopped = Gestoppt, bevor er etwas gemeldet hat.
 # What a Subagent's card says while it has no result.
 timeline-subagent-no-result = Noch kein Ergebnis.
+# What the card of a Subagent that Concierge started says until it writes or does anything.
+timeline-subagent-starting = Wird gestartet…
 # What a held message says it waits for. $machine is the Machine's name.
 timeline-held-for-machine = Wartet, bis { $machine } fertig ist
 # What a held message says when it waits for a Machine the Task didn't name.

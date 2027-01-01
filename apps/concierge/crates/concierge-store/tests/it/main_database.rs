@@ -261,7 +261,9 @@ fn a_database_main_wrote_opens_unchanged_replays_the_same_and_keeps_working() {
 }
 
 /// The fixtures of event kinds `main` didn't have yet, so never wrote.
-const NEWER_THAN_MAIN: [&str; 3] = [
+const NEWER_THAN_MAIN: [&str; 5] = [
+    "activity-agent-started",
+    "activity-agent-started-default-model",
     "project-ensemblr-projects-set",
     "project-ensemblr-projects-set-empty",
     "task-ensemblr-projects-set",

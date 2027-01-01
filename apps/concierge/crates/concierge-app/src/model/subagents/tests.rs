@@ -3,13 +3,16 @@
 //! rest of the Task view leaving their work to them.
 
 use concierge_client::{
-    Author, Entry, EntryId, EntryKind, TaskInfo, TaskState, TaskStatus, TurnOutcome, Update,
+    Author, Entry, EntryId, EntryKind, HarnessModels, ModelOption, RunningSubagent, TaskInfo,
+    TaskState, TaskStatus, TurnOutcome, Update,
 };
 use concierge_core::{Harness, MachineId};
+use ensemblr_ui::harness_mark::Mark;
 
 use super::{
-    Brief, SubagentState, running_label, shown_running, shown_steps, state, took, tool_calls,
+    Brief, SubagentState, is_stoppable, running_label, shown_steps, state, took, tool_calls,
 };
+use crate::model::harness::ModelLists;
 use crate::model::quick::Answer;
 use crate::model::rows::tests::{calls, says};
 use crate::model::rows::{Fold, Row, activity};
@@ -71,7 +74,13 @@ fn task_state(status: TaskStatus, subagents: &[&str]) -> TaskState {
             status,
             ..base.task
         },
-        subagents: subagents.iter().map(|&call| call.to_owned()).collect(),
+        subagents: subagents
+            .iter()
+            .map(|&call| RunningSubagent {
+                call: call.to_owned(),
+                stoppable: true,
+            })
+            .collect(),
         ..base
     }
 }
@@ -155,7 +164,10 @@ fn two_subagents_started_together_stack_as_two_live_cards() {
         entry: entry(9, returns("a1", "Alpha is older.", false), None),
     });
     timeline.apply(Update::SubagentsChanged {
-        running: vec!["a2".to_owned()],
+        running: vec![RunningSubagent {
+            call: "a2".to_owned(),
+            stoppable: true,
+        }],
     });
     let rows = shown(&timeline, true, &[]);
     assert_eq!(rows[2], card(2, SubagentState::Done, 2, false, true));
@@ -211,7 +223,10 @@ fn a_turn_that_ended_while_subagents_run_keeps_them_running_and_claude_at_work()
     assert_eq!(activity(&timeline, true).label(), "2 Subagents running");
 
     timeline.apply(Update::SubagentsChanged {
-        running: vec!["a1".to_owned()],
+        running: vec![RunningSubagent {
+            call: "a1".to_owned(),
+            stoppable: true,
+        }],
     });
     assert_eq!(activity(&timeline, true).label(), "1 Subagent running");
 }
@@ -373,7 +388,10 @@ fn a_subagent_whose_call_was_never_read_gets_a_card_where_its_work_begins() {
     let Item::Tool(call) = &timeline.items()[1] else {
         unreachable!()
     };
-    assert_eq!(Brief::of(call).description, "Subagent");
+    assert_eq!(
+        Brief::of(call, &ModelLists::default()).description,
+        "Subagent"
+    );
 }
 
 #[test]
@@ -393,7 +411,10 @@ fn an_old_subagent_without_a_result_stays_stopped_while_a_later_turn_works() {
 
     // The daemon says a new one is running before its call arrives.
     timeline.apply(Update::SubagentsChanged {
-        running: vec!["a2".to_owned()],
+        running: vec![RunningSubagent {
+            call: "a2".to_owned(),
+            stoppable: true,
+        }],
     });
     timeline.apply(Update::Entry {
         entry: entry(4, starts("a2", "Look again"), None),
@@ -409,10 +430,11 @@ fn a_card_reads_its_description_and_kind_from_the_call() {
         unreachable!()
     };
     assert_eq!(
-        Brief::of(call),
+        Brief::of(call, &ModelLists::default()),
         Brief {
             description: "Read alpha".to_owned(),
             kind: Some("general-purpose".to_owned()),
+            mark: None,
         }
     );
     assert_eq!(running_label(3), "3 Subagents running");
@@ -435,9 +457,122 @@ fn the_quick_panel_answers_with_claudes_words_not_a_subagents() {
     assert_eq!(answer.tools, 1);
 }
 
+/// Claude starts an agent with the call `call`, through Concierge.
+fn starts_through_concierge(call: &str) -> EntryKind {
+    EntryKind::ToolCall {
+        call: call.to_owned(),
+        tool: "mcp__concierge-agents__start_agent".to_owned(),
+        input: r#"{"description": "Check the totals", "prompt": "Add them up."}"#.to_owned(),
+    }
+}
+
+/// The call `call` set an agent on Codex to work, on `model`.
+fn started(call: &str, model: Option<&str>) -> EntryKind {
+    EntryKind::AgentStarted {
+        call: call.to_owned(),
+        harness: Harness::Codex,
+        model: model.map(str::to_owned),
+        description: "Check the totals".to_owned(),
+    }
+}
+
+/// The model lists of a Machine whose Codex offers `value`, called `name`.
+fn codex_offers(value: &str, name: &str) -> ModelLists {
+    ModelLists {
+        harnesses: vec![HarnessModels {
+            harness: Harness::Codex,
+            models: vec![ModelOption {
+                value: value.to_owned(),
+                display_name: name.to_owned(),
+                description: String::new(),
+                thinking_levels: None,
+                is_default: false,
+                default_level: None,
+            }],
+        }],
+        ..ModelLists::default()
+    }
+}
+
 #[test]
-fn a_pi_task_shows_no_subagents_running() {
-    assert_eq!(shown_running(Harness::ClaudeCode, 2), 2);
-    assert_eq!(shown_running(Harness::Codex, 2), 2);
-    assert_eq!(shown_running(Harness::Pi, 2), 0);
+fn an_agent_on_another_harness_is_a_card_of_its_call_with_its_own_steps() {
+    let mut timeline = Timeline::new(
+        history(vec![
+            (says(Author::User, "Check March"), None),
+            (starts_through_concierge("a1"), None),
+            (started("a1", Some("gpt-6.3-astra")), None),
+        ]),
+        &task_state(TaskStatus::Working, &["a1"]),
+    );
+    let card = 1;
+    assert_eq!(timeline.items().len(), 2);
+    assert_eq!(state(&timeline, card), SubagentState::Running);
+    assert!(is_stoppable(&timeline, "a1"));
+
+    for (sequence, kind, subagent) in [
+        (4, says(Author::Claude, "Adding them up."), Some("a1")),
+        (5, calls("b1", "Bash"), Some("a1")),
+        (6, returns("b1", "4812", false), Some("a1")),
+        (7, returns("a1", "They add up to 4812.", false), None),
+    ] {
+        timeline.apply(Update::Entry {
+            entry: entry(sequence, kind, subagent),
+        });
+    }
+    timeline.apply(Update::SubagentsChanged {
+        running: Vec::new(),
+    });
+
+    assert_eq!(state(&timeline, card), SubagentState::Done);
+    assert!(!is_stoppable(&timeline, "a1"));
+    assert_eq!(tool_calls(&timeline, card), 1);
+    assert_eq!(took(&timeline, card, SubagentState::Done, 0), Some(4_000));
+    let Item::Tool(call) = &timeline.items()[card] else {
+        unreachable!()
+    };
+    let named = codex_offers("gpt-6.3-astra", "GPT-6.3 Astra");
+    assert_eq!(
+        Brief::of(call, &named),
+        Brief {
+            description: "Check the totals".to_owned(),
+            kind: Some("Codex · GPT-6.3 Astra".to_owned()),
+            mark: Some(Mark::Codex),
+        }
+    );
+}
+
+#[test]
+fn an_agent_on_its_harnesss_default_model_shows_the_harness_alone() {
+    let timeline = Timeline::new(
+        history(vec![
+            (starts_through_concierge("a1"), None),
+            (started("a1", None), None),
+        ]),
+        &task_state(TaskStatus::Working, &["a1"]),
+    );
+    let Item::Tool(call) = &timeline.items()[0] else {
+        unreachable!()
+    };
+    let brief = Brief::of(call, &ModelLists::default());
+    assert_eq!(brief.kind.as_deref(), Some("Codex"));
+}
+
+#[test]
+fn an_agent_whose_call_is_on_an_unread_page_has_a_card_of_its_own() {
+    let timeline = Timeline::new(
+        history(vec![
+            (started("lost", None), None),
+            (calls("b1", "Bash"), Some("lost")),
+        ]),
+        &task_state(TaskStatus::Working, &["lost"]),
+    );
+
+    assert_eq!(timeline.owner(1), Some(0));
+    let Item::Tool(call) = &timeline.items()[0] else {
+        unreachable!()
+    };
+    assert_eq!(
+        Brief::of(call, &ModelLists::default()).description,
+        "Check the totals"
+    );
 }

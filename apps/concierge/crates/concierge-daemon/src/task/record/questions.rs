@@ -35,6 +35,7 @@ pub(crate) fn prompt(request: &QuestionRequest) -> QuestionPrompt {
                     .collect(),
             })
             .collect(),
+        agent: None,
     }
 }
 

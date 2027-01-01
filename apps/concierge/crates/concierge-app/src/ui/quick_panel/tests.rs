@@ -75,6 +75,7 @@ fn chat_with(
                         vec![QuestionPrompt {
                             request: "q1".to_owned(),
                             questions: vec![question("format"), question("length")],
+                            agent: None,
                         }]
                     } else {
                         Vec::new()

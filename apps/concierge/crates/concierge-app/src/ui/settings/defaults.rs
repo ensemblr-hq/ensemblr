@@ -1,15 +1,16 @@
 //! The "Defaults for new Tasks" pane of Settings: the Access level, Approval
 //! mode, Grants, Harness, model and thinking level a new Task starts with,
 //! whether switching a Task's level or mode makes it the default (ADR 0040),
-//! and Muse Code's Contributor mode where it's installed. Each change saves at
-//! once; one that widens what every new Task can do asks first.
+//! what the agents in Tasks may start (ADR 0326), and Muse Code's Contributor
+//! mode where it's installed. Each change saves at once; one that widens what
+//! every new Task can do asks first.
 
 use concierge_client::NewTaskDefaults;
 use concierge_core::Harness;
 use ensemblr_ui::dialog::{self, Question};
 use gpui::{
-    AnyElement, App, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, Subscription, WeakEntity, Window,
+    AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, SharedString, Styled as _, Subscription, WeakEntity, Window, div,
 };
 use gpui_component::button::ButtonVariant;
 use gpui_component::switch::Switch;
@@ -26,7 +27,7 @@ use crate::model::grants::{HELD_BACK, LEVELS, grant_items};
 use crate::model::harness::{chosen_among, pick_detail};
 use crate::model::status::Connection;
 use crate::state::defaults::DefaultsModel;
-use crate::words::{msg, tr};
+use crate::words::{msg, tr, tr_with};
 use ensemblr_lang::Msg;
 use ensemblr_ui::settings_parts::choices::{Choice, Pick, RadioFocus, Radios, picker, radios};
 
@@ -384,6 +385,54 @@ impl DefaultsPane {
         )
     }
 
+    /// What a Task's agent may start: a switch for agents on other Harnesses,
+    /// and one for the Subagents each installed Harness has itself. Pi has
+    /// none, so it has no switch.
+    fn agents_section(
+        &self,
+        defaults: &NewTaskDefaults,
+        locked: bool,
+        cx: &Context<'_, Self>,
+    ) -> impl IntoElement {
+        let agents = defaults.agents;
+        let cross_harness = agents_row(
+            "cross-harness",
+            (
+                tr("settings-defaults-cross-harness").to_owned(),
+                tr("settings-defaults-cross-harness-line").to_owned(),
+            ),
+            (agents.cross_harness, locked),
+            DefaultsChange::CrossHarness,
+            cx,
+        );
+        let native = self
+            .model
+            .read(cx)
+            .installed_harnesses()
+            .iter()
+            .filter_map(|harness| Some((*harness, agents.native.of(*harness)?)))
+            .map(|(harness, on)| {
+                let named = [("harness", harness.to_string().into())];
+                agents_row(
+                    native_switch(harness),
+                    (
+                        tr_with("settings-defaults-native-subagents", &named),
+                        tr_with("settings-defaults-native-subagents-line", &named),
+                    ),
+                    (on, locked),
+                    move |on| DefaultsChange::NativeSubagents(harness, on),
+                    cx,
+                )
+            });
+        let rows = std::iter::once(cross_harness).chain(native).collect();
+        section(
+            msg("settings-defaults-agents-title").get(),
+            Some(msg("settings-defaults-agents-line").get()),
+            group(rows, cx),
+            cx,
+        )
+    }
+
     /// Whether Muse Code's Tasks follow Muse's own Contributor mode setting
     /// or turn it off, a row with a picker; none unless Muse Code is
     /// installed.
@@ -474,8 +523,41 @@ impl Render for DefaultsPane {
             .child(self.grants_section(&defaults, locked, cx))
             .child(self.model_section(&defaults, locked, cx))
             .child(Self::follow_group(&defaults, locked, cx))
+            .child(self.agents_section(&defaults, locked, cx))
             .children(self.contributor_group(&defaults, locked, cx))
     }
+}
+
+/// The id of the switch for the Subagents `harness` has itself.
+const fn native_switch(harness: Harness) -> &'static str {
+    match harness {
+        Harness::ClaudeCode => "native-subagents-claude-code",
+        Harness::Codex => "native-subagents-codex",
+        Harness::Pi => "native-subagents-pi",
+        Harness::Muse => "native-subagents-muse",
+    }
+}
+
+/// A row about what agents may start: the switch `id` with `label` and
+/// `line`, which is `on`, or `locked`, and saves what `change` makes of a
+/// click.
+fn agents_row(
+    id: &'static str,
+    (label, line): (String, String),
+    (on, locked): (bool, bool),
+    change: impl Fn(bool) -> DefaultsChange + 'static,
+    cx: &Context<'_, DefaultsPane>,
+) -> AnyElement {
+    let pane = cx.entity().downgrade();
+    let switch = Switch::new(id)
+        .checked(on)
+        .disabled(locked)
+        .on_click(move |on, window, cx| choose(&pane, change(*on), window, cx));
+    let switch = div()
+        .debug_selector(move || id.to_owned())
+        .child(switch)
+        .into_any_element();
+    row(label, Some(line.into()), switch, None, cx)
 }
 
 /// Asks the pane behind `pane` to save `change`.

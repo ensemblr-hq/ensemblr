@@ -17,6 +17,7 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
+use crate::agents;
 use crate::automation::{self, WebhookListener};
 use crate::computer_use::{self, Broker};
 use crate::config::Config;
@@ -75,6 +76,9 @@ pub enum StartError {
 pub struct Daemon {
     /// Serves the Computer use socket.
     computer_use: JoinHandle<()>,
+    /// Serves the tools Tasks' agents start other agents with, when it found
+    /// a port to listen on.
+    agents: Option<JoinHandle<()>>,
     registry: Arc<Registry>,
     shutdown: watch::Sender<bool>,
     acceptor: JoinHandle<()>,
@@ -182,12 +186,15 @@ impl Daemon {
         .with_process(Process::begun(config.socket.clone(), config.log));
         shared.updates = local_updates;
         shared.updates.worker.confirm_started(*stopping.borrow());
+        sweep_agent_states(&shared.layout);
+        let agents_listener = shared.agents.listen();
         let registry = Arc::new(Registry::new(shared).with_warm_spare(config.warm_spare));
         connectors::probe_after_start(&registry.shared);
         crate::model_probe::probe_after_start(&registry.shared, config.model_probe);
         registry.shared.accounts.resume();
         write_out_skills(Arc::clone(&registry.shared));
         let (shutdown, stopping) = watch::channel(false);
+        let agents = agents::spawn(&registry.shared.agents, agents_listener, stopping.clone());
         let triggers = automation::spawn_engine(
             Arc::clone(&registry),
             config.triggers,
@@ -207,6 +214,7 @@ impl Daemon {
         tracing::info!(socket = %config.socket.display(), "listening");
         Ok(Self {
             computer_use,
+            agents,
             registry,
             shutdown,
             acceptor,
@@ -278,6 +286,11 @@ impl Daemon {
         if let Err(error) = self.computer_use.await {
             tracing::warn!(%error, "the Computer use acceptor failed");
         }
+        if let Some(agents) = self.agents
+            && let Err(error) = agents.await
+        {
+            tracing::warn!(%error, "serving the agents' tools failed");
+        }
         if let Err(error) = self.triggers.await {
             tracing::warn!(%error, "the trigger engine failed");
         }
@@ -307,6 +320,20 @@ impl Daemon {
             Err(_) => tracing::error!("the history store didn't finish in time"),
         }
         drop(self.locks);
+    }
+}
+
+/// Removes the state folders of the agents the last daemon ran (ADR 0326):
+/// an agent is known only while its daemon runs, so nothing opens one again.
+/// What can't be removed from `layout` is logged and left.
+fn sweep_agent_states(layout: &Layout) {
+    let states = layout.agent_states();
+    match fs::remove_dir_all(&states) {
+        Ok(()) => tracing::info!("removed the last daemon's agents' state folders"),
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => {
+            tracing::warn!(%error, folder = %states.display(), "couldn't remove the last daemon's agents' state folders");
+        }
     }
 }
 

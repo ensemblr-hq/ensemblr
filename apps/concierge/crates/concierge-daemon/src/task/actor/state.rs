@@ -3,20 +3,20 @@
 use std::mem;
 use std::sync::Arc;
 
-use concierge_core::{Access, RunOutcome, Task, TaskId};
+use concierge_core::{Access, Harness, RunOutcome, Task, TaskId};
 use concierge_event::{
     AutomationEvent, Event, NoticeRemedy, PermissionOutcome, Recorded, TaskActivity, TaskEvent,
 };
 use concierge_protocol::{
-    AnswerId, Author, Entry, EntryKind, Failure, FailureKind, PermissionPrompt, QuestionPrompt,
-    QuestionResolution, RequestId, Resolution, TaskInfo, TaskState, TaskStatus, TurnOutcome,
-    Update, turn_failed_notice,
+    AnswerId, Author, Entry, EntryKind, Failure, FailureKind, PermissionPrompt, PromptAgent,
+    QuestionPrompt, QuestionResolution, RequestId, Resolution, TaskInfo, TaskState, TaskStatus,
+    TurnOutcome, Update, turn_failed_notice,
 };
 
 use concierge_store::SealedKey;
 
 use super::gate::WITHDRAWN;
-use super::{Actor, Waiting, describe};
+use super::{Actor, Asking, Waiting, describe};
 use crate::config::RUN_IDLE;
 use crate::connection::ConnectionId;
 use crate::notify::{Need, Notice};
@@ -219,9 +219,10 @@ impl Actor {
     }
 
     /// Whether the Task is at work: Claude has a turn to work on, or a
-    /// Subagent runs, which it can after Claude's turn ended.
+    /// Subagent runs, which it can after Claude's turn ended, or an agent it
+    /// started on any Harness does or ended with an answer it has yet to get.
     pub(super) fn is_working(&self) -> bool {
-        self.has_turn() || self.subagents.is_busy()
+        self.has_turn() || self.subagents.is_busy() || self.agents.is_busy()
     }
 
     /// Whether Claude has a turn to work on: one it's on, an answer it
@@ -272,25 +273,31 @@ impl Actor {
     pub(super) async fn withdraw_prompts(&mut self) {
         let prompts = mem::take(&mut self.prompts);
         self.withdraw(prompts, WITHDRAWN).await;
-        self.withdraw_questions();
+        self.withdraw_questions(|_| true);
     }
 
-    /// Withdraws what waits from the turn that just ended: every Question,
-    /// and every request but those a running Subagent asked, which Claude
-    /// Code still waits on. The caller settles the status.
+    /// Withdraws what waits from the turn that just ended: Claude's own
+    /// Questions, and every request but those of a Subagent or an agent still
+    /// at work, whose Harness still waits on it. The caller settles the
+    /// status.
     pub(super) async fn withdraw_turn_prompts(&mut self) {
-        let subagents = &self.subagents;
         let (kept, ended): (Vec<Waiting>, Vec<Waiting>) = mem::take(&mut self.prompts)
             .into_iter()
             .partition(|waiting| {
                 waiting
                     .agent
                     .as_deref()
-                    .is_some_and(|agent| subagents.runs_as(agent))
+                    .is_some_and(|agent| self.is_at_work(agent))
             });
         self.prompts = kept;
         self.withdraw(ended, WITHDRAWN).await;
-        self.withdraw_questions();
+        self.withdraw_questions(|asking| asking.agent.is_none());
+    }
+
+    /// Withdraws the Questions of `agent`, one the Task's agent started, now
+    /// that it ended. The caller settles the status.
+    pub(super) fn withdraw_questions_of(&mut self, agent: &str) {
+        self.withdraw_questions(|asking| asking.agent.as_deref() == Some(agent));
     }
 
     /// Withdraws the requests the Subagents Claude Code knows as `agents`
@@ -323,8 +330,13 @@ impl Actor {
         self.record_activities(asked).await;
     }
 
-    fn withdraw_questions(&mut self) {
-        for asking in mem::take(&mut self.questions) {
+    /// Withdraws the Questions that `which` picks.
+    fn withdraw_questions(&mut self, which: impl Fn(&Asking) -> bool) {
+        let (withdrawn, kept): (Vec<Asking>, Vec<Asking>) = mem::take(&mut self.questions)
+            .into_iter()
+            .partition(|asking| which(asking));
+        self.questions = kept;
+        for asking in withdrawn {
             self.broadcast(&Update::QuestionResolved {
                 request: asking.prompt.request,
                 resolution: QuestionResolution::Withdrawn,
@@ -388,26 +400,40 @@ impl Actor {
     /// Tells the user `prompt` waits, unless the daemon is stopping and
     /// it's about to be withdrawn.
     pub(super) fn notify(&self, prompt: &PermissionPrompt) {
-        self.raise(Need::Approval, record::prompt_summary(prompt));
+        self.raise(
+            Need::Approval,
+            self.asks(prompt.agent.as_ref()),
+            record::prompt_summary(prompt),
+        );
     }
 
     /// Tells the user Claude's Questions wait, unless the daemon is
     /// stopping and they're about to be withdrawn.
     pub(super) fn notify_question(&self, prompt: &QuestionPrompt) {
+        let harness = self.asks(prompt.agent.as_ref());
         self.raise(
             Need::Answer,
-            record::questions::summary(prompt, self.task.harness().agent()),
+            harness,
+            record::questions::summary(prompt, harness.agent()),
         );
     }
 
-    fn raise(&self, need: Need, action: String) {
+    /// The Harness that asks: that of `agent`, or the Task's own when nobody
+    /// else does.
+    fn asks(&self, agent: Option<&PromptAgent>) -> Harness {
+        agent.map_or_else(|| self.task.harness(), |agent| agent.harness)
+    }
+
+    /// Tells the user that `harness` needs them, as `need` and `action` say,
+    /// unless the daemon is stopping.
+    fn raise(&self, need: Need, harness: Harness, action: String) {
         if self.shared.is_stopping() {
             return;
         }
         self.shared.notifier.user_needed(Notice {
             task: self.task.id(),
             title: self.title.clone(),
-            harness: self.task.harness(),
+            harness,
             need,
             action,
         });
@@ -468,7 +494,7 @@ impl Actor {
                 .collect(),
             options: self.current_options(),
             context_window: self.context_window.usage(),
-            subagents: self.subagents.calls(),
+            subagents: self.running_subagents(),
             held: self.held_messages(),
             waiting: self.waiting(),
             sharing: self.sharing(),

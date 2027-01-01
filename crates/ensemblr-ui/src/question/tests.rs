@@ -140,6 +140,7 @@ fn card(
 fn asked(questions: Vec<Question>) -> Asked {
     Asked {
         agent: "Claude".into(),
+        asker: None,
         questions,
     }
 }

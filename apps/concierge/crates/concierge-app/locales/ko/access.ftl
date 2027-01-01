@@ -119,6 +119,11 @@ access-asked-web-search = { $agent } 에이전트가 웹을 검색하려고 해�
 # A permission prompt's sentence for a tool with no everyday words. $shown is the tool's name.
 access-asked-other = { $agent } 에이전트가 { $shown } 도구를 사용하려고 해요
 
+# Over a permission prompt or Questions: the Subagent that asks, by its Harness, such as "Codex".
+access-asker = { $harness } 하위 에이전트
+# As above, with a few words on its work, such as "Check the totals".
+access-asker-at-work = { $harness } 하위 에이전트: { $description }
+
 # The third answer on a permanent-delete prompt in Auto, when the scope is too long for the button.
 access-allow-for-task = 이 작업이 끝날 때까지 허용
 

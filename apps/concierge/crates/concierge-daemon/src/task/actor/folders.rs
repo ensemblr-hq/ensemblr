@@ -231,9 +231,11 @@ impl Actor {
         }
     }
 
-    /// What [`lost`] finds of the running `claude`'s Folders in `now`, the
-    /// Task as it is after the detach of `detached`. Places that can't be
-    /// read count as gone, and `detached` is then the one to name.
+    /// What [`lost`] finds of the Folders the running `claude` and its agents
+    /// have in `now`, the Task as it is after the detach of `detached`. Places
+    /// that can't be read count as gone, and `detached` is then the one to
+    /// name. So it is while an agent starts, since what that one gets isn't
+    /// known yet.
     async fn lost(&mut self, now: &Task, detached: &Folder) -> Option<Folder> {
         let (attached, left) = given_now(&self.shared, now)
             .await
@@ -242,10 +244,22 @@ impl Actor {
                 let held = self.folders.iter().map(|given| given.folder.clone()).collect();
                 (held, Vec::new())
             });
+        if self.agents.is_starting() {
+            return Some(detached.clone());
+        }
         let level = now.access().level();
-        lost(&self.folders, level, &left, &attached, detached).cloned()
+        let held: Vec<Given> = self
+            .folders
+            .iter()
+            .chain(self.agents.folders())
+            .cloned()
+            .collect();
+        lost(&held, level, &left, &attached, detached).cloned()
     }
+}
 
+/// What another Machine, or the Task's Project, changes about the Folders.
+impl Actor {
     /// Another Machine made a Folder read only or detached it, lowered the
     /// Access level, switched a Grant off, moved the Task out of its Project,
     /// changed its Connectors or removed an Ensemblr link in `recorded` (or a

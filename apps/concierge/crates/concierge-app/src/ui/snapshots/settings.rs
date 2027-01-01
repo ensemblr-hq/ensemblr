@@ -233,9 +233,8 @@ impl Scene {
             | Self::DiagnosticsMuseTooOld
             | Self::DiagnosticsCodexTooOld
             | Self::Network => 1880.,
-            Self::Defaults | Self::DefaultsEveryHarness | Self::Confirming | Self::ModelGone => {
-                1680.
-            }
+            Self::DefaultsEveryHarness => 2080.,
+            Self::Defaults | Self::Confirming | Self::ModelGone => 1680.,
             Self::General | Self::GeneralNix => 400.,
             Self::GeneralDictation => 750.,
             Self::NetworkReadOnly => 1240.,
@@ -292,6 +291,7 @@ fn defaults() -> NewTaskDefaults {
         harness: None,
         account: None,
         muse_contributor_mode: concierge_client::MuseContributorMode::default(),
+        agents: concierge_client::AgentSettings::default(),
     }
 }
 

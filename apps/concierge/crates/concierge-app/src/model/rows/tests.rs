@@ -543,6 +543,7 @@ fn the_activity_follows_what_claude_is_doing() {
             why: concierge_core::AskReason::ApprovalMode,
             trigger: None,
             allow_for_task: None,
+            agent: None,
         },
     });
     assert_eq!(activity(&timeline, true), Activity::Waiting);

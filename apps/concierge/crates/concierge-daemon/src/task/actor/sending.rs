@@ -189,16 +189,10 @@ impl Actor {
     ///
     /// Returns what recording the message fails with.
     pub(super) async fn start_message(&mut self, message: &mut Outgoing) -> Result<(), Failure> {
-        self.ensemblr_lease_expired();
-        if self.stale.any() && !self.is_working() {
-            self.stop_session().await;
-        }
+        self.drop_stale().await;
         self.record_outgoing(message).await?;
 
-        self.ensemblr_lease_expired();
-        if self.stale.any() && !self.is_working() {
-            self.stop_session().await;
-        }
+        self.drop_stale().await;
         self.outputs.begin().await;
         let text = task_attachments::message_for_claude(&message.text, &message.attachments);
         if self.turn.stop_by.is_some()

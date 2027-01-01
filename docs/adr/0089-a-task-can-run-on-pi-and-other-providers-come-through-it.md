@@ -1,6 +1,6 @@
 # A Task can run on Pi, and every other provider comes through it
 
-Amended by ADR 0324: Muse Code is the fourth Harness. Other providers still come through Pi.
+Amended by ADR 0324: Muse Code is the fourth Harness. Other providers still come through Pi. Amended by ADR 0326: Pi has no Subagents of its own, and a Pi Task's agent can start some through Concierge.
 
 ADR 0087 added Codex as a second Harness and left Mistral open: it could come through Pi's RPC mode, which brings Mistral's models but replaces the harness, or through Vibe's ACP adapter, which keeps Vibe's harness but inherits ACP's gaps. Pi answers more than Mistral. It reaches Mistral, Gemini, OpenRouter, Groq, local models and anything else with an API key, and it can sign in to a ChatGPT subscription. Its RPC mode, `pi --mode rpc`, speaks JSON lines over stdio and offers models and thinking levels, context usage, compaction, slash commands, MCP and an extension API. It has no Subagents, it doesn't title sessions, and it runs every tool call without asking.
 

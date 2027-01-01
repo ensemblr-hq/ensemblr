@@ -41,6 +41,8 @@ concierge-protocol.workspace = true
 # Renders a Published copy's page before it is encrypted (ADR 0098).
 concierge-published.workspace = true
 ensemblr-sandbox.workspace = true
+# The MCP server a Task's agent starts other agents with (ADR 0326).
+axum.workspace = true
 concierge-event.workspace = true
 concierge-store.workspace = true
 # The Sync server's API and the client for it (ADR 0065).
@@ -98,8 +100,6 @@ libc.workspace = true
 # `test_bus`, a private session bus for the D-Bus tests.
 ensemblr-host = { workspace = true, features = ["test-support"] }
 ensemblr-update = { workspace = true, features = ["test-support"] }
-# A fake Ensemblr control server on loopback for the Bridge's tests.
-axum.workspace = true
 concierge-client.workspace = true
 # A Sync server on loopback for the Account tests.
 ensemblr-server = { workspace = true, features = ["testing"] }

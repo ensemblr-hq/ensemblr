@@ -82,6 +82,7 @@
 pub(crate) const PATIENCE: std::time::Duration = std::time::Duration::from_secs(120);
 
 mod account;
+mod agents;
 mod automation;
 mod claude_setup;
 mod computer_use;

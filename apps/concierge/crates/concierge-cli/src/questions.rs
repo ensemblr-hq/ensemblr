@@ -8,7 +8,7 @@ use concierge_client::{
     QuestionReply, plain_label,
 };
 
-use crate::render::visible;
+use crate::render::{visible, who_asks};
 
 /// What the terminal asks once every Question has an answer.
 const REVIEW: &str = "Send these answers? [y = send, n = start over, `decline` = refuse] ";
@@ -25,7 +25,8 @@ const DECLINE: &str = "decline";
 /// The Questions in full, as a list for a terminal nobody can answer on.
 pub(crate) fn prompt(prompt: &QuestionPrompt, agent: &str) -> String {
     let total = prompt.questions.len();
-    let mut text = format!("{agent} asks:");
+    let (asker, agent) = who_asks(prompt.agent.as_ref(), agent);
+    let mut text = format!("{asker}{agent} asks:");
     for (index, question) in prompt.questions.iter().enumerate() {
         let _infallible = write!(text, "\n{}", question_block(question, index, total));
     }
@@ -225,7 +226,8 @@ impl Dialog {
 
     /// What to show first.
     pub(crate) fn opening(&self, agent: &str) -> String {
-        format!("{agent} asks:\n{}", self.current())
+        let (asker, agent) = who_asks(self.prompt.agent.as_ref(), agent);
+        format!("{asker}{agent} asks:\n{}", self.current())
     }
 
     /// Reads the user's next line.
@@ -378,9 +380,10 @@ fn answer_text(reply: &QuestionReply) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use concierge_client::{
-        AnsweredQuestion, FailureKind, Question, QuestionAnswer, QuestionOption, QuestionPrompt,
-        QuestionReply,
+        AnsweredQuestion, FailureKind, PromptAgent, Question, QuestionAnswer, QuestionOption,
+        QuestionPrompt, QuestionReply,
     };
+    use concierge_core::Harness;
 
     use super::{Choice, Dialog, Step, answered, parse_choice, prompt as prompt_text, still_waits};
 
@@ -410,6 +413,7 @@ mod tests {
         QuestionPrompt {
             request: "q1".to_owned(),
             questions,
+            agent: None,
         }
     }
 
@@ -601,6 +605,22 @@ mod tests {
     fn declining_at_a_question_sends_a_decline() {
         let mut dialog = Dialog::new(asked(vec![question("Format", false)]));
         assert_eq!(dialog.feed("Decline"), Step::Send(QuestionAnswer::Declined));
+    }
+
+    #[test]
+    fn a_subagents_questions_name_its_harness_and_its_work() {
+        let theirs = QuestionPrompt {
+            agent: Some(PromptAgent {
+                call: "a1".to_owned(),
+                description: Some("Draft the letter".to_owned()),
+                harness: Harness::Muse,
+            }),
+            ..asked(vec![question("Format", false)])
+        };
+        let named = "Subagent on Muse Code: Draft the letter\nMuse asks:\n";
+
+        assert!(prompt_text(&theirs, "Claude").starts_with(named));
+        assert!(Dialog::new(theirs).opening("Claude").starts_with(named));
     }
 
     #[test]

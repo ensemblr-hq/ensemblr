@@ -99,7 +99,7 @@ What a slash command Claude Code runs by itself, such as `/mcp` or `/context`, p
 _Avoid_: Local command output, Notice, System message
 
 **Subagent**:
-A helper Claude starts in a Task with Claude Code's `Agent` tool. It works on part of the Task in a conversation of its own and can keep going after Claude's turn ends; the Task stays at work until it finishes. Its messages and tool calls go into the Task's history under the call that started it, and its final answer is that call's result.
+A helper an agent starts in a Task: with its Harness's own tool, such as Claude Code's `Agent`, or with Concierge's, on any Harness and model. It works on part of the Task in a conversation of its own, with at most the Task's access, and can keep going after the turn ends; the Task stays at work until it finishes. Its messages and tool calls go into the Task's history under the call that started it, and its final answer is that call's result. One that Concierge started can get follow-ups.
 _Avoid_: Agent, Sub-task, Worker, Background task
 
 ### Access

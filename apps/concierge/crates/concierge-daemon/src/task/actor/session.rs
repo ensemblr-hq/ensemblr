@@ -3,51 +3,56 @@
 use std::mem;
 use std::sync::Arc;
 
-use concierge_core::{Harness, Model, SessionId};
+use concierge_core::{Harness, Model, SessionId, Task};
 use concierge_event::TaskEvent;
 use concierge_protocol::{TaskStatus, TurnOutcome};
 use ensemblr_harness::{Event as ClaudeEvent, Exit, SessionStart, exit_summary, plain_text};
 use tokio::sync::oneshot;
 use tokio::time::{Instant, timeout_at};
 
+use super::agents::{Leaving, is_hand_over};
 use super::ending::WIND_DOWN;
 use super::{
     Actor, Conversation, McpStatus, Slot, Stale, Started, Starting, Titling, Turn, describe,
 };
-use crate::task::launch::{self, Launch};
+use crate::agents::Launched as AgentsLaunched;
+use crate::harness::HarnessBackend;
+use crate::registry::Shared;
+use crate::task::launch::{self, Launch, Seat};
 
-impl Actor {
-    /// Starts `claude` in the background; [`Actor::started`] takes it from
-    /// there. What it starts with is read from the store as it starts, so a
-    /// Folder attached to the Task's Project a moment ago is in it. A new
-    /// process has no Stop to hold.
+impl Starting {
+    /// Starts a Harness through `backend` for `task` in `seat`, in the
+    /// background, once `before`, the processes that held its session until
+    /// now, are gone. `resumes` says whether the session has a conversation to
+    /// go on with. Returns the start, which ends when it is dropped.
     ///
-    /// The launch lets go of the daemon's state before the Harness starts,
-    /// since the store's thread ends with its last handle and a slow start
-    /// shouldn't hold it up. A `claude` that doesn't start drops its
+    /// The launch lets go of the daemon's state, `shared`, before the Harness
+    /// starts, since the store's thread ends with its last handle and a slow
+    /// start shouldn't hold it up. A Harness that doesn't start drops its
     /// sandbox, and one the actor stopped waiting for ends as its session is
     /// dropped.
-    pub(super) async fn start_session(&mut self) {
-        self.stop_hold.reset();
-        self.ensemblr_restart = super::bridge::Restart::default();
-        let harness = self.task.harness();
-        let Some(backend) = self.shared.harness_backend(harness) else {
-            self.start_failed(format!("Install {harness}, then restart Concierge."))
-                .await;
-            return;
-        };
-        let shared = Arc::clone(&self.shared);
-        let task = self.task.clone();
-        let session = self.task.session();
-        let level = self.task.access().level();
-        let (start, fallback) = if self.conversation == Conversation::Resumable {
+    pub(super) fn begin(
+        shared: &Arc<Shared>,
+        backend: HarnessBackend,
+        task: Task,
+        seat: Seat,
+        resumes: bool,
+        before: Option<Leaving>,
+    ) -> Self {
+        let shared = Arc::clone(shared);
+        let session = task.session();
+        let level = task.access().level();
+        let (start, fallback) = if resumes {
             (SessionStart::Resume(session), SessionStart::New(session))
         } else {
             (SessionStart::New(session), SessionStart::Resume(session))
         };
         let (sender, receiver) = oneshot::channel();
         let task = tokio::spawn(async move {
-            let launch = launch::launch(&shared, &task).await;
+            if let Some(before) = before {
+                before.gone().await;
+            }
+            let launch = launch::launch(&shared, &task, &seat).await;
             drop(shared);
             let started = match launch {
                 Ok(Launch {
@@ -59,6 +64,7 @@ impl Actor {
                     connectors,
                     ensemblr,
                     folders,
+                    agents,
                 }) => backend
                     .start(&settings, start, fallback)
                     .await
@@ -69,6 +75,7 @@ impl Actor {
                         sandbox,
                         computer_use,
                         ensemblr,
+                        agents,
                         notices,
                         connectors,
                         folders,
@@ -80,8 +87,40 @@ impl Actor {
             };
             let _gone = sender.send(started);
         });
+        Self { receiver, task }
+    }
+
+    /// Ends the start, and returns once nothing of it is left.
+    pub(super) async fn abandon(mut self) {
+        self.task.abort();
+        let _ended_either_way = (&mut self.task).await;
+    }
+}
+
+impl Actor {
+    /// Starts `claude` in the background; [`Actor::started`] takes it from
+    /// there. What it starts with is read from the store as it starts, so a
+    /// Folder attached to the Task's Project a moment ago is in it. A new
+    /// process has no Stop to hold.
+    pub(super) async fn start_session(&mut self) {
+        self.stop_hold.reset();
+        self.ensemblr_restart = super::bridge::Restart::default();
+        let harness = self.task.harness();
+        let Some(backend) = self.shared.harness_backend(harness) else {
+            self.start_failed(format!("Install {harness}, then restart Concierge."))
+                .await;
+            return;
+        };
+        let starting = Starting::begin(
+            &self.shared,
+            backend,
+            self.task.clone(),
+            Seat::Task,
+            self.conversation == Conversation::Resumable,
+            None,
+        );
         self.stale = Stale::default();
-        self.session = Slot::Starting(Starting { receiver, task });
+        self.session = Slot::Starting(starting);
         self.tell_waiting();
     }
 
@@ -129,6 +168,7 @@ impl Actor {
                 sandbox,
                 computer_use,
                 ensemblr,
+                agents,
                 notices,
                 connectors,
                 folders,
@@ -184,12 +224,10 @@ impl Actor {
                 self.sandbox = sandbox;
                 self.computer_use = computer_use;
                 self.ensemblr = ensemblr;
+                self.agents_launched = agents;
+                self.connect_agents();
                 self.failed_servers.clear();
-                self.connectors = match self.task.harness() {
-                    Harness::ClaudeCode => connectors,
-                    Harness::Codex | Harness::Muse => connectors.refusing_denied(),
-                    Harness::Pi => connectors.refusing_denied().naming_tools_as_pi(),
-                };
+                self.connectors = connectors.held_by(self.task.harness());
                 self.mcp_status = McpStatus::default();
                 for text in mem::take(&mut self.queued) {
                     self.write_message(&text).await;
@@ -225,11 +263,27 @@ impl Actor {
         self.conversation_reached(Conversation::Started);
     }
 
+    /// Lets go of what the Task's `claude` ran in and with, now that it has
+    /// stopped: its directory, its sandbox, and the tokens of the servers it
+    /// reached. No call of its own waits any more.
+    pub(super) fn release_places(&mut self) {
+        self.working_directory = None;
+        self.sandbox = None;
+        self.computer_use = None;
+        self.ensemblr = None;
+        self.agents_launched = AgentsLaunched::default();
+        self.agents.calls_over();
+    }
+
     /// Stops the running `claude` and nothing else: the turn, the messages
     /// waiting and the status stay for the one that starts next. The calls
-    /// its hook let go on end with it.
+    /// its hook let go on end with it, and those of the agents at work on
+    /// other processes don't.
     pub(super) async fn stop_running(&mut self) {
-        self.allowances.clear();
+        self.allowances.retain(|_, allowance| {
+            let agent = allowance.agent.as_deref();
+            agent.is_some_and(|agent| self.agents.runs_as(agent))
+        });
         if let Slot::Running(mut session) = mem::replace(&mut self.session, Slot::Stopped)
             && let Err(error) = session.stop().await
         {
@@ -237,6 +291,8 @@ impl Actor {
         }
     }
 
+    /// `claude` couldn't start, as `message` says: the turn that waited for it
+    /// fails. Agents at work go on, and so does the Task with them.
     pub(super) async fn start_failed(&mut self, message: String) {
         tracing::warn!(task = %self.task.id(), %message, "claude couldn't start");
         let working = self.is_working();
@@ -248,7 +304,12 @@ impl Actor {
             })
             .await;
         }
-        self.set_status(TaskStatus::Failed { message });
+        self.agents.keep_endings();
+        if self.agents.is_running() {
+            self.settle_status();
+        } else {
+            self.set_status(TaskStatus::Failed { message });
+        }
     }
 
     /// Writes `text` to the running Harness. It counts as unread until
@@ -312,6 +373,7 @@ impl Actor {
             && self.prompts.is_empty()
             && self.questions.is_empty();
         self.working_directory = None;
+        self.cut_off_agents().await;
         let message = match session.stop().await {
             Ok(exit) => describe_exit(&exit, self.task.harness().agent()),
             Err(error) => format!(
@@ -321,9 +383,7 @@ impl Actor {
             ),
         };
         drop(session);
-        self.sandbox = None;
-        self.computer_use = None;
-        self.ensemblr = None;
+        self.release_places();
         self.refused.clear();
         self.allowances.clear();
         self.stale.widened.clear();
@@ -335,6 +395,8 @@ impl Actor {
         if self.resend_unread().await {
             return;
         }
+        self.note_hand_over();
+        self.agents.keep_endings();
         self.queued.clear();
         if self.turn.is_running() {
             self.settle_outputs().await;
@@ -349,6 +411,15 @@ impl Actor {
             self.set_status(TaskStatus::Failed { message });
         }
         self.deliver_held(held).await;
+    }
+
+    /// The Task's agent has read how its agents ended, unless the message that
+    /// says so still waits for a Harness, or for the running one to take it.
+    pub(super) fn note_hand_over(&mut self) {
+        let mut waiting = self.turn.unread.iter().chain(&self.queued);
+        if !waiting.any(|text| is_hand_over(text)) {
+            self.agents.handed_over();
+        }
     }
 
     /// Hands the messages a `claude` that just exited never read to the
@@ -410,7 +481,7 @@ fn describe_exit(exit: &Exit, agent: &str) -> String {
 /// Sends `text` through `send`, adding the pending snapshot to ordinary text.
 /// Returns the prefix it put in front, and consumes `pending` only after
 /// successful delivery.
-async fn send_with_memory<E, F: Future<Output = Result<(), E>>>(
+pub(super) async fn send_with_memory<E, F: Future<Output = Result<(), E>>>(
     pending: &mut Option<String>,
     text: &str,
     send: impl FnOnce(String) -> F,

@@ -33,6 +33,7 @@ use ensemblr_harness::mcp_tool_prefix;
 use serde_json::{Map, Value, json};
 
 use super::{applies, is_codex_app};
+use crate::agents::SERVER_NAME as AGENTS_SERVER;
 
 /// Claude Code's code for a project's server the user hasn't approved,
 /// which it keeps per directory.
@@ -76,6 +77,9 @@ pub(crate) struct Plan {
     /// Whether the layers turn the Ensemblr Connector on: the Harness gets
     /// Ensemblr's server while Ensemblr runs (ADR 0124).
     pub(crate) ensemblr: bool,
+    /// Whether the Harness gets Concierge's own tools for starting agents
+    /// (ADR 0326): unless a layer names them and turns them off.
+    pub(crate) agents: bool,
 }
 
 /// A Program on this computer, as the catalog has it.
@@ -157,6 +161,10 @@ impl Plan {
             }
         }
         plan.ensemblr = ensemblr_on(layers);
+        plan.agents = !plan
+            .denied
+            .iter()
+            .any(|name| name.as_str() == AGENTS_SERVER);
         plan
     }
 

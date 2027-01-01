@@ -38,6 +38,17 @@ tools-used-skill = スキル { $target } を使用しました
 tools-asking-helper = ヘルパーに依頼中：{ $target }
 # A tool call's whole line once the agent asked a helper; $target is the helper's task.
 tools-asked-helper = ヘルパーに依頼しました：{ $target }
+# Claude waits for the Subagents it started; the line has no target.
+tools-waiting-for-subagents = サブエージェントを待機中
+tools-waited-for-subagents = サブエージェントを待ちました
+# Claude stops a Subagent it started.
+tools-stopping-subagent = サブエージェントを停止中
+tools-stopped-subagent = サブエージェントを停止しました
+# Claude lists the agents, such as Codex, that it can start as Subagents.
+tools-listing-agents = 起動できるエージェントを確認中
+tools-listed-agents = 起動できるエージェントを確認しました
+# The working row, while a Subagent is being started.
+tools-under-way-subagent = サブエージェントを起動中
 # A search pattern shown in quotes. $text is the pattern.
 tools-quoted = 「{ $text }」
 

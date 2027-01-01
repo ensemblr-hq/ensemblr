@@ -7,7 +7,7 @@
 //! machine can't sandbox. The pane greys out what it would refuse and says
 //! why, and still shows its refusal when it does.
 
-use concierge_client::{MuseContributorMode, NewTaskDefaults};
+use concierge_client::{AgentSettings, MuseContributorMode, NewTaskDefaults};
 use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, ThinkingLevel};
 use ensemblr_lang::Msg;
 
@@ -42,6 +42,10 @@ pub(crate) enum DefaultsChange {
     Harness(Harness),
     /// Muse Code's Tasks do this about Contributor mode.
     MuseContributorMode(MuseContributorMode),
+    /// A Task's agent can start agents on every Harness, or only its own.
+    CrossHarness(bool),
+    /// This Harness keeps its own Subagents, or doesn't.
+    NativeSubagents(Harness, bool),
 }
 
 /// The defaults `change` turns `from` into. A level that doesn't permit a
@@ -95,6 +99,20 @@ pub(crate) fn apply(from: &NewTaskDefaults, change: DefaultsChange) -> NewTaskDe
             muse_contributor_mode,
             ..from.clone()
         },
+        DefaultsChange::CrossHarness(cross_harness) => NewTaskDefaults {
+            agents: AgentSettings {
+                cross_harness,
+                ..from.agents
+            },
+            ..from.clone()
+        },
+        DefaultsChange::NativeSubagents(harness, on) => NewTaskDefaults {
+            agents: AgentSettings {
+                native: from.agents.native.with(harness, on),
+                ..from.agents
+            },
+            ..from.clone()
+        },
     }
 }
 
@@ -130,8 +148,9 @@ pub(crate) struct Confirmation {
 
 /// The question `change` asks first, when it widens what every new Task
 /// can do: Full access, Auto, or a Grant switched on. Lowering never asks,
-/// and neither does a model, thinking level, Harness or Contributor mode,
-/// which reach nothing new.
+/// and neither does a model, thinking level, Harness, Contributor mode or
+/// what agents may start, which reach nothing new: an agent has what its Task
+/// has at most (ADR 0326).
 pub(crate) fn confirmation(
     from: &NewTaskDefaults,
     change: &DefaultsChange,
@@ -183,7 +202,9 @@ pub(crate) fn confirmation(
         | DefaultsChange::Model(_)
         | DefaultsChange::Thinking(_)
         | DefaultsChange::Harness(_)
-        | DefaultsChange::MuseContributorMode(_) => None,
+        | DefaultsChange::MuseContributorMode(_)
+        | DefaultsChange::CrossHarness(_)
+        | DefaultsChange::NativeSubagents(..) => None,
     }
 }
 
@@ -264,8 +285,8 @@ pub(crate) const MUSE_CONTRIBUTOR_MODES: [(MuseContributorMode, Msg, Msg); 2] = 
 
 #[cfg(test)]
 mod tests {
-    use concierge_client::{MuseContributorMode, NewTaskDefaults};
-    use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
+    use concierge_client::{AgentSettings, MuseContributorMode, NativeSubagents, NewTaskDefaults};
+    use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, ThinkingLevel};
 
     use super::{DefaultsChange, apply, confirmation, level_rows, switched_off, switched_off_note};
 
@@ -282,6 +303,7 @@ mod tests {
             harness: None,
             account: None,
             muse_contributor_mode: MuseContributorMode::default(),
+            agents: AgentSettings::default(),
         }
     }
 
@@ -295,6 +317,30 @@ mod tests {
             apply(&from, off),
             NewTaskDefaults {
                 muse_contributor_mode: MuseContributorMode::Off,
+                ..from
+            }
+        );
+    }
+
+    #[test]
+    fn what_agents_may_start_changes_alone_and_never_asks() {
+        let from = defaults(AccessLevel::FolderAccess, Vec::new());
+        let own_only = DefaultsChange::CrossHarness(false);
+        let no_native = DefaultsChange::NativeSubagents(Harness::Codex, false);
+
+        assert_eq!(confirmation(&from, &own_only), None);
+        assert_eq!(confirmation(&from, &no_native), None);
+        let to = apply(&apply(&from, own_only), no_native);
+        assert_eq!(
+            to,
+            NewTaskDefaults {
+                agents: AgentSettings {
+                    cross_harness: false,
+                    native: NativeSubagents {
+                        codex: false,
+                        ..NativeSubagents::default()
+                    },
+                },
                 ..from
             }
         );

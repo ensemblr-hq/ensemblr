@@ -295,11 +295,13 @@ pub(super) fn sub_agents() -> Vec<Line> {
             Entry::SubAgent(SubAgent {
                 asked: asked.to_owned().into(),
                 kind: Some("general-purpose".into()),
+                mark: None,
                 steps: 14,
                 took: Some(Duration::from_secs(131)),
                 state,
                 open,
                 stacked,
+                stoppable: false,
             }),
         )
     };
@@ -383,6 +385,7 @@ pub(super) fn tasks() -> Vec<Line> {
 pub(super) fn approvals() -> Vec<Line> {
     let card = ApprovalCard {
         request: "perm-1".into(),
+        asker: None,
         kind: ToolKind::Shell,
         title: "Delete the March drafts".into(),
         subtitle: Some("Claude wants to run a command".into()),

@@ -300,8 +300,32 @@ fn entry_kind(event: &Event, before: Option<Access>, roots: &Roots) -> Option<En
     }
 }
 
+/// What clients see of the start of an agent, or `None` for any other
+/// `activity`.
+fn agent_started(activity: &TaskActivity) -> Option<EntryKind> {
+    let TaskActivity::AgentStarted {
+        call,
+        harness,
+        model,
+        description,
+        ..
+    } = activity
+    else {
+        return None;
+    };
+    Some(EntryKind::AgentStarted {
+        call: call.clone(),
+        harness: *harness,
+        model: model.clone(),
+        description: description.clone(),
+    })
+}
+
+/// What clients see of `activity`, with its files where `roots` has them, or
+/// `None` for a kind this version doesn't know.
 fn activity_kind(activity: &TaskActivity, roots: &Roots) -> Option<EntryKind> {
     Some(match activity {
+        TaskActivity::AgentStarted { .. } => return agent_started(activity),
         TaskActivity::Message {
             author,
             text,

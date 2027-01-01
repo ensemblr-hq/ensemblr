@@ -78,7 +78,7 @@ Never ask needs a confirmation. On a terminal the CLI prints a warning and asks 
 
 While the Task works, the CLI asks you about permission requests and Claude's Questions on the terminal:
 
-- A permission request prints what Claude wants to do and asks `Allow? [y/n]`. When the request can be allowed for the rest of the Task, the prompt is `Allow? [y/n/t]`, and `t` allows it for the rest of the Task.
+- A permission request prints what Claude wants to do and asks `Allow? [y/n]`. When the request can be allowed for the rest of the Task, the prompt is `Allow? [y/n/t]`, and `t` allows it for the rest of the Task. A request from a Subagent starts with a line that names it, such as `Subagent on Codex: Check the totals`.
 - Claude's Questions print as numbered questions. Press Enter to skip one, or type `decline` to refuse them. After the last of several, the CLI asks `Send these answers? [y = send, n = start over, decline = refuse]`.
 - When the CLI has no terminal to ask on, it prints the request, says `Waiting for approval` or `Waiting for an answer`, and waits. Answer it in the app, or with `concierge attach` in a terminal.
 

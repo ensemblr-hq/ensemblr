@@ -10,7 +10,7 @@
 //!   started against another link is out of date.
 //! - [`connect`] mints a starting Harness a token for its Task alone,
 //!   released when the Harness stops ([`Attached`]), and [`attach`] gives
-//!   it the `ensemblr` server ([`server`]). [`reads`] picks what the Task
+//!   it the `ensemblr` server. [`reads`] picks what the Task
 //!   reads of its linked Projects (ADR 0187).
 //! - [`inbox`] takes agents' messages to the Bridge Task the user picked,
 //!   a meta key of this Machine's that never syncs.
@@ -21,7 +21,6 @@ mod inbox;
 mod links;
 pub(crate) mod messages;
 mod reads;
-mod server;
 pub(crate) mod updates;
 mod watcher;
 
@@ -53,6 +52,7 @@ use tokio::task::JoinHandle;
 use tokio::time::sleep;
 
 use crate::connectors::Plan;
+use crate::connectors::loopback::{self, Loopback};
 use crate::registry::{Registry, Shared, internal, unknown_task};
 use crate::store::StoreHandle;
 
@@ -61,6 +61,9 @@ const TASK_META: &str = "ensemblr_task";
 
 /// Last trusted root on this Machine; local metadata never syncs.
 const ROOT_META: &str = "ensemblr_root";
+
+/// The variable that holds a Task's token for Ensemblr's server.
+const TOKEN_VARIABLE: &str = "CONCIERGE_ENSEMBLR_TOKEN";
 
 /// The title a Task without one gives Ensemblr.
 const UNTITLED: &str = "Untitled Task";
@@ -865,7 +868,13 @@ pub(crate) fn attach(
     if task.access().level() != AccessLevel::FullAccess && !plan.ports.contains(&endpoint.port) {
         plan.ports.push(endpoint.port);
     }
-    let (config, environment) = server::entry(task.harness(), &endpoint.mcp_url(), &attached.token);
+    let server = Loopback {
+        name: ENSEMBLR_CONNECTOR,
+        mcp_url: &endpoint.mcp_url(),
+        variable: TOKEN_VARIABLE,
+        token: &attached.token,
+    };
+    let (config, environment) = loopback::entry(task.harness(), server);
     settings.mcp_configs.push(config);
     settings.environment.extend(environment);
 }

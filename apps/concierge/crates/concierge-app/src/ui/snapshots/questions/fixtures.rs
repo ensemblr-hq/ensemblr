@@ -89,6 +89,7 @@ pub(super) fn prompt() -> QuestionPrompt {
                 ],
             },
         ],
+        agent: None,
     }
 }
 
@@ -120,6 +121,7 @@ pub(super) fn long_prompt() -> QuestionPrompt {
                 ),
             ],
         }],
+        agent: None,
     }
 }
 
@@ -154,6 +156,7 @@ pub(super) fn four_prompt() -> QuestionPrompt {
                 option("Plain text", "No formatting at all", Some(PLAIN_LIST)),
             ],
         }],
+        agent: None,
     }
 }
 
@@ -182,6 +185,7 @@ pub(super) fn quick_prompt() -> QuestionPrompt {
                 ),
             ],
         }],
+        agent: None,
     }
 }
 

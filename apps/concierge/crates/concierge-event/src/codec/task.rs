@@ -419,12 +419,16 @@ impl StoredActivity {
             } => Self::QuestionsAnswered {
                 task,
                 call: call.clone(),
-                questions: questions
-                    .iter()
-                    .map(StoredAnsweredQuestion::from_question)
-                    .collect(),
+                questions: StoredAnsweredQuestion::from_questions(questions),
                 declined: *declined,
             },
+            TaskActivity::AgentStarted {
+                call,
+                harness,
+                model,
+                description,
+                ..
+            } => Self::from_agent_started(task, call, *harness, model.as_deref(), description),
             TaskActivity::PermissionAsked {
                 call,
                 tool,
@@ -533,6 +537,7 @@ impl StoredActivity {
                     .collect(),
                 declined: *declined,
             },
+            Self::AgentStarted { .. } => return Ok(self.to_agent_started()),
             Self::PermissionAsked { .. } => return Ok(self.to_permission_asked()),
             Self::Unknown => return Ok(None),
         }))

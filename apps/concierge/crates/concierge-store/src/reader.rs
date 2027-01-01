@@ -488,6 +488,16 @@ impl Reader {
         query::allowed_for_task(&self.connection, task)
     }
 
+    /// How many times an agent of `task`'s agent was set to work, on any
+    /// Machine (ADR 0326). Returns the count.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`].
+    pub fn agents_started(&self, task: TaskId) -> Result<u32, StoreError> {
+        query::agents_started(&self.connection, task)
+    }
+
     /// Who shares `task`: the Account that started it, when that is
     /// another Account, and every Collaborator it invited, removed ones
     /// included (ADR 0086).

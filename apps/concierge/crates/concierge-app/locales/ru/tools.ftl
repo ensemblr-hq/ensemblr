@@ -38,6 +38,17 @@ tools-used-skill = Использовал навык { $target }
 tools-asking-helper = Спрашиваю помощника: { $target }
 # A tool call's whole line once the agent asked a helper; $target is the helper's task.
 tools-asked-helper = Спросил помощника: { $target }
+# Claude waits for the Subagents it started; the line has no target.
+tools-waiting-for-subagents = Жду суб-агентов
+tools-waited-for-subagents = Дождался суб-агентов
+# Claude stops a Subagent it started.
+tools-stopping-subagent = Останавливаю суб-агента
+tools-stopped-subagent = Остановил суб-агента
+# Claude lists the agents, such as Codex, that it can start as Subagents.
+tools-listing-agents = Проверяю, каких агентов можно запустить
+tools-listed-agents = Проверил, каких агентов можно запустить
+# The working row, while a Subagent is being started.
+tools-under-way-subagent = Запускаю суб-агента
 # A search pattern shown in quotes. $text is the pattern.
 tools-quoted = «{ $text }»
 

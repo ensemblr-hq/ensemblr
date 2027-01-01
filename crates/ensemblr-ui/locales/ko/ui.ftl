@@ -74,6 +74,9 @@ ui-timeline-thought-for = { $time } 동안 생각함
 # Same as English.
 ui-timeline-sub-agent-facts = { $steps } · { $time }
 
+# The tooltip of the Stop button on a running Subagent's row, which stops that one alone.
+ui-timeline-stop-sub-agent = 이 하위 에이전트 중지
+
 # The task list's line: "Tasks · 3 of 7 done".
 ui-timeline-tasks = 할 일 · { $all }개 중 { $done }개 완료
 

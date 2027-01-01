@@ -131,6 +131,10 @@ impl Relay {
         self.relay.answer(id, decision)
     }
 }
+/// The key in [`PermissionRequest::extra`] for the turn a hook's call belongs
+/// to. The translator, which knows whose turn that is, takes it out again.
+pub(crate) const TURN: &str = "turn_id";
+
 /// Turns hook `input` into the permission request identified by `id`.
 /// An MCP hook name is display text only. Its policy name stays unvouched.
 fn request(id: PermissionRequestId, mut input: Value) -> PermissionRequest {
@@ -154,7 +158,10 @@ fn request(id: PermissionRequestId, mut input: Value) -> PermissionRequest {
         decision_reason: None,
         blocked_path: None,
         agent_id: None,
-        extra: Map::new(),
+        extra: text(TURN)
+            .map(|turn| (TURN.to_owned(), turn.into()))
+            .into_iter()
+            .collect(),
     }
 }
 

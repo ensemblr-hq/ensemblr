@@ -760,6 +760,24 @@ settings-defaults-model-fallback = 新規タスクが開始するモデルです
 # Defaults pane, label of the Model row.
 settings-defaults-model = モデル
 
+# Defaults pane, title of the section on the Subagents a Task's agent starts.
+settings-defaults-agents-title = サブエージェント
+
+# Defaults pane, under that title.
+settings-defaults-agents-line = タスクのエージェントが作業を分担するために起動するエージェントです。変更は、このコンピューターのすべてのタスクに、次のターンから適用されます。
+
+# Defaults pane, label of the switch that lets a Task's agent start Subagents on other agents than its own, such as Codex from Claude Code.
+settings-defaults-cross-harness = ハーネス間のオーケストレーション
+
+# Defaults pane, that switch's description.
+settings-defaults-cross-harness-line = タスクのエージェントは、ここにインストールされているどのエージェントでもサブエージェントを起動できます。オフにすると、自分と同じエージェントでのみ起動します。
+
+# Defaults pane, label of the switch for the Subagents an agent has itself. `{ $harness }` is its name, such as Codex.
+settings-defaults-native-subagents = { $harness } 独自のサブエージェント
+
+# Defaults pane, that switch's description.
+settings-defaults-native-subagents-line = { $harness } は自身のツールでもサブエージェントを起動できます。オフにすると、Concierge を通してのみ起動します。
+
 # Defaults pane, label of the row for Muse Code's Contributor mode, a setting of Muse Code's own.
 settings-defaults-contributor = Contributor モード
 
