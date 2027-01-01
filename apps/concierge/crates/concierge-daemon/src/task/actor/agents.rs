@@ -313,8 +313,8 @@ impl Agents {
         let mut launches = Vec::new();
         for call in answered {
             self.calls.retain(|called| called.call != call);
-            let launched = self.launching.iter().position(|each| each.call == call);
-            launches.extend(launched.map(|index| self.launching.remove(index).call));
+            let index = self.launching.iter().position(|each| each.call == call);
+            launches.extend(index.map(|index| self.launching.remove(index).call));
         }
         launches
     }
