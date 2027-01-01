@@ -15,9 +15,8 @@ use crate::sessions::normalize::{self, Change};
 /// Maximum wait for a read, and so for an end that waits for its last one.
 const OUTPUT_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Outstanding reads with their job ids, oldest first, so that ends held
-/// together are recorded in the order they came. Readers of the same task
-/// share one reply.
+/// Outstanding reads with their job ids, oldest first. Readers of the same
+/// task share one reply.
 #[derive(Default)]
 pub(in crate::sessions::actor) struct OutputReads {
     pub(in crate::sessions::actor) jobs: JoinSet<Result<BackgroundOutput, SessionError>>,
@@ -181,8 +180,8 @@ impl Actor {
         self.apply(ended).await;
     }
 
-    /// Records every end that still waits for its output, before the Harness
-    /// goes and its reads with it.
+    /// Records every end that still waits for its output, oldest first, before
+    /// the Harness goes and its reads with it.
     pub(in crate::sessions::actor) async fn record_held_ends(&mut self) {
         while let Some(finished) = self.activity.output.jobs.try_join_next_with_id() {
             self.output_finished(finished).await;

@@ -113,6 +113,17 @@ pub(crate) fn redact_text(
     redact_with(&Redactor::with(pairs(shared, workspace)), text)
 }
 
+/// `text`, the end of an output whose start was cut, with every value of a
+/// fresh `redactor` replaced as [`redact_with`] does, the end of one that the
+/// cut went through included.
+pub(crate) fn redact_tail(redactor: &Redactor, text: &str) -> String {
+    let Some((length, name)) = redactor.cut_value(text.as_bytes(), SHORTEST) else {
+        return redact_with(redactor, text).0;
+    };
+    let (rest, _) = redact_with(redactor, text.get(length..).unwrap_or_default());
+    format!("[redacted:{name}]{rest}")
+}
+
 /// `text` with every value of a fresh `redactor` replaced by
 /// `[redacted:NAME]`, and whether anything was: for many texts against one
 /// set, built once (a clone shares its automaton).

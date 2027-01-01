@@ -179,7 +179,7 @@ fn an_end_sentence_keeps_only_what_it_adds() {
         ),
         ("Sleep 30 seconds", None, "Sleep 30 seconds"),
     ] {
-        let end = end_of("local_bash", summary);
+        let end = end_of(&["local_bash"], summary);
         assert_eq!((end.exit_code, end.summary.as_str()), (exit_code, adds));
     }
 }
@@ -190,23 +190,27 @@ fn a_subagents_answer_is_never_taken_for_an_end_sentence() {
         r#"Background command "Build" completed (exit code 0)"#,
         r#"Monitor "API latency" failed twice overnight; the pager was off."#,
     ] {
-        let end = end_of("local_agent", answer);
-        assert_eq!((end.exit_code, end.summary.as_str()), (None, answer));
+        for kinds in [&["local_agent"][..], &["local_bash", "local_agent"]] {
+            let end = end_of(kinds, answer);
+            assert_eq!((end.exit_code, end.summary.as_str()), (None, answer));
+        }
     }
 }
 
-/// The end of a task of wire type `task_type` that started and then ended with
-/// `summary`, as a Session's stream reads it.
-fn end_of(task_type: &str, summary: &str) -> BackgroundEnded {
+/// The end, with `summary`, of a task that started as each of the wire types
+/// `task_types` in turn, as a Session's stream reads it.
+fn end_of(task_types: &[&str], summary: &str) -> BackgroundEnded {
     let mut runs = Runs::default();
-    let started = json!({
-        "type": "system",
-        "subtype": "task_started",
-        "task_id": "a",
-        "task_type": task_type,
-        "description": "Work",
-    });
-    parse_current(&started.to_string(), &mut runs).unwrap();
+    for task_type in task_types {
+        let started = json!({
+            "type": "system",
+            "subtype": "task_started",
+            "task_id": "a",
+            "task_type": task_type,
+            "description": "Work",
+        });
+        parse_current(&started.to_string(), &mut runs).unwrap();
+    }
     let ended = json!({
         "type": "system",
         "subtype": "task_notification",

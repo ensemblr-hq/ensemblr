@@ -810,15 +810,24 @@ fn a_kept_output_is_the_end_of_the_plain_text_without_secrets() {
         Some(printed("", 0))
     );
     assert_eq!(kept_output(&printed("", 512), &redactor), None);
-    for (text, kept) in [
-        ("hunter2\nlisten on 80\n", "listen on 80\n"),
-        ("one long line\n", "one long line\n"),
-    ] {
-        let cut = BackgroundOutput {
-            truncated: true,
-            ..printed(text, 512)
-        };
-        assert_eq!(kept_output(&cut, &redactor).unwrap().text, kept);
-    }
     assert_eq!(kept_output(&printed("\u{1b}[2J", 4), &redactor), None);
+}
+
+#[test]
+fn a_kept_output_its_harness_cut_hides_half_a_secret_and_claims_no_total() {
+    let redactor = secrets();
+    let cut = |text: &str, total_bytes| BackgroundOutput {
+        text: text.to_owned(),
+        total_bytes,
+        truncated: true,
+    };
+
+    let kept = kept_output(&cut("er2hunter2", 512), &redactor);
+    assert_eq!(kept, Some(cut("[redacted:TOKEN]", 512)));
+    let kept = kept_output(&cut("one\ntwo\n", 8), &redactor);
+    assert_eq!(kept, Some(cut("one\ntwo\n", 8)));
+
+    let long = "x".repeat(BACKGROUND_OUTPUT_MAX + 1);
+    let kept = kept_output(&cut(&long, long.len() as u64), &redactor).unwrap();
+    assert_eq!(kept.total_bytes, kept.text.len() as u64);
 }

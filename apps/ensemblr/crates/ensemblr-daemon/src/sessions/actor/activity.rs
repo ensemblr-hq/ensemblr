@@ -233,6 +233,9 @@ impl Activity {
             row.task.command = row.task.command.take().or(task.command);
         } else if start.is_backgrounded == Some(false) {
             self.foreground.retain(|row| row.task.id != task.id);
+            self.removed.retain(|removed| {
+                !removed.ended || !same_run(&removed.row, &task.id, task.run_id.as_deref())
+            });
             if self.foreground.len() == RECENT_TASKS {
                 self.foreground.pop_front();
             }
@@ -705,12 +708,13 @@ impl Actor {
         for row in &self.activity.view.background {
             let task = &row.task;
             if task.kind != BackgroundKind::Subagent && !recorded.contains(&row.run) {
+                let name = task.title().unwrap_or_default();
                 self.out
                     .record(
                         EntryKind::Background {
                             id: task.id.clone(),
                             kind: task.kind.clone(),
-                            description: task.title().unwrap_or_default().to_owned(),
+                            description: normalize::kept_words(name, &self.redactor()),
                             run: Some(row.run.clone()),
                             phase: BackgroundPhase::Started,
                         },

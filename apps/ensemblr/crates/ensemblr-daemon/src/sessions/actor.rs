@@ -21,7 +21,7 @@ use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq, TurnFailure
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_harness::{Background, Event, QuestionRequest, Session, StopHold, wait_until};
 use ensemblr_protocol::{Failure, QuestionAnswer, Response, SessionSetting, SessionState};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use super::approvals::Gate;
 use super::normalize::{Change, Normalizer};
@@ -237,7 +237,8 @@ pub(crate) fn spawn(
     crate::connectors::starting(shared, spawn.id, spawn.harness, &spawn.worktree);
     let id = spawn.id;
     let mut running = lock(&shared.sessions.running);
-    let task = tokio::spawn(actor.run(received));
+    let stopping = shared.sessions.stopping.subscribe();
+    let task = tokio::spawn(actor.run(received, stopping));
     running.insert(
         id,
         Running {
@@ -331,22 +332,45 @@ enum Ending {
 }
 
 impl Actor {
-    /// Runs the Session until its commands or Harness end, then reaps the process.
+    /// Runs the Session until its `commands` or its Harness end, then reaps the
+    /// process, or until the daemon is `stopping`: then it drops what it was
+    /// doing and only records the ends it holds. The daemon waits for that
+    /// until `stopping` is let go.
+    async fn run(
+        mut self,
+        mut commands: mpsc::Receiver<Command>,
+        mut stopping: watch::Receiver<bool>,
+    ) {
+        let ending = tokio::select! {
+            biased;
+            _ = stopping.wait_for(|stopping| *stopping) => None,
+            ending = self.live(&mut commands) => Some(ending),
+        };
+        if let Some(ending) = ending {
+            drop(stopping);
+            self.finish(ending).await;
+        } else {
+            self.record_held_ends().await;
+        }
+    }
+
+    /// Serves `commands` and the Harness's events until the Session ends, and
+    /// returns why it did.
     /// The select can cancel a read safely: the Harness only yields an event when it is ready.
     /// A grace-settled Codex Result ends the stream before another command can start a turn.
-    async fn run(mut self, mut commands: mpsc::Receiver<Command>) {
+    async fn live(&mut self, commands: &mut mpsc::Receiver<Command>) -> Ending {
         let mut updates = self.out.shared.updates.subscribe();
-        let ending = loop {
+        loop {
             let mut grace_result = false;
             tokio::select! {
                 command = commands.recv() => match command {
-                    Some(Command::Close { done }) => break Ending::Closed(done),
-                    Some(Command::Restart { done }) => break Ending::Restarted(done),
+                    Some(Command::Close { done }) => return Ending::Closed(done),
+                    Some(Command::Restart { done }) => return Ending::Restarted(done),
                     Some(Command::CloseWhenIdle { done }) if !self.out.turn_open => {
-                        break Ending::Finished(Some(done));
+                        return Ending::Finished(Some(done));
                     }
                     Some(command) => self.command(command).await,
-                    None => break Ending::Dropped,
+                    None => return Ending::Dropped,
                 },
                 event = self.session.next_event() => match event {
                     Some(event) => {
@@ -354,7 +378,7 @@ impl Actor {
                             && self.session.retired();
                         self.event(event).await;
                     }
-                    None => break Ending::Exited { after_grace: false },
+                    None => return Ending::Exited { after_grace: false },
                 },
                 Ok(()) = updates.changed(), if self.drain_on_update => self.drain().await,
                 () = wait_until(self.status.deadline()) => self.silence_expired(),
@@ -368,16 +392,15 @@ impl Actor {
             }
             self.sync_silence();
             if self.gate.closing && !self.out.turn_open {
-                break Ending::Finished(None);
+                return Ending::Finished(None);
             }
             if self.retiring && !self.out.turn_open {
-                break Ending::Dropped;
+                return Ending::Dropped;
             }
             if grace_result {
-                break Ending::Exited { after_grace: true };
+                return Ending::Exited { after_grace: true };
             }
-        };
-        self.finish(ending).await;
+        }
     }
 }
 

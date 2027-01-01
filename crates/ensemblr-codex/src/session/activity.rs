@@ -124,13 +124,17 @@ impl Terminal {
     }
 }
 
-/// What the finished command `item` printed: the tail that `streamed`, or the
-/// output Codex sends with the item when nothing did, as for a terminal that
-/// printed before the Session was resumed.
+/// What the finished command `item` printed: the output Codex sends with it,
+/// unless more than that `streamed` and some of it is left. Less streams when a
+/// terminal printed before the Session was resumed, or past the memory cap.
 fn last_output(streamed: Option<BackgroundOutput>, item: &Value) -> Option<BackgroundOutput> {
     let whole = item.get("aggregatedOutput").and_then(Value::as_str);
     match (streamed, whole.filter(|text| !text.is_empty())) {
-        (Some(streamed), _) if streamed.total_bytes > 0 => Some(streamed),
+        (Some(streamed), Some(whole))
+            if !streamed.text.is_empty() && streamed.total_bytes > whole.len() as u64 =>
+        {
+            Some(streamed)
+        }
         (_, Some(whole)) => Some(BackgroundOutput {
             text: whole.to_owned(),
             total_bytes: whole.len() as u64,
@@ -587,11 +591,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_command_whose_tail_never_streamed_keeps_the_output_sent_with_its_end() {
+    fn a_finished_command_keeps_the_fuller_of_its_tail_and_the_output_sent_with_it() {
         let tail = |text: &str| BackgroundOutput {
             text: text.to_owned(),
             total_bytes: text.len() as u64,
             truncated: false,
+        };
+        let dropped = BackgroundOutput {
+            total_bytes: 512,
+            truncated: true,
+            ..tail("")
+        };
+        let longer = BackgroundOutput {
+            total_bytes: 512,
+            truncated: true,
+            ..tail("80\n")
         };
         let whole = json!({"aggregatedOutput": "listen on 80\n"});
         let silent = json!({"aggregatedOutput": null});
@@ -599,7 +613,9 @@ mod tests {
         for (streamed, item, kept) in [
             (Some(tail("")), &whole, Some(tail("listen on 80\n"))),
             (None, &whole, Some(tail("listen on 80\n"))),
-            (Some(tail("80\n")), &whole, Some(tail("80\n"))),
+            (Some(tail("80\n")), &whole, Some(tail("listen on 80\n"))),
+            (Some(dropped), &whole, Some(tail("listen on 80\n"))),
+            (Some(longer.clone()), &whole, Some(longer)),
             (Some(tail("")), &silent, Some(tail(""))),
             (None, &silent, None),
         ] {

@@ -61,9 +61,9 @@ impl InProcess {
     }
 
     /// Stops what the daemon started as its shutdown does, which first has the
-    /// Sessions record the ends they hold.
+    /// Sessions' actors end.
     pub async fn stop(self) {
-        crate::sessions::record_held_ends(&self.shared).await;
+        crate::sessions::end_actors(&self.shared).await;
         self.close();
     }
 

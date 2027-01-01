@@ -147,6 +147,23 @@ impl Redactor {
         self.echo = None;
     }
 
+    /// The end of a value that `text`, an output whose start was cut, begins
+    /// with: how many bytes it takes, at least `shortest`, and the value's
+    /// name. The search for whole values never finds it.
+    #[must_use]
+    pub fn cut_value(&self, text: &[u8], shortest: usize) -> Option<(usize, &str)> {
+        self.values
+            .iter()
+            .filter_map(|(name, value)| {
+                let length = (shortest..value.len()).rev().find(|length| {
+                    text.get(..*length)
+                        .is_some_and(|start| value.ends_with(start))
+                })?;
+                Some((length, name.as_str()))
+            })
+            .max_by_key(|(length, _)| *length)
+    }
+
     /// The first value in `text` from `at`, the longest of those that start
     /// there, as its start, length and mask; the echo counts only if it ends
     /// before `newline`.
@@ -251,6 +268,20 @@ mod tests {
             ("SHORT".to_owned(), b"abc".to_vec()),
             ("LONG".to_owned(), b"abcdef".to_vec()),
         ])
+    }
+
+    #[test]
+    fn a_cut_output_gives_away_the_end_of_a_value() {
+        let redactor = Redactor::with(vec![
+            ("TOKEN".to_owned(), b"hunter2hunter2".to_vec()),
+            ("KEY".to_owned(), b"first\nsecond\nhunter2".to_vec()),
+        ]);
+        let cut = |text: &str| redactor.cut_value(text.as_bytes(), 4);
+
+        assert_eq!(cut("ter2hunter2 was sent"), Some((11, "TOKEN")));
+        assert_eq!(cut("second\nhunter2\nready"), Some((14, "KEY")));
+        assert_eq!(cut("er2 was sent"), None);
+        assert_eq!(cut("ready"), None);
     }
 
     #[test]

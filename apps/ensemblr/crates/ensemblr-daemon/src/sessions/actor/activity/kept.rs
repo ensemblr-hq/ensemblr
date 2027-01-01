@@ -49,7 +49,7 @@ impl Activity {
             Some(command.as_str())
         };
         let command = task.command.as_deref().or_else(launched)?;
-        Some(normalize::kept_command(command, redactor))
+        Some(normalize::kept_words(command, redactor))
     }
 }
 

@@ -33,7 +33,9 @@ use super::feed;
 use crate::shared::Shared;
 
 pub(crate) use layers::{Layers, for_process, for_project_process, remember_rows};
-pub(crate) use redaction::{pairs, project_redactor, redact_text, redact_with, redactor};
+pub(crate) use redaction::{
+    pairs, project_redactor, redact_tail, redact_text, redact_with, redactor,
+};
 
 /// The redaction set.
 pub(crate) use redaction::Set as Secrets;

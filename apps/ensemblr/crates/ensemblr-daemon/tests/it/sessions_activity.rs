@@ -989,6 +989,37 @@ async fn an_end_is_recorded_when_the_daemon_stops_before_its_output_came() {
     daemon.close();
 }
 
+/// The same when the daemon stops while the Session waits for its Harness to
+/// answer another request.
+#[tokio::test]
+async fn an_end_is_recorded_when_the_daemon_stops_during_another_request() {
+    let (fixture, daemon, bin, session) = running(CLAUDE, &["activity-test", "timeout-stop"]).await;
+    shell_run(&daemon, session, "Shell").await;
+    let other = r#"{"type":"system","subtype":"task_started","task_id":"other","run_id":"1","task_type":"local_bash","description":"Other","is_backgrounded":true}"#;
+    send_frames(&bin, &format!("{other}\n{SHELL_FAILED}"));
+    marked(&bin.join("reads")).await;
+    let activity = daemon.session_activity(session).unwrap();
+    assert_eq!(activity.background[0].task.id, "other");
+    let stop = daemon.request(Request::StopBackground {
+        session,
+        task: "other".into(),
+        run: activity.background[0].run.clone(),
+    });
+    let stops = bin.join("stops");
+    tokio::select! {
+        answer = stop => panic!("the stop was answered: {answer:?}"),
+        () = marked(&stops) => {}
+    }
+
+    daemon.stop().await;
+
+    let daemon = InProcess::open(fixture.config()).unwrap();
+    let (outcome, _, kept) = ended(&daemon, session, "shell").await;
+    assert_eq!(outcome, BackgroundOutcome::Failed);
+    assert_eq!((kept.exit_code, kept.output), (Some(2), None));
+    daemon.close();
+}
+
 /// Waits until the turn `session` was told to stop has ended.
 async fn turn_stopped(daemon: &InProcess, session: SessionId) {
     tokio::time::timeout(PATIENCE, async {

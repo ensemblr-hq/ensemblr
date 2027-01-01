@@ -53,9 +53,9 @@ use self::usage::Usage;
 const TODO_WRITE: &str = "TodoWrite";
 /// The most of one string a stored tool call's input keeps, in bytes.
 pub(super) const TOOL_INPUT_STRING_MAX: usize = 64 * 1024;
-/// The most of a finished background task's command an entry keeps, in bytes:
-/// its tool call, where it has one, keeps more.
-const KEPT_COMMAND_MAX: usize = 4 * 1024;
+/// The most of a background task's name, and of its command, its entries
+/// keep, in bytes: its tool call, where it has one, keeps more.
+const KEPT_WORDS_MAX: usize = 4 * 1024;
 
 /// What one event makes. The actor applies each in order (phase 6 adds
 /// the last three; the actor takes permission requests, Questions and
@@ -595,7 +595,7 @@ pub(super) fn background_end(
         },
         (kind, _) => {
             let name = task.and_then(BackgroundTask::title).unwrap_or_default();
-            let description = masked(name, redactor);
+            let description = kept_words(name, redactor);
             let said = masked(ended.summary.trim(), redactor);
             let repeats = said == description
                 || kept
@@ -625,36 +625,43 @@ pub(super) fn background_end(
 /// knows masked. `None` when it printed something and none of it was left to
 /// keep.
 ///
-/// The first line of an output its Harness cut goes too, when another follows:
-/// it may start in the middle of a secret, which nothing would mask.
+/// An output whose Harness cut it without saying how much there was has a
+/// total no larger than its text, and so has what is kept of it.
 pub(super) fn kept_output(
     output: &BackgroundOutput,
     redactor: &Redactor,
 ) -> Option<BackgroundOutput> {
-    let text = masked(&plain_text(&output.text), redactor);
-    let text = text
-        .split_once('\n')
-        .filter(|(_, rest)| output.truncated && !rest.trim().is_empty())
-        .map_or(text.as_str(), |(_, rest)| rest);
+    let text = plain_text(&output.text);
+    let text = if output.truncated {
+        crate::integrations::redact_tail(redactor, &text)
+    } else {
+        masked(&text, redactor)
+    };
+    let unsized_cut = output.truncated && output.total_bytes <= output.text.len() as u64;
     let start = text.ceil_char_boundary(text.len().saturating_sub(BACKGROUND_OUTPUT_MAX));
     let text = text.get(start..).unwrap_or_default().to_owned();
     (!text.is_empty() || output.total_bytes == 0).then_some(BackgroundOutput {
+        total_bytes: if unsized_cut {
+            text.len() as u64
+        } else {
+            output.total_bytes
+        },
         text,
-        total_bytes: output.total_bytes,
         truncated: output.truncated || start > 0,
     })
 }
 
 /// `text` with each secret `redactor` knows masked.
-pub(super) fn masked(text: &str, redactor: &Redactor) -> String {
+fn masked(text: &str, redactor: &Redactor) -> String {
     crate::integrations::redact_with(redactor, text).0
 }
 
-/// `command` as the entry of a finished background task keeps it: its start,
-/// marked with `…` when it was cut, with each secret `redactor` knows masked.
-pub(super) fn kept_command(command: &str, redactor: &Redactor) -> String {
-    let mut kept = masked(command.trim(), redactor);
-    if cut_text(&mut kept, KEPT_COMMAND_MAX) {
+/// A background task's name or command `words` as its entries keep it: the
+/// start, marked with `…` when it was cut, with each secret `redactor` knows
+/// masked.
+pub(super) fn kept_words(words: &str, redactor: &Redactor) -> String {
+    let mut kept = masked(words.trim(), redactor);
+    if cut_text(&mut kept, KEPT_WORDS_MAX) {
         kept.push('…');
     }
     kept

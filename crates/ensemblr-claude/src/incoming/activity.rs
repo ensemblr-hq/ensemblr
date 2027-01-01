@@ -64,11 +64,16 @@ impl Runs {
         }
         self.latest
             .extend(known_runs.map(|(id, run)| (id.to_owned(), run.to_owned())));
-        let commands = entries.iter().filter_map(|entry| {
-            let kind = background_kind(entry.get("task_type")?.as_str()?);
-            is_command(&kind).then_some(entry.get("task_id")?.as_str()?)
-        });
-        self.commands.extend(commands.map(str::to_owned));
+        for entry in &entries {
+            let field = |key| entry.get(key).and_then(Value::as_str);
+            if let (Some(id), Some(kind)) = (field("task_id"), field("task_type")) {
+                if is_command(&background_kind(kind)) {
+                    self.commands.insert(id.to_owned());
+                } else {
+                    self.commands.remove(id);
+                }
+            }
+        }
         true
     }
 

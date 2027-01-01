@@ -409,6 +409,18 @@ fn a_finished_run_gives_up_its_output_to_the_next_one() {
     assert_ne!(first, second);
     assert!(activity.readable_run("test", &first).is_none());
     assert!(activity.readable_run("test", &second).is_some());
+
+    let end = ended("test", BackgroundOutcome::Completed);
+    activity.observe(&Event::Background(end), now);
+    let Background::Started(start) = started("test") else {
+        unreachable!()
+    };
+    let foreground = BackgroundStarted {
+        is_backgrounded: Some(false),
+        ..start
+    };
+    activity.observe(&Event::Background(Background::Started(foreground)), now);
+    assert!(activity.readable_run("test", &second).is_none());
 }
 
 /// A running task's command is the one its launching call ran, however many

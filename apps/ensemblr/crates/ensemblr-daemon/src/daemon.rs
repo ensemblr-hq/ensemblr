@@ -234,7 +234,7 @@ impl Daemon {
             }
         }
         crate::fleet::stop(&self.shared, CONNECTIONS_GRACE).await;
-        crate::sessions::record_held_ends(&self.shared).await;
+        crate::sessions::end_actors(&self.shared).await;
         let shared = Arc::clone(&self.shared);
         let close_by = Instant::now() + close_grace;
         let closing = tokio::task::spawn_blocking(move || shared.close_owned());
