@@ -10,7 +10,7 @@ use ensemblr_harness::{Event as ClaudeEvent, Exit, SessionStart, exit_summary, p
 use tokio::sync::oneshot;
 use tokio::time::{Instant, timeout_at};
 
-use super::agents::Leaving;
+use super::agents::{Leaving, is_hand_over};
 use super::ending::WIND_DOWN;
 use super::{
     Actor, Conversation, McpStatus, Slot, Stale, Started, Starting, Titling, Turn, describe,
@@ -304,7 +304,7 @@ impl Actor {
             })
             .await;
         }
-        self.agents.not_handed_over();
+        self.agents.keep_endings();
         if self.agents.is_running() {
             self.settle_status();
         } else {
@@ -395,11 +395,11 @@ impl Actor {
         if self.resend_unread().await {
             return;
         }
-        let unread = &self.turn.unread;
-        if unread.iter().any(|text| self.agents.is_hand_over(text)) {
-            self.agents.not_handed_over();
+        let mut unread = self.turn.unread.iter().chain(&self.queued);
+        if !unread.any(|text| is_hand_over(text)) {
+            self.agents.handed_over();
         }
-        self.agents.handed_over();
+        self.agents.keep_endings();
         self.queued.clear();
         if self.turn.is_running() {
             self.settle_outputs().await;

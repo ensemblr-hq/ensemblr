@@ -17,7 +17,7 @@ use tokio::sync::oneshot;
 use uuid::Uuid;
 
 use super::relabel::relabeled;
-use super::{Actor, Agent, Agents, End, Ended, Place, Signal, Slot, Stint, Waiter, told};
+use super::{Actor, Agent, Agents, End, Ended, Place, Signal, Slot, Stint, Told, Waiter, told};
 use crate::agents::{Answer, Ask, Brief, Call, SEND_TOOL, START_TOOL};
 use crate::connectors::Launched;
 use crate::task::actor::gate::Allowance;
@@ -36,7 +36,10 @@ fn ended(id: &str, how: End) -> Agent {
         state: PathBuf::from("/data/agents/t/a"),
         resumable: true,
         stint: None,
-        endings: vec![Ended { how, told: false }],
+        endings: vec![Ended {
+            how,
+            told: Told::No,
+        }],
         leaving: None,
     }
 }
@@ -183,6 +186,53 @@ fn each_ending_is_told_once_and_a_stopped_agent_keeps_nobody_at_work() {
 }
 
 #[test]
+fn a_kept_ending_goes_to_whoever_asks_first() {
+    let answer = || ended("agent-1", End::Done("42".to_owned()));
+    let kept = || {
+        let mut agents = Agents {
+            known: vec![answer()],
+            ..Agents::default()
+        };
+        let message = told::handed_over(&agents.hand().unwrap());
+        assert!(told::is_hand_over(&message) && !told::is_hand_over("Go on"));
+        agents.keep_endings();
+        assert!(!agents.is_busy() && agents.has_to_hand_over());
+        agents
+    };
+
+    let mut waited = kept();
+    let (wait, waits) = waiting(&["agent-1"]);
+    waited.waiting = vec![wait];
+    waited.answer_waiting();
+    assert!(told_to(waits).contains("42"));
+    assert_eq!(waited.hand(), None, "it was told twice");
+
+    let mut handed = kept();
+    assert!(handed.hand().unwrap().contains("42"));
+    handed.handed_over();
+    assert_eq!(handed.hand(), None, "it was told twice");
+
+    let mut stopped = kept();
+    stopped.forget_endings();
+    assert!(!stopped.has_to_hand_over());
+}
+
+#[tokio::test]
+async fn an_answer_that_came_while_the_harness_failed_to_start_keeps_nobody_at_work() {
+    let (_folder, mut actor, _listener) = actor_with_token().await;
+    actor.queued = vec!["Go on".to_owned()];
+    let mut on_its_way = ended("agent-1", End::Done("42".to_owned()));
+    on_its_way.endings[0].told = Told::OnItsWay;
+    actor.agents.known = vec![on_its_way, ended("agent-2", End::Done("43".to_owned()))];
+
+    actor.start_failed("A Folder is gone.".to_owned()).await;
+
+    assert!(!actor.is_working(), "it waits for nobody");
+    let told = actor.agents.hand().unwrap();
+    assert!(told.contains("42") && told.contains("43"), "{told}");
+}
+
+#[test]
 fn a_caller_that_hung_up_takes_no_answer_with_it() {
     let mut agents = Agents {
         known: vec![ended("agent-1", End::Done("42".to_owned()))],
@@ -249,6 +299,7 @@ fn an_answer_nobody_read_outlives_the_follow_up_that_came_before_it_was() {
 
     let both = agents.hand().unwrap();
     assert!(both.contains("42") && both.contains("43"), "{both}");
+    agents.handed_over();
     agents.known[0].end(End::Done("44".to_owned()));
     assert_eq!(agents.known[0].endings.len(), 1, "what it knows was kept");
 }

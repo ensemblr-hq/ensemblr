@@ -30,7 +30,7 @@ use ensemblr_harness::{AssistantMessage, ContentBlock, Session, UserMessage};
 use serde_json::Value;
 use tokio::sync::{oneshot, watch};
 
-pub(super) use told::ONE_LEVEL;
+pub(super) use told::{ONE_LEVEL, is_hand_over};
 
 use super::subagents::Subagents;
 use super::{Actor, Signal, Slot, next_signal};
@@ -58,12 +58,6 @@ pub(super) struct Agents {
     launching: HashSet<String>,
     /// The calls that wait for agents to end.
     waiting: Vec<Waiter>,
-    /// How agents ended, in a message on its way to the Task's agent, until it
-    /// read that.
-    handed: Option<String>,
-    /// The same of a message that no Harness could start for. It goes with the
-    /// next hand-over. Until then the Task isn't at work for it.
-    undelivered: Option<String>,
 }
 
 /// An agent, at work or not.
@@ -104,11 +98,25 @@ impl Leaving {
     }
 }
 
-/// How a stint ended, and whether the Task's agent knows.
+/// How a stint ended, and what the Task's agent knows of that.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Ended {
     how: End,
-    told: bool,
+    told: Told,
+}
+
+/// How far the word of how a stint ended got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Told {
+    /// Nobody told the Task's agent yet, and the Task is at work until then.
+    No,
+    /// It is in a message on its way to the Task's agent.
+    OnItsWay,
+    /// No Harness could start to hear it, so it goes with the next message or
+    /// the next call that waits. The Task isn't at work for it.
+    Kept,
+    /// The Task's agent knows, or is to hear it only when it asks.
+    Yes,
 }
 
 /// How a stint ended.
@@ -349,36 +357,45 @@ impl Agents {
         self.waiting.clear();
     }
 
-    /// Whether the Task's agent still has to hear how one ended.
+    /// Whether the Task is at work until its agent hears how one ended. One
+    /// that was stopped reaches it only along with another.
     fn owes_answers(&self) -> bool {
-        self.known.iter().any(Agent::owes_answer)
+        self.endings()
+            .any(|ended| ended.told == Told::No && ended.how != End::Stopped)
     }
 
-    /// Whether something waits to be handed to the Task's agent: how one ended,
-    /// or a message that never reached it.
-    fn has_to_hand_over(&self) -> bool {
-        self.owes_answers() || self.undelivered.is_some()
+    /// Whether how one ended waits to be handed to the Task's agent, what was
+    /// kept for its next message included.
+    pub(super) fn has_to_hand_over(&self) -> bool {
+        self.endings()
+            .any(|ended| ended.is_untold() && ended.how != End::Stopped)
+    }
+
+    /// How every stint ended that is still remembered.
+    fn endings(&self) -> impl Iterator<Item = &Ended> {
+        self.known.iter().flat_map(|agent| &agent.endings)
+    }
+
+    /// Marks every ending that `which` picks as `told`.
+    fn mark(&mut self, which: fn(&Ended) -> bool, told: Told) {
+        let endings = self.known.iter_mut().flat_map(|agent| &mut agent.endings);
+        for ended in endings.filter(|ended| which(ended)) {
+            ended.told = told;
+        }
     }
 
     /// Nobody is told any more how those that ended did, unless the Task's
-    /// agent asks.
+    /// agent asks. What is on its way to it stays so.
     pub(super) fn forget_endings(&mut self) {
         self.waiting.clear();
-        for agent in &mut self.known {
-            agent.mark_known();
-        }
+        self.mark(Ended::is_untold, Told::Yes);
     }
 
     /// Says how those of `ids` ended that the Task's agent doesn't know of.
     /// Returns the text, or `None` when it knows of all.
     fn untold(&self, ids: &[String]) -> Option<String> {
-        let endings: Vec<String> = self
-            .known
-            .iter()
-            .filter(|agent| ids.contains(&agent.id))
-            .flat_map(|agent| agent.untold().map(|how| told::ended(agent, how)))
-            .collect();
-        (!endings.is_empty()).then(|| endings.join("\n\n"))
+        let of_these = self.known.iter().filter(|agent| ids.contains(&agent.id));
+        said(of_these, Ended::is_untold)
     }
 
     /// The Task's agent was told how every stint of the agents `ids` ended.
@@ -390,44 +407,25 @@ impl Agents {
         }
     }
 
-    /// Takes what the Task's agent still has to hear, [`Agents::untold`] of
-    /// them all after what never reached it, for a message that is handed to it
-    /// now. Returns the text, or `None` when there is nothing.
+    /// Puts how every agent ended that the Task's agent still has to hear of
+    /// into a message that is handed to it now. One handed to it before is over.
+    /// Returns the text, or `None` when there is nothing.
     fn hand(&mut self) -> Option<String> {
-        let ids: Vec<String> = self.known.iter().map(|agent| agent.id.clone()).collect();
-        let endings: Vec<String> = [self.undelivered.take(), self.untold(&ids)]
-            .into_iter()
-            .flatten()
-            .collect();
-        self.heard(&ids);
-        self.handed = (!endings.is_empty()).then(|| endings.join("\n\n"));
-        self.handed.clone()
+        self.handed_over();
+        self.mark(Ended::is_untold, Told::OnItsWay);
+        said(self.known.iter(), |ended| ended.told == Told::OnItsWay)
     }
 
     /// The Task's agent read the message that hands over how agents ended, or
     /// the turn it began was stopped.
     pub(super) fn handed_over(&mut self) {
-        self.handed = None;
+        self.mark(|ended| ended.told == Told::OnItsWay, Told::Yes);
     }
 
-    /// Nothing is handed over any more, as the user stopped the Task.
-    pub(super) fn forget_hand_over(&mut self) {
-        self.handed = None;
-        self.undelivered = None;
-    }
-
-    /// No Harness could start for the message that hands over how agents
-    /// ended, so that waits for the next one.
-    pub(super) fn not_handed_over(&mut self) {
-        if let Some(endings) = self.handed.take() {
-            self.undelivered = Some(endings);
-        }
-    }
-
-    /// Whether the message `text` is the one that hands over how agents ended.
-    pub(super) fn is_hand_over(&self, text: &str) -> bool {
-        let handed = self.handed.as_deref();
-        handed.is_some_and(|endings| text == told::handed_over(endings))
+    /// No Harness could start to hear how agents ended, so that is kept for the
+    /// next message, and nothing is at work for it.
+    pub(super) fn keep_endings(&mut self) {
+        self.mark(|ended| ended.told != Told::Yes, Told::Kept);
     }
 
     /// Answers the calls that have nothing left to wait for: each one whose
@@ -456,38 +454,45 @@ impl Agent {
     /// Notes that a stint of it ended as `how`, which the Task's agent doesn't
     /// know yet.
     fn end(&mut self, how: End) {
-        self.endings.retain(|ended| !ended.told);
-        self.endings.push(Ended { how, told: false });
+        self.endings.retain(|ended| ended.told != Told::Yes);
+        self.endings.push(Ended {
+            how,
+            told: Told::No,
+        });
     }
 
     /// The Task's agent knows how its stints ended.
     fn mark_known(&mut self) {
         for ended in &mut self.endings {
-            ended.told = true;
+            ended.told = Told::Yes;
         }
     }
 
     /// The Task's agent knows how its last stint ended.
     fn mark_last_known(&mut self) {
         if let Some(ended) = self.endings.last_mut() {
-            ended.told = true;
+            ended.told = Told::Yes;
         }
     }
+}
 
-    /// Whether the Task's agent still has to hear how a stint of it ended. One
-    /// that was stopped reaches it only along with another.
-    fn owes_answer(&self) -> bool {
-        self.untold().any(|how| *how != End::Stopped)
+impl Ended {
+    /// Whether the Task's agent still has to be told.
+    fn is_untold(&self) -> bool {
+        matches!(self.told, Told::No | Told::Kept)
     }
+}
 
-    /// How its stints ended that the Task's agent doesn't know of, oldest
-    /// first.
-    fn untold(&self) -> impl Iterator<Item = &End> {
-        self.endings
-            .iter()
-            .filter(|ended| !ended.told)
-            .map(|ended| &ended.how)
-    }
+/// Says how the stints of `agents` ended that `which` picks, oldest first for
+/// each. Returns the text, or `None` when it picks none.
+fn said<'a>(agents: impl Iterator<Item = &'a Agent>, which: fn(&Ended) -> bool) -> Option<String> {
+    let endings: Vec<String> = agents
+        .flat_map(|agent| {
+            let picked = agent.endings.iter().filter(move |ended| which(ended));
+            picked.map(move |ended| told::ended(agent, &ended.how))
+        })
+        .collect();
+    (!endings.is_empty()).then(|| endings.join("\n\n"))
 }
 
 /// The tool of Concierge's server that `name` is on `harness`, if it is one

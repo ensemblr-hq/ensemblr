@@ -7,7 +7,7 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
-use super::{AT_ONCE, Agent, Agents, End, Waiter, told};
+use super::{AT_ONCE, Agent, Agents, End, Ended, Waiter, told};
 use crate::agents::{Answer, Ask, Brief, Call, Registration, SEND_TOOL, START_TOOL};
 use crate::options::chosen_model;
 use crate::task::actor::Actor;
@@ -20,7 +20,7 @@ impl Agents {
         let ids = if ids.is_empty() {
             self.known
                 .iter()
-                .filter(|agent| agent.stint.is_some() || agent.untold().next().is_some())
+                .filter(|agent| agent.stint.is_some() || agent.endings.iter().any(Ended::is_untold))
                 .map(|agent| agent.id.clone())
                 .collect()
         } else {
@@ -162,10 +162,10 @@ impl Actor {
         self.begin_stint(&id, call, brief.prompt, answer).await;
     }
 
-    /// Passes `message` on. An agent at work gets it once its turn is over.
-    /// One that ended goes on with it, under the call the history has with
-    /// `arguments`, found as [`Actor::start_agent`] does. `answer` hears what
-    /// came of it.
+    /// Passes `message` on for the call the history has with `arguments`, found
+    /// as [`Actor::start_agent`] does. An agent at work gets it once its turn is
+    /// over, and one that ended goes on with it under that call. `answer` hears
+    /// what came of it.
     async fn send_to_agent(
         &mut self,
         message: Message,
@@ -174,17 +174,13 @@ impl Actor {
         answer: oneshot::Sender<Answer>,
     ) {
         let Message { agent: id, text } = message;
-        let Some(agent) = self.agents.get_mut(&id) else {
+        let Some(harness) = self.agents.get(&id).map(|agent| agent.harness) else {
             let _gone = answer.send(Answer::Refused(told::unknown(&id)));
             return;
         };
-        if let Some(stint) = &mut agent.stint {
-            stint.messages.push(text);
-            let _gone = answer.send(Answer::Said(told::queued(agent)));
-            return;
-        }
-        let harness = agent.harness;
-        if let Err(why) = self.may_run(harness) {
+        if !self.agents.runs_as(&id)
+            && let Err(why) = self.may_run(harness)
+        {
             let _gone = answer.send(Answer::Refused(why));
             return;
         }
@@ -195,6 +191,13 @@ impl Actor {
                 return;
             }
         };
+        if let Some(agent) = self.agents.get_mut(&id)
+            && let Some(stint) = &mut agent.stint
+        {
+            stint.messages.push(text);
+            let _gone = answer.send(Answer::Said(told::queued(agent)));
+            return;
+        }
         self.begin_stint(&id, call, text, answer).await;
     }
 

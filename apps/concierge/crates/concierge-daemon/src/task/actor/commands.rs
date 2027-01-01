@@ -123,7 +123,7 @@ impl Actor {
             return Ok(());
         }
         self.shared.computer_use.interrupted(self.task.id());
-        self.agents.forget_hand_over();
+        self.agents.handed_over();
         self.stop_agents().await;
         if !self.has_turn() {
             self.stop_hold.arm(false);

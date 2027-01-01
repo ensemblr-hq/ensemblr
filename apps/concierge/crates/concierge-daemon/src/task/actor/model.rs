@@ -125,13 +125,14 @@ impl Actor {
 
     /// Lets go of an out-of-date `claude` before the next message starts
     /// another: the whole session once the Task has nothing to do, and the
-    /// process alone while agents it started work. One with a turn or with
-    /// Subagents of its own, which would stop with it, is left.
+    /// process alone while agents it started work or it has yet to hear how one
+    /// ended. One with a turn or with Subagents of its own, which would stop
+    /// with it, is left.
     pub(super) async fn drop_stale(&mut self) {
         if !self.can_renew() {
             return;
         }
-        if self.agents.is_busy() {
+        if self.agents.is_running() || self.agents.has_to_hand_over() {
             self.stop_process().await;
         } else {
             self.stop_session().await;

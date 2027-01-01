@@ -66,13 +66,19 @@ pub(super) fn ended(agent: &Agent, how: &End) -> String {
     }
 }
 
+/// What the message that hands over how agents ended opens with.
+const HAND_OVER: &str = "This message is from Concierge, not from the user. Work you gave to \
+     agents has ended:";
+
 /// The message that hands over `endings`, what [`ended`] says of agents that
 /// ended while the Task's agent had no turn.
 pub(super) fn handed_over(endings: &str) -> String {
-    format!(
-        "This message is from Concierge, not from the user. Work you gave to agents has \
-         ended:\n\n{endings}\n\nGo on from here, and tell the user what came of it."
-    )
+    format!("{HAND_OVER}\n\n{endings}\n\nGo on from here, and tell the user what came of it.")
+}
+
+/// Whether `text` is a message of [`handed_over`].
+pub(in crate::task::actor) fn is_hand_over(text: &str) -> bool {
+    text.contains(HAND_OVER)
 }
 
 /// Why an agent isn't started while `most` of them work.

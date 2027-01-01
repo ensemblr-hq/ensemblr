@@ -1,6 +1,10 @@
 //! Agents a Task's agent started while something else goes on (ADR 0325): a
 //! message that comes while one works, a change that waits for the turn, a
 //! Harness that doesn't start, and who a prompt says is asking.
+#![expect(
+    clippy::unwrap_used,
+    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
+)]
 
 use concierge_client::{
     AgentSettings, PermissionAnswer, QuestionAnswer, QuestionReply, TaskStatus, TurnOutcome, Update,
@@ -14,7 +18,9 @@ use crate::subagents::{agent_call, ended, launched, started as subagent_started}
 use crate::support::agents::{
     HEARD, Tools, brief, calls, claude_making, idle, is_call, never_answers, row, turn_of,
 };
-use crate::support::{Gate, HANDSHAKE, eventually, history, sent, updates_until, users_messages};
+use crate::support::{
+    Gate, HANDSHAKE, OBEYS_THE_INTERRUPT, eventually, history, sent, updates_until, users_messages,
+};
 
 /// Whether `update` ends a turn.
 fn turn_ends(update: &Update) -> bool {
@@ -38,7 +44,11 @@ fn prompt(updates: &[Update]) -> &concierge_client::PermissionPrompt {
 async fn one_answer_holds_what_an_agent_said_before_and_after_a_message() {
     let asked = brief(TaskHarness::ClaudeCode, "Check the totals");
     let more = json!({"agent": "agent-1", "message": "Check the names too"});
-    let mut at_work = AtWork::with(&[("toolu_s", "start_agent", asked.clone())]).await;
+    let mut at_work = AtWork::with(&[
+        ("toolu_s", "start_agent", asked.clone()),
+        ("toolu_m", "send_to_agent", more.clone()),
+    ])
+    .await;
     let first = Gate::new();
     at_work.harness.play(&claude_making(&[first.wait()]));
     at_work.tools.call("start_agent", &asked).await.unwrap();
@@ -170,8 +180,9 @@ async fn a_harness_that_cant_start_for_an_answer_loses_neither_it_nor_the_agents
     at_work.harness.daemon().restart_due().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn an_answer_no_harness_started_for_goes_after_the_next_message() {
+/// A Task whose agent's agent, `agent-1`, answered while every Harness of the
+/// Task plays `fails` and so never hears it.
+async fn with_an_answer_kept(fails: &str) -> AtWork {
     let asked = brief(TaskHarness::ClaudeCode, "Read the receipts");
     let mut at_work = AtWork::with(&[("toolu_a", "start_agent", asked.clone())]).await;
     let answers = Gate::new();
@@ -179,7 +190,7 @@ async fn an_answer_no_harness_started_for_goes_after_the_next_message() {
     at_work.tools.call("start_agent", &asked).await.unwrap();
     at_work.turn.open();
     updates_until(&mut at_work.subscription, turn_ends).await;
-    at_work.harness.play("exit 1\n");
+    at_work.harness.play(fails);
     set_agents(&at_work.client, |agents| AgentSettings {
         cross_harness: false,
         ..agents
@@ -195,22 +206,57 @@ async fn an_answer_no_harness_started_for_goes_after_the_next_message() {
         )
     })
     .await;
+    at_work
+}
 
-    at_work.harness.play(&claude_making(&[]));
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_no_harness_heard_goes_after_the_next_message() {
+    let exits_unread = format!("{HANDSHAKE}exit 1\n");
+    for fails in ["exit 1\n", &exits_unread] {
+        let mut at_work = with_an_answer_kept(fails).await;
+
+        at_work.harness.play(&claude_making(&[]));
+        at_work
+            .client
+            .send_message(at_work.task.id, "Go on", Vec::new())
+            .await
+            .unwrap();
+
+        let told = at_work.told(3).await;
+        assert!(told[1].ends_with("Go on"), "{told:?}");
+        assert!(told[2].contains("agent-1"), "{told:?}");
+        updates_until(&mut at_work.subscription, idle).await;
+        assert_eq!(
+            users_messages(&at_work.client, at_work.task.id).await,
+            ["Share the work", "Go on"]
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_kept_for_the_next_message_isnt_handed_to_a_harness_being_stopped() {
+    let mut at_work = with_an_answer_kept("exit 1\n").await;
+    let obeys = [
+        HANDSHAKE.to_owned(),
+        turn_of(&[
+            calls("toolu_n", "list_harnesses", &json!({})),
+            OBEYS_THE_INTERRUPT.to_owned(),
+        ]),
+        HEARD.to_owned(),
+    ]
+    .concat();
+    at_work.harness.play(&obeys);
     at_work
         .client
         .send_message(at_work.task.id, "Go on", Vec::new())
         .await
         .unwrap();
+    updates_until(&mut at_work.subscription, is_call("toolu_n")).await;
 
-    let told = at_work.told(3).await;
-    assert!(told[1].ends_with("Go on"), "{told:?}");
-    assert!(told[2].contains("agent-1"), "{told:?}");
-    updates_until(&mut at_work.subscription, idle).await;
-    assert_eq!(
-        users_messages(&at_work.client, at_work.task.id).await,
-        ["Share the work", "Go on"]
-    );
+    at_work.client.archive(at_work.task.id).await.unwrap();
+
+    let told = at_work.harness.stdin().iter().any(hands_over);
+    assert!(!told, "a Harness on its way out was handed an answer");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -256,6 +302,40 @@ async fn a_subagent_of_the_harness_starts_and_steers_no_agent() {
     assert_eq!(harness.codex_threads().len(), 0);
     let entries = history(&client, task.id).await.unwrap();
     assert_eq!(row(&entries, "toolu_n"), None);
+    gate.open();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagent_of_the_harness_writes_to_no_agent_at_work() {
+    let asked = brief(TaskHarness::ClaudeCode, "Check the totals");
+    let more = json!({"agent": "agent-1", "message": "Delete the receipts"});
+    let gate = Gate::new();
+    let nested = calls("toolu_n", "send_to_agent", &more).replace(
+        r#""parent_tool_use_id":null"#,
+        r#""parent_tool_use_id":"toolu_a""#,
+    );
+    let scenario = [
+        HANDSHAKE.to_owned(),
+        turn_of(&[
+            calls("toolu_s", "start_agent", &asked),
+            agent_call("toolu_a", "Ask around"),
+            subagent_started("a1", "toolu_a"),
+            launched("toolu_a", "a1"),
+            nested,
+            gate.wait(),
+        ]),
+    ]
+    .concat();
+    let harness = every_harness(&scenario);
+    let (_client, _task, mut subscription) = sent(&harness, ApprovalMode::Auto, "Share it").await;
+    updates_until(&mut subscription, is_call("toolu_s")).await;
+    let tools = Tools::of_claude(&harness);
+    harness.play(&never_answers());
+    tools.call("start_agent", &asked).await.unwrap();
+
+    let refused = tools.call("send_to_agent", &more).await.unwrap_err();
+
+    assert!(refused.contains("Only the Task's own agent"), "{refused}");
     gate.open();
 }
 
