@@ -149,14 +149,15 @@ fn thinking_levels(model: &Value) -> Value {
     Value::Array(levels)
 }
 
-/// Whether `get_commands`'s `answer` holds [`RELOAD_MODELS`]. Pi would take the
-/// command for a message to the model otherwise.
+/// Whether `get_commands`'s `answer` holds [`RELOAD_MODELS`] as an extension's
+/// command. Pi would take it for a message to the model otherwise, as it would
+/// a prompt template of that name.
 pub(crate) fn reloads_models(answer: &Value) -> bool {
     let listed = answer.get("commands").and_then(Value::as_array);
-    listed
-        .into_iter()
-        .flatten()
-        .any(|command| text(command, "name").as_deref() == Some(RELOAD_MODELS))
+    listed.into_iter().flatten().any(|command| {
+        text(command, "name").as_deref() == Some(RELOAD_MODELS)
+            && text(command, "source").as_deref() == Some("extension")
+    })
 }
 
 /// The slash commands in `get_commands`'s `answer`: extensions' commands,
@@ -194,7 +195,7 @@ mod tests {
     use ensemblr_harness::ModelOption;
     use serde_json::json;
 
-    use super::{commands, is_anthropic, models, split, value, with_defaults};
+    use super::{commands, is_anthropic, models, reloads_models, split, value, with_defaults};
 
     /// Trimmed from Pi 1.3.0's answer, with an Anthropic model and a
     /// Claude model served elsewhere added.
@@ -312,6 +313,15 @@ mod tests {
         assert_eq!(split(&named), Some(("openrouter", "mistralai/devstral")));
         assert_eq!(split("no-slash"), None);
         assert_eq!(split("/id"), None);
+    }
+
+    #[test]
+    fn only_an_extensions_command_reads_the_models_again() {
+        let listing = |source: &str| json!({"commands": [{"name": "concierge-reload-models", "source": source}]});
+
+        assert!(reloads_models(&listing("extension")));
+        assert!(!reloads_models(&listing("prompt")));
+        assert!(!reloads_models(&json!({"commands": []})));
     }
 
     #[test]

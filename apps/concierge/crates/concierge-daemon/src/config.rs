@@ -84,8 +84,8 @@ pub struct Config {
     /// leaves it off, so a daemon nothing asked to probe starts neither
     /// until a Task needs it.
     pub model_probe: bool,
-    /// How often `model_probe` lists Codex's and Muse Code's models again
-    /// (ADR 0327), which tests shorten.
+    /// How often `model_probe` lists Codex's and Muse Code's models again, and
+    /// Claude Code's when no warm spare did (ADR 0327), which tests shorten.
     pub relist_every: Duration,
     /// How often a turn renews its lease on the Sync server (ADR 0077).
     /// `None` is the 30 seconds the server expects; tests that wait for a
@@ -175,8 +175,9 @@ pub enum InstallSetting {
 /// runs their `SessionStart` hooks again, so it isn't short (ADR 0023).
 const DEFAULT_SPARE_MAX_AGE: Duration = Duration::from_hours(4);
 
-/// How often Codex's and Muse Code's models are listed again (ADR 0327): as
-/// often as the warm spare, which lists Claude Code's, is replaced.
+/// How often the models of Claude Code, Codex and Muse Code are listed again
+/// (ADR 0327): as often as the warm spare, which lists Claude Code's, is
+/// replaced.
 const RELIST_EVERY: Duration = DEFAULT_SPARE_MAX_AGE;
 
 /// How often the daemon checks that the warm spare still runs.

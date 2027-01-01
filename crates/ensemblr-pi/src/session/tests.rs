@@ -20,6 +20,7 @@ fn pis_home_is_the_one_its_launch_sets_or_removes() {
     assert_eq!(launch_home(&command), None);
 }
 
+/// The session every test here starts or resumes.
 fn id() -> SessionId {
     "28a5b85d-1e6e-45f4-a642-61ac2d4563c8".parse().unwrap()
 }
@@ -161,7 +162,6 @@ async fn a_session_that_names_neither_marks_the_model_pi_moved_it_to() {
 async fn resuming_a_session_without_a_file_fails_as_not_found_without_starting_pi() {
     let home = tempfile::tempdir().unwrap();
     let work = tempfile::tempdir().unwrap();
-    // Never run: the start fails before it would be.
     let backend = PiBackend::new(
         Pi::at("/nonexistent/pi"),
         "/nonexistent/concierge.ts".into(),

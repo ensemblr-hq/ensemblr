@@ -299,3 +299,21 @@ async fn an_open_claude_code_chat_follows_what_a_newer_warm_spare_lists() {
     })
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn claude_codes_models_are_listed_now_and_then_without_a_warm_spare() {
+    let harness = Harness::with(&Fake {
+        scenario: &offering(&["opus"]),
+        model_probe: true,
+        relist_every: Some(Duration::from_millis(200)),
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+    let mut list = client.subscribe_task_list().await.unwrap();
+    until_offered(&client, &mut list, TaskHarness::ClaudeCode, &["opus"]).await;
+
+    harness.play(&offering(&["opus", "brandnew"]));
+
+    let all = ["opus", "brandnew"];
+    until_offered(&client, &mut list, TaskHarness::ClaudeCode, &all).await;
+}

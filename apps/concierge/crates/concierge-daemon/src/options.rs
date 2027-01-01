@@ -10,6 +10,7 @@ use concierge_protocol::{ClaudeOptions, CommandOption, Failure, FailureKind, Mod
 use ensemblr_harness::{ModelOption as SessionModel, SessionOptions, default_model};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
@@ -140,6 +141,29 @@ impl Offered {
         let mut listed = self.last_listed();
         *listed = Some(started);
         self.take(session, true)
+    }
+
+    /// What a process that started at `started` and reported `session` offers
+    /// now: its own commands, and the models of the last listing when that is
+    /// newer than the process (ADR 0327). One pinned to a model or level
+    /// doesn't say the Harness's defaults; what others said fills them in
+    /// (ADR 0094).
+    pub(crate) fn current(&self, session: &SessionOptions, started: Instant) -> ClaudeOptions {
+        let own = from_session(session);
+        if self.listed_after(started) {
+            ClaudeOptions {
+                models: self.models(),
+                ..own
+            }
+        } else {
+            with_defaults(own, &self.models())
+        }
+    }
+
+    /// Whether the models were listed within the last `span`.
+    pub(crate) fn listed_within(&self, span: Duration) -> bool {
+        self.last_listed()
+            .is_some_and(|listed| listed.elapsed() < span)
     }
 
     /// Whether the models were listed after a process that started at
@@ -486,6 +510,29 @@ mod tests {
         assert!(newer);
     }
 
+    #[test]
+    fn a_process_older_than_the_last_listing_offers_what_that_listed() {
+        let offering = |model: &str| SessionOptions {
+            models: vec![listed(model, model)],
+            commands: Vec::new(),
+        };
+        let offered = Offered::default();
+        let before = Instant::now();
+        let listing = before + Duration::from_secs(1);
+        offered.list(&offering("new"), listing);
+
+        let older = offered.current(&offering("old"), before);
+        let newer = offered.current(&offering("newest"), listing + Duration::from_secs(1));
+
+        let values = |options: &ClaudeOptions| -> Vec<String> {
+            let models = options.models.iter();
+            models.map(|model| model.value.clone()).collect()
+        };
+        assert!(values(&older).contains(&"new".to_owned()));
+        assert!(!values(&older).contains(&"old".to_owned()));
+        assert!(values(&newer).contains(&"newest".to_owned()));
+    }
+
     /// What Claude Code 2.1.292 lists for a Max subscription.
     #[test]
     fn only_the_default_and_the_newest_of_each_family_are_offered() {
@@ -760,7 +807,6 @@ mod tests {
                         "GPT-5.5",
                         &json!({"supportedEffortLevels": ["low", "medium", "high"]}),
                     ),
-                    // It no longer offers the level said before.
                     with_extra(
                         "openai/gpt-4.1",
                         "GPT-4.1",

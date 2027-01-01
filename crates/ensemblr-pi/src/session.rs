@@ -299,7 +299,9 @@ struct Offer {
 
 /// Reads the session's state, models and slash commands. The defaults are
 /// marked only where `settings` leave them to Pi: the model when they name
-/// none, the thinking level when they name none.
+/// none, the thinking level when they name none. When Pi's own model is
+/// Anthropic's, or one it has no credentials for, the first of the others
+/// stands in.
 async fn read_offer(session: &mut PiSession, settings: &SpawnSettings) -> Result<Offer, Step> {
     let state = session.request("get_state", json!({}), FIRST_ANSWER_TIMEOUT)?;
     let models = session.request("get_available_models", json!({}), FIRST_ANSWER_TIMEOUT)?;
@@ -327,7 +329,6 @@ async fn read_offer(session: &mut PiSession, settings: &SpawnSettings) -> Result
     let moves = current.is_none();
     let model = match current {
         Some(model) => model,
-        // Pi's default is Anthropic's, or none it has credentials for.
         None => models
             .options
             .first()
@@ -417,6 +418,10 @@ pub struct PiSession {
 }
 
 impl PiSession {
+    /// The session `session_id` of a `process` that has just started, its
+    /// answers and events read from `stdout` and turned into Claude Code's by
+    /// `translator`. `stdin` answers what Pi asks while it is read. Nothing is
+    /// known of what it offers yet.
     fn attach(
         process: HarnessProcess,
         stdout: ChildStdout,

@@ -5253,7 +5253,7 @@ The user asked for "software factories": a Workspace whose agents each work in a
 ## Models listed again while the daemon runs (2027-01-01, PS-533)
 
 - **Decision:** the user asked, during the work, for the other Harnesses' models to be checked from time to time too. Chosen without the user:
-  - Every four hours, the age at which Concierge replaces its warm spare. In Concierge that spare covers Claude Code, so its timer lists Codex and Muse Code.
+  - Every four hours, the age at which Concierge replaces its warm spare. In Concierge that spare lists Claude Code's models, so its timer lists Codex's and Muse Code's, and Claude Code's only when no spare runs.
   - Pi isn't on the timer. Its files say when to list.
   - `models-store.json` is watched besides `auth.json` and `models.json`, because Pi fetches some providers' models after the sign-in and keeps them there.
   - Picking a model a running Pi doesn't know has that Pi read its models again, in both apps. The pick isn't refused, and the chat keeps its process.

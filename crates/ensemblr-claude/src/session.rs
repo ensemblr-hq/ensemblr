@@ -105,6 +105,26 @@ impl CliBackend {
     pub const fn cli(&self) -> &Cli {
         &self.cli
     }
+
+    /// The models and slash commands Claude Code offers a session run as
+    /// `settings` say, which it answers its handshake with. The process it
+    /// starts for that gets no message, so it costs no API usage and leaves no
+    /// conversation.
+    ///
+    /// # Errors
+    ///
+    /// The [`StartError`]s of [`Backend::start`].
+    pub async fn offered_with(
+        &self,
+        settings: &SpawnSettings,
+    ) -> Result<SessionOptions, StartError> {
+        let mut session = self.start(settings, SessionStart::new_session()).await?;
+        let options = session.options().clone();
+        if let Err(error) = session.stop().await {
+            tracing::debug!(%error, "the probe's claude didn't stop cleanly");
+        }
+        Ok(options)
+    }
 }
 
 impl Backend for CliBackend {

@@ -291,19 +291,33 @@ async fn a_live_session_moves_to_a_provider_added_since_it_started() {
         ..SpawnSettings::new(directory.path())
     };
     let id: SessionId = "28a5b85d-1e6e-45f4-a642-61ac2d4563c8".parse().unwrap();
-    let mut session = PiBackend::new(pi, extension, home.path().to_owned())
+    let backend = PiBackend::new(pi, extension, home.path().to_owned());
+    let mut session = backend
         .start(&settings, SessionStart::New(id))
         .await
         .unwrap();
+    std::fs::write(
+        home.path().join("auth.json"),
+        r#"{"mistral":{"type":"api_key","key":"made-up"},"deepseek":{"type":"api_key","key":"made-up"}}"#,
+    )
+    .unwrap();
     std::fs::write(
         home.path().join("models.json"),
         r#"{"providers":{"local":{"baseUrl":"http://127.0.0.1:9/v1","api":"openai-completions","apiKey":"made-up","models":[{"id":"tiny"}]}}}"#,
     )
     .unwrap();
 
+    let offer = backend.offered_with(&settings).await.unwrap();
+    let signed_in = offer
+        .models
+        .iter()
+        .find(|model| model.value.starts_with("deepseek/"))
+        .unwrap();
+    let to_signed_in = session.set_model(Some(&signed_in.value)).await;
     let moved = session.set_model(Some("local/tiny")).await;
     let never = session.set_model(Some("local/none")).await;
 
+    assert!(to_signed_in.is_ok(), "{to_signed_in:?}");
     assert!(moved.is_ok(), "{moved:?}");
     assert!(never.is_err());
     assert!(

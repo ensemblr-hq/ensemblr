@@ -260,6 +260,9 @@ fn launched(reservation: &Reservation) -> Launched {
 }
 
 impl Inner {
+    /// [`Reserve::adopt`] for `request`. A Chat that asked for another mode, or
+    /// starts on another model or level, can't take this spare; the next Chat
+    /// that matches it still can.
     async fn adopt(&self, request: &Task) -> Option<Adoption> {
         if self.shared.is_stopping() || !launch::is_plain_chat(request) {
             return None;
@@ -267,9 +270,6 @@ impl Inner {
         let _gate = self.gate.try_lock().ok()?;
         let reservation = {
             let mut reserved = lock(&self.reservation);
-            // A Chat that asked for another mode, or starts on another model
-            // or level, can't take this spare; the next Chat that matches
-            // it still can.
             if reserved.as_ref()?.start != ChatStart::of(request) {
                 return None;
             }
@@ -297,6 +297,7 @@ impl Inner {
                 model: reservation.settings.model,
                 effort: reservation.settings.effort,
                 unused_after: self.setup.unused_after,
+                since: reservation.since,
             },
         })
     }
@@ -446,7 +447,7 @@ impl Inner {
     /// `claude` starts, so a stop that interrupts the start still finds the
     /// Scratch to remove. The handshake says what the next Chat's composer can
     /// offer, and is the listing of Claude Code's models that open Tasks follow
-    /// (ADR 0327).
+    /// (ADR 0327). One without models keeps the last list.
     async fn prepare(&self, start: ChatStart) -> Result<(), PrepareError> {
         let backend = self.shared.backend.as_ref().ok_or(PrepareError::NoClaude)?;
         let build = backend.cli().build().await;
@@ -515,7 +516,8 @@ impl Inner {
             self.forget().await;
             return Err(PrepareError::Start(error));
         }
-        if let Some(options) = self.spare.options()
+        let options = self.spare.options();
+        if let Some(options) = options.filter(|options| !options.models.is_empty())
             && self.shared.offered.list(&options, started)
         {
             self.shared.publish_models();

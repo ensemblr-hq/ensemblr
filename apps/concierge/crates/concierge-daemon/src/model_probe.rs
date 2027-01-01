@@ -15,7 +15,9 @@
 //! finds no model, is logged and forgotten: what the store kept stands.
 //!
 //! While the daemon runs, Pi's models are listed again after each change to
-//! its sign-ins, and Codex's and Muse Code's every few hours (ADR 0327).
+//! its sign-ins, and Codex's and Muse Code's every few hours (ADR 0327). So are
+//! Claude Code's when no warm spare listed them in that time: none starts while
+//! Ensemblr is installed, or with the spare turned off.
 
 use std::future::Future;
 use std::path::PathBuf;
@@ -33,7 +35,8 @@ use ensemblr_base::describe;
 
 /// Lists Codex's, Pi's and Muse Code's models in the background, each that
 /// `shared` has, until the daemon is `stopping`: now, then Pi's after each
-/// sign-in and the others' `every` so often. Without `every` it lists none.
+/// sign-in and the others' `every` so often, Claude Code's among them unless a
+/// warm spare listed them in that time. Without `every` it lists none.
 pub(crate) fn probe_after_start(
     shared: &Arc<Shared>,
     every: Option<Duration>,
@@ -54,10 +57,25 @@ pub(crate) fn probe_after_start(
             shared.tasks.spawn(until_stop(stopping.clone(), listing));
         }
     }
+    if shared.has_harness(Harness::ClaudeCode) {
+        let listing = stand_in_for_the_spare(Arc::clone(shared), every);
+        shared.tasks.spawn(until_stop(stopping.clone(), listing));
+    }
     if let Some(pi) = &shared.pi {
         let pi_home = pi.pi().sign_in_directory(shared.layout.home());
         let listing = follow_pi(Arc::clone(shared), pi_home);
         shared.tasks.spawn(until_stop(stopping.clone(), listing));
+    }
+}
+
+/// Lists Claude Code's models `every` so often, when nothing else has in that
+/// time.
+async fn stand_in_for_the_spare(shared: Arc<Shared>, every: Duration) {
+    loop {
+        sleep(every).await;
+        if !shared.offered.listed_within(every) {
+            run(&shared, Harness::ClaudeCode).await;
+        }
     }
 }
 
@@ -121,8 +139,8 @@ async fn run(shared: &Shared, harness: Harness) {
     }
 }
 
-/// What `harness` offers in the home directory; `None` when it isn't one
-/// the probe starts or this Machine doesn't have it.
+/// What `harness` offers in the home directory; `None` when this Machine
+/// doesn't have it.
 async fn probe(shared: &Shared, harness: Harness) -> Result<Option<SessionOptions>, StartError> {
     let home = shared.layout.home();
     match harness {
@@ -138,6 +156,12 @@ async fn probe(shared: &Shared, harness: Harness) -> Result<Option<SessionOption
             Some(muse) => muse.offered_with(&SpawnSettings::new(home)).await.map(Some),
             None => Ok(None),
         },
-        Harness::ClaudeCode => Ok(None),
+        Harness::ClaudeCode => match &shared.backend {
+            Some(claude) => claude
+                .offered_with(&SpawnSettings::new(home))
+                .await
+                .map(Some),
+            None => Ok(None),
+        },
     }
 }

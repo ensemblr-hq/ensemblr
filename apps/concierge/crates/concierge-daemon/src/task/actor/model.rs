@@ -10,7 +10,6 @@ use tokio::time::timeout;
 
 use super::ending::WIND_DOWN;
 use super::{Actor, Slot, describe};
-use crate::options;
 
 impl Actor {
     /// Picks the model the Task runs on, or Claude Code's default with
@@ -147,26 +146,16 @@ impl Actor {
             .unwrap_or_else(|| self.offered.borrow().clone())
     }
 
-    /// Takes in what the running Harness offers now, and tells
-    /// subscribers when that changed. A process keeps the models it started
-    /// with, so one older than the last listing adds only its commands
-    /// (ADR 0327). One pinned to a model or level doesn't say the Harness's
-    /// defaults; what others said fills them in (ADR 0094).
+    /// Takes in what the running Harness offers now ([`Offered::current`]),
+    /// and tells subscribers when that changed.
+    ///
+    /// [`Offered::current`]: crate::options::Offered::current
     pub(super) fn refresh_options(&mut self) {
         let Slot::Running(session) = &self.session else {
             return;
         };
         let offered = self.shared.offered_by(self.task.harness());
-        let outdated = offered.listed_after(self.started_at);
-        let own = options::from_session(session.options());
-        let now = if outdated {
-            ClaudeOptions {
-                models: offered.models(),
-                ..own
-            }
-        } else {
-            options::with_defaults(own, &offered.models())
-        };
+        let now = offered.current(session.options(), self.started_at);
         if self.options.as_ref() == Some(&now) {
             return;
         }
