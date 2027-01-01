@@ -42,6 +42,12 @@ impl OutputReads {
         self.reads.push((job.id(), read));
     }
 
+    /// The end that the read `job` holds, if it is still outstanding.
+    fn held_mut(&mut self, job: Id) -> Option<&mut Option<Change>> {
+        let (_, read) = self.reads.iter_mut().find(|(read, _)| *read == job)?;
+        Some(&mut read.ended)
+    }
+
     /// Whether the end of a task still waits for its output.
     pub(in crate::sessions::actor) fn holds_end(&self) -> bool {
         self.reads.iter().any(|(_, read)| read.ended.is_some())
@@ -160,10 +166,18 @@ impl Actor {
         normalize::kept_output(output, &self.redactor())
     }
 
-    /// Records the held entry `ended` with the `output` its read returned, or
-    /// without any when the read failed.
-    async fn record_end(&mut self, mut ended: Change, output: Option<&BackgroundOutput>) {
-        if let Change::Entry {
+    /// Records the end that the read `job` holds, with the `output` it returned,
+    /// if any.
+    ///
+    /// The read gives its end up only once the entry is queued: a stopping
+    /// daemon may drop this call while the timeline's writer has no room, and
+    /// then records what is still held.
+    async fn record_end(&mut self, job: Id, output: Option<&BackgroundOutput>) {
+        let printed = output.and_then(|output| self.kept_output(output));
+        let Some(held) = self.activity.output.held_mut(job) else {
+            return;
+        };
+        if let Some(Change::Entry {
             kind:
                 EntryKind::Background {
                     phase:
@@ -173,11 +187,19 @@ impl Actor {
                     ..
                 },
             ..
-        } = &mut ended
+        }) = held
+            && printed.is_some()
         {
-            kept.output = output.and_then(|output| self.kept_output(output));
+            kept.output = printed;
         }
+        let Some(ended) = held.clone() else {
+            return;
+        };
         self.apply(ended).await;
+        if let Some(held) = self.activity.output.held_mut(job) {
+            *held = None;
+        }
+        self.update_power();
     }
 
     /// Records every end that still waits for its output, oldest first, before
@@ -186,12 +208,16 @@ impl Actor {
         while let Some(finished) = self.activity.output.jobs.try_join_next_with_id() {
             self.output_finished(finished).await;
         }
-        let reads = self.activity.output.reads.iter_mut();
-        let held: Vec<_> = reads.filter_map(|(_, read)| read.ended.take()).collect();
-        for ended in held {
-            self.record_end(ended, None).await;
+        let jobs: Vec<Id> = self
+            .activity
+            .output
+            .reads
+            .iter()
+            .map(|(job, _)| *job)
+            .collect();
+        for job in jobs {
+            self.record_end(job, None).await;
         }
-        self.update_power();
     }
 
     /// Settles a detached read: records the end that waited for it and answers
@@ -217,19 +243,19 @@ impl Actor {
         if self.activity.view.stale {
             self.publish_activity();
         }
+        let reads = self.activity.output.reads.iter();
+        let current = reads
+            .filter(|(job, _)| *job == id)
+            .any(|(_, read)| self.activity.readable_run(&read.task, &read.run).is_some());
+        let result = if current {
+            result
+        } else {
+            Err(Failure::BackgroundRunGone)
+        };
+        self.record_end(id, result.as_ref().ok()).await;
         let reads = &mut self.activity.output.reads;
         if let Some(at) = reads.iter().position(|(job, _)| *job == id) {
-            let (_, read) = reads.remove(at);
-            let result = if self.activity.readable_run(&read.task, &read.run).is_some() {
-                result
-            } else {
-                Err(Failure::BackgroundRunGone)
-            };
-            if let Some(ended) = read.ended {
-                self.record_end(ended, result.as_ref().ok()).await;
-                self.update_power();
-            }
-            for done in read.replies {
+            for done in reads.remove(at).1.replies {
                 let _gone = done.send(result.clone());
             }
         }

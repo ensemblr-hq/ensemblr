@@ -23,8 +23,8 @@ impl Activity {
             });
             if let Some(row) = returned {
                 row.task.call = None;
-                let id = row.task.id.clone();
-                self.hand_over_command(tool_use_id, &id);
+                let run = row.run.clone();
+                self.hand_over_command(tool_use_id, &run);
             }
         }
     }
@@ -171,10 +171,10 @@ mod tests {
         assert_eq!(activity.view.foreground_calls, Vec::<String>::new());
 
         assert_eq!(activity.observe(&moved("a"), now), Update::Immediate);
-        let task = &activity.view.background[0].task;
-        assert_eq!(task.description, "Render");
-        assert!(task.started_at.is_some());
-        let command = activity.command_of(task, &Redactor::default());
+        let row = &activity.view.background[0];
+        assert_eq!(row.task.description, "Render");
+        assert!(row.task.started_at.is_some());
+        let command = activity.command_of(row, &Redactor::default());
         assert_eq!(command.as_deref(), Some("just render"));
     }
 

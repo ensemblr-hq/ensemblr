@@ -91,7 +91,7 @@ impl Terminal {
     /// What the terminal printed so far, from its tail in `tails`, counting
     /// the bytes the memory cap dropped.
     fn printed(&self, tails: &Tails) -> BackgroundOutput {
-        let output = tails.output(&self.process).unwrap_or_default();
+        let output = tails.of_item(&self.item).unwrap_or_default();
         BackgroundOutput {
             total_bytes: output.total_bytes.saturating_add(self.discarded_bytes),
             truncated: output.truncated || self.discarded_bytes > 0,
@@ -589,6 +589,20 @@ pub(super) async fn gate_event(gate: &mut Option<Relay>) -> Event {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_terminal_never_shows_what_an_earlier_one_printed_under_its_process_id() {
+        let mut tails = Tails::default();
+        assert!(tails.append("old", Some("p1"), "old output"));
+        tails.finish("old");
+        let terminal = Terminal {
+            process: "p1".to_owned(),
+            item: "new".to_owned(),
+            command: "true".to_owned(),
+            discarded_bytes: 0,
+        };
+        assert_eq!(terminal.printed(&tails), BackgroundOutput::default());
+    }
 
     #[test]
     fn a_finished_command_keeps_the_fuller_of_its_tail_and_the_output_sent_with_it() {

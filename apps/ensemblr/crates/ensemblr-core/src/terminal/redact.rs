@@ -147,15 +147,15 @@ impl Redactor {
         self.echo = None;
     }
 
-    /// The end of a value that `text`, an output whose start was cut, begins
-    /// with: how many bytes it takes, at least `shortest`, and the value's
-    /// name. The search for whole values never finds it.
+    /// The value, or the end of one, that `text`, an output whose start was
+    /// cut, begins with: how many bytes it takes, at least `shortest`, and the
+    /// value's name. The search for whole values never finds an end.
     #[must_use]
     pub fn cut_value(&self, text: &[u8], shortest: usize) -> Option<(usize, &str)> {
         self.values
             .iter()
             .filter_map(|(name, value)| {
-                let length = (shortest..value.len()).rev().find(|length| {
+                let length = (shortest..=value.len()).rev().find(|length| {
                     text.get(..*length)
                         .is_some_and(|start| value.ends_with(start))
                 })?;
@@ -280,6 +280,7 @@ mod tests {
 
         assert_eq!(cut("ter2hunter2 was sent"), Some((11, "TOKEN")));
         assert_eq!(cut("second\nhunter2\nready"), Some((14, "KEY")));
+        assert_eq!(cut("hunter2hunter2 was sent"), Some((14, "TOKEN")));
         assert_eq!(cut("er2 was sent"), None);
         assert_eq!(cut("ready"), None);
     }

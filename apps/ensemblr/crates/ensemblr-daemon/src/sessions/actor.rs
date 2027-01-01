@@ -332,10 +332,10 @@ enum Ending {
 }
 
 impl Actor {
-    /// Runs the Session until its `commands` or its Harness end, then reaps the
-    /// process, or until the daemon is `stopping`: then it drops what it was
-    /// doing and only records the ends it holds. The daemon waits for that
-    /// until `stopping` is let go.
+    /// Runs the Session until its `commands` or its Harness end, or until the
+    /// daemon is `stopping`, when it drops what it was doing. Then it records
+    /// the ends it holds, which the daemon waits for until `stopping` is let
+    /// go, and reaps the process of a Session that ended by itself.
     async fn run(
         mut self,
         mut commands: mpsc::Receiver<Command>,
@@ -346,11 +346,10 @@ impl Actor {
             _ = stopping.wait_for(|stopping| *stopping) => None,
             ending = self.live(&mut commands) => Some(ending),
         };
+        self.record_held_ends().await;
         if let Some(ending) = ending {
             drop(stopping);
             self.finish(ending).await;
-        } else {
-            self.record_held_ends().await;
         }
     }
 

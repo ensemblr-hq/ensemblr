@@ -31,11 +31,11 @@ impl Activity {
         }
     }
 
-    /// Keeps the command of `call` for the task `id` it launched, which no
-    /// longer names it once the call returned.
-    pub(super) fn hand_over_command(&mut self, call: &str, id: &str) {
+    /// Keeps the command of `call` for the `run` it launched, which no longer
+    /// names it once the call returned.
+    pub(super) fn hand_over_command(&mut self, call: &str, run: &str) {
         if let Some((key, _)) = self.commands.iter_mut().find(|(key, _)| key == call) {
-            id.clone_into(key);
+            run.clone_into(key);
         }
     }
 
@@ -45,26 +45,31 @@ impl Activity {
             .background
             .iter()
             .chain(&self.foreground)
-            .any(|row| command_key(&row.task) == key)
+            .any(|row| command_key(row) == key)
     }
 
-    /// The command `task` runs, when its Harness or the call that launched it
-    /// said, as an entry keeps it, with the secrets of `redactor` masked.
-    pub(super) fn command_of(&self, task: &BackgroundTask, redactor: &Redactor) -> Option<String> {
+    /// The command the task of `row` runs, when its Harness or the call that
+    /// launched it said, as an entry keeps it, with the secrets of `redactor`
+    /// masked.
+    pub(super) fn command_of(
+        &self,
+        row: &BackgroundTaskView,
+        redactor: &Redactor,
+    ) -> Option<String> {
         let launched = || {
-            let key = command_key(task);
+            let key = command_key(row);
             let (_, command) = self.commands.iter().rev().find(|(id, _)| id == key)?;
             Some(command.as_str())
         };
-        let command = task.command.as_deref().or_else(launched)?;
+        let command = row.task.command.as_deref().or_else(launched)?;
         Some(normalize::kept_words(command, redactor))
     }
 }
 
-/// What the command of `task` is remembered under: the call that launched it,
-/// or its own id once that call returned.
-fn command_key(task: &BackgroundTask) -> &str {
-    task.call.as_deref().unwrap_or(&task.id)
+/// What the command of the task in `row` is remembered under: the call that
+/// launched it, or the daemon's token of its run once that call returned.
+fn command_key(row: &BackgroundTaskView) -> &str {
+    row.task.call.as_deref().unwrap_or(&row.run)
 }
 
 impl Actor {
@@ -105,7 +110,7 @@ impl Actor {
         task: Option<&BackgroundTaskView>,
     ) -> KeptRun {
         KeptRun {
-            command: task.and_then(|row| self.activity.command_of(&row.task, &self.redactor())),
+            command: task.and_then(|row| self.activity.command_of(row, &self.redactor())),
             exit_code: end.exit_code,
             duration_ms: end.duration_ms.or_else(|| self.ran_for(&task?.task)),
             output: end

@@ -37,8 +37,8 @@ pub(super) struct Activity {
     pub(super) deadline: Option<Instant>,
     foreground: VecDeque<BackgroundTaskView>,
     removed: VecDeque<RemovedTask>,
-    /// The latest calls' commands, by call id, oldest first, or by task id for
-    /// a task whose call returned. Claude Code and Muse Code name the call that
+    /// The latest calls' commands, by call id, oldest first, or by run token
+    /// for a task whose call returned. Claude Code and Muse Code name the call that
     /// launched a task, never its command.
     commands: VecDeque<(String, String)>,
     uncertain_stops: HashMap<String, (Instant, BackgroundStatus)>,

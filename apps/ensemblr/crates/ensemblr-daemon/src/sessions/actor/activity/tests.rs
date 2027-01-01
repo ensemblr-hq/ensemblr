@@ -446,14 +446,11 @@ fn a_task_keeps_the_command_of_the_call_that_launched_it() {
 
     assert_eq!(activity.commands.len(), super::RECENT_TASKS);
     let redactor = ensemblr_core::terminal::Redactor::default();
-    let task = activity.view.background[0].task.clone();
+    let mut row = activity.view.background[0].clone();
     assert_eq!(
-        activity.command_of(&task, &redactor).as_deref(),
+        activity.command_of(&row, &redactor).as_deref(),
         Some("just serve")
     );
-    let unknown = ensemblr_harness::BackgroundTask {
-        call: Some("later-0".to_owned()),
-        ..task
-    };
-    assert_eq!(activity.command_of(&unknown, &redactor), None);
+    row.task.call = Some("later-0".to_owned());
+    assert_eq!(activity.command_of(&row, &redactor), None);
 }

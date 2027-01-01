@@ -75,18 +75,17 @@ fn report(summary: &str) -> SharedString {
 /// that its start was cut, that the task printed nothing, or that nothing was
 /// kept.
 fn output(kept: Option<&BackgroundOutput>) -> (Option<SharedString>, Option<String>) {
-    match kept {
-        None => (None, Some(words::NO_OUTPUT_KEPT.get().to_owned())),
-        Some(output) if output.text.trim().is_empty() => {
-            (None, Some(words::PRINTED_NOTHING.get().to_owned()))
-        }
-        Some(output) => (
-            Some(output.text.trim_end().to_owned().into()),
-            output
-                .truncated
-                .then(|| cut_note(output.text.len() as u64, output.total_bytes)),
-        ),
-    }
+    let Some(output) = kept else {
+        return (None, Some(words::NO_OUTPUT_KEPT.get().to_owned()));
+    };
+    let text = Some(output.text.trim_end()).filter(|text| !text.is_empty());
+    let note = if output.truncated {
+        Some(cut_note(output.text.len() as u64, output.total_bytes))
+    } else {
+        text.is_none()
+            .then(|| words::PRINTED_NOTHING.get().to_owned())
+    };
+    (text.map(|text| text.to_owned().into()), note)
 }
 
 #[cfg(test)]
@@ -175,6 +174,10 @@ mod tests {
                 Some("two".into()),
                 Some("Showing only the end of the output.".into())
             )
+        );
+        assert_eq!(
+            shown(&printed("\n\n", 8, true)),
+            (None, Some("Showing the last 2 B of 8 B.".into()))
         );
         assert_eq!(
             shown(&printed("", 0, false)),

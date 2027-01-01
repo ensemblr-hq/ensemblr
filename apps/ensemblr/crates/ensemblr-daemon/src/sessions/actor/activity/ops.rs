@@ -221,7 +221,7 @@ impl Actor {
                 outcome: BackgroundOutcome::Other("replaced".to_owned()),
                 summary: String::new(),
                 kept: Some(Box::new(KeptRun {
-                    command: self.activity.command_of(&row.task, &redactor),
+                    command: self.activity.command_of(&row, &redactor),
                     duration_ms: self.ran_for(&row.task),
                     ..KeptRun::default()
                 })),

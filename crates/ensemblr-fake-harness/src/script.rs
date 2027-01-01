@@ -543,7 +543,11 @@ fn step(line: Line, inner: bool) -> Result<Step, String> {
     Ok(step)
 }
 
-/// Converts an activity line into its script step.
+/// Converts an activity `line` into its script step.
+///
+/// # Errors
+///
+/// What is wrong with a line that isn't a valid step.
 fn activity_step(line: Line) -> Result<Step, String> {
     Ok(match line {
         Line::BackgroundStart {
