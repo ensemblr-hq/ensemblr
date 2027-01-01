@@ -160,6 +160,7 @@ impl Actor {
         self.last_entry = fresh.last_entry.or(self.last_entry);
         self.last_at = self.last_at.max(fresh.last_at);
         self.conversation = self.conversation.max(fresh.conversation);
+        self.agents.number_on_from(fresh.agents_started);
         self.take_sharing(fresh.sharing, fresh.senders);
         // Another Machine moved the Task to another Harness before its
         // first message (ADR 0088).

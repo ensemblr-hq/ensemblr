@@ -202,6 +202,12 @@ impl Agents {
         }
     }
 
+    /// The history now has agents set to work `started` times, some of them on
+    /// another Machine: see [`Agents::after`].
+    pub(super) fn number_on_from(&mut self, started: u32) {
+        self.started = self.started.max(started);
+    }
+
     /// Whether one works, or how one ended still has to reach the Task's
     /// agent. One that was stopped reaches it only along with another.
     pub(super) fn is_busy(&self) -> bool {
@@ -330,6 +336,18 @@ impl Agents {
         Some(self.calls.remove(index))
     }
 
+    /// Whether the Task's agent and a Subagent of its Harness both made a call
+    /// of `tool` with these very `arguments`, so that nothing tells whose a
+    /// request is.
+    fn is_ambiguous(&self, tool: &str, arguments: &Value) -> bool {
+        let made_by = |own: bool| {
+            self.calls.iter().any(|called| {
+                called.tool == tool && called.input == *arguments && called.by.is_none() == own
+            })
+        };
+        made_by(true) && made_by(false)
+    }
+
     /// The results in `message` came. Returns those that only say that a stint
     /// started, which the history leaves out: the stint's end is the call's
     /// result. A call that started nothing never will.
@@ -369,7 +387,7 @@ impl Agents {
 
     /// Whether the Task is at work until its agent hears how one ended. One
     /// that was stopped reaches it only along with another.
-    fn owes_answers(&self) -> bool {
+    pub(super) fn owes_answers(&self) -> bool {
         self.endings()
             .any(|ended| ended.told == Told::No && ended.how != End::Stopped)
     }

@@ -235,9 +235,14 @@ impl Actor {
         self.freed().await;
     }
 
-    /// The preparation of a turn is over: what waited for it goes on.
+    /// The preparation of a turn is over: what waited for it goes on. How agents
+    /// ended is handed over only if the Task is at work for it, and so holds the
+    /// turn's lease. What is kept for the user's next message waits for a turn
+    /// that starts here: another Machine may have this one.
     async fn freed(&mut self) {
-        self.hand_over().await;
+        if self.agents.owes_answers() {
+            self.hand_over().await;
+        }
         self.refresh_held_work();
         self.ensemblr_free();
     }

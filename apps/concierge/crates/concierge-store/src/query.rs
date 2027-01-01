@@ -707,6 +707,13 @@ pub(crate) fn allowed_for_task(
     Ok(allowed)
 }
 
+/// How many times an agent of `task`'s agent was set to work, on any Machine: a
+/// follow-up to one that had ended counts again. Reads it over `connection` and
+/// returns the count.
+///
+/// # Errors
+///
+/// [`StoreError::Database`].
 pub(crate) fn agents_started(connection: &Connection, task: TaskId) -> Result<u32, StoreError> {
     let count = connection
         .prepare_cached(

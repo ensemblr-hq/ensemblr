@@ -20,6 +20,12 @@ pub(super) const NOBODY_WORKS: &str = "No agent is at work in this Task.";
 pub(in crate::task::actor) const ONE_LEVEL: &str = "Only the Task's own agent starts and steers \
      agents, and you are a subagent of it. Say in your answer what you would hand to one.";
 
+/// Why a call that the Task's agent and a Subagent of its Harness both made, in
+/// the same words, is refused.
+pub(super) const SAME_CALL: &str = "This Task's agent and one of its subagents made this very call \
+     at the same time, so Concierge can't tell which of you asks. Only the Task's own agent starts \
+     and steers agents. If that is you, change the wording and call again.";
+
 /// Why no agent starts while a change to what the Task can do waits.
 pub(super) const AFTER_THIS_TURN: &str = "The user just gave this Task more to work with. That \
      starts with your next turn, and so do new agents. Finish this turn without starting any.";

@@ -22,6 +22,7 @@ use crate::agents::{Answer, Ask, Brief, Call, SEND_TOOL, START_TOOL};
 use crate::connectors::Launched;
 use crate::task::actor::gate::Allowance;
 use crate::task::actor::held::tests::waiting_actor_with_commands;
+use crate::task::actor::remote::{Reload, read_task};
 use crate::task::actor::subagents::Subagents;
 use crate::task::outputs::Outputs;
 
@@ -264,6 +265,66 @@ async fn a_request_takes_another_call_only_while_no_subagent_could_have_made_it(
 
     assert_eq!(refused, Err(Answer::Unseen));
     assert_eq!(taken, Ok("own".to_owned()));
+}
+
+#[tokio::test]
+async fn a_kept_ending_waits_for_a_turn_that_starts_here() {
+    let (_folder, mut actor, _listener) = actor_with_token().await;
+    actor.agents.known = vec![ended("agent-1", End::Done("42".to_owned()))];
+    actor.agents.keep_endings();
+    actor.prepare_nothing();
+
+    actor.fail_preparing().await;
+
+    let tried = matches!(actor.status, TaskStatus::Failed { .. });
+    assert!(!tried, "a Harness was started without the Task's lease");
+    assert!(actor.agents.has_to_hand_over());
+}
+
+#[tokio::test]
+async fn a_kept_ending_outlives_a_change_that_narrows_the_task_while_nothing_runs() {
+    let (_folder, mut actor, _listener) = actor_with_token().await;
+    let working = at_work(ended("agent-2", End::Stopped), "toolu_s");
+    actor.agents.known = vec![ended("agent-1", End::Done("42".to_owned())), working];
+    actor.agents.keep_endings();
+
+    actor
+        .set_connectors(false, &[every_other(ConnectorSetting::Off)])
+        .await
+        .unwrap();
+
+    assert!(!actor.agents.is_running());
+    assert!(actor.agents.hand().unwrap().contains("42"));
+}
+
+#[tokio::test]
+async fn agents_of_another_machine_keep_their_ids() {
+    let (_folder, mut actor, _listener) = actor_with_token().await;
+    for (theirs, next) in [(3, 3), (1, 3)] {
+        let mut fresh = read_task(&actor.shared, actor.task.id()).await.unwrap();
+        fresh.agents_started = theirs;
+        actor.take_fresh(fresh, Reload::default()).await;
+        assert_eq!(actor.agents.started, next);
+    }
+}
+
+#[tokio::test]
+async fn a_call_both_the_agent_and_a_subagent_made_is_refused_until_one_is_over() {
+    let (_folder, mut actor, _listener) = actor_with_token().await;
+    let brief = json!({"prompt": "Check the totals", "description": "Check the totals"});
+    let tool = "mcp__concierge-agents__start_agent";
+    let mut theirs = calling("theirs", tool, &brief);
+    theirs.parent_tool_use_id = Some("toolu_a".to_owned());
+    for message in [&theirs, &calling("own", tool, &brief)] {
+        actor.agents.called(message, Harness::ClaudeCode);
+    }
+
+    let both = actor.own_call(START_TOOL, &brief, true);
+    actor.agents.calls.retain(|called| called.call != "theirs");
+    let one = actor.own_call(START_TOOL, &brief, true);
+
+    assert_eq!(both, Err(Answer::Refused(told::SAME_CALL.to_owned())));
+    assert_eq!(one, Ok("own".to_owned()));
 }
 
 #[test]

@@ -208,15 +208,19 @@ impl Actor {
     ///
     /// # Errors
     ///
-    /// What to answer instead: that the history doesn't show it yet, or that a
+    /// What to answer instead: that the history doesn't show it yet, that a
     /// Subagent of the Task's Harness made it, which starts no agents: they are
-    /// one level deep, each with a row of its own.
+    /// one level deep, each with a row of its own, or that it can't be told
+    /// whether it did.
     pub(super) fn own_call(
         &mut self,
         tool: &str,
         arguments: &Value,
         exact: bool,
     ) -> Result<String, Answer> {
+        if self.agents.is_ambiguous(tool, arguments) {
+            return Err(Answer::Refused(told::SAME_CALL.to_owned()));
+        }
         let exact = exact || self.subagents.is_busy();
         match self.agents.claim(tool, arguments, exact) {
             None => Err(Answer::Unseen),

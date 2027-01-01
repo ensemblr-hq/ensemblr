@@ -30,6 +30,7 @@ impl Actor {
         self.refuse_held(CLOSING, |_| true).await;
         let cut_off = self.agents.is_running();
         self.close_agents().await;
+        self.agents.forget_endings();
         self.stop_running().await;
         self.session_stopped(cut_off).await;
     }

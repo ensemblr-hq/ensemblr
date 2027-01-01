@@ -419,7 +419,8 @@ impl Actor {
     /// Ends the stint of the agent `id` as `how`, tells whoever waits for it,
     /// and hands it over when nobody does.
     pub(super) async fn agent_ended(&mut self, id: &str, how: End) {
-        self.settle_stint(id, how).await;
+        let cut_short = how == End::Stopped;
+        self.settle_stint(id, how, cut_short).await;
         if !self.has_turn() {
             self.settle_outputs().await;
         }
@@ -430,8 +431,10 @@ impl Actor {
 
     /// Takes the stint of the agent `id` off the Task as it ended, `how`: what
     /// it asked is withdrawn, its call gets its result, and its process goes.
-    /// A stint that was stopped gets no result, so that it reads as stopped.
-    async fn settle_stint(&mut self, id: &str, how: End) {
+    /// A stint that was stopped gets no result, so that it reads as stopped. Its
+    /// process is ended at once when the stint is `cut_short`, and by itself when
+    /// it is done.
+    async fn settle_stint(&mut self, id: &str, how: End, cut_short: bool) {
         self.withdraw_prompts_of(&[id]).await;
         self.withdraw_questions_of(id);
         self.allowances
@@ -466,7 +469,7 @@ impl Actor {
             .await;
         }
         if let Some(agent) = self.agents.get_mut(id) {
-            agent.leaving = Some(leave(stint, how == End::Stopped, agent.leaving.take()));
+            agent.leaving = Some(leave(stint, cut_short, agent.leaving.take()));
             agent.end(how);
         }
     }
@@ -480,7 +483,7 @@ impl Actor {
             .map(|(agent, _)| agent.id.clone())
             .collect();
         for id in &working {
-            self.settle_stint(id, how.clone()).await;
+            self.settle_stint(id, how.clone(), true).await;
         }
         !working.is_empty()
     }
@@ -508,8 +511,11 @@ impl Actor {
     }
 
     /// Stops every agent at work, and returns once no process of one is left.
+    /// What others answered before is still told, unless the caller forgets it.
     pub(in crate::task::actor) async fn close_agents(&mut self) {
-        self.stop_agents().await;
+        if self.end_agents(&End::Stopped).await {
+            self.subagents_changed();
+        }
         let leaving: Vec<Leaving> = self
             .agents
             .known
@@ -552,11 +558,11 @@ impl Actor {
     }
 }
 
-/// Lets the process of `stint` go: at once when it was `stopped`, one still
+/// Lets the process of `stint` go: at once when it was `cut_short`, one still
 /// starting included, and by itself when it is done. Its sandbox goes after it.
 /// Returns what says that it is gone, and so are those of the agent that were
 /// leaving `before`.
-fn leave(stint: Stint, stopped: bool, before: Option<Leaving>) -> Leaving {
+fn leave(stint: Stint, cut_short: bool, before: Option<Leaving>) -> Leaving {
     let Stint {
         slot,
         place: Place { sandbox, .. },
@@ -566,7 +572,7 @@ fn leave(stint: Stint, stopped: bool, before: Option<Leaving>) -> Leaving {
     tokio::spawn(async move {
         match slot {
             Slot::Running(mut session) => {
-                let left = if stopped {
+                let left = if cut_short {
                     session.terminate().await
                 } else {
                     session.stop().await
