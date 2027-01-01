@@ -1,6 +1,6 @@
 //! The models and MCP servers a Muse process lists, as Claude Code's shapes.
 
-use ensemblr_base::ThinkingLevel;
+use ensemblr_base::{ThinkingLevel, capitalised};
 use ensemblr_harness::{
     DEFAULT_EFFORT_KEY, McpServerConfig, McpServerState, McpServerStatus, McpTool, ModelOption,
     SessionOptions,
@@ -9,6 +9,28 @@ use serde_json::{Map, Value};
 
 /// Where [`ModelOption::thinking_levels`] reads a model's levels.
 const EFFORT_LEVELS_KEY: &str = "supportedEffortLevels";
+
+/// How the id of each of Muse's own models starts.
+const ID_PREFIX: &str = "muse-";
+
+/// `label` as people read it. Muse labels its coding models with their bare
+/// ids, so `muse-spark-1.3-contributor` is "Spark 1.3 Contributor". The
+/// pattern alone decides, so a model Muse adds needs no change here. A label
+/// that isn't such an id stays as it is.
+fn readable_name(label: &str) -> String {
+    label
+        .strip_prefix(ID_PREFIX)
+        .filter(|rest| !rest.is_empty())
+        .map_or_else(
+            || label.to_owned(),
+            |rest| {
+                rest.split('-')
+                    .map(capitalised)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            },
+        )
+}
 
 /// The words of the efforts a `model/list` row offers, or `None` when Muse
 /// says it doesn't know them.
@@ -53,7 +75,7 @@ fn model_option(model: &Value) -> Option<ModelOption> {
     }
     Some(ModelOption {
         value: id.to_owned(),
-        display_name: text("displayLabel").unwrap_or(id).to_owned(),
+        display_name: readable_name(text("displayLabel").unwrap_or(id)),
         description: text("description").unwrap_or_default().to_owned(),
         extra,
     })
@@ -155,6 +177,30 @@ mod tests {
         assert_eq!(ember.extra["contextWindow"], 100_000);
         assert_eq!(options.models[1].thinking_levels(), None);
         assert!(!options.models[1].extra.contains_key("contextWindow"));
+    }
+
+    #[test]
+    fn a_model_labelled_with_its_id_gets_a_readable_name() {
+        let named = |model: serde_json::Value| {
+            models(&json!({"models": [model]})).models[0]
+                .display_name
+                .clone()
+        };
+        let labelled = |id: &str| named(json!({"modelId": id, "displayLabel": id}));
+
+        assert_eq!(labelled("muse-wonder-1.0"), "Wonder 1.0");
+        assert_eq!(
+            labelled("muse-spark-1.3-contributor"),
+            "Spark 1.3 Contributor"
+        );
+        assert_eq!(labelled("muse-not-out-yet-12.5"), "Not Out Yet 12.5");
+        assert_eq!(named(json!({"modelId": "muse-ember-1.1"})), "Ember 1.1");
+        assert_eq!(labelled("other-model-2"), "other-model-2");
+        assert_eq!(labelled("muse-"), "muse-");
+        assert_eq!(
+            named(json!({"modelId": "muse-image-2.0", "displayLabel": "Muse Image 2"})),
+            "Muse Image 2"
+        );
     }
 
     #[test]
