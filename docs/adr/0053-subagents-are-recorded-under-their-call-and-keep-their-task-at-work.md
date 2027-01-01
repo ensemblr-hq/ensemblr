@@ -1,6 +1,6 @@
 # Subagents are recorded under their call and keep their Task at work
 
-Amended by ADR 0247: after a user's Stop, the turn Claude Code starts for a stopped Subagent's report is interrupted, and where an interrupt leaves Subagents running, Stop stops each one. Amended by ADR 0325: a Task's agent also starts Subagents through Concierge, on any Harness, and their rows name it.
+Amended by ADR 0247: after a user's Stop, the turn Claude Code starts for a stopped Subagent's report is interrupted, and where an interrupt leaves Subagents running, Stop stops each one. Amended by ADR 0326: a Task's agent also starts Subagents through Concierge, on any Harness, and their rows name it.
 
 When Claude started Subagents, a Task showed one `Agent` tool call and, later, its result. Nothing from inside a Subagent reached the history, and a Subagent can work for minutes, so the Task looked stuck or idle (THE-272). The daemon was dropping what the Subagents said: a recording against Claude Code 2.1.296 (`concierge-claude/tests/fixtures/subagents.jsonl`) shows that their tool calls, results and final text arrive with `parent_tool_use_id` set to the `Agent` call even without `--forward-subagent-text`, and `events.rs` threw away every message that had one.
 

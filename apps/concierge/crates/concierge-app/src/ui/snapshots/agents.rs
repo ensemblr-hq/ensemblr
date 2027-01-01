@@ -1,4 +1,4 @@
-//! Agents a Task starts on other Harnesses (ADR 0325), in the states a person
+//! Agents a Task starts on other Harnesses (ADR 0326), in the states a person
 //! should look at: one at work, one still starting, one done, one failed and
 //! one stopped, a finished turn with an answer opened, and the prompt and the
 //! Questions that name the agent that asks.

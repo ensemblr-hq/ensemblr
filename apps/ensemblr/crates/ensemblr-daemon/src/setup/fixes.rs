@@ -169,7 +169,7 @@ pub(super) fn harness(harness: HarnessId, info: Option<&HarnessInfo>, offer: Off
         ..Outcome::failed(CheckProblem::Harness { problem }, fixes)
     };
     let vendor = vendor(harness);
-    let install = || install_fixes(harness, vendor, offer, info.program.as_deref());
+    let install = || install_fixes(harness, vendor, offer, updated(harness, info));
     match &info.readiness {
         Readiness::Ready { version, fit } => {
             let found = if *fit == VersionFit::Newer {
@@ -226,10 +226,24 @@ pub(super) fn harness(harness: HarnessId, info: Option<&HarnessInfo>, offer: Off
     }
 }
 
+/// The program of `harness` whose own installer comes first among its install
+/// fixes, from `info`: a Muse Code's, and a Codex's when it is too old. `None`
+/// where the vendor's installer does. A Codex whose version can't be read is
+/// among those: `brew install` leaves a cask that is current as it is, so it
+/// wouldn't repair one.
+fn updated(harness: HarnessId, info: &HarnessInfo) -> Option<&std::path::Path> {
+    match (harness, &info.readiness) {
+        (HarnessId::Muse, _) | (HarnessId::Codex, Readiness::TooOld { .. }) => {
+            info.program.as_deref()
+        }
+        _ => None,
+    }
+}
+
 /// A Harness's install fixes: on macOS the Install the daemon runs, for
 /// Claude Code, Codex and Muse Code; the command to copy and the page; and picking
-/// the program by hand. `program` identifies a Muse install so its own way
-/// comes first when updating it.
+/// the program by hand. `program` is the one to update, if any: its own way
+/// comes first.
 fn install_fixes(
     harness: HarnessId,
     vendor: Option<&Vendor>,
@@ -253,12 +267,10 @@ fn install_fixes(
                 "Homebrew",
             ));
         }
-        if harness == HarnessId::Muse
-            && program.is_some_and(|path| {
-                let resolved = path.canonicalize().unwrap_or_else(|_| path.to_owned());
-                ensemblr_muse::update_way(&resolved) == InstallWay::Homebrew
-            })
-        {
+        if program.is_some_and(|path| {
+            let resolved = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+            plan.update_way(&resolved) == InstallWay::Homebrew
+        }) {
             ways.reverse();
         }
         let copy = ways
@@ -461,33 +473,71 @@ mod tests {
         assert!(matches!(&outcome.fixes[0], Fix::Copy { .. }));
     }
 
+    /// Returns the ways the Install of `id` at `program` offers in
+    /// `readiness`, in order, and whether the command to copy is the first's.
+    #[cfg(target_os = "macos")]
+    fn ways_at(id: HarnessId, program: PathBuf, readiness: Readiness) -> (Vec<Way>, bool) {
+        let found = HarnessInfo {
+            program: Some(program),
+            ..info(id, readiness)
+        };
+        let outcome = harness(id, Some(&found), Offer { brew: true });
+        let Some(Fix::Install { ways, copy, .. }) = outcome.fixes.first() else {
+            panic!("no Install: {:?}", outcome.fixes);
+        };
+        (
+            ways.iter().map(|step| step.way).collect(),
+            *copy == ways[0].runs,
+        )
+    }
+
+    /// Returns a link to an empty `program` in `directory`'s `cask`, as
+    /// Homebrew leaves one.
+    #[cfg(target_os = "macos")]
+    fn from_cask(directory: &std::path::Path, cask: &str, program: &str) -> PathBuf {
+        let installed = directory.join("Caskroom").join(cask).join("1.0.0");
+        std::fs::create_dir_all(&installed).unwrap();
+        std::fs::write(installed.join(program), "").unwrap();
+        let link = directory.join(program);
+        std::os::unix::fs::symlink(installed.join(program), &link).unwrap();
+        link
+    }
+
     #[test]
     #[cfg(target_os = "macos")]
-    fn a_muse_update_uses_the_installed_programs_way_first() {
+    fn an_update_uses_the_installed_programs_way_first() {
         let directory = tempfile::tempdir().unwrap();
-        let installed = directory.path().join("Caskroom/muse-code/1.4.0/muse");
-        std::fs::create_dir_all(installed.parent().unwrap()).unwrap();
-        std::fs::write(&installed, "").unwrap();
-        let link = directory.path().join("muse");
-        std::os::unix::fs::symlink(&installed, &link).unwrap();
-        for (program, expected) in [
-            (link, Way::Homebrew),
-            (directory.path().join("vendor/muse"), Way::Vendor),
+        let too_old = || Readiness::TooOld {
+            version: "1.0.0".to_owned(),
+            needed: "1.5.5".to_owned(),
+        };
+        for (id, cask, program) in [
+            (HarnessId::Muse, "muse-code", "muse"),
+            (HarnessId::Codex, "codex", "codex"),
         ] {
-            let found = HarnessInfo {
-                program: Some(program),
-                ..info(
-                    HarnessId::Muse,
-                    Readiness::TooOld {
-                        version: "1.4.0".to_owned(),
-                        needed: "1.5.5".to_owned(),
-                    },
-                )
-            };
-            let outcome = harness(HarnessId::Muse, Some(&found), Offer { brew: true });
-            assert!(matches!(&outcome.fixes[0], Fix::Install { ways, copy, .. }
-                    if ways[0].way == expected && copy == &ways[0].runs));
+            let link = from_cask(directory.path(), cask, program);
+            let elsewhere = directory.path().join("vendor").join(program);
+
+            assert_eq!(
+                ways_at(id, link, too_old()),
+                (vec![Way::Homebrew, Way::Vendor], true)
+            );
+            assert_eq!(
+                ways_at(id, elsewhere, too_old()),
+                (vec![Way::Vendor, Way::Homebrew], true)
+            );
         }
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_codex_from_homebrew_whose_version_cant_be_read_keeps_openais_installer_first() {
+        let directory = tempfile::tempdir().unwrap();
+        let link = from_cask(directory.path(), "codex", "codex");
+
+        let (ways, _) = ways_at(HarnessId::Codex, link, Readiness::VersionUnreadable);
+
+        assert_eq!(ways, [Way::Vendor, Way::Homebrew]);
     }
 
     #[test]

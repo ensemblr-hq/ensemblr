@@ -219,7 +219,7 @@ fn other_tool(
 }
 
 /// The name of the server whose tools start and steer agents on any Harness
-/// (ADR 0325). Pi writes it with an underscore.
+/// (ADR 0326). Pi writes it with an underscore.
 const AGENTS_SERVER: &str = "concierge-agents";
 
 /// A call of the tool `name` of `server` in words, when it is one of

@@ -43,7 +43,7 @@ pub(crate) struct Surroundings<'a> {
     pub(crate) agents: Agents,
 }
 
-/// What a Harness is told about agents (ADR 0325).
+/// What a Harness is told about agents (ADR 0326).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Agents {
     /// Nothing: it has no tools to start one.

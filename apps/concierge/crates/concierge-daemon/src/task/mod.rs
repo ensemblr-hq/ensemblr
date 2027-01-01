@@ -110,7 +110,7 @@ enum Command {
         call: String,
         reply: Reply<()>,
     },
-    /// The agent called one of the tools it starts agents with (ADR 0325).
+    /// The agent called one of the tools it starts agents with (ADR 0326).
     Agents {
         /// The launch of the Harness that made the call.
         launch: u64,

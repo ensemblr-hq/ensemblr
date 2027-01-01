@@ -1,4 +1,4 @@
-//! Agents the Task started on other Harnesses (ADR 0325): a card says what it
+//! Agents the Task started on other Harnesses (ADR 0326): a card says what it
 //! runs on and has its own Stop, and a prompt or Questions say which agent
 //! asks.
 

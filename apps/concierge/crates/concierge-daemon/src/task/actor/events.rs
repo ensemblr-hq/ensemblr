@@ -318,7 +318,7 @@ impl Actor {
     /// call to a Connector that is Off is refused either way: one new to this
     /// `claude` loaded all the same, so its calls are refused whatever the
     /// Approval mode (ADR 0056). A Subagent of the Harness's own starts and
-    /// steers no agents (ADR 0325).
+    /// steers no agents (ADR 0326).
     pub(super) async fn on_permission(
         &mut self,
         request: PermissionRequest,

@@ -161,7 +161,7 @@ pub(crate) struct Warm {
     pub(crate) effort: Option<ThinkingLevel>,
     /// What it was started with for its Connectors.
     pub(crate) connectors: Launched,
-    /// What it can start agents with (ADR 0325).
+    /// What it can start agents with (ADR 0326).
     pub(crate) agents: AgentsLaunched,
     /// How long the Task keeps the `claude` without a message. A Chat
     /// opened and abandoned would otherwise hold a process until the
@@ -393,7 +393,7 @@ struct Stale {
     effort: bool,
     /// It was started with other settings for agents than the user has now.
     /// They hold from the next turn, so like for `model`, a message sent while
-    /// a turn runs waits for the one that starts with them (ADR 0325).
+    /// a turn runs waits for the one that starts with them (ADR 0326).
     agents: bool,
     /// It may be on another model than the Task's: it went back to the
     /// default from `--model`, or didn't take a switch. A message sent
@@ -578,7 +578,7 @@ struct Actor {
     turn: Turn,
     /// The Subagents running in the Task's `claude`.
     subagents: Subagents,
-    /// The agents the Task's agent started on any Harness (ADR 0325).
+    /// The agents the Task's agent started on any Harness (ADR 0326).
     agents: Agents,
     /// What the running `claude` was started with for starting them. Dropped
     /// once it has stopped, which takes its token back.

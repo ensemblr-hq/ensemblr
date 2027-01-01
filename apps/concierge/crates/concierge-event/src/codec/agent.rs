@@ -1,5 +1,5 @@
 //! The start of an agent on any Harness, as the log writes it down
-//! (ADR 0325).
+//! (ADR 0326).
 
 use concierge_core::{Harness, TaskId};
 use uuid::Uuid;

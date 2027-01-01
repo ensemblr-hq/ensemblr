@@ -1,4 +1,4 @@
-//! Agents a Task's agent starts on any Harness (ADR 0325): started, steered,
+//! Agents a Task's agent starts on any Harness (ADR 0326): started, steered,
 //! stopped and handed over, on the daemon's fake Harnesses. What they reach
 //! is in `agents_access`.
 #![expect(
@@ -576,6 +576,19 @@ async fn a_harness_that_isnt_ready_is_refused_with_the_reason() {
     let entries = history(&client, task.id).await.unwrap();
     let (reason, failed) = row(&entries, "toolu_c").unwrap().result.unwrap();
     assert!(failed && reason.contains("isn't signed in"), "{reason}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_too_old_is_refused_with_the_version_it_needs() {
+    let asked = brief(TaskHarness::Codex, "Check the totals");
+    let at_work = AtWork::with(&[("toolu_c", "start_agent", asked.clone())]).await;
+    let version = at_work.harness.directory.path().join("codex-version");
+    fs::write(version, "codex-cli 0.165.0").unwrap();
+
+    let refused = at_work.tools.call("start_agent", &asked).await.unwrap_err();
+
+    assert!(refused.contains("Update Codex to 0.166.0"), "{refused}");
+    assert_eq!(at_work.harness.codex_threads(), Vec::<String>::new());
 }
 
 /// The prompts that `updates` raised.

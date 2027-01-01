@@ -157,7 +157,7 @@ pub(crate) struct Shared {
     /// (ADR 0124).
     pub(crate) ensemblr: crate::ensemblr::Bridge,
     /// The tools Tasks' agents start other agents with, and how they may
-    /// (ADR 0325).
+    /// (ADR 0326).
     pub(crate) agents: Arc<crate::agents::Hub>,
     /// The pictures being fetched for Tasks' answers now (ADR 0132).
     pub(crate) media: crate::media::Fetches,

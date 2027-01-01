@@ -112,7 +112,7 @@ pub(crate) struct ToolCall {
     pub(crate) input: String,
     /// What it returned, once it finished.
     pub(crate) result: Option<ToolResult>,
-    /// The agent it set to work through Concierge, when it did (ADR 0325).
+    /// The agent it set to work through Concierge, when it did (ADR 0326).
     pub(crate) agent: Option<StartedAgent>,
 }
 

@@ -323,7 +323,7 @@ impl Daemon {
     }
 }
 
-/// Removes the state folders of the agents the last daemon ran (ADR 0325):
+/// Removes the state folders of the agents the last daemon ran (ADR 0326):
 /// an agent is known only while its daemon runs, so nothing opens one again.
 /// What can't be removed from `layout` is logged and left.
 fn sweep_agent_states(layout: &Layout) {

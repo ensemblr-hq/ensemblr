@@ -1,7 +1,7 @@
 //! The "Defaults for new Tasks" pane of Settings: the Access level, Approval
 //! mode, Grants, Harness, model and thinking level a new Task starts with,
 //! whether switching a Task's level or mode makes it the default (ADR 0040),
-//! what the agents in Tasks may start (ADR 0325), and Muse Code's Contributor
+//! what the agents in Tasks may start (ADR 0326), and Muse Code's Contributor
 //! mode where it's installed. Each change saves at once; one that widens what
 //! every new Task can do asks first.
 

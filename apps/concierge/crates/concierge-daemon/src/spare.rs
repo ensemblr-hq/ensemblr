@@ -102,7 +102,7 @@ struct Reservation {
     start: ChatStart,
     /// What it was started with for its Connectors.
     connectors: Plan,
-    /// What it can start agents with (ADR 0325). Its token reaches the Chat
+    /// What it can start agents with (ADR 0326). Its token reaches the Chat
     /// that takes it.
     agents: agents::Launched,
     settings: SpawnSettings,

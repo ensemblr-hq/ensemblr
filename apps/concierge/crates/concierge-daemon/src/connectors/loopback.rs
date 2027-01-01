@@ -1,6 +1,6 @@
 //! An MCP server on this computer's loopback that a Task's Harness reaches
 //! with a token of its own: Ensemblr's with the Ensemblr Connector on
-//! (ADR 0124), and Concierge's for starting agents (ADR 0325). The token
+//! (ADR 0124), and Concierge's for starting agents (ADR 0326). The token
 //! never goes on a command line. Claude Code and Codex read it from
 //! [`Loopback::variable`], which the configuration only names; Pi takes the
 //! configuration itself from its environment (ADR 0089), and Muse Code is

@@ -150,7 +150,7 @@ pub(crate) struct Confirmation {
 /// can do: Full access, Auto, or a Grant switched on. Lowering never asks,
 /// and neither does a model, thinking level, Harness, Contributor mode or
 /// what agents may start, which reach nothing new: an agent has what its Task
-/// has at most (ADR 0325).
+/// has at most (ADR 0326).
 pub(crate) fn confirmation(
     from: &NewTaskDefaults,
     change: &DefaultsChange,

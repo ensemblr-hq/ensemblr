@@ -74,7 +74,7 @@ impl Actor {
     }
 }
 
-/// Removes `states`, the state folders of a deleted Task's agents (ADR 0325).
+/// Removes `states`, the state folders of a deleted Task's agents (ADR 0326).
 /// What can't be removed is logged, and goes when the daemon next starts.
 async fn remove_agent_states(states: PathBuf) {
     match tokio::fs::remove_dir_all(&states).await {

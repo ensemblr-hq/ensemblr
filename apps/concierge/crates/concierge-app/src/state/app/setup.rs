@@ -4,8 +4,8 @@
 //! installing and signing in to them.
 
 use concierge_client::{
-    ClaudeStatus, FixAction, HarnessFix, InstallProgress, InstallWay, SetupCheck, SignInMethod,
-    SignInProgress,
+    ClaudeStatus, FixAction, HarnessCheck, HarnessFix, InstallProgress, InstallWay, SetupCheck,
+    SignInMethod, SignInProgress,
 };
 use concierge_core::Harness;
 use ensemblr_lang::Msg;
@@ -266,6 +266,12 @@ impl AppState {
             self.report(SETTING_UP.to_string(), cx);
         }
         setting_up
+    }
+
+    /// What the daemon last said about Codex, Pi and Muse Code: none before
+    /// it has.
+    pub(crate) fn harnesses(&self) -> &[HarnessCheck] {
+        &self.harnesses
     }
 
     /// What the daemon last said about `claude`, once it has.

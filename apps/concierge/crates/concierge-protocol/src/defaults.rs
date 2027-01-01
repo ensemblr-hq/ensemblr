@@ -64,7 +64,7 @@ pub struct NewTaskDefaults {
     pub agents: AgentSettings,
 }
 
-/// How the agents in this Machine's Tasks start other agents (ADR 0325).
+/// How the agents in this Machine's Tasks start other agents (ADR 0326).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSettings {
     /// Whether a Task's agent can start agents on another Harness than the

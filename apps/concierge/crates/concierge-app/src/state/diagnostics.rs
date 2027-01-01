@@ -2,8 +2,8 @@
 //! this machine, what only the app knows, and the report "Copy
 //! diagnostics" builds from both (ADR 0040).
 
-use concierge_client::Diagnostics;
 use concierge_client::report::Report;
+use concierge_client::{Diagnostics, HarnessCheck};
 use ensemblr_ui::copied;
 use gpui::{App, Context, Entity, Subscription, Task};
 
@@ -73,8 +73,10 @@ impl DiagnosticsModel {
         this
     }
 
-    /// Asks the daemon for its diagnostics again.
+    /// Asks the daemon for its diagnostics again, and has the app check the
+    /// Harnesses again too, which is where [`Self::harnesses`] come from.
     pub(crate) fn load(&mut self, cx: &mut Context<'_, Self>) {
+        self.app.update(cx, AppState::check_setup);
         let app = self.app.read(cx);
         self.generation = app.generation();
         let Some(client) = app.client().cloned() else {
@@ -113,6 +115,20 @@ impl DiagnosticsModel {
 
     pub(crate) const fn diagnostics(&self) -> Option<&Diagnostics> {
         self.diagnostics.as_ref()
+    }
+
+    /// Codex, Pi and Muse Code as the app last checked them, or as the
+    /// diagnostics say before it has. The fix under each one's rows comes from
+    /// that same check, so a version and an update never come from two
+    /// answers that disagree.
+    pub(crate) fn harnesses<'a>(&'a self, cx: &'a App) -> &'a [HarnessCheck] {
+        match self.app.read(cx).harnesses() {
+            [] => self
+                .diagnostics
+                .as_ref()
+                .map_or(&[], |diagnostics| &diagnostics.harnesses),
+            checked => checked,
+        }
     }
 
     pub(crate) fn failed(&self) -> Option<&str> {
@@ -180,5 +196,119 @@ pub(crate) fn version_info(app: &AppState) -> VersionInfo {
             .daemon_version()
             .filter(|_| app.connected())
             .map(str::to_owned),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use concierge_core::Harness;
+    use gpui::{AppContext as _, Entity, TestAppContext};
+    use serde_json::{Value, json};
+
+    use super::{AppState, DiagnosticsModel};
+    use crate::model::fix::Fix;
+    use crate::state::app::tests::connected;
+    use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
+
+    /// A signed-in Claude Code, as the daemon says it.
+    fn claude() -> Value {
+        json!({
+            "status": {"state": "ready"},
+            "program": "/home/ada/.local/bin/claude",
+            "version": "2.1.296",
+            "oldest_supported": "2.1.290",
+            "outdated": false,
+            "account": null,
+            "sign_in": null,
+            "fixes": {"install_ways": [], "install": null},
+            "restarting": false,
+        })
+    }
+
+    /// A signed-in Codex at `version`, too old when `outdated`, with the
+    /// `install` that runs, if any.
+    fn codex(version: &str, outdated: bool, install: &Value) -> Value {
+        json!({
+            "harness": "codex",
+            "status": {"state": "ready"},
+            "program": "/home/ada/.local/bin/codex",
+            "version": version,
+            "oldest_supported": "0.166.0",
+            "outdated": outdated,
+            "sign_in": null,
+            "fixes": {"install_ways": ["vendor"], "install": install},
+            "restarting": false,
+        })
+    }
+
+    /// A daemon whose diagnostics always say an old Codex that nothing
+    /// updates, and whose Setup check says `codex`.
+    fn daemon(codex_now: &Arc<Mutex<Value>>) -> FakeDaemon {
+        let codex_now = Arc::clone(codex_now);
+        FakeDaemon::start(move |request| match request["type"].as_str() {
+            Some("check_setup") => {
+                let codex = codex_now.lock().unwrap().clone();
+                let check = json!({"claude": claude(), "harnesses": [codex]});
+                json!({"ok": {"type": "setup", "check": check}})
+            }
+            Some("diagnostics") => json!({"ok": {"type": "diagnostics", "diagnostics": {
+                "version": "0.1.0",
+                "pid": 4242,
+                "started": 0,
+                "socket": "/run/concierge/daemon.sock",
+                "log": {"to": "stderr"},
+                "claude": claude(),
+                "harnesses": [codex("0.165.0", true, &Value::Null)],
+                "path": null,
+                "sandbox": {"state": "available", "detail": null},
+                "grants": [],
+                "storage": [],
+            }}}),
+            _ => refused("unsupported", "not in this test"),
+        })
+    }
+
+    /// Refreshes `model`, waits until `app` and it have heard back, and
+    /// returns the version Codex's rows show and the fix under them.
+    fn refreshed(
+        model: &Entity<DiagnosticsModel>,
+        app: &Entity<AppState>,
+        cx: &mut TestAppContext,
+    ) -> (Option<String>, Option<Fix>) {
+        model.update(cx, DiagnosticsModel::load);
+        wait_until(cx, |cx| {
+            model.read_with(cx, |model, _| !model.is_loading())
+                && app.read_with(cx, |app, _| !app.is_checking_setup())
+        });
+        let version = model.read_with(cx, |model, cx| model.harnesses(cx)[0].version.clone());
+        let fix = app.read_with(cx, |app, _| app.fix_for(Harness::Codex));
+        (version, fix)
+    }
+
+    #[gpui::test]
+    fn a_refresh_shows_a_codexs_version_and_its_fix_from_one_check(cx: &mut TestAppContext) {
+        let codex_now = Arc::new(Mutex::new(codex("0.165.0", true, &Value::Null)));
+        let fake = daemon(&codex_now);
+        let (app, _runtime) = connected(&fake, cx);
+        let model = cx.new(|cx| DiagnosticsModel::new(app.clone(), cx));
+
+        let (version, fix) = refreshed(&model, &app, cx);
+        assert_eq!(version.as_deref(), Some("0.165.0"));
+        assert!(matches!(fix, Some(Fix::Install { update: true, .. })));
+
+        let running = json!({"state": "running", "way": "vendor", "lines": []});
+        *codex_now.lock().unwrap() = codex("0.165.0", true, &running);
+        let (_, fix) = refreshed(&model, &app, cx);
+        assert!(
+            matches!(fix, Some(Fix::Installing { update: true, .. })),
+            "diagnostics that know of no update don't hide the one that runs"
+        );
+
+        *codex_now.lock().unwrap() = codex("0.166.0", false, &Value::Null);
+        let (version, fix) = refreshed(&model, &app, cx);
+        assert_eq!(version.as_deref(), Some("0.166.0"));
+        assert_eq!(fix, None);
     }
 }

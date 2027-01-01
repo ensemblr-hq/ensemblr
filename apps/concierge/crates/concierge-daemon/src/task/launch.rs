@@ -55,7 +55,7 @@ pub(crate) struct Launch {
     /// and Ensemblr runs (ADR 0124). It has to live as long as the process
     /// it was given to: dropping it releases it.
     pub(crate) ensemblr: Option<Box<Attached>>,
-    /// What it can start agents with (ADR 0325), for as long as the process
+    /// What it can start agents with (ADR 0326), for as long as the process
     /// it was given to lives.
     pub(crate) agents: AgentsLaunched,
 }

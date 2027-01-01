@@ -41,7 +41,7 @@ concierge-protocol.workspace = true
 # Renders a Published copy's page before it is encrypted (ADR 0098).
 concierge-published.workspace = true
 ensemblr-sandbox.workspace = true
-# The MCP server a Task's agent starts other agents with (ADR 0325).
+# The MCP server a Task's agent starts other agents with (ADR 0326).
 axum.workspace = true
 concierge-event.workspace = true
 concierge-store.workspace = true

@@ -243,7 +243,7 @@ impl Actor {
     /// makes now, or Claude when that is `None`. A Connector set to Ask first
     /// asks whatever the Approval mode, Never ask included (ADR 0056). The
     /// calls that start and steer agents go ahead: what an agent does is
-    /// ruled on call by call (ADR 0325).
+    /// ruled on call by call (ADR 0326).
     fn rule(&self, agent: Option<&str>, tool: &str, input: &Value) -> Ruling {
         let scratch = self.shared.layout.scratch(self.task.id());
         let home = self.shared.layout.home();

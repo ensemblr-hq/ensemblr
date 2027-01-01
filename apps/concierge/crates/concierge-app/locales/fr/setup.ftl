@@ -61,6 +61,9 @@ setup-fix-use-homebrew = Utiliser Homebrew
 # Button, second choice beside Update for a Muse Code that Homebrew installed: runs the vendor's installer instead.
 setup-fix-use-meta-installer = Utiliser l’installateur de Meta
 
+# The same button for a Codex that Homebrew installed.
+setup-fix-use-openai-installer = Utiliser l’installateur d’OpenAI
+
 # Under Claude Code's install button: whose installer runs and where it comes from.
 setup-fix-says-install-claude-code = Exécute l’installateur d’Anthropic depuis claude.ai
 

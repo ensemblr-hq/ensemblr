@@ -78,7 +78,7 @@ pub(crate) struct Plan {
     /// Ensemblr's server while Ensemblr runs (ADR 0124).
     pub(crate) ensemblr: bool,
     /// Whether the Harness gets Concierge's own tools for starting agents
-    /// (ADR 0325): unless a layer names them and turns them off.
+    /// (ADR 0326): unless a layer names them and turns them off.
     pub(crate) agents: bool,
 }
 

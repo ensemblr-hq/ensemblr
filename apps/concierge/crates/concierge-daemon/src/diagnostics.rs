@@ -17,7 +17,7 @@ use concierge_protocol::{
     StorageUsage, Support,
 };
 use ensemblr_claude::AuthStatus;
-use ensemblr_harness::{CliVersion, LoginStatus};
+use ensemblr_harness::{CliError, CliVersion, LoginStatus};
 use tokio::task::spawn_blocking;
 
 use crate::layout::Layout;
@@ -181,10 +181,17 @@ pub(crate) async fn check_pi(shared: &Shared) -> HarnessCheck {
     found(Harness::Pi, pi.program(), version, oldest, status)
 }
 
+/// Whether a program that answered `version` isn't known to be older than
+/// `oldest`, the first release its driver starts. One that didn't say counts:
+/// the start asks again and says why it failed.
+fn runs_from(version: &Result<CliVersion, CliError>, oldest: CliVersion) -> bool {
+    !version.as_ref().is_ok_and(|version| *version < oldest)
+}
+
 /// The Harnesses that can run a Task now: installed and signed in, and for
-/// Muse Code not older than its driver runs, in [`Harness::ALL`] order. It
-/// asks each program, so a caller that only needs to know where a Task starts
-/// calls it just then.
+/// Codex and Muse Code not older than a Task starts on, in [`Harness::ALL`]
+/// order. It asks each program, so a caller that only needs to know where a
+/// Task starts calls it just then.
 pub(crate) async fn ready_harnesses(shared: &Shared) -> Vec<Harness> {
     let claude = async {
         match &shared.backend {
@@ -197,10 +204,12 @@ pub(crate) async fn ready_harnesses(shared: &Shared) -> Vec<Harness> {
     };
     let codex = async {
         match &shared.codex {
-            Some(backend) => matches!(
-                backend.codex().login_status().await,
-                Ok(LoginStatus::LoggedIn)
-            ),
+            Some(backend) => {
+                let codex = backend.codex();
+                let (version, login) = tokio::join!(codex.version(), codex.login_status());
+                runs_from(&version, ensemblr_codex::OLDEST_SUPPORTED)
+                    && matches!(login, Ok(LoginStatus::LoggedIn))
+            }
             None => false,
         }
     };
@@ -209,7 +218,7 @@ pub(crate) async fn ready_harnesses(shared: &Shared) -> Vec<Harness> {
             Some(backend) => {
                 let muse = backend.muse();
                 let (version, signed_in) = tokio::join!(muse.version(), muse.signed_in());
-                !version.is_ok_and(|version| version < ensemblr_muse::OLDEST_SUPPORTED)
+                runs_from(&version, ensemblr_muse::OLDEST_SUPPORTED)
                     && matches!(signed_in, Ok(true))
             }
             None => false,

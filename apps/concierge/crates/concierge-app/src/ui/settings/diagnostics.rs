@@ -532,7 +532,7 @@ impl Render for DiagnosticsPane {
                     self.fix(Harness::ClaudeCode, cx),
                     cx,
                 ))
-                .children(diagnostics.harnesses.iter().map(|check| {
+                .children(self.model.read(cx).harnesses(cx).iter().map(|check| {
                     Self::optional_harness_section(check, self.fix(check.harness, cx), cx)
                 }))
                 .child(Self::environment_section(diagnostics, cx))

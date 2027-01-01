@@ -130,7 +130,7 @@ pub enum HarnessProblem {
         version: String,
     },
     /// Its version is older than any Ensemblr can run safely, so no Session
-    /// starts (Muse Code).
+    /// starts (Codex, Muse Code).
     TooOld {
         /// The oldest version that runs.
         needed: String,
@@ -381,8 +381,8 @@ pub enum Fix {
     Install {
         /// Which program.
         program: Program,
-        /// The ways to do it, the vendor's own first; a Homebrew one
-        /// follows when Homebrew is found.
+        /// The ways to do it, the one to use first. Homebrew's is there only
+        /// when Homebrew is found.
         ways: Vec<Step>,
         /// The command for the user to copy when it fails, or where they
         /// would rather run it themselves.

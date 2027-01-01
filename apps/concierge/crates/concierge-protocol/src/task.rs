@@ -219,7 +219,7 @@ pub struct TaskState {
 }
 
 /// A Subagent at work in a Task: one the Harness's own tool started, or an
-/// agent Concierge started on any Harness (ADR 0325).
+/// agent Concierge started on any Harness (ADR 0326).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunningSubagent {
     /// The call that started it, which its entries name as
@@ -526,7 +526,7 @@ pub enum EntryKind {
         declined: bool,
     },
     /// A tool call started an agent on a Harness through Concierge, or set
-    /// one that had ended to work again (ADR 0325). What the agent writes and
+    /// one that had ended to work again (ADR 0326). What the agent writes and
     /// calls names `call` as its [`Entry::subagent`], and its answer is the
     /// call's result.
     AgentStarted {

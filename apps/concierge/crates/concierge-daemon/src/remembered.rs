@@ -41,7 +41,7 @@ const HARNESS_KEY: &str = "new_task_harness";
 
 /// The meta key of what Muse Code Tasks do about Contributor mode.
 const MUSE_CONTRIBUTOR_KEY: &str = "new_task_muse_contributor_mode";
-/// How the agents in Tasks start other agents, as JSON (ADR 0325).
+/// How the agents in Tasks start other agents, as JSON (ADR 0326).
 const AGENTS_KEY: &str = "agent_settings";
 
 /// The Access level a new Task starts with when none is stored.

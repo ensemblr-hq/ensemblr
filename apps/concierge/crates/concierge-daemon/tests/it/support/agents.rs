@@ -1,5 +1,5 @@
 //! The tools a Task's agent starts other agents with, called the way its
-//! Harness would (ADR 0325), and what the Task's history says of an agent.
+//! Harness would (ADR 0326), and what the Task's history says of an agent.
 
 use concierge_client::{Entry, EntryKind, TaskStatus, Update};
 use concierge_core::Harness as TaskHarness;

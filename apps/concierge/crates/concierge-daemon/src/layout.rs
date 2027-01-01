@@ -53,7 +53,7 @@ const CODEX_STATE: &str = "codex";
 /// The data directory's folder of Muse Code's private data folders.
 const MUSE_STATE: &str = "muse";
 
-/// The data directory's folder of the state folders agents get (ADR 0325).
+/// The data directory's folder of the state folders agents get (ADR 0326).
 const AGENT_STATE: &str = "agents";
 
 /// The directory that holds Concierge's Pi extension (ADR 0089).
@@ -320,7 +320,7 @@ impl Layout {
         self.data.join(CODEX_STATE)
     }
 
-    /// The directory that holds every agent's state folder (ADR 0325).
+    /// The directory that holds every agent's state folder (ADR 0326).
     pub(crate) fn agent_states(&self) -> PathBuf {
         self.data.join(AGENT_STATE)
     }

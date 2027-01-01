@@ -217,6 +217,25 @@ fn the_command_a_person_would_type_names_the_script_or_the_cask() {
     );
 }
 
+#[test]
+fn an_update_follows_the_installer_the_resolved_program_came_from() {
+    for path in [
+        "/opt/homebrew/Caskroom/fake-cask/1.4.0/fake",
+        "/usr/local/Caskroom/fake-cask/1.4.0/bin/fake",
+    ] {
+        assert_eq!(PLAN.update_way(Path::new(path)), InstallWay::Homebrew);
+    }
+    for path in [
+        "/home/user/.local/bin/fake",
+        "/opt/homebrew/bin/fake",
+        "/opt/homebrew/Caskroom/other/1.4.0/fake",
+        "/opt/homebrew/Caskroom/fake-cask-beta/1.4.0/fake",
+        "/opt/homebrew/lib/node_modules/fake-cask/bin/fake",
+    ] {
+        assert_eq!(PLAN.update_way(Path::new(path)), InstallWay::Script);
+    }
+}
+
 #[tokio::test]
 async fn ensemblr_variables_are_removed_from_an_installers_environment_and_others_stay() {
     let mut command = tokio::process::Command::new("/bin/sh");

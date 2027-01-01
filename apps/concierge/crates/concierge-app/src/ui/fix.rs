@@ -140,7 +140,8 @@ impl Fixer {
     /// other as a second choice whose tooltip says what it runs, in one row
     /// with one line under it that says what the main way runs; the setup
     /// guide where nothing runs. `failure` is why the last run didn't work.
-    /// The vendor's installer is second only for a Muse Code from Homebrew.
+    /// The vendor's installer is second only for a Codex or a Muse Code from
+    /// Homebrew.
     fn install(
         &self,
         ways: &[InstallWay],
@@ -172,7 +173,7 @@ impl Fixer {
                         (0, false, _) => tr("setup-fix-install"),
                         (0, true, _) => tr("setup-fix-update"),
                         (_, _, InstallWay::Homebrew) => tr("setup-fix-use-homebrew"),
-                        (_, _, InstallWay::Vendor) => tr("setup-fix-use-meta-installer"),
+                        (_, _, InstallWay::Vendor) => use_vendor(harness),
                     },
                     index == 0,
                 )
@@ -395,6 +396,16 @@ fn waiting_line(waiting: &str, cx: &App) -> impl IntoElement + use<> {
         )
 }
 
+/// The label of the vendor's installer as the second choice for `harness`:
+/// Codex's or Muse Code's, the only ones it is second for.
+fn use_vendor(harness: Harness) -> &'static str {
+    if harness == Harness::Codex {
+        tr("setup-fix-use-openai-installer")
+    } else {
+        tr("setup-fix-use-meta-installer")
+    }
+}
+
 /// What the card says while an Install of `harness` runs: that it installs, or
 /// that it updates for an `update`.
 fn installing(harness: Harness, update: bool) -> String {
@@ -504,4 +515,96 @@ fn output(id: &str, lines: &[String], most: usize, cx: &App) -> AnyElement {
         tr("setup-fix-nothing-printed"),
         cx,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_ui::test_support::draw;
+    use gpui::{
+        AppContext as _, Context, FocusHandle, InteractiveElement as _, KeyUpEvent, Keystroke,
+        Render, TestAppContext, Window,
+    };
+    use serde_json::json;
+
+    use super::*;
+    use crate::state::app::tests::connected;
+    use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
+    use crate::ui::keyboard::{TabStops as _, bind_keys};
+
+    /// A window with one fix in it, which takes Tab as the real ones do.
+    struct Offered {
+        app: Entity<AppState>,
+        fix: Fix,
+        focus: FocusHandle,
+    }
+
+    impl Render for Offered {
+        /// Draws the fix as a card does, in `window` through `cx`.
+        fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+            let look = Look {
+                primary: true,
+                small: false,
+            };
+            div()
+                .track_focus(&self.focus)
+                .tab_stops()
+                .child(fix_view(&self.fix, false, false, look, &self.app, cx))
+        }
+    }
+
+    #[gpui::test]
+    fn the_keyboard_updates_a_codex_from_homebrew_by_the_cask_or_by_openais_installer(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(gpui_component::init);
+        cx.update(bind_keys);
+        for (tabs, way) in [(1, "homebrew"), (2, "vendor")] {
+            let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+                Some("fix_harness") => done(),
+                _ => refused("unsupported", "not in this test"),
+            });
+            let (app, _runtime) = connected(&fake, cx);
+            let (_, cx) = cx.add_window_view(|window, cx| {
+                let focus = cx.focus_handle();
+                window.focus(&focus, cx);
+                let view = cx.new(|_| Offered {
+                    app: app.clone(),
+                    focus,
+                    fix: Fix::Install {
+                        harness: Harness::Codex,
+                        ways: vec![InstallWay::Homebrew, InstallWay::Vendor],
+                        update: true,
+                        failure: None,
+                    },
+                });
+                gpui::base::Root::new(view, window, cx)
+            });
+            draw(cx);
+
+            for _ in 0..tabs {
+                cx.simulate_keystrokes("tab");
+                draw(cx);
+            }
+            cx.simulate_keystrokes("enter");
+            cx.simulate_event(KeyUpEvent {
+                keystroke: Keystroke::parse("enter").unwrap(),
+            });
+            wait_until(cx, |_| !fake.requests("fix_harness").is_empty());
+
+            assert_eq!(
+                fake.requests("fix_harness"),
+                [json!({
+                    "type": "fix_harness",
+                    "harness": "codex",
+                    "action": {"action": "install", "way": way},
+                })]
+            );
+        }
+    }
+
+    #[test]
+    fn the_second_choice_names_the_vendor_whose_installer_it_runs() {
+        assert_eq!(use_vendor(Harness::Codex), "Use OpenAI's installer");
+        assert_eq!(use_vendor(Harness::Muse), "Use Meta's installer");
+    }
 }

@@ -1,4 +1,4 @@
-//! What the agents a Task's agent starts reach (ADR 0325): at most what the
+//! What the agents a Task's agent starts reach (ADR 0326): at most what the
 //! Task does, each in a sandbox and with a state folder of its own, and no
 //! longer than the Task itself does.
 #![expect(

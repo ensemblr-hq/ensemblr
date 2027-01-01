@@ -4,7 +4,7 @@ use concierge_client::{
 };
 use concierge_core::Harness;
 
-use super::{Mark, Setup, fix_of, setup};
+use super::{Card, Mark, Setup, fix_of, setup};
 use crate::model::fix::Fix;
 use crate::model::status::Connection;
 
@@ -236,85 +236,171 @@ fn a_muse_sign_in_shows_the_code_to_enter() {
     );
 }
 
-/// Returns a check of Muse Code in `status`, older than Concierge can run,
-/// on a Mac that installs it with Meta's installer or Homebrew.
-fn old_muse(status: HarnessStatus) -> HarnessCheck {
+/// The Harnesses Concierge doesn't start once they are too old, each with an
+/// old version and the oldest one it runs.
+pub(crate) const GATED: [(Harness, &str, &str); 2] = [
+    (Harness::Codex, "0.165.0", "0.166.0"),
+    (Harness::Muse, "1.4.0", "1.5.5"),
+];
+
+/// Returns a check of the [`GATED`] Harness `harness` in `status`, older than
+/// Concierge can run, on a Mac that installs it with its vendor's installer
+/// or Homebrew.
+pub(crate) fn too_old_to_run(
+    (harness, version, oldest): (Harness, &str, &str),
+    status: HarnessStatus,
+) -> HarnessCheck {
     HarnessCheck {
-        version: Some("1.4.0".to_owned()),
-        oldest_supported: "1.5.5".to_owned(),
+        version: Some(version.to_owned()),
+        oldest_supported: oldest.to_owned(),
         outdated: true,
         fixes: Fixes {
             install_ways: vec![InstallWay::Vendor, InstallWay::Homebrew],
             install: None,
         },
-        ..other(Harness::Muse, status)
+        ..other(harness, status)
+    }
+}
+
+/// Returns the card the Setup screen shows for `found`'s Harness, with no
+/// other Harness installed.
+fn card_of(found: &HarnessCheck) -> Card {
+    let screen = shown(&check(ClaudeStatus::Missing), std::slice::from_ref(found)).unwrap();
+    screen
+        .cards
+        .into_iter()
+        .find(|card| card.harness == found.harness)
+        .unwrap()
+}
+
+#[test]
+fn a_harness_too_old_to_run_offers_the_update_whatever_its_sign_in_says() {
+    for gated in GATED {
+        let (harness, version, oldest) = gated;
+        for status in [
+            HarnessStatus::Ready,
+            HarnessStatus::LoggedOut,
+            HarnessStatus::Unknown {
+                message: "it didn't answer".to_owned(),
+            },
+        ] {
+            let old = too_old_to_run(gated, status);
+
+            let card = card_of(&old);
+
+            assert_eq!(card.mark, Mark::Problem);
+            assert_eq!(card.status, "Too old");
+            assert_eq!(
+                card.detail,
+                Some(format!(
+                    "Version {version}. Concierge needs {oldest} or later."
+                ))
+            );
+            assert_eq!(
+                card.fix,
+                Some(Fix::Install {
+                    harness,
+                    ways: vec![InstallWay::Vendor, InstallWay::Homebrew],
+                    update: true,
+                    failure: None,
+                })
+            );
+            assert_eq!(
+                fix_of(harness, None, &[old]),
+                card.fix,
+                "Diagnostics offers what the card does"
+            );
+        }
     }
 }
 
 #[test]
-fn a_muse_too_old_to_run_offers_the_update_whatever_its_sign_in_says() {
-    for status in [
-        HarnessStatus::Ready,
-        HarnessStatus::LoggedOut,
-        HarnessStatus::Unknown {
-            message: "muse serve didn't answer".to_owned(),
-        },
-    ] {
-        let harnesses = [old_muse(status)];
+fn a_harness_that_updates_waits_for_its_installer() {
+    for gated in GATED {
+        let mut old = too_old_to_run(gated, HarnessStatus::Ready);
+        old.fixes.install = Some(InstallProgress::Running {
+            way: InstallWay::Vendor,
+            lines: Vec::new(),
+        });
 
-        let screen = shown(&check(ClaudeStatus::Missing), &harnesses).unwrap();
+        let card = card_of(&old);
 
-        let [.., muse] = screen.cards;
-        assert_eq!(muse.mark, Mark::Problem);
-        assert_eq!(muse.status, "Too old");
-        assert_eq!(
-            muse.detail.as_deref(),
-            Some("Version 1.4.0. Concierge needs 1.5.5 or later.")
-        );
-        assert_eq!(
-            muse.fix,
-            Some(Fix::Install {
-                harness: Harness::Muse,
-                ways: vec![InstallWay::Vendor, InstallWay::Homebrew],
-                update: true,
-                failure: None,
-            })
-        );
-        assert_eq!(fix_of(Harness::Muse, None, &harnesses), muse.fix);
+        assert_eq!(card.mark, Mark::Waiting);
+        assert!(matches!(
+            card.fix,
+            Some(Fix::Installing { update: true, .. })
+        ));
     }
 }
 
 #[test]
-fn a_muse_that_updates_waits_for_its_installer() {
-    let mut muse = old_muse(HarnessStatus::Ready);
-    muse.fixes.install = Some(InstallProgress::Running {
-        way: InstallWay::Vendor,
-        lines: Vec::new(),
+fn an_update_that_failed_says_why_and_offers_the_command() {
+    let mut codex = too_old_to_run(GATED[0], HarnessStatus::Ready);
+    codex.fixes.install = Some(InstallProgress::Failed {
+        way: InstallWay::Homebrew,
+        message: "The installer failed (exit code 1).".to_owned(),
+        lines: vec!["Error: no network".to_owned()],
+        command: "brew install --cask codex".to_owned(),
     });
 
-    let screen = shown(&check(ClaudeStatus::Missing), &[muse]).unwrap();
+    let card = card_of(&codex);
 
-    let [.., muse] = screen.cards;
-    assert_eq!(muse.mark, Mark::Waiting);
+    assert_eq!(card.mark, Mark::Problem);
     assert!(matches!(
-        muse.fix,
-        Some(Fix::Installing { update: true, .. })
+        card.fix,
+        Some(Fix::Install { update: true, failure: Some(failure), .. })
+            if failure.message == "The installer failed (exit code 1)."
+                && failure.command == "brew install --cask codex"
     ));
 }
 
 #[test]
-fn an_old_codex_still_opens_the_main_window() {
-    let mut codex = other(Harness::Codex, HarnessStatus::Ready);
-    codex.outdated = true;
+fn a_harness_too_old_to_run_on_linux_offers_the_guide() {
+    for gated in GATED {
+        let on_linux = HarnessCheck {
+            fixes: Fixes::default(),
+            ..too_old_to_run(gated, HarnessStatus::Ready)
+        };
 
-    assert_eq!(shown(&check(ClaudeStatus::Missing), &[codex]), None);
+        assert!(matches!(
+            card_of(&on_linux).fix,
+            Some(Fix::Install { update: true, ways, .. }) if ways.is_empty()
+        ));
+    }
 }
 
 #[test]
-fn a_muse_too_old_to_run_doesnt_block_beside_a_ready_claude() {
-    let old = old_muse(HarnessStatus::Ready);
+fn a_harness_too_old_to_run_doesnt_block_beside_one_that_can() {
+    for gated in GATED {
+        let old = too_old_to_run(gated, HarnessStatus::Ready);
+        let pi = other(Harness::Pi, HarnessStatus::Ready);
 
-    assert_eq!(shown(&check(ClaudeStatus::Ready), &[old]), None);
+        assert_eq!(
+            shown(&check(ClaudeStatus::Ready), std::slice::from_ref(&old)),
+            None
+        );
+        assert_eq!(shown(&check(ClaudeStatus::Missing), &[old, pi]), None);
+    }
+}
+
+#[test]
+fn a_codex_whose_version_cant_be_read_still_opens_the_main_window() {
+    let unread = HarnessCheck {
+        version: None,
+        ..other(Harness::Codex, HarnessStatus::Ready)
+    };
+
+    assert_eq!(shown(&check(ClaudeStatus::Missing), &[unread]), None);
+}
+
+#[test]
+fn an_old_pi_still_opens_the_main_window() {
+    let old = HarnessCheck {
+        outdated: true,
+        ..other(Harness::Pi, HarnessStatus::Ready)
+    };
+
+    assert_eq!(shown(&check(ClaudeStatus::Missing), &[old]), None);
 }
 
 #[test]

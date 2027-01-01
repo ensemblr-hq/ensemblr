@@ -1,4 +1,4 @@
-//! Who a Harness is started for, the Task or an agent of its (ADR 0325), and
+//! Who a Harness is started for, the Task or an agent of its (ADR 0326), and
 //! what that leaves it of what the Task has.
 
 use std::path::PathBuf;
@@ -20,7 +20,7 @@ use crate::task::prompt;
 pub(crate) enum Seat {
     /// The Task itself.
     Task,
-    /// An agent the Task's agent started (ADR 0325), which gets at most what
+    /// An agent the Task's agent started (ADR 0326), which gets at most what
     /// the Task has: no tools to start agents, none of its Harness's own
     /// Subagents, no Computer use and no Ensemblr server.
     Agent {
@@ -87,7 +87,7 @@ pub(super) fn seated(
 }
 
 /// What the Harness in `seat` starts agents with: the settings now, and a
-/// token when `plan` gives it the tools (ADR 0325).
+/// token when `plan` gives it the tools (ADR 0326).
 pub(super) fn agents_for(shared: &Shared, seat: &Seat, plan: &Plan) -> AgentsLaunched {
     AgentsLaunched {
         settings: shared.agents.settings(),

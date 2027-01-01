@@ -22,8 +22,8 @@ pub enum InstallWay {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Fixes {
     /// The ways the daemon can install this program on this Machine, the one
-    /// to use first: the vendor's, or Homebrew's for a Muse Code that Homebrew
-    /// installed. Empty when it offers none: on Linux, and for Pi, the user
+    /// to use first: the vendor's, or Homebrew's for a Codex or Muse Code that
+    /// Homebrew installed. Empty when it offers none: on Linux, and for Pi, the user
     /// follows the program's setup guide.
     pub install_ways: Vec<InstallWay>,
     /// The Install the daemon started, while it runs or once it failed. One

@@ -1,4 +1,4 @@
-//! The agents the Task's agent starts on any Harness (ADR 0325).
+//! The agents the Task's agent starts on any Harness (ADR 0326).
 //!
 //! An agent is a Harness process of its own, at most at the Task's Access,
 //! that the actor owns beside the Task's `claude`. It works in stints: the call

@@ -1,5 +1,5 @@
 //! The tools a Task's agent starts other agents with, on any Harness
-//! (ADR 0325).
+//! (ADR 0326).
 //!
 //! - The daemon serves them as one MCP server on the loopback ([`server`]),
 //!   which a Harness in a sandbox reaches through its forwarded port.

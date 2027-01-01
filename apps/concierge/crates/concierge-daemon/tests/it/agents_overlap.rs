@@ -1,4 +1,4 @@
-//! Agents a Task's agent started while something else goes on (ADR 0325): a
+//! Agents a Task's agent started while something else goes on (ADR 0326): a
 //! message that comes while one works, a change that waits for the turn, a
 //! Harness that doesn't start, and who a prompt says is asking.
 #![expect(

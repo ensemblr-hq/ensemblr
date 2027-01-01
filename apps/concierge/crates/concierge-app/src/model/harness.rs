@@ -202,7 +202,23 @@ pub(crate) fn wont_reach_unmapped(harness: Harness) -> String {
 
 #[cfg(test)]
 mod tests {
+    use concierge_client::HarnessStatus;
+
     use super::*;
+    use crate::model::setup::tests::{GATED, check, too_old_to_run};
+
+    #[test]
+    fn a_harness_too_old_to_run_isnt_among_the_ready_ones() {
+        let claude = check(ClaudeStatus::LoggedOut);
+        let old = GATED.map(|gated| too_old_to_run(gated, HarnessStatus::Ready));
+        let codex = HarnessCheck {
+            outdated: false,
+            ..old[0].clone()
+        };
+
+        assert_eq!(ready_among(&claude, &old), []);
+        assert_eq!(ready_among(&claude, &[codex]), [Harness::Codex]);
+    }
 
     fn both() -> NewTaskHarness {
         let mut harness = NewTaskHarness::default();

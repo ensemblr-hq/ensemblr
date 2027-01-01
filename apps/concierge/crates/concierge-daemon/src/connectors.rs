@@ -133,7 +133,7 @@ impl Launched {
     }
 
     /// This with Concierge's tools for starting agents among its servers
-    /// (ADR 0325). They are Concierge's own, so its reports say nothing about
+    /// (ADR 0326). They are Concierge's own, so its reports say nothing about
     /// them to the catalog, and nothing is left to decide about them.
     #[must_use]
     pub(crate) fn with_agents(self) -> Self {

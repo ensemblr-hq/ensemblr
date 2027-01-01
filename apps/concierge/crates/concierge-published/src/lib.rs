@@ -346,7 +346,7 @@ impl<'a> Context<'a> {
     }
 
     /// Whether `entry` is a call that started a Subagent: with its Harness's
-    /// own tool, or through Concierge on any Harness (ADR 0325), which Pi
+    /// own tool, or through Concierge on any Harness (ADR 0326), which Pi
     /// spells with underscores.
     fn is_agent(&self, entry: &PublishedEntry) -> bool {
         let PublishedEntryKind::ToolCall { call, tool, .. } = &entry.kind else {

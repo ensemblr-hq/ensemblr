@@ -376,7 +376,7 @@ pub enum TaskActivity {
         declined: bool,
     },
     /// A tool call started an agent on a Harness through Concierge, or set
-    /// one that had ended to work again (ADR 0325). The agent's messages and
+    /// one that had ended to work again (ADR 0326). The agent's messages and
     /// calls name `call` as their Subagent, and its answer is that call's
     /// result.
     AgentStarted {
