@@ -1,5 +1,5 @@
 //! Which messages keep the Workspace of a finished pickup, and what the daemon
-//! log says kept one (ADR 0330).
+//! log says kept one (ADR 0331).
 
 use std::sync::Arc;
 

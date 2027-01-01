@@ -21,7 +21,7 @@ use crate::{review, sessions, stats, terminals, workspaces};
 
 /// The prompts of a Session's own thread that started a turn and that something
 /// other than the daemon's Continue at reset sent. A record doesn't say who sent
-/// one. A Steer joined the turn that ran, so it isn't one of them (ADR 0330).
+/// one. A Steer joined the turn that ran, so it isn't one of them (ADR 0331).
 const PROMPTS: &str = "SELECT COUNT(*) FROM timeline WHERE session = ?1 AND kind = 'user_prompt'
      AND parent_call IS NULL AND json_extract(body, '$.kind.continued_by') IS NULL
      AND json_extract(body, '$.kind.steered') IS NOT 1";

@@ -3,7 +3,7 @@
 //! would be lost and the user hasn't taken it over. All of that is looked at
 //! again with the Workspace held, so a message, a Move, a later run or a change
 //! of the selected Machine that comes first wins. What keeps one is logged once
-//! (ADR 0330).
+//! (ADR 0331).
 
 mod free;
 mod guard;

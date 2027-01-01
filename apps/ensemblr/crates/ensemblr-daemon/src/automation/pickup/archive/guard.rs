@@ -1,5 +1,5 @@
 //! The guards that keep a Workspace its pickup is done with (ADR 0283), each
-//! named as the daemon log says it (ADR 0330).
+//! named as the daemon log says it (ADR 0331).
 
 /// What keeps a Workspace none of whose issues is marked any more.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, thiserror::Error)]

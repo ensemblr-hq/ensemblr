@@ -5297,4 +5297,4 @@ The user asked for "software factories": a Workspace whose agents each work in a
   - A Workspace that stays because another block made an earlier one, or because its own block is off, is logged as well.
 - **Why:** a note to a working triage Session kept its Workspace for good, and two Workspaces that stayed couldn't be explained.
 - **How to undo:** revert the change; nothing is stored.
-- **ADR:** 0330.
+- **ADR:** 0331.
