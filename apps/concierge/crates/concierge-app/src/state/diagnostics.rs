@@ -73,12 +73,10 @@ impl DiagnosticsModel {
         this
     }
 
-    /// Asks the daemon for its diagnostics again, and has the app check the
-    /// Harnesses again too: the fix under a Harness's rows comes from that
-    /// check, and an old one would offer an update the version above it no
-    /// longer needs.
+    /// Asks the daemon for its diagnostics again. The app takes in what they
+    /// say of the Harnesses, so the fix under a Harness's rows and the version
+    /// in them come from one answer.
     pub(crate) fn load(&mut self, cx: &mut Context<'_, Self>) {
-        self.app.update(cx, AppState::check_setup);
         let app = self.app.read(cx);
         self.generation = app.generation();
         let Some(client) = app.client().cloned() else {
@@ -93,6 +91,9 @@ impl DiagnosticsModel {
                 this.loading = None;
                 match read {
                     Ok(diagnostics) => {
+                        let harnesses = diagnostics.harnesses.clone();
+                        this.app
+                            .update(cx, |app, cx| app.harnesses_checked(harnesses, cx));
                         this.diagnostics = Some(diagnostics);
                         this.failed = None;
                     }
@@ -189,28 +190,87 @@ pub(crate) fn version_info(app: &AppState) -> VersionInfo {
 
 #[cfg(test)]
 mod tests {
+    use concierge_core::Harness;
     use gpui::{AppContext as _, TestAppContext};
+    use serde_json::{Value, json};
 
-    use super::DiagnosticsModel;
+    use super::{AppState, DiagnosticsModel};
     use crate::state::app::tests::connected;
     use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
 
+    /// What the daemon says of a signed-in Claude Code, and of a Codex at
+    /// `version`, `outdated` or not.
+    fn checks(version: &str, outdated: bool) -> (Value, Value) {
+        let fixes = json!({"install_ways": ["vendor"], "install": null});
+        let claude = json!({
+            "status": {"state": "ready"},
+            "program": "/home/ada/.local/bin/claude",
+            "version": "2.1.296",
+            "oldest_supported": "2.1.290",
+            "outdated": false,
+            "account": null,
+            "sign_in": null,
+            "fixes": fixes,
+            "restarting": false,
+        });
+        let codex = json!({
+            "harness": "codex",
+            "status": {"state": "ready"},
+            "program": "/home/ada/.local/bin/codex",
+            "version": version,
+            "oldest_supported": "0.166.0",
+            "outdated": outdated,
+            "sign_in": null,
+            "fixes": fixes,
+            "restarting": false,
+        });
+        (claude, json!([codex]))
+    }
+
     #[gpui::test]
-    fn a_refresh_checks_what_each_harness_offers_to_fix_too(cx: &mut TestAppContext) {
-        let fake = FakeDaemon::start(|_| refused("unsupported", "not in this test"));
-        let (app, _runtime) = connected(&fake, cx);
-        let model = cx.new(|cx| DiagnosticsModel::new(app.clone(), cx));
-        let settled = |cx: &mut TestAppContext| {
-            !model.read_with(cx, |model, _| model.is_loading())
-                && !app.read_with(cx, |app, _| app.is_checking_setup())
-        };
-        wait_until(cx, settled);
-        let before = fake.requests("check_setup").len();
+    fn what_codex_offers_follows_the_version_the_rows_show(cx: &mut TestAppContext) {
+        for (before, now) in [(true, false), (false, true)] {
+            let version = |outdated| if outdated { "0.165.0" } else { "0.166.0" };
+            let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
+                Some("check_setup") => {
+                    let (claude, harnesses) = checks(version(before), before);
+                    let check = json!({"claude": claude, "harnesses": harnesses});
+                    json!({"ok": {"type": "setup", "check": check}})
+                }
+                Some("diagnostics") => {
+                    let (claude, harnesses) = checks(version(now), now);
+                    json!({"ok": {"type": "diagnostics", "diagnostics": {
+                        "version": "0.1.0",
+                        "pid": 4242,
+                        "started": 0,
+                        "socket": "/run/concierge/daemon.sock",
+                        "log": {"to": "stderr"},
+                        "claude": claude,
+                        "harnesses": harnesses,
+                        "path": null,
+                        "sandbox": {"state": "available", "detail": null},
+                        "grants": [],
+                        "storage": [],
+                    }}})
+                }
+                _ => refused("unsupported", "not in this test"),
+            });
+            let (app, _runtime) = connected(&fake, cx);
+            app.update(cx, AppState::check_setup);
+            wait_until(cx, |cx| app.read_with(cx, |app, _| app.claude().is_some()));
+            let offered = |cx: &mut TestAppContext| {
+                app.read_with(cx, |app, _| app.fix_for(Harness::Codex).is_some())
+            };
+            assert_eq!(offered(cx), before);
+            let asked = fake.requests("check_setup").len();
 
-        model.update(cx, DiagnosticsModel::load);
-        wait_until(cx, settled);
+            let model = cx.new(|cx| DiagnosticsModel::new(app.clone(), cx));
+            wait_until(cx, |cx| {
+                model.read_with(cx, |model, _| model.diagnostics().is_some())
+            });
 
-        assert_eq!(fake.requests("diagnostics").len(), 2);
-        assert_eq!(fake.requests("check_setup").len(), before + 1);
+            assert_eq!(offered(cx), now);
+            assert_eq!(fake.requests("check_setup").len(), asked);
+        }
     }
 }
