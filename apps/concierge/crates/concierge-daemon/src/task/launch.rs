@@ -119,7 +119,7 @@ pub(crate) async fn launch(
         link,
         scope: &linked,
     };
-    let (ensemblr, reads) = connect_ensemblr(shared, task, attaching).await?;
+    let (ensemblr, reads) = connect_ensemblr(shared, task, seat, attaching).await?;
     let (reached, unreached) = ensemblr_names(ensemblr.as_ref());
     let surroundings = Surroundings {
         terminal_client: shared.terminal_client.as_deref(),
@@ -199,12 +199,13 @@ fn attach_servers(
 }
 
 /// Mints `task` its token for Ensemblr's server when the Connector is on,
-/// and finds the linked Projects' clones and Workspaces it reads and never
-/// writes: none at Sandboxed, which reaches no Folder (ADR 0187). The
-/// error is a message for the user.
+/// and finds the linked Projects' clones and Workspaces that it, in `seat`,
+/// reads and never writes: none at Sandboxed, which reaches no Folder
+/// (ADR 0187). The error is a message for the user.
 async fn connect_ensemblr(
     shared: &Shared,
     task: &Task,
+    seat: &Seat,
     attaching: crate::ensemblr::Attaching<'_>,
 ) -> Result<
     (
@@ -214,11 +215,10 @@ async fn connect_ensemblr(
     String,
 > {
     let ensemblr = crate::ensemblr::connect(shared, task, attaching).await;
-    let reads = match &ensemblr {
-        Some(attachment) if task.access().level().reaches_folders() => {
-            crate::ensemblr::readable(&attachment.projects, shared.layout.home()).await?
-        }
-        _ => Vec::new(),
+    let reads = if task.access().level().reaches_folders() {
+        crate::ensemblr::readable(seat.linked(ensemblr.as_ref()), shared.layout.home()).await?
+    } else {
+        Vec::new()
     };
     Ok((ensemblr, reads))
 }
@@ -263,6 +263,7 @@ fn with_servers(
     if let Some(attachment) = attachment {
         launch.connectors.ensemblr = Some(attachment.generation);
         launch.connectors.ensemblr_retry = attachment.retry;
+        launch.agents.projects = attachment.projects;
         launch.ensemblr = attachment.token.map(Box::new);
     }
     Ok(launch)

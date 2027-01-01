@@ -18,6 +18,14 @@ pub(super) struct OpenCall {
 }
 
 impl Actor {
+    /// The call that started the Subagent which made the call `call`, one that
+    /// has no result yet. `None` for a call of Claude's own, or an unknown one.
+    pub(super) fn maker_of(&self, call: Option<&str>) -> Option<&str> {
+        let call = call?;
+        let open = self.open_calls.iter().find(|open| open.call == call)?;
+        open.subagent.as_deref()
+    }
+
     /// Follows the calls `recorded` opens and closes, and the reading of the
     /// history's clock it ends at.
     pub(super) fn note_recorded(&mut self, recorded: &Recorded) {

@@ -17,7 +17,6 @@ mod relabel;
 mod stints;
 mod told;
 
-use std::collections::HashSet;
 use std::future::poll_fn;
 use std::mem;
 use std::path::PathBuf;
@@ -28,9 +27,9 @@ use concierge_core::{AccessLevel, Harness, Model, SessionId};
 use concierge_protocol::{PromptAgent, RunningSubagent};
 use ensemblr_harness::{AssistantMessage, ContentBlock, Session, UserMessage};
 use serde_json::Value;
-use tokio::sync::oneshot;
-use tokio::task::JoinHandle;
+use tokio::sync::{oneshot, watch};
 
+use super::subagents::Subagents;
 use super::{Actor, Signal, Slot, next_signal};
 use crate::agents::{Answer, SEND_TOOL, SERVER_NAME, START_TOOL};
 use crate::connectors::{self, Launched};
@@ -53,7 +52,7 @@ pub(super) struct Agents {
     calls: Vec<Called>,
     /// The calls that started a stint and haven't had their own result, which
     /// only says so.
-    launching: HashSet<String>,
+    launching: Vec<Called>,
     /// The calls that wait for agents to end.
     waiting: Vec<Waiter>,
 }
@@ -76,11 +75,24 @@ struct Agent {
     resumable: bool,
     /// What it works on now.
     stint: Option<Stint>,
-    /// How its last stint ended.
-    ended: Option<Ended>,
-    /// The process of its last stint, on its way out. Its session is free again
-    /// once this ends.
-    ending: Option<JoinHandle<()>>,
+    /// How its last stint ended, after those before it that the Task's agent
+    /// doesn't know of yet.
+    endings: Vec<Ended>,
+    /// The processes of its stints so far, on their way out. Its session is
+    /// free again once they are gone.
+    leaving: Option<Leaving>,
+}
+
+/// Processes of one agent on their way out, and what they ran in. It stays
+/// true however often it is asked, so that no stint can lose it.
+#[derive(Debug, Clone)]
+pub(super) struct Leaving(watch::Receiver<()>);
+
+impl Leaving {
+    /// Returns once they are gone.
+    pub(super) async fn gone(mut self) {
+        let _nobody_left = self.0.changed().await;
+    }
 }
 
 /// How a stint ended, and whether the Task's agent knows.
@@ -136,6 +148,9 @@ struct Place {
 #[derive(Debug)]
 struct Called {
     call: String,
+    /// The call of the Harness's own Subagent that makes it, or `None` for the
+    /// Task's agent.
+    by: Option<String>,
     tool: &'static str,
     input: Value,
 }
@@ -263,6 +278,7 @@ impl Agents {
             {
                 self.calls.push(Called {
                     call: id.clone(),
+                    by: message.parent_tool_use_id.clone(),
                     tool,
                     input: input.clone(),
                 });
@@ -271,15 +287,15 @@ impl Agents {
     }
 
     /// Takes the oldest noted call of `tool` with these very `arguments`, or
-    /// unless it has to be `exact` the oldest of `tool`. Returns its id.
-    fn claim(&mut self, tool: &str, arguments: &Value, exact: bool) -> Option<String> {
+    /// unless it has to be `exact` the oldest of `tool`. Returns it.
+    fn claim(&mut self, tool: &str, arguments: &Value, exact: bool) -> Option<Called> {
         let same = |called: &Called| called.tool == tool && called.input == *arguments;
         let index = self.calls.iter().position(same).or_else(|| {
             self.calls
                 .iter()
                 .position(|called| !exact && called.tool == tool)
         })?;
-        Some(self.calls.remove(index).call)
+        Some(self.calls.remove(index))
     }
 
     /// The results in `message` came. Returns those that only say that a stint
@@ -297,17 +313,30 @@ impl Agents {
         let mut launches = Vec::new();
         for call in answered {
             self.calls.retain(|called| called.call != call);
-            launches.extend(self.launching.take(call));
+            let launched = self.launching.iter().position(|each| each.call == call);
+            launches.extend(launched.map(|index| self.launching.remove(index).call));
         }
         launches
     }
 
-    /// The calls of the Task's own Harness are over, as its turn or its
-    /// process is, so none waits for an answer.
+    /// The process of the Task's own Harness is gone, and every call it made
+    /// with it.
     pub(super) fn calls_over(&mut self) {
         self.calls.clear();
         self.launching.clear();
         self.waiting.clear();
+    }
+
+    /// The turn of the Task's agent is over, and so are its calls. Those of its
+    /// Harness's own `subagents` at work go on. A call that waits doesn't say
+    /// who made it, so each is kept while one of them works.
+    pub(super) fn turn_over(&mut self, subagents: &Subagents) {
+        let goes_on = |called: &Called| called.by.as_deref().is_some_and(|by| subagents.runs(by));
+        self.calls.retain(goes_on);
+        self.launching.retain(goes_on);
+        if !subagents.is_running() {
+            self.waiting.clear();
+        }
     }
 
     /// Whether the Task's agent still has to hear how one ended.
@@ -317,72 +346,98 @@ impl Agents {
 
     /// Nobody is told any more how those that ended did, unless the Task's
     /// agent asks.
-    fn forget_endings(&mut self) {
+    pub(super) fn forget_endings(&mut self) {
         self.waiting.clear();
-        for ended in self
-            .known
-            .iter_mut()
-            .filter_map(|agent| agent.ended.as_mut())
-        {
-            ended.told = true;
+        for agent in &mut self.known {
+            agent.mark_known();
         }
     }
 
-    /// Says how those of `ids` ended that the Task's agent doesn't know of,
-    /// which it then does. Returns the text, or `None` without one.
-    fn tell(&mut self, ids: &[String]) -> Option<String> {
-        let mut endings = Vec::new();
-        for agent in &mut self.known {
-            if !ids.contains(&agent.id) {
-                continue;
-            }
-            let Some(how) = agent.untold() else {
-                continue;
-            };
-            endings.push(told::ended(agent, how));
-            if let Some(ended) = &mut agent.ended {
-                ended.told = true;
-            }
-        }
+    /// Says how those of `ids` ended that the Task's agent doesn't know of.
+    /// Returns the text, or `None` when it knows of all.
+    fn untold(&self, ids: &[String]) -> Option<String> {
+        let endings: Vec<String> = self
+            .known
+            .iter()
+            .filter(|agent| ids.contains(&agent.id))
+            .flat_map(|agent| agent.untold().map(|how| told::ended(agent, how)))
+            .collect();
         (!endings.is_empty()).then(|| endings.join("\n\n"))
     }
 
-    /// [`Agents::tell`] of them all.
-    fn tell_all(&mut self) -> Option<String> {
-        let ids: Vec<String> = self.known.iter().map(|agent| agent.id.clone()).collect();
-        self.tell(&ids)
-    }
-
-    /// Answers the calls that wait for an agent that ended. One whose caller
-    /// hung up is dropped, and takes no ending with it.
-    fn answer_waiting(&mut self) {
-        for waiter in mem::take(&mut self.waiting) {
-            if waiter.answer.is_closed() {
-                continue;
-            }
-            match self.tell(&waiter.agents) {
-                Some(endings) => {
-                    let _gone = waiter.answer.send(Answer::Said(endings));
-                }
-                None => self.waiting.push(waiter),
+    /// The Task's agent was told how every stint of the agents `ids` ended.
+    fn heard(&mut self, ids: &[String]) {
+        for agent in &mut self.known {
+            if ids.contains(&agent.id) {
+                agent.mark_known();
             }
         }
+    }
+
+    /// [`Agents::untold`] of them all, which the Task's agent then knows.
+    fn tell_all(&mut self) -> Option<String> {
+        let ids: Vec<String> = self.known.iter().map(|agent| agent.id.clone()).collect();
+        let endings = self.untold(&ids);
+        self.heard(&ids);
+        endings
+    }
+
+    /// Answers the calls that have nothing left to wait for: each one whose
+    /// agent ended, also when several wait for the same. An answer whose
+    /// caller hung up stays untold.
+    fn answer_waiting(&mut self) {
+        let mut heard = Vec::new();
+        for Waiter { agents, answer } in mem::take(&mut self.waiting) {
+            if answer.is_closed() {
+                continue;
+            }
+            match self.answer_for(&agents) {
+                Some(said) => {
+                    if answer.send(Answer::Said(said)).is_ok() {
+                        heard.extend(agents);
+                    }
+                }
+                None => self.waiting.push(Waiter { agents, answer }),
+            }
+        }
+        self.heard(&heard);
     }
 }
 
 impl Agent {
-    /// Whether the Task's agent still has to hear how its last stint ended.
-    fn owes_answer(&self) -> bool {
-        self.ended
-            .as_ref()
-            .is_some_and(|ended| !ended.told && ended.how != End::Stopped)
+    /// Notes that a stint of it ended as `how`, which the Task's agent doesn't
+    /// know yet.
+    fn end(&mut self, how: End) {
+        self.endings.retain(|ended| !ended.told);
+        self.endings.push(Ended { how, told: false });
     }
 
-    /// How it ended, when it has and the Task's agent doesn't know.
-    fn untold(&self) -> Option<&End> {
-        self.ended
-            .as_ref()
-            .filter(|ended| self.stint.is_none() && !ended.told)
+    /// The Task's agent knows how its stints ended.
+    fn mark_known(&mut self) {
+        for ended in &mut self.endings {
+            ended.told = true;
+        }
+    }
+
+    /// The Task's agent knows how its last stint ended.
+    fn mark_last_known(&mut self) {
+        if let Some(ended) = self.endings.last_mut() {
+            ended.told = true;
+        }
+    }
+
+    /// Whether the Task's agent still has to hear how a stint of it ended. One
+    /// that was stopped reaches it only along with another.
+    fn owes_answer(&self) -> bool {
+        self.untold().any(|how| *how != End::Stopped)
+    }
+
+    /// How its stints ended that the Task's agent doesn't know of, oldest
+    /// first.
+    fn untold(&self) -> impl Iterator<Item = &End> {
+        self.endings
+            .iter()
+            .filter(|ended| !ended.told)
             .map(|ended| &ended.how)
     }
 }
@@ -424,9 +479,12 @@ pub(super) async fn next_agent_signal(agents: &mut Agents) -> (String, Signal) {
 }
 
 impl Actor {
-    /// How the tools that start agents reach this actor.
-    pub(super) fn agent_line(&self) -> AgentLine {
-        AgentLine(self.me.clone())
+    /// Has the calls made with the running Harness's token reach this actor,
+    /// for as long as that Harness runs.
+    pub(super) fn connect_agents(&self) {
+        if let Some(registration) = &self.agents_launched.registration {
+            registration.connect(AgentLine::new(self.me.clone(), registration.launch()));
+        }
     }
 
     /// The running session a request or answer of `agent` goes to: one of

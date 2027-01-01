@@ -40,6 +40,10 @@ pub const PATCH_CALL: &str = "patch_call";
 /// already waited when it was handed on, while its Harness's clock for it ran.
 pub const WAITED_SECS: &str = "waited_secs";
 
+/// The key in [`PermissionRequest::extra`] for the call that started the
+/// Subagent that asks, from a Harness that gives its Subagents no id.
+pub const SUBAGENT_CALL: &str = "subagent_call";
+
 /// Claude wants to use a tool and needs the user's answer first: the
 /// control protocol's `can_use_tool` request.
 #[derive(Debug, Clone, PartialEq)]
@@ -78,6 +82,13 @@ impl PermissionRequest {
     pub fn hold_left(&self, hold: Duration) -> Duration {
         let waited = self.extra.get(WAITED_SECS).and_then(Value::as_u64);
         hold.saturating_sub(Duration::from_secs(waited.unwrap_or(0)))
+    }
+
+    /// The call that started the Subagent that asks, when the Harness names
+    /// it by that ([`SUBAGENT_CALL`]) and not by [`Self::agent_id`].
+    #[must_use]
+    pub fn subagent_call(&self) -> Option<&str> {
+        self.extra.get(SUBAGENT_CALL).and_then(Value::as_str)
     }
 }
 

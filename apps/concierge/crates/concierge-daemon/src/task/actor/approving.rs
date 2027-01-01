@@ -165,7 +165,12 @@ impl Actor {
     /// `held_until` is set for the hook's call.
     fn ask(&mut self, request: PermissionRequest, asked: Asked, held_until: Option<Instant>) {
         let watched = self.has_subscribers();
-        let agent = self.prompt_agent(request.agent_id.as_deref());
+        let agent = self.prompt_agent(
+            request.agent_id.as_deref(),
+            request
+                .subagent_call()
+                .or_else(|| self.maker_of(request.tool_use_id.as_deref())),
+        );
         let prompt = PermissionPrompt {
             request: self.prompt_id(&request.id, request.agent_id.as_deref()),
             agent: agent.clone(),
@@ -196,13 +201,21 @@ impl Actor {
     }
 
     /// Who a prompt or Questions of `agent` say is asking: an agent the
-    /// Task's agent started, or a Subagent of the Task's own Harness. `None`
-    /// when Claude asks.
-    pub(super) fn prompt_agent(&self, agent: Option<&str>) -> Option<PromptAgent> {
-        let agent = agent?;
-        self.agents
-            .asking(agent)
-            .or_else(|| self.subagents.asking(agent, self.task.harness()))
+    /// Task's agent started, or a Subagent of the Task's own Harness. One whose
+    /// Harness doesn't name it is known by `under`, the call that started it.
+    /// `None` when Claude asks.
+    pub(super) fn prompt_agent(
+        &self,
+        agent: Option<&str>,
+        under: Option<&str>,
+    ) -> Option<PromptAgent> {
+        let harness = self.task.harness();
+        agent
+            .and_then(|agent| {
+                let started = self.agents.asking(agent);
+                started.or_else(|| self.subagents.asking(agent, harness))
+            })
+            .or_else(|| self.subagents.asking_under(under?, harness))
     }
 
     /// What clients know the request `id` of `agent` by. Two Harnesses may

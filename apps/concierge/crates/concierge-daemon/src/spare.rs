@@ -478,6 +478,7 @@ impl Inner {
                 .then(|| self.shared.agents.register())
                 .flatten()
                 .map(Arc::new),
+            projects: Vec::new(),
         };
         let Some(settings) = launch::plain_chat_settings(
             &candidate,

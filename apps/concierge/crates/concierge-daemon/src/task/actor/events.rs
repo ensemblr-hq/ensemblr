@@ -305,7 +305,7 @@ impl Actor {
         self.finish_turn(outcome).await;
         self.turn.failed_result_at = failed.then(Instant::now);
         self.deliver_held(held).await;
-        self.agents.calls_over();
+        self.agents.turn_over(&self.subagents);
         self.hand_over().await;
         self.settle_status();
         self.restart_if_stale().await;
@@ -343,7 +343,7 @@ impl Actor {
         let watched = self.has_subscribers();
         let prompt = QuestionPrompt {
             request: self.prompt_id(&request.id, agent),
-            agent: self.prompt_agent(agent),
+            agent: self.prompt_agent(agent, self.maker_of(request.tool_use_id.as_deref())),
             ..record::questions::prompt(&request)
         };
         self.questions.push(Asking {

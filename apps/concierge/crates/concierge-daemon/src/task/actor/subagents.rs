@@ -46,6 +46,17 @@ struct Running {
     description: Option<String>,
 }
 
+impl Running {
+    /// What a prompt of it says of who is asking, on `harness`.
+    fn asking(&self, harness: Harness) -> PromptAgent {
+        PromptAgent {
+            call: self.call.clone(),
+            description: self.description.clone(),
+            harness,
+        }
+    }
+}
+
 /// The Subagents running in the Task's `claude`, in the order they
 /// started, and the reports of those that ended that Claude still has to
 /// be handed.
@@ -69,6 +80,16 @@ impl Subagents {
         !self.running.is_empty() || self.reports > 0
     }
 
+    /// Whether one runs.
+    pub(super) fn is_running(&self) -> bool {
+        !self.running.is_empty()
+    }
+
+    /// Whether the one that the call `call` started runs.
+    pub(super) fn runs(&self, call: &str) -> bool {
+        self.get(call).is_some()
+    }
+
     /// Those running, in the order they started. Each can be stopped by
     /// itself once Claude Code gave its id, when `stops_one` says that the
     /// Harness can do that.
@@ -85,11 +106,12 @@ impl Subagents {
         self.running
             .iter()
             .find(|running| running.id.as_deref() == Some(id))
-            .map(|running| PromptAgent {
-                call: running.call.clone(),
-                description: running.description.clone(),
-                harness,
-            })
+            .map(|running| running.asking(harness))
+    }
+
+    /// [`Subagents::asking`] of the Subagent that the call `call` started.
+    pub(super) fn asking_under(&self, call: &str, harness: Harness) -> Option<PromptAgent> {
+        self.get(call).map(|running| running.asking(harness))
     }
 
     /// Whether the Subagent Claude Code knows as `id` runs.
@@ -412,7 +434,8 @@ impl Actor {
 
     /// The Subagents in `ended` ended: what they asked the user goes, so do
     /// the calls the hook let them make and they never made, and clients
-    /// hear it. Once none runs, messages held while the user
+    /// hear it. After the turn, what they still asked of the Task's agents goes
+    /// with them. Once none runs, messages held while the user
     /// stopped them go to Claude, unless a stopped run is still ending, whose
     /// Result delivers them. A `claude` waiting to move to the Task's model
     /// can, once nothing else holds it.
@@ -429,6 +452,9 @@ impl Actor {
                 .is_none_or(|agent| !ids.contains(&agent))
         });
         self.subagents_changed();
+        if !self.has_turn() {
+            self.agents.turn_over(&self.subagents);
+        }
         if !self.subagents.running.is_empty() {
             return;
         }

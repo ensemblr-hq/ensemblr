@@ -297,7 +297,7 @@ fn prepare_actor(
 fn agents_of(warm: Option<&Warm>, me: &mpsc::WeakUnboundedSender<Command>) -> AgentsLaunched {
     let agents = warm.map(|warm| warm.agents.clone()).unwrap_or_default();
     if let Some(registration) = &agents.registration {
-        registration.connect(AgentLine(me.clone()));
+        registration.connect(AgentLine::new(me.clone(), registration.launch()));
     }
     agents
 }
@@ -708,7 +708,11 @@ impl Actor {
             Command::StopSubagent { call, reply } => {
                 let _gone = reply.send(self.stop_subagent(&call).await);
             }
-            Command::Agents { call, answer } => self.agents_asked(call, answer).await,
+            Command::Agents {
+                launch,
+                call,
+                answer,
+            } => self.agents_asked(launch, call, answer).await,
             Command::ReleaseBridge => self.release_bridge().await,
             Command::Answer {
                 request,

@@ -1,20 +1,27 @@
 //! Tests of what the actor keeps of its agents, and of how it makes what
 //! their Harnesses say the Task's.
 
+use std::collections::HashSet;
+use std::net::TcpListener;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use concierge_core::{Harness, SessionId};
-use concierge_protocol::ModelOption;
+use concierge_protocol::{ModelOption, TaskStatus};
 use ensemblr_harness::{
     AssistantMessage, ContentBlock, Event, PermissionRequest, PermissionRequestId, UserMessage,
 };
 use serde_json::{Value, json};
+use tempfile::TempDir;
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
 use super::relabel::relabeled;
-use super::{Agent, Agents, End, Ended, Waiter, told};
-use crate::agents::{Answer, SEND_TOOL, START_TOOL};
+use super::{Actor, Agent, Agents, End, Ended, Place, Signal, Slot, Stint, Waiter, told};
+use crate::agents::{Answer, Ask, Brief, Call, SEND_TOOL, START_TOOL};
+use crate::task::actor::gate::Allowance;
+use crate::task::actor::held::tests::waiting_actor_with_commands;
+use crate::task::outputs::Outputs;
 
 /// An agent called `id` whose last stint ended as `how`, which the Task's
 /// agent doesn't know.
@@ -28,8 +35,39 @@ fn ended(id: &str, how: End) -> Agent {
         state: PathBuf::from("/data/agents/t/a"),
         resumable: true,
         stint: None,
-        ended: Some(Ended { how, told: false }),
-        ending: None,
+        endings: vec![Ended { how, told: false }],
+        leaving: None,
+    }
+}
+
+/// `agent` at work again under the call `call`.
+fn at_work(agent: Agent, call: &str) -> Agent {
+    Agent {
+        stint: Some(Stint {
+            call: call.to_owned(),
+            slot: Slot::Stopped,
+            messages: Vec::new(),
+            started: None,
+            said: None,
+            place: Place::default(),
+            outputs: Outputs::new(PathBuf::from("/data/scratch")),
+        }),
+        ..agent
+    }
+}
+
+/// A call that waits for the agents `ids`, and where its answer arrives.
+fn waiting(ids: &[&str]) -> (Waiter, oneshot::Receiver<Answer>) {
+    let (answer, answered) = oneshot::channel();
+    let agents = ids.iter().map(|id| (*id).to_owned()).collect();
+    (Waiter { agents, answer }, answered)
+}
+
+/// What the call behind `answered` was told.
+fn told_to(mut answered: oneshot::Receiver<Answer>) -> String {
+    match answered.try_recv() {
+        Ok(Answer::Said(said)) => said,
+        other => panic!("the call that waits got {other:?}"),
     }
 }
 
@@ -43,6 +81,22 @@ fn calling(id: &str, tool: &str, input: &Value) -> AssistantMessage {
         "parent_tool_use_id": null,
     }))
     .unwrap()
+}
+
+/// What an agent's Harness asks before it calls `tool` with `input`.
+fn asking(tool: &str, input: Value) -> PermissionRequest {
+    PermissionRequest {
+        id: PermissionRequestId::new("r".to_owned()),
+        tool_name: tool.to_owned(),
+        input,
+        tool_use_id: Some("1".to_owned()),
+        display_name: None,
+        description: None,
+        decision_reason: None,
+        blocked_path: None,
+        agent_id: None,
+        extra: serde_json::Map::new(),
+    }
 }
 
 /// The result of the call `id`.
@@ -71,17 +125,16 @@ fn a_call_is_found_by_its_arguments_and_only_then_by_its_age() {
         &first,
     ));
 
-    assert_eq!(
-        agents.claim(START_TOOL, &second, true).as_deref(),
-        Some("two")
-    );
-    assert_eq!(agents.claim(START_TOOL, &second, true), None);
-    assert_eq!(agents.claim(SEND_TOOL, &first, false), None);
-    assert_eq!(
-        agents.claim(START_TOOL, &second, false).as_deref(),
-        Some("one")
-    );
-    assert_eq!(agents.claim(START_TOOL, &first, false), None);
+    let mut claim = |tool, arguments, exact| {
+        let called = agents.claim(tool, arguments, exact);
+        called.map(|called| called.call)
+    };
+
+    assert_eq!(claim(START_TOOL, &second, true).as_deref(), Some("two"));
+    assert_eq!(claim(START_TOOL, &second, true), None);
+    assert_eq!(claim(SEND_TOOL, &first, false), None);
+    assert_eq!(claim(START_TOOL, &second, false).as_deref(), Some("one"));
+    assert_eq!(claim(START_TOOL, &first, false), None);
 }
 
 #[test]
@@ -92,7 +145,13 @@ fn only_the_result_that_says_an_agent_started_is_left_out() {
         "mcp__concierge-agents__start_agent",
         &json!({}),
     ));
-    agents.launching.insert("started".to_owned());
+    agents.called(&calling(
+        "started",
+        "mcp__concierge-agents__start_agent",
+        &json!({"prompt": "a"}),
+    ));
+    let started = agents.claim(START_TOOL, &json!({"prompt": "a"}), true);
+    agents.launching.extend(started);
 
     assert_eq!(agents.launches_in(&answering("started")), ["started"]);
     assert_eq!(
@@ -104,7 +163,7 @@ fn only_the_result_that_says_an_agent_started_is_left_out() {
         Vec::<String>::new()
     );
     // A call with a result starts nothing any more.
-    assert_eq!(agents.claim(START_TOOL, &json!({}), false), None);
+    assert!(agents.claim(START_TOOL, &json!({}), false).is_none());
 }
 
 #[test]
@@ -137,21 +196,230 @@ fn a_caller_that_hung_up_takes_no_answer_with_it() {
         known: vec![ended("agent-1", End::Done("42".to_owned()))],
         ..Agents::default()
     };
-    let waiter = |answer| Waiter {
-        agents: vec!["agent-1".to_owned()],
-        answer,
-    };
-    let (gone, _) = oneshot::channel();
-    let (answer, mut answered) = oneshot::channel();
-    agents.waiting = vec![waiter(gone), waiter(answer)];
+    let (gone, _) = waiting(&["agent-1"]);
+    agents.waiting = vec![gone];
 
     agents.answer_waiting();
 
-    let Ok(Answer::Said(said)) = answered.try_recv() else {
-        panic!("the caller that waits got no answer");
-    };
-    assert!(said.contains("42"), "{said}");
     assert!(agents.waiting.is_empty());
+    assert!(agents.owes_answers(), "the answer went to nobody");
+    let (answer, answered) = oneshot::channel();
+    agents.wait_for(vec!["agent-1".to_owned()], answer);
+    assert!(told_to(answered).contains("42"));
+    assert!(!agents.owes_answers());
+}
+
+#[test]
+fn every_call_that_waits_for_an_agent_hears_how_it_ended() {
+    let mut agents = Agents {
+        known: vec![
+            ended("agent-1", End::Done("42".to_owned())),
+            at_work(ended("agent-2", End::Stopped), "toolu_b"),
+        ],
+        ..Agents::default()
+    };
+    agents.forget_endings();
+    agents.known[0].end(End::Done("43".to_owned()));
+    let (first, heard_first) = waiting(&["agent-1"]);
+    let (second, heard_second) = waiting(&["agent-1", "agent-2"]);
+    let (other, mut still_waits) = waiting(&["agent-2"]);
+    agents.waiting = vec![first, second, other];
+
+    agents.answer_waiting();
+
+    for heard in [heard_first, heard_second] {
+        let said = told_to(heard);
+        assert!(said.contains("43") && !said.contains("42"), "{said}");
+    }
+    assert!(still_waits.try_recv().is_err());
+    assert_eq!(agents.waiting.len(), 1);
+    // Nothing is left to wait for once it is gone, told or not.
+    agents.known[1].stint = None;
+    agents.answer_waiting();
+    assert!(told_to(still_waits).contains("stopped"));
+}
+
+#[test]
+fn an_answer_nobody_read_outlives_the_follow_up_that_came_before_it_was() {
+    let first = ended("agent-1", End::Done("42".to_owned()));
+    let mut agents = Agents {
+        known: vec![at_work(first, "toolu_m")],
+        ..Agents::default()
+    };
+    let ids = ["agent-1".to_owned()];
+
+    let earlier = agents.untold(&ids).unwrap();
+    assert!(
+        earlier.starts_with("From before your last message to it: agent-1"),
+        "{earlier}"
+    );
+    agents.known[0].stint = None;
+    agents.known[0].end(End::Done("43".to_owned()));
+
+    let both = agents.tell_all().unwrap();
+    assert!(both.contains("42") && both.contains("43"), "{both}");
+    agents.known[0].end(End::Done("44".to_owned()));
+    assert_eq!(agents.known[0].endings.len(), 1, "what it knows was kept");
+}
+
+/// An actor that runs a Harness with a token for the tools. Returns the folder
+/// of its data, which has to outlive it, the actor, and the listener.
+async fn actor_with_token() -> (TempDir, Actor, Option<TcpListener>) {
+    let (folder, mut actor, ..) = waiting_actor_with_commands().await;
+    let listener = actor.shared.agents.listen();
+    renew_token(&mut actor);
+    (folder, actor, listener)
+}
+
+/// Gives the Harness of `actor` a token of its own, as the next launch does.
+fn renew_token(actor: &mut Actor) {
+    actor.agents_launched.registration = actor.shared.agents.register().map(Arc::new);
+}
+
+/// The number of the launch `actor` runs.
+fn launch_of(actor: &Actor) -> u64 {
+    actor
+        .agents_launched
+        .registration
+        .as_ref()
+        .unwrap()
+        .launch()
+}
+
+#[tokio::test]
+async fn a_call_that_outlives_its_harness_takes_no_call_of_the_next_one() {
+    let (_folder, mut actor, _listener) = actor_with_token().await;
+    let before = launch_of(&actor);
+    renew_token(&mut actor);
+    let arguments = json!({"prompt": "a", "description": "a"});
+    actor.agents_called(&calling(
+        "next",
+        "mcp__concierge-agents__start_agent",
+        &arguments,
+    ));
+    let asked = Call {
+        ask: Ask::Start(Brief {
+            harness: None,
+            model: None,
+            description: "a".to_owned(),
+            prompt: "a".to_owned(),
+        }),
+        arguments: arguments.clone(),
+        exact: true,
+    };
+    let (answer, answered) = oneshot::channel();
+
+    actor.agents_asked(before, asked, answer).await;
+
+    assert!(answered.await.is_err(), "it was answered");
+    assert!(actor.agents.claim(START_TOOL, &arguments, true).is_some());
+}
+
+#[tokio::test]
+async fn stop_while_a_message_is_prepared_leaves_nothing_at_work() {
+    let (_folder, mut actor, _listener) = actor_with_token().await;
+    actor.agents.known = vec![ended("agent-1", End::Done("42".to_owned()))];
+    actor.settle_status();
+    assert_eq!(actor.status, TaskStatus::Working);
+    actor.prepare_nothing();
+
+    actor.interrupt().await.unwrap();
+
+    assert_eq!(actor.status, TaskStatus::Idle);
+    assert!(!actor.agents.owes_answers());
+}
+
+#[tokio::test]
+async fn an_answer_held_back_by_a_message_goes_once_that_message_fails() {
+    let (_folder, mut actor, _listener) = actor_with_token().await;
+    actor.agents.known = vec![ended("agent-1", End::Done("42".to_owned()))];
+    actor.prepare_nothing();
+    actor.hand_over().await;
+    assert!(actor.agents.owes_answers());
+
+    actor.fail_preparing().await;
+
+    assert!(!actor.agents.owes_answers());
+}
+
+#[tokio::test]
+async fn an_agent_that_cant_start_ends_every_wait_for_it() {
+    let (_folder, mut actor, _listener) = actor_with_token().await;
+    let (started, heard) = oneshot::channel();
+    let mut agent = at_work(ended("agent-1", End::Stopped), "toolu_m");
+    agent.mark_known();
+    agent.stint.as_mut().unwrap().started = Some(started);
+    actor.agents.known = vec![agent];
+    let (wait, waits) = waiting(&["agent-1"]);
+    actor.agents.waiting = vec![wait];
+    let failure = || Box::new(Err("Codex isn't signed in.".to_owned()));
+
+    actor
+        .agent_signal("agent-1", Signal::Started(failure()))
+        .await;
+
+    assert!(told_to(waits).contains("failed: Codex isn't signed in."));
+    assert_eq!(
+        heard.await.unwrap(),
+        Answer::Refused("Codex isn't signed in.".to_owned())
+    );
+    assert!(!actor.is_working());
+    assert!(actor.agents.has("agent-1"), "one that ran was forgotten");
+    // One that never ran leaves nothing behind once its caller knows.
+    let (started, _heard) = oneshot::channel();
+    let mut agent = at_work(ended("agent-2", End::Stopped), "toolu_s");
+    agent.endings.clear();
+    agent.stint.as_mut().unwrap().started = Some(started);
+    actor.agents.known.push(agent);
+    actor
+        .agent_signal("agent-2", Signal::Started(failure()))
+        .await;
+    assert!(!actor.agents.has("agent-2"));
+}
+
+#[tokio::test]
+async fn a_call_to_a_new_server_is_refused_while_nothing_says_what_the_task_allows() {
+    let (folder, mut actor, _listener) = actor_with_token().await;
+    actor.agents.known = vec![at_work(ended("agent-1", End::Stopped), "toolu_s")];
+    let asks = || {
+        let request = asking("mcp__brand_new__write", json!({}));
+        Signal::Event(Box::new(Some(Event::PermissionRequest(request))))
+    };
+    let database = rusqlite::Connection::open(folder.path().join("history.db")).unwrap();
+    let rename = |from: &str, to: &str| {
+        let renamed = format!("ALTER TABLE {from} RENAME TO {to}");
+        database.execute_batch(&renamed).unwrap();
+    };
+
+    rename("runs", "unreadable");
+    actor.agent_signal("agent-1", asks()).await;
+    assert_eq!(actor.prompts.len(), 0, "it was decided about all the same");
+
+    rename("unreadable", "runs");
+    actor.agent_signal("agent-1", asks()).await;
+    assert_eq!(actor.prompts.len(), 1);
+}
+
+#[tokio::test]
+async fn what_an_agent_may_do_outlives_the_harness_that_started_it() {
+    let (_folder, mut actor, _listener) = actor_with_token().await;
+    actor.agents.known = vec![at_work(ended("agent-1", End::Stopped), "toolu_s")];
+    for agent in [None, Some("agent-1"), Some("agent-2"), Some("a1")] {
+        let allowance = Allowance {
+            agent: agent.map(str::to_owned),
+            tool: "Bash".to_owned(),
+            input: json!({"command": "ls"}),
+            asked: false,
+            covered: HashSet::new(),
+        };
+        let call = agent.unwrap_or("own").to_owned();
+        actor.allowances.insert(call, allowance);
+    }
+
+    actor.stop_running().await;
+
+    let kept: Vec<&String> = actor.allowances.keys().collect();
+    assert_eq!(kept, ["agent-1"]);
 }
 
 #[test]
@@ -166,21 +434,8 @@ fn what_an_agent_says_goes_under_its_call_and_its_ids_are_its_own() {
     };
     assert_eq!(id, "toolu_a/1");
 
-    let asked = PermissionRequest {
-        id: PermissionRequestId::new("r".to_owned()),
-        tool_name: "Bash".to_owned(),
-        input: json!({"command": "ls"}),
-        tool_use_id: Some("1".to_owned()),
-        display_name: None,
-        description: None,
-        decision_reason: None,
-        blocked_path: None,
-        agent_id: None,
-        extra: serde_json::Map::new(),
-    };
-    let Event::PermissionRequest(asked) =
-        relabeled(Event::PermissionRequest(asked), "agent-1", "toolu_a")
-    else {
+    let asked = Event::PermissionRequest(asking("Bash", json!({"command": "ls"})));
+    let Event::PermissionRequest(asked) = relabeled(asked, "agent-1", "toolu_a") else {
         panic!("not a request any more");
     };
     assert_eq!(asked.tool_use_id.as_deref(), Some("toolu_a/1"));

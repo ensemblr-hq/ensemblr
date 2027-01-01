@@ -49,13 +49,15 @@ use std::time::Duration;
 use ensemblr_base::ThinkingLevel;
 use ensemblr_harness::{
     AssistantMessage, BRANCH_POINT, Event, HarnessFailure, McpServer, PermissionDecision,
-    PermissionRequestId, RequestIds, SessionError, Turns, factory_command, try_collect,
+    PermissionRequestId, RequestIds, SUBAGENT_CALL, SessionError, Turns, factory_command,
+    try_collect,
 };
 use serde_json::{Value, json};
 use tokio::time::Instant;
 
 pub(crate) use ensemblr_harness::Output;
 
+use crate::gate;
 use crate::options::Skill;
 use crate::wire::{self, Incoming};
 
@@ -105,6 +107,8 @@ pub(crate) struct Translator {
     file_calls: HashMap<String, Vec<(String, String, Value)>>,
     /// The `Agent` call each Subagent's thread runs under.
     children: HashMap<String, String>,
+    /// The same call, by the turn the Subagent is on.
+    child_turns: HashMap<String, String>,
     /// The last thing each Subagent's thread said.
     child_text: HashMap<String, String>,
     asks: asks::Asks,
@@ -191,6 +195,7 @@ impl Translator {
             open: Vec::new(),
             file_calls: HashMap::new(),
             children: HashMap::new(),
+            child_turns: HashMap::new(),
             child_text: HashMap::new(),
             asks: asks::Asks::default(),
         }
@@ -414,8 +419,38 @@ impl Translator {
         self.children.get(thread).cloned().map(Some)
     }
 
+    /// Follows the turns of the Subagents, as `method` with `params` tells of
+    /// one. Each has a turn id of its own.
+    fn follow_child_turn(&mut self, method: &str, params: &Value) {
+        let turn = params.get("turnId").or_else(|| params.pointer("/turn/id"));
+        let (Some(turn), Some(Some(call))) = (turn.and_then(Value::as_str), self.parent_of(params))
+        else {
+            return;
+        };
+        if method == "turn/completed" {
+            self.child_turns.remove(turn);
+        } else if !self.child_turns.contains_key(turn) {
+            self.child_turns.insert(turn.to_owned(), call);
+        }
+    }
+
+    /// `event`, a hook's, naming the Subagent whose call it asks about. A hook
+    /// says which turn its call belongs to and nothing else of who makes it.
+    pub(crate) fn naming_subagent(&self, event: Event) -> Event {
+        let Event::ToolGate(mut request) = event else {
+            return event;
+        };
+        let turn = request.extra.remove(gate::TURN);
+        let call = turn.and_then(|turn| self.child_turns.get(turn.as_str()?).cloned());
+        request
+            .extra
+            .extend(call.map(|call| (SUBAGENT_CALL.to_owned(), call.into())));
+        Event::ToolGate(request)
+    }
+
     /// Translates a server notification and appends its events to `out`.
     fn notification(&mut self, method: &str, params: &Value, out: &mut Vec<Output>) {
+        self.follow_child_turn(method, params);
         let main = self.is_main(params);
         match method {
             "thread/goal/updated" if main => {

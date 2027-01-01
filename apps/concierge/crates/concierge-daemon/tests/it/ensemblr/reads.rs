@@ -2,6 +2,8 @@
 //! Workspaces where Ensemblr's mint names them, and never writes them
 //! (ADR 0187).
 use super::*;
+use crate::support::agents::{Tools, brief, calls, claude_making, is_call};
+use crate::support::quick;
 
 /// A daemon with a sandbox that reaches `ensemblr`, whose `claude` answers one
 /// message.
@@ -142,6 +144,47 @@ async fn a_full_access_task_reads_a_linked_clone_outside_ensemblrs_root_and_neve
     for path in [&checkout, &workspaces] {
         assert!(shown_read_only(&arguments, path), "{path:?}: {arguments}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_of_the_task_never_writes_a_linked_clone_and_gets_no_ensemblr_server() {
+    let ensemblr = FakeEnsemblr::start().await;
+    let asked = brief(HarnessKind::ClaudeCode, "Check the totals");
+    let turn = Gate::new();
+    let harness = Harness::with(&Fake {
+        scenario: &claude_making(&[calls("toolu_s", "start_agent", &asked), turn.wait()]),
+        sandbox: true,
+        ensemblr: Some(ensemblr.file()),
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+    bridge_state(&client, EnsemblrState::Running).await;
+    let task = full_access_task(&client).await;
+    enable(&client, task).await;
+    let (checkout, workspaces) = ensemblr.make_places();
+    let mut subscription = client.subscribe_task(task).await.unwrap();
+    client
+        .send_message(task, "Share the work", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, is_call("toolu_s")).await;
+    assert!(harness.mcp_servers().contains_key("ensemblr"));
+    let tools = Tools::of_claude(&harness);
+    harness.play(&quick());
+
+    tools.call("start_agent", &asked).await.unwrap();
+
+    assert_eq!(harness.started().len(), 2);
+    let arguments = harness
+        .sandbox_arguments()
+        .expect("Full access runs in the sandbox when a path is read only")
+        .join("\n");
+    for path in [&checkout, &workspaces] {
+        assert!(shown_read_only(&arguments, path), "{path:?}: {arguments}");
+    }
+    assert!(!harness.mcp_servers().contains_key("ensemblr"));
+    assert_eq!(ensemblr.mints().len(), 1, "an agent got a token of its own");
+    turn.open();
 }
 
 /// Full access keeps a read-only Folder read-only in the sandbox, and this

@@ -6,10 +6,12 @@ use std::sync::Arc;
 
 use concierge_core::{Harness, Task};
 use concierge_protocol::AgentSettings;
+use ensemblr_bridge::ops::EnsemblrProject;
 use ensemblr_harness::SpawnSettings;
 
 use crate::agents::Launched as AgentsLaunched;
 use crate::connectors::Plan;
+use crate::ensemblr::Attachment as EnsemblrAttachment;
 use crate::registry::Shared;
 use crate::task::prompt;
 
@@ -24,6 +26,9 @@ pub(crate) enum Seat {
     Agent {
         /// The folder its Harness keeps its state in, no other's.
         state: PathBuf,
+        /// The linked Ensemblr Projects that the Harness which started it
+        /// reaches.
+        projects: Vec<EnsemblrProject>,
     },
 }
 
@@ -33,7 +38,20 @@ impl Seat {
     pub(super) fn state_or(&self, of_task: PathBuf) -> PathBuf {
         match self {
             Self::Task => of_task,
-            Self::Agent { state } => state.clone(),
+            Self::Agent { state, .. } => state.clone(),
+        }
+    }
+
+    /// The linked Ensemblr Projects a Harness in this seat reads and never
+    /// writes (ADR 0187): those `attachment`, its own, reaches, and for an
+    /// agent, which has none, those of the Harness that started it.
+    pub(super) fn linked<'a>(
+        &'a self,
+        attachment: Option<&'a EnsemblrAttachment>,
+    ) -> &'a [EnsemblrProject] {
+        match self {
+            Self::Task => attachment.map_or(&[], |attachment| &attachment.projects),
+            Self::Agent { projects, .. } => projects,
         }
     }
 
@@ -58,7 +76,7 @@ pub(super) fn seated(
     agents: AgentSettings,
 ) -> SpawnSettings {
     let state_directory = match seat {
-        Seat::Agent { state } if task.harness() == Harness::Codex => Some(state.clone()),
+        Seat::Agent { state, .. } if task.harness() == Harness::Codex => Some(state.clone()),
         Seat::Agent { .. } | Seat::Task => settings.state_directory.clone(),
     };
     SpawnSettings {
@@ -77,6 +95,7 @@ pub(super) fn agents_for(shared: &Shared, seat: &Seat, plan: &Plan) -> AgentsLau
             .then(|| shared.agents.register())
             .flatten()
             .map(Arc::new),
+        projects: Vec::new(),
     }
 }
 

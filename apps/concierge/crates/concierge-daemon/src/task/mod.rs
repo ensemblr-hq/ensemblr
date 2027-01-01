@@ -56,19 +56,35 @@ pub(crate) enum Sent {
     Held,
 }
 
-/// How the tools that start agents reach a Task's actor. It doesn't keep the
-/// actor running.
+/// How the tools that start agents reach a Task's actor, for the Harness of
+/// one launch. It doesn't keep the actor running.
 #[derive(Debug, Clone)]
-pub(crate) struct AgentLine(mpsc::WeakUnboundedSender<Command>);
+pub(crate) struct AgentLine {
+    actor: mpsc::WeakUnboundedSender<Command>,
+    /// The launch's number. A call can outlive its Harness by a moment, and
+    /// must not be taken for one of the Harness that follows.
+    launch: u64,
+}
 
 impl AgentLine {
+    /// A line to `actor` for the launch numbered `launch`. Returns it.
+    fn new(actor: mpsc::WeakUnboundedSender<Command>, launch: u64) -> Self {
+        Self { actor, launch }
+    }
+
     /// Passes `call` to the actor. Returns where its answer arrives, or
-    /// `None` once the actor is gone.
+    /// `None` once the actor is gone. An actor whose Harness isn't this
+    /// launch's any more drops it unanswered.
     pub(crate) fn ask(&self, call: agents::Call) -> Option<oneshot::Receiver<agents::Answer>> {
         let (answer, answered) = oneshot::channel();
-        self.0
+        let launch = self.launch;
+        self.actor
             .upgrade()?
-            .send(Command::Agents { call, answer })
+            .send(Command::Agents {
+                launch,
+                call,
+                answer,
+            })
             .is_ok()
             .then_some(answered)
     }
@@ -96,6 +112,8 @@ enum Command {
     },
     /// The agent called one of the tools it starts agents with (ADR 0325).
     Agents {
+        /// The launch of the Harness that made the call.
+        launch: u64,
         call: agents::Call,
         answer: oneshot::Sender<agents::Answer>,
     },

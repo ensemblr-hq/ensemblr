@@ -190,8 +190,8 @@ impl Actor {
     /// The turn is ready to start: the Task is up to date and the claim
     /// ended. Another Machine running the turn holds the messages; otherwise
     /// the first starts the turn, here, and the rest go behind it. A turn
-    /// that didn't start leaves the Task free, so the replies from Ensemblr
-    /// held meanwhile go next.
+    /// that didn't start leaves the Task free, so how agents ended meanwhile
+    /// goes to the Task's agent, and the replies from Ensemblr held go next.
     ///
     /// A preparation cancelled meanwhile only lets go the lease it took, so
     /// it isn't left to run out. The turn is refused when the Task was
@@ -220,8 +220,7 @@ impl Actor {
                 tokio::spawn(async move { lease.release().await });
             }
             self.not_started(messages, failure).await;
-            self.refresh_held_work();
-            self.ensemblr_free();
+            self.freed().await;
             return;
         }
         match prepared.outcome {
@@ -233,6 +232,12 @@ impl Actor {
             }
             Ok(claim) => self.started_here(messages, claim, prepared.notices).await,
         }
+        self.freed().await;
+    }
+
+    /// The preparation of a turn is over: what waited for it goes on.
+    async fn freed(&mut self) {
+        self.hand_over().await;
         self.refresh_held_work();
         self.ensemblr_free();
     }
@@ -301,9 +306,32 @@ impl Actor {
 }
 
 #[cfg(test)]
+impl Actor {
+    /// Makes the actor busy preparing a turn that never gets ready.
+    pub(super) fn prepare_nothing(&mut self) {
+        let (_unused, receiver) = oneshot::channel();
+        self.preparing = Some(Preparing {
+            receiver,
+            task: tokio::spawn(async {}),
+            messages: Vec::new(),
+        });
+    }
+
+    /// The preparation ends without a turn.
+    pub(super) async fn fail_preparing(&mut self) {
+        let failure = Failure::new(FailureKind::Internal, "claim failed");
+        self.prepared(Prepared {
+            caught_up: false,
+            notices: Vec::new(),
+            outcome: Err(failure),
+        })
+        .await;
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use concierge_event::{Author, Event, TaskActivity};
-    use concierge_protocol::{Failure, FailureKind};
     use tokio::sync::mpsc::UnboundedReceiver;
     use tokio::sync::oneshot;
 
@@ -314,12 +342,7 @@ mod tests {
     /// Makes `actor` busy preparing a turn and has Ensemblr's agents send
     /// `texts` meanwhile: the actor holds each one.
     async fn hold_while_preparing(actor: &mut Actor, texts: &[&str]) {
-        let (_unused, receiver) = oneshot::channel();
-        actor.preparing = Some(Preparing {
-            receiver,
-            task: tokio::spawn(async {}),
-            messages: Vec::new(),
-        });
+        actor.prepare_nothing();
         for text in texts {
             actor
                 .shared
@@ -489,13 +512,7 @@ mod tests {
         let (_folder, mut actor, _sender, mut received) = waiting_actor_with_commands().await;
         hold_while_preparing(&mut actor, &["first reply", "second reply"]).await;
 
-        actor
-            .prepared(Prepared {
-                caught_up: false,
-                notices: Vec::new(),
-                outcome: Err(Failure::new(FailureKind::Internal, "claim failed")),
-            })
-            .await;
+        actor.fail_preparing().await;
         let released = run_queued_releases(&mut actor, &mut received).await;
 
         assert_eq!(released, 2);

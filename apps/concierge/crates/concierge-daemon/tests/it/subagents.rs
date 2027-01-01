@@ -11,7 +11,7 @@ use concierge_core::ApprovalMode;
 use serde_json::Value;
 
 /// The `Agent` call `call`, made by Claude, with a description.
-fn agent_call(call: &str, description: &str) -> String {
+pub(crate) fn agent_call(call: &str, description: &str) -> String {
     format!(
         r#"> {{"type":"assistant","message":{{"id":"m-{call}","content":[{{"type":"tool_use","id":"{call}","name":"Agent","input":{{"description":"{description}","subagent_type":"general-purpose","prompt":"Do it"}}}}]}},"session_id":"{{{{session_id}}}}","parent_tool_use_id":null}}
 "#
@@ -19,7 +19,7 @@ fn agent_call(call: &str, description: &str) -> String {
 }
 
 /// Claude Code says it started the Subagent of `call` under `id`.
-fn started(id: &str, call: &str) -> String {
+pub(crate) fn started(id: &str, call: &str) -> String {
     format!(
         r#"> {{"type":"system","subtype":"task_started","task_id":"{id}","tool_use_id":"{call}","description":"Read","subagent_type":"general-purpose","task_type":"local_agent","session_id":"{{{{session_id}}}}"}}
 "#
@@ -28,7 +28,7 @@ fn started(id: &str, call: &str) -> String {
 
 /// The result of `call` that only says its Subagent went on in the
 /// background.
-fn launched(call: &str, id: &str) -> String {
+pub(crate) fn launched(call: &str, id: &str) -> String {
     format!(
         r#"> {{"type":"user","message":{{"role":"user","content":[{{"type":"tool_result","tool_use_id":"{call}","content":[{{"type":"text","text":"Async agent launched successfully.\nagentId: {id}"}}]}}]}},"tool_use_result":{{"isAsync":true,"status":"async_launched","agentId":"{id}"}},"session_id":"{{{{session_id}}}}","parent_tool_use_id":null}}
 "#
@@ -697,4 +697,68 @@ async fn a_report_whose_turn_never_comes_stops_holding_the_task_at_work() {
         "went idle {:?} after the Subagent ended",
         ended_at.elapsed()
     );
+}
+
+/// What a Codex that runs within its turn a Subagent on the thread `child`,
+/// whose command its hook asks about first and its file change after: the shell
+/// the fake runs.
+const CODEX_SUBAGENT_ASKS: &str = r#"
+activity='"type":"subAgentActivity","id":"call-agent","agentThreadId":"child","agentPath":"/root/tidy_receipts"'
+printf '{"method":"item/started","params":{"threadId":"%s","turnId":"%s","item":{%s,"kind":"started"}}}\n' "$thread" "$turn" "$activity"
+printf '{"method":"turn/started","params":{"threadId":"child","turn":{"id":"child-turn","status":"inProgress"}}}\n'
+hook_call one Bash call-rm '{"command":"rm -r /tmp/receipts"}' child-turn
+change='"type":"fileChange","id":"call-edit","changes":[{"path":"/tmp/a.txt","kind":{"type":"delete"},"diff":"a"}]'
+printf '{"method":"item/started","params":{"threadId":"child","turnId":"child-turn","item":{%s,"status":"inProgress"}}}\n' "$change"
+ask_call 901 item/fileChange/requestApproval '{"threadId":"child","turnId":"child-turn","itemId":"call-edit","reason":null}'
+printf '{"method":"item/started","params":{"threadId":"%s","turnId":"%s","item":{%s,"kind":"completed"}}}\n' "$thread" "$turn" "$activity"
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_prompt_of_a_codex_subagent_names_it_from_the_hook_and_from_codex() {
+    let harness = Harness::with(&support::Fake {
+        codex: true,
+        ..support::Fake::default()
+    });
+    std::fs::write(
+        harness.directory.path().join("codex-calls"),
+        CODEX_SUBAGENT_ASKS,
+    )
+    .unwrap();
+    let client = harness.client().await;
+    let task = client
+        .create_task_on(
+            Some(concierge_core::Harness::Codex),
+            Some(concierge_core::AccessLevel::FullAccess),
+            Some(ApprovalMode::Ask),
+            None,
+            Vec::new(),
+            None,
+        )
+        .await
+        .unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, "Tidy up", Vec::new())
+        .await
+        .unwrap();
+
+    for call in ["the hook's", "Codex's own"] {
+        let updates = updates_until(&mut subscription, |update| {
+            matches!(update, Update::PermissionRequested { .. })
+        })
+        .await;
+        let Some(Update::PermissionRequested { prompt }) = updates.last() else {
+            panic!("no prompt: {updates:?}");
+        };
+        let agent = prompt.agent.as_ref();
+        let agent = agent.unwrap_or_else(|| panic!("{call} request names nobody: {prompt:?}"));
+        assert_eq!(agent.call, "call-agent", "{call}");
+        assert_eq!(agent.description.as_deref(), Some("tidy_receipts"));
+        assert_eq!(agent.harness, concierge_core::Harness::Codex);
+        client
+            .answer_permission(task.id, prompt.request.clone(), PermissionAnswer::Allow)
+            .await
+            .unwrap();
+    }
+    updates_until(&mut subscription, idle).await;
 }

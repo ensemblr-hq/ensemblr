@@ -33,9 +33,10 @@
 # A file `codex-calls` beside FAKE_CODEX_THREADS is run within each turn, as
 # shell, with two functions:
 #
-#   hook_call LABEL TOOL CALL_ID INPUT   runs the thread's `PreToolUse` hook
-#                  as Codex does, and writes what it printed and how it ended
-#                  to `hook-LABEL.out`, `.err` and `.status` beside it
+#   hook_call LABEL TOOL CALL_ID INPUT [TURN]   runs the thread's `PreToolUse`
+#                  hook as Codex does, for the running turn unless it names
+#                  another, and writes what it printed and how it ended to
+#                  `hook-LABEL.out`, `.err` and `.status` beside it
 #   ask_call ID METHOD PARAMS            sends a server request and waits for
 #                  its answer, which FAKE_CODEX_STDIN records
 #
@@ -93,7 +94,7 @@ hook_of() {
 
 # Runs the hook for a call, as Codex does, and records how it ended.
 hook_call() {
-	printf '{"session_id":"%s","hook_event_name":"PreToolUse","tool_name":"%s","tool_use_id":"%s","tool_input":%s}' "$thread" "$2" "$3" "$4" |
+	printf '{"session_id":"%s","turn_id":"%s","hook_event_name":"PreToolUse","tool_name":"%s","tool_use_id":"%s","tool_input":%s}' "$thread" "${5:-$turn}" "$2" "$3" "$4" |
 		/bin/sh -c "$hook" >"$beside/hook-$1.out" 2>"$beside/hook-$1.err"
 	echo $? >"$beside/hook-$1.tmp"
 	mv "$beside/hook-$1.tmp" "$beside/hook-$1.status"

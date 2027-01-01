@@ -5,14 +5,13 @@ use std::mem;
 use concierge_core::{ConnectorName, Grant, Harness, Task};
 use concierge_event::TaskActivity;
 use ensemblr_harness::{
-    AssistantMessage, ContentBlock, Event as ClaudeEvent, SessionError, TurnResult, UserMessage,
-    exit_summary, mcp_tool_prefix, plain_text,
+    AssistantMessage, ContentBlock, Event as ClaudeEvent, PermissionRequest, SessionError,
+    TurnResult, UserMessage, exit_summary, mcp_tool_prefix, plain_text,
 };
-use tokio::sync::oneshot;
-use tokio::task::JoinHandle;
+use tokio::sync::{oneshot, watch};
 
 use super::relabel::relabeled;
-use super::{Agent, End, Ended, Place, Stint, told};
+use super::{Agent, Called, End, Leaving, Place, Stint, told};
 use crate::agents::Answer;
 use crate::connectors;
 use crate::task::actor::events::{describe_result, keep_read_pictures, text_in};
@@ -24,6 +23,11 @@ use crate::task::record;
 
 /// What the answer of an agent that wrote nothing reads as.
 const NO_ANSWER: &str = "It ended without writing an answer.";
+
+/// Why an agent's call to an MCP server new to its Harness is refused while
+/// nothing says what the Task allows of that server.
+const UNDECIDED: &str = "Concierge couldn't read this Task's Connectors, so it refused this call. \
+     Try it again.";
 
 impl Agent {
     /// `task` as this agent runs it: on its own Harness, session and model,
@@ -39,13 +43,14 @@ impl Agent {
 }
 
 impl Actor {
-    /// Begins a stint of the agent `id` under the call `call`: its Harness
-    /// starts in the background, and is then told `message`. `started` hears
-    /// once it runs, or why it doesn't.
+    /// Begins a stint of the agent `id` under the call `called`: its Harness
+    /// starts in the background, once no process of an earlier stint is left,
+    /// and is then told `message`. `started` hears once it runs, or why it
+    /// doesn't.
     pub(super) async fn begin_stint(
         &mut self,
         id: &str,
-        call: String,
+        called: Called,
         message: String,
         started: oneshot::Sender<Answer>,
     ) {
@@ -58,13 +63,14 @@ impl Actor {
         };
         let activity = TaskActivity::AgentStarted {
             task: self.task.id(),
-            call: call.clone(),
+            call: called.call.clone(),
             harness: agent.harness,
             model: agent.model.as_ref().map(ToString::to_string),
             description: agent.description.clone(),
         };
         let seat = Seat::Agent {
             state: agent.state.clone(),
+            projects: self.agents_launched.projects.clone(),
         };
         let starting = Starting::begin(
             &self.shared,
@@ -72,10 +78,10 @@ impl Actor {
             agent.task(&self.task),
             seat,
             agent.resumable,
-            agent.ending.take(),
+            agent.leaving.clone(),
         );
         agent.stint = Some(Stint {
-            call: call.clone(),
+            call: called.call.clone(),
             slot: Slot::Starting(starting),
             messages: vec![message],
             started: Some(started),
@@ -83,7 +89,7 @@ impl Actor {
             place: Place::default(),
             outputs: Outputs::new(self.shared.layout.scratch(self.task.id())),
         });
-        self.agents.launching.insert(call);
+        self.agents.launching.push(called);
         self.record_activities(vec![activity]).await;
         self.subagents_changed();
     }
@@ -94,7 +100,7 @@ impl Actor {
         match signal {
             Signal::Started(started) => match *started {
                 Ok(started) => self.agent_started(id, started).await,
-                Err(reason) => self.agent_start_failed(id, reason),
+                Err(reason) => self.agent_start_failed(id, reason).await,
             },
             Signal::Event(event) => match *event {
                 Some(event) => self.agent_event(id, event).await,
@@ -104,7 +110,8 @@ impl Actor {
     }
 
     /// The Harness of the agent `id` runs, as `started` says. The call that
-    /// began the stint hears it, and the agent is told its work.
+    /// began the stint hears it, along with how an earlier stint ended that the
+    /// Task's agent doesn't know of yet, and the agent is told its work.
     async fn agent_started(&mut self, id: &str, started: Started) {
         let Started {
             shared_memory,
@@ -116,11 +123,13 @@ impl Actor {
             level,
             ..
         } = started;
+        let ids = [id.to_owned()];
+        let earlier = self.agents.untold(&ids);
         let Some(agent) = self.agents.get_mut(id) else {
             return;
         };
         agent.session = session.session_id();
-        let said = told::started(agent);
+        let said: Vec<String> = [told::started(agent)].into_iter().chain(earlier).collect();
         let harness = agent.harness;
         let Some(stint) = &mut agent.stint else {
             return;
@@ -133,8 +142,9 @@ impl Actor {
             folders,
             sandbox,
         };
-        if let Some(waiting) = stint.started.take() {
-            let _gone = waiting.send(Answer::Said(said));
+        let hears = stint.started.take();
+        if hears.is_some_and(|hears| hears.send(Answer::Said(said.join("\n\n"))).is_ok()) {
+            self.agents.heard(&ids);
         }
         tracing::info!(task = %self.task.id(), agent = id, %harness, %level, "an agent started");
         self.brief_agent(id, shared_memory).await;
@@ -142,8 +152,9 @@ impl Actor {
 
     /// The Harness of the agent `id` couldn't start, for `reason`. That is
     /// the result of the call that began the stint, so the history gets it
-    /// from there. An agent that never ran is forgotten.
-    fn agent_start_failed(&mut self, id: &str, reason: String) {
+    /// from there, and it ends the wait of every other call. An agent whose
+    /// first stint this was is forgotten once the Task's agent knows.
+    async fn agent_start_failed(&mut self, id: &str, reason: String) {
         tracing::warn!(task = %self.task.id(), agent = id, %reason, "an agent couldn't start");
         let Some(agent) = self.agents.get_mut(id) else {
             return;
@@ -151,14 +162,22 @@ impl Actor {
         let Some(stint) = agent.stint.take() else {
             return;
         };
-        self.agents.launching.remove(&stint.call);
+        let first = agent.endings.is_empty();
+        agent.end(End::Failed(reason.clone()));
         self.agents
-            .known
-            .retain(|agent| agent.id != id || agent.ended.is_some());
-        if let Some(waiting) = stint.started {
-            let _gone = waiting.send(Answer::Refused(reason));
+            .launching
+            .retain(|launched| launched.call != stint.call);
+        self.agents.answer_waiting();
+        let hears = stint.started;
+        if hears.is_some_and(|hears| hears.send(Answer::Refused(reason)).is_ok()) {
+            if first {
+                self.agents.known.retain(|agent| agent.id != id);
+            } else if let Some(agent) = self.agents.get_mut(id) {
+                agent.mark_last_known();
+            }
         }
         self.subagents_changed();
+        self.hand_over().await;
     }
 
     /// Sends the agent `id` everything that waits for it, as one message, so
@@ -200,12 +219,14 @@ impl Actor {
             ClaudeEvent::Assistant(message) => self.agent_wrote(id, &message).await,
             ClaudeEvent::User(message) => self.agent_heard(id, &message).await,
             ClaudeEvent::PermissionRequest(request) => {
-                self.decide_server_of(id, &request.tool_name).await;
-                self.on_permission(request, None).await;
+                if self.decides_server_of(id, &request).await {
+                    self.on_permission(request, None).await;
+                }
             }
             ClaudeEvent::ToolGate(request) => {
-                self.decide_server_of(id, &request.tool_name).await;
-                self.on_tool_gate(request).await;
+                if self.decides_server_of(id, &request).await {
+                    self.on_tool_gate(request).await;
+                }
             }
             ClaudeEvent::Question(request) => self.on_question(request, Some(id)),
             ClaudeEvent::PermissionCancelled(request) => {
@@ -277,12 +298,14 @@ impl Actor {
         self.record_activities(activities).await;
     }
 
-    /// Decides about the MCP server the agent `id` calls `tool` of, when the
-    /// catalog didn't know it as the agent's Harness started: as the Task's
-    /// Connectors say, before the call itself is decided about.
-    async fn decide_server_of(&mut self, id: &str, tool: &str) {
+    /// Decides about the MCP server that `request`, the agent `id`'s, calls a
+    /// tool of, when the catalog didn't know it as the agent's Harness started:
+    /// as the Task's Connectors say, before the call itself is decided about.
+    /// Returns whether the call can be: without those, it is refused here.
+    async fn decides_server_of(&mut self, id: &str, request: &PermissionRequest) -> bool {
+        let tool = &request.tool_name;
         let Some(server) = self.caller(Some(id)).connectors.undecided_server(tool) else {
-            return;
+            return true;
         };
         let task = self.task.clone();
         let layers = self
@@ -299,9 +322,12 @@ impl Actor {
                         .connectors
                         .decide(vec![(server, prefixes)], &layers);
                 }
+                true
             }
             Err(error) => {
-                tracing::warn!(task = %self.task.id(), agent = id, %error, "couldn't read the Task's Connectors; an agent's new server stays as its Harness loaded it");
+                tracing::warn!(task = %self.task.id(), agent = id, %error, "couldn't read the Task's Connectors; refusing an agent's call to a new server");
+                self.refuse_unasked(request, UNDECIDED).await;
+                false
             }
         }
     }
@@ -403,8 +429,8 @@ impl Actor {
             .await;
         }
         if let Some(agent) = self.agents.get_mut(id) {
-            agent.ending = leave(stint, how == End::Stopped);
-            agent.ended = Some(Ended { how, told: false });
+            agent.leaving = Some(leave(stint, how == End::Stopped, agent.leaving.take()));
+            agent.end(how);
         }
     }
 
@@ -416,11 +442,12 @@ impl Actor {
             .stints()
             .map(|(agent, _)| agent.id.clone())
             .collect();
+        let owed = self.agents.owes_answers();
         for id in &working {
             self.settle_stint(id, End::Stopped).await;
         }
         self.agents.forget_endings();
-        if !working.is_empty() {
+        if owed || !working.is_empty() {
             self.subagents_changed();
         }
     }
@@ -428,22 +455,22 @@ impl Actor {
     /// Stops every agent at work, and returns once no process of one is left.
     pub(in crate::task::actor) async fn close_agents(&mut self) {
         self.stop_agents().await;
-        let leaving = self
+        let leaving: Vec<Leaving> = self
             .agents
             .known
-            .iter_mut()
-            .filter_map(|agent| agent.ending.take());
-        for process in leaving {
-            if let Err(error) = process.await {
-                tracing::warn!(%error, "stopping an agent failed");
-            }
+            .iter()
+            .filter_map(|agent| agent.leaving.clone())
+            .collect();
+        for processes in leaving {
+            processes.gone().await;
         }
     }
 
     /// Hands the Task's agent how its agents ended, in a message that starts
     /// a turn, once it has none to hear it in. Nothing goes while the user's
     /// Stop holds, or while a turn is on its way or still ending: the end of
-    /// that turn comes here again.
+    /// that turn, or of its preparation, comes here again. Like any other
+    /// message it goes to a Harness that runs with what the user set last.
     pub(in crate::task::actor) async fn hand_over(&mut self) {
         if self.has_turn()
             || self.preparing.is_some()
@@ -455,6 +482,7 @@ impl Actor {
         {
             return;
         }
+        self.drop_stale_process().await;
         let Some(endings) = self.agents.tell_all() else {
             return;
         };
@@ -469,28 +497,37 @@ impl Actor {
     }
 }
 
-/// Lets the process of `stint` go: at once when it was `stopped`, and by itself
-/// when it is done. Its sandbox goes after it. Returns what ends once both
-/// are gone, or `None` when it had no process; one still starting ends here.
-fn leave(stint: Stint, stopped: bool) -> Option<JoinHandle<()>> {
+/// Lets the process of `stint` go: at once when it was `stopped`, one still
+/// starting included, and by itself when it is done. Its sandbox goes after it.
+/// Returns what says that it is gone, and so are those of the agent that were
+/// leaving `before`.
+fn leave(stint: Stint, stopped: bool, before: Option<Leaving>) -> Leaving {
     let Stint {
         slot,
         place: Place { sandbox, .. },
         ..
     } = stint;
-    let Slot::Running(mut session) = slot else {
-        return None;
-    };
-    Some(tokio::spawn(async move {
-        let left = if stopped {
-            session.terminate().await
-        } else {
-            session.stop().await
-        };
-        if let Err(error) = left {
-            tracing::warn!(error = %describe(&error), "couldn't stop an agent cleanly");
+    let (here, gone) = watch::channel(());
+    tokio::spawn(async move {
+        match slot {
+            Slot::Running(mut session) => {
+                let left = if stopped {
+                    session.terminate().await
+                } else {
+                    session.stop().await
+                };
+                if let Err(error) = left {
+                    tracing::warn!(error = %describe(&error), "couldn't stop an agent cleanly");
+                }
+            }
+            Slot::Starting(starting) => starting.abandon().await,
+            Slot::Stopped => {}
         }
-        drop(session);
         drop(sandbox);
-    }))
+        if let Some(before) = before {
+            before.gone().await;
+        }
+        drop(here);
+    });
+    Leaving(gone)
 }

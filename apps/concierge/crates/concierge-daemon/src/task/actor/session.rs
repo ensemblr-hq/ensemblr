@@ -8,9 +8,9 @@ use concierge_event::TaskEvent;
 use concierge_protocol::{TaskStatus, TurnOutcome};
 use ensemblr_harness::{Event as ClaudeEvent, Exit, SessionStart, exit_summary, plain_text};
 use tokio::sync::oneshot;
-use tokio::task::JoinHandle;
 use tokio::time::{Instant, timeout_at};
 
+use super::agents::Leaving;
 use super::ending::WIND_DOWN;
 use super::{
     Actor, Conversation, McpStatus, Slot, Stale, Started, Starting, Titling, Turn, describe,
@@ -22,8 +22,8 @@ use crate::task::launch::{self, Launch, Seat};
 
 impl Starting {
     /// Starts a Harness through `backend` for `task` in `seat`, in the
-    /// background, once `before`, the process that held its session until
-    /// now, is gone. `resumes` says whether the session has a conversation to
+    /// background, once `before`, the processes that held its session until
+    /// now, are gone. `resumes` says whether the session has a conversation to
     /// go on with. Returns the start, which ends when it is dropped.
     ///
     /// The launch lets go of the daemon's state, `shared`, before the Harness
@@ -37,7 +37,7 @@ impl Starting {
         task: Task,
         seat: Seat,
         resumes: bool,
-        before: Option<JoinHandle<()>>,
+        before: Option<Leaving>,
     ) -> Self {
         let shared = Arc::clone(shared);
         let session = task.session();
@@ -50,7 +50,7 @@ impl Starting {
         let (sender, receiver) = oneshot::channel();
         let task = tokio::spawn(async move {
             if let Some(before) = before {
-                let _gone_either_way = before.await;
+                before.gone().await;
             }
             let launch = launch::launch(&shared, &task, &seat).await;
             drop(shared);
@@ -88,6 +88,12 @@ impl Starting {
             let _gone = sender.send(started);
         });
         Self { receiver, task }
+    }
+
+    /// Ends the start, and returns once nothing of it is left.
+    pub(super) async fn abandon(mut self) {
+        self.task.abort();
+        let _ended_either_way = (&mut self.task).await;
     }
 }
 
@@ -219,9 +225,7 @@ impl Actor {
                 self.computer_use = computer_use;
                 self.ensemblr = ensemblr;
                 self.agents_launched = agents;
-                if let Some(registration) = &self.agents_launched.registration {
-                    registration.connect(self.agent_line());
-                }
+                self.connect_agents();
                 self.failed_servers.clear();
                 self.connectors = connectors.held_by(self.task.harness());
                 self.mcp_status = McpStatus::default();
@@ -273,9 +277,13 @@ impl Actor {
 
     /// Stops the running `claude` and nothing else: the turn, the messages
     /// waiting and the status stay for the one that starts next. The calls
-    /// its hook let go on end with it.
+    /// its hook let go on end with it, and those of the agents at work on
+    /// other processes don't.
     pub(super) async fn stop_running(&mut self) {
-        self.allowances.clear();
+        self.allowances.retain(|_, allowance| {
+            let agent = allowance.agent.as_deref();
+            agent.is_some_and(|agent| self.agents.runs_as(agent))
+        });
         if let Slot::Running(mut session) = mem::replace(&mut self.session, Slot::Stopped)
             && let Err(error) = session.stop().await
         {

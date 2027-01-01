@@ -6,7 +6,7 @@ mod shell_env;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -56,7 +56,8 @@ pub(crate) struct Gate {
     worktree: PathBuf,
     session_id: Option<String>,
     root_turn: Option<String>,
-    children: HashSet<String>,
+    /// The running children's tasks, by their session ids.
+    children: HashMap<String, String>,
     native_subagents: bool,
     native_memory: bool,
     user_data_home: Option<OsString>,
@@ -111,7 +112,7 @@ impl Gate {
         self.turn_ended();
         self.allowed.retain(|approved| {
             let agent = approved.scope.agent_id.as_ref();
-            agent.is_none_or(|id| self.children.contains(id))
+            agent.is_none_or(|id| self.children.contains_key(id))
         });
         self.root_turn = id.parse::<SessionId>().ok().map(|id| id.to_string());
     }
@@ -123,9 +124,10 @@ impl Gate {
     }
 
     /// Registers a child session `id`, which Muse also uses as that child's wire turn id.
-    pub(crate) fn child_started(&mut self, id: &str) {
+    /// Its requests name it by `task`, as the event that reported its start does.
+    pub(crate) fn child_started(&mut self, id: &str, task: &str) {
         if let Ok(id) = id.parse::<SessionId>() {
-            self.children.insert(id.to_string());
+            self.children.insert(id.to_string(), task.to_owned());
         }
     }
 
@@ -234,11 +236,12 @@ impl Gate {
             self.allow_original(&hook.id, call, scope);
             return None;
         }
+        let agent = scope.agent_id.as_ref();
         let request = permission_request(
             &hook,
             &call,
             &self.worktree,
-            scope.agent_id.clone(),
+            agent.map(|id| self.children.get(id).unwrap_or(id).clone()),
             &tool_use_id,
         );
         self.held.push(Held {
@@ -282,7 +285,7 @@ impl Gate {
         }
         let agent_id = if self.root_turn.as_deref() == Some(turn) {
             None
-        } else if self.children.contains(turn) || call.tool == "submit_reminder_decision" {
+        } else if self.children.contains_key(turn) || call.tool == "submit_reminder_decision" {
             Some(turn.to_owned())
         } else {
             return None;

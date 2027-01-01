@@ -39,9 +39,18 @@ pub(super) fn queued(agent: &Agent) -> String {
     )
 }
 
-/// How the last stint of `agent` ended as `how`, with its answer.
+/// How a stint of `agent` ended as `how`, with its answer. One that ended
+/// before the work it is on now says so.
 pub(super) fn ended(agent: &Agent, how: &End) -> String {
-    let name = format!("{} ({}, “{}”)", agent.id, agent.harness, agent.description);
+    let when = if agent.stint.is_some() {
+        "From before your last message to it: "
+    } else {
+        ""
+    };
+    let name = format!(
+        "{when}{} ({}, “{}”)",
+        agent.id, agent.harness, agent.description
+    );
     match how {
         End::Done(answer) => format!("{name} is done. Its answer:\n\n{answer}"),
         End::Failed(reason) => format!("{name} failed: {reason}"),

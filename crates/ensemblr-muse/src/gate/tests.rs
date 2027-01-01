@@ -15,6 +15,9 @@ const ROOT: &str = "00000000-0000-7000-8000-000000000001";
 /// A child Session's made-up `UUIDv7` id.
 const CHILD: &str = "00000000-0000-7000-8000-000000000002";
 
+/// The task Muse runs that child as.
+const CHILD_TASK: &str = "item-of-the-child";
+
 /// The root turn's made-up `UUIDv7` id.
 const TURN: &str = "00000000-0000-7000-8000-000000000003";
 
@@ -28,7 +31,7 @@ fn gate(directory: &Path, native: bool) -> Gate {
     gate.set_session_id(ROOT);
     gate.turn_started(TURN);
     if native {
-        gate.child_started(CHILD);
+        gate.child_started(CHILD, CHILD_TASK);
     }
     gate
 }
@@ -117,7 +120,7 @@ async fn permission_then_exact_original_once_only_and_default_workdir() {
     let mut gate = gate(dir.path(), true);
     let shell = tool(&gate, "bash", json!({"command":"true"}), CHILD).await;
     let asked = permission(&mut gate).await;
-    assert_eq!(asked.agent_id.as_deref(), Some(CHILD));
+    assert_eq!(asked.agent_id.as_deref(), Some(CHILD_TASK));
     assert_eq!(asked.tool_use_id.as_deref(), Some("use-1"));
     assert!(gate.answer(&asked.id, &PermissionDecision::allow()));
     assert!(!gate.answer(&asked.id, &PermissionDecision::allow()));
@@ -439,7 +442,7 @@ async fn live_child_requests_and_approvals_span_root_boundaries_then_end_with_th
     let mut gate = gate(dir.path(), true);
     let child = tool(&gate, "read_file", json!({"path":"file"}), CHILD).await;
     let asked = permission(&mut gate).await;
-    assert_eq!(asked.agent_id.as_deref(), Some(CHILD));
+    assert_eq!(asked.agent_id.as_deref(), Some(CHILD_TASK));
     gate.turn_ended();
     assert!(gate.answer(&asked.id, &PermissionDecision::allow()));
     assert!(exit(child).await);
@@ -475,7 +478,7 @@ async fn child_end_clears_an_unused_approval_and_session_replacement_cancels_eve
         gate.wire_request(&child_wire("read_file", &json!({"path":"file"}))),
         last_word::deny(UNCHECKED)
     );
-    gate.child_started(CHILD);
+    gate.child_started(CHILD, CHILD_TASK);
     let root = tool(&gate, "bash", json!({"command":"root"}), ROOT).await;
     let root_asked = permission(&mut gate).await;
     let child = tool(&gate, "bash", json!({"command":"child"}), CHILD).await;
@@ -501,7 +504,7 @@ async fn relay_calls_require_registered_turns_and_the_actual_parent_session() {
     gate.turn_started(TURN);
     let child = tool(&gate, "bash", json!({"command":"true"}), CHILD).await;
     assert!(!exit_pumping(&mut gate, child).await);
-    gate.child_started(CHILD);
+    gate.child_started(CHILD, CHILD_TASK);
     let child = post(
         &gate,
         json!({"session_id":CHILD,"turn_id":CHILD,"tool_use_id":"id",

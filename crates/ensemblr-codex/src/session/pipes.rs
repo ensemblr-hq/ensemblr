@@ -126,6 +126,7 @@ impl CodexSession {
                 tokio::select! {
                     () = wait_until(start_deadline) => continue,
                     event = activity::gate_event(&mut self.gate) => {
+                        let event = self.translator.naming_subagent(event);
                         if let Some(deadline) = expired_start() {
                             self.settle_turn_start(deadline, None).await;
                             if !self.retired {

@@ -19,9 +19,11 @@ impl Actor {
     /// change narrowed what the Task can do. A turn in progress is
     /// interrupted first, and what Claude says until it ends is recorded
     /// like anything else. The agents the Task's agent started stop too, and
-    /// no process of one is left once this returns.
+    /// no process of one is left once this returns. An answer of theirs that
+    /// it never got isn't handed to a `claude` on its way out.
     pub(super) async fn stop_session(&mut self) {
         self.turn.held.clear();
+        self.agents.forget_endings();
         if self.turn.is_running() {
             self.wind_down().await;
         }

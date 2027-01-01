@@ -15,13 +15,14 @@ use concierge_client::{
 use concierge_core::{AccessLevel, ApprovalMode, Harness as TaskHarness};
 use serde_json::{Value, json};
 
+use crate::subagents::{agent_call, launched, started as subagent_started};
 use crate::support::agents::{
-    Row, Tools, answered, brief, calls, claude_making, idle, is_call, never_answers, row,
+    HEARD, Row, Tools, answered, brief, calls, claude_making, idle, is_call, never_answers, row,
     row as row_of, runs, turn_of,
 };
 use crate::support::{
-    Fake, Gate, HANDSHAKE, Harness, alive, eventually, history, quick, sent, updates_until,
-    users_messages, wait_for_file,
+    Fake, Gate, HANDSHAKE, Harness, OBEYS_THE_INTERRUPT, alive, eventually, history, quick, sent,
+    updates_until, users_messages, wait_for_file,
 };
 
 /// What a fake on `harness` answers every message with.
@@ -341,6 +342,122 @@ async fn a_follow_up_goes_on_from_where_the_agent_was_and_has_a_row_of_its_own()
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_follow_up_to_an_answer_nobody_read_brings_that_answer_along() {
+    let asked = brief(TaskHarness::Codex, "Check the totals");
+    let more = json!({"agent": "agent-1", "message": "Check them again"});
+    let mut at_work = AtWork::with(&[
+        ("toolu_s", "start_agent", asked.clone()),
+        ("toolu_m", "send_to_agent", more.clone()),
+    ])
+    .await;
+    at_work.tools.call("start_agent", &asked).await.unwrap();
+    at_work.until_running(&[]).await;
+
+    let said = at_work.tools.call("send_to_agent", &more).await.unwrap();
+
+    assert!(said.starts_with("agent-1 works on Codex"), "{said}");
+    assert!(
+        said.contains("From before your last message to it: agent-1") && said.ends_with("hi"),
+        "{said}"
+    );
+    // It is told once: the turn's end hands over the second answer alone.
+    at_work.until_running(&[]).await;
+    at_work.turn.open();
+    let told = at_work.told(2).await;
+    assert_eq!(told[1].matches("agent-1").count(), 1, "{told:?}");
+}
+
+/// Whether `line`, which a Harness read, hands it how agents ended.
+fn hands_over(line: &Value) -> bool {
+    line.to_string().contains("This message is from Concierge")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_follow_up_never_runs_beside_what_is_left_of_the_agent() {
+    let asked = brief(TaskHarness::ClaudeCode, "Read the receipts");
+    let first = json!({"agent": "agent-1", "message": "Read them again"});
+    let second = json!({"agent": "agent-1", "message": "Read them once more"});
+    let mut at_work = AtWork::with(&[
+        ("toolu_s", "start_agent", asked.clone()),
+        ("toolu_1", "send_to_agent", first.clone()),
+        ("toolu_2", "send_to_agent", second.clone()),
+    ])
+    .await;
+    // It takes its work, never answers, and doesn't go when it is asked to.
+    let stays = at_work.harness.directory.path().join("stays");
+    at_work.harness.play(&format!(
+        "{}ignore-term\nrun touch '{}'\nrun sleep 600\n",
+        never_answers(),
+        stays.display()
+    ));
+    at_work.tools.call("start_agent", &asked).await.unwrap();
+    let agent = *at_work.harness.started().last().unwrap();
+    eventually(|| stays.exists()).await;
+    let stop = json!({"agent": "agent-1"});
+    at_work.tools.call("stop_agent", &stop).await.unwrap();
+    at_work.harness.play(&never_answers());
+    let tools = at_work.tools.clone();
+    let waits = tokio::spawn(async move { tools.call("send_to_agent", &first).await });
+    at_work.until_running(&["toolu_1"]).await;
+    at_work
+        .client
+        .stop_subagent(at_work.task.id, "toolu_1")
+        .await
+        .unwrap();
+    let refused = waits.await.unwrap().unwrap_err();
+    assert!(refused.contains("stopped before it started"), "{refused}");
+
+    at_work.tools.call("send_to_agent", &second).await.unwrap();
+
+    assert!(!alive(agent), "two processes had one session");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagent_of_the_harness_can_start_an_agent_after_the_turn() {
+    let asked = brief(TaskHarness::Codex, "Check the totals");
+    let gate = Gate::new();
+    let nested = calls("toolu_n", "start_agent", &asked).replace(
+        r#""parent_tool_use_id":null"#,
+        r#""parent_tool_use_id":"toolu_a""#,
+    );
+    let scenario = [
+        HANDSHAKE.to_owned(),
+        turn_of(&[
+            agent_call("toolu_a", "Ask around"),
+            subagent_started("a1", "toolu_a"),
+            launched("toolu_a", "a1"),
+            nested,
+        ]),
+        gate.wait(),
+        answered("toolu_n", "Started", false).replace(
+            r#""parent_tool_use_id":null"#,
+            r#""parent_tool_use_id":"toolu_a""#,
+        ),
+        HEARD.to_owned(),
+    ]
+    .concat();
+    let harness = every_harness(&scenario);
+    let (client, task, mut subscription) = sent(&harness, ApprovalMode::Auto, "Share it").await;
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::TurnFinished { .. })
+    })
+    .await;
+    let tools = Tools::of_claude(&harness);
+
+    let said = tools.call("start_agent", &asked).await.unwrap();
+
+    assert!(said.starts_with("agent-1 works on Codex"), "{said}");
+    updates_until(&mut subscription, runs(&["toolu_a"])).await;
+    gate.open();
+    eventually(|| harness.stdin().iter().any(hands_over)).await;
+    let entries = history(&client, task.id).await.unwrap();
+    assert_eq!(
+        row(&entries, "toolu_n").unwrap().result,
+        Some(("hi".to_owned(), false))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_user_can_stop_one_agent_and_the_others_go_on() {
     let first = brief(TaskHarness::ClaudeCode, "Read the receipts");
     let second = brief(TaskHarness::ClaudeCode, "Read the invoices");
@@ -418,11 +535,33 @@ async fn stop_ends_every_agent_and_hands_nothing_over() {
     updates_until(&mut subscription, idle).await;
     let entries = history(&client, task.id).await.unwrap();
     assert_eq!(row(&entries, "toolu_a").unwrap().result, None);
-    let told = harness
-        .stdin()
-        .iter()
-        .any(|line| line.to_string().contains("This message is from Concierge"));
+    let told = harness.stdin().iter().any(hands_over);
     assert!(!told, "what the user stopped was handed over");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_isnt_handed_to_a_harness_that_is_being_stopped() {
+    let asked = brief(TaskHarness::Codex, "Check the totals");
+    let scenario = [
+        HANDSHAKE.to_owned(),
+        turn_of(&[
+            calls("toolu_s", "start_agent", &asked),
+            OBEYS_THE_INTERRUPT.to_owned(),
+        ]),
+        HEARD.to_owned(),
+    ]
+    .concat();
+    let harness = every_harness(&scenario);
+    let (client, task, mut subscription) = sent(&harness, ApprovalMode::Auto, "Share it").await;
+    updates_until(&mut subscription, is_call("toolu_s")).await;
+    let tools = Tools::of_claude(&harness);
+    tools.call("start_agent", &asked).await.unwrap();
+    updates_until(&mut subscription, runs(&[])).await;
+
+    client.archive(task.id).await.unwrap();
+
+    let told = harness.stdin().iter().any(hands_over);
+    assert!(!told, "a Harness on its way out was handed an answer");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -700,6 +839,40 @@ async fn a_harness_keeps_its_own_subagents_only_while_they_are_switched_on() {
 
     assert!(withheld(&harness), "{:?}", harness.arguments());
     assert_eq!(harness.started().len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_goes_to_a_harness_that_runs_with_the_settings_of_now() {
+    let asked = brief(TaskHarness::ClaudeCode, "Check the totals");
+    let mut at_work = AtWork::with(&[("toolu_s", "start_agent", asked.clone())]).await;
+    let answers = Gate::new();
+    at_work
+        .harness
+        .play(&format!("{HANDSHAKE}{}", turn_of(&[answers.wait()])));
+    at_work.tools.call("start_agent", &asked).await.unwrap();
+    at_work.turn.open();
+    updates_until(&mut at_work.subscription, |update| {
+        matches!(update, Update::TurnFinished { .. })
+    })
+    .await;
+    at_work.harness.play(&claude_making(&[]));
+    set_agents(&at_work.client, |agents| AgentSettings {
+        cross_harness: false,
+        ..agents
+    })
+    .await;
+
+    answers.open();
+
+    let told = at_work.told(2).await;
+    assert!(told[1].contains("agent-1"), "{told:?}");
+    updates_until(&mut at_work.subscription, idle).await;
+    assert_eq!(at_work.harness.started().len(), 3);
+    let prompt = at_work.harness.system_prompt();
+    assert!(
+        prompt.contains("the user turned the other Harnesses off"),
+        "{prompt}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

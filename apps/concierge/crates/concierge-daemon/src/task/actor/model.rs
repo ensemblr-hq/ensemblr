@@ -96,9 +96,31 @@ impl Actor {
     /// Stops the running `claude` between turns and starts another, leaving
     /// the agents the Task's agent started at work.
     async fn replace_session(&mut self) {
+        self.stop_process().await;
+        self.start_session().await;
+    }
+
+    /// Stops the running `claude` between turns, and nothing of the agents at
+    /// work.
+    async fn stop_process(&mut self) {
         self.stop_running().await;
         self.release_places();
-        self.start_session().await;
+    }
+
+    /// Whether the running `claude` is out of date, as far as shows now, and
+    /// nothing at work would stop with it: no turn, and no Subagent of its own.
+    fn can_renew(&mut self) -> bool {
+        self.ensemblr_lease_expired();
+        self.note_agent_settings();
+        self.stale.any() && !self.has_turn() && !self.subagents.is_busy()
+    }
+
+    /// Lets go of an out-of-date `claude` before the Task's agent is handed how
+    /// its agents ended, which keeps those endings.
+    pub(super) async fn drop_stale_process(&mut self) {
+        if self.can_renew() {
+            self.stop_process().await;
+        }
     }
 
     /// Lets go of an out-of-date `claude` before the next message starts
@@ -106,12 +128,11 @@ impl Actor {
     /// process alone while agents it started work. One with a turn or with
     /// Subagents of its own, which would stop with it, is left.
     pub(super) async fn drop_stale(&mut self) {
-        if !self.stale.any() || self.has_turn() || self.subagents.is_busy() {
+        if !self.can_renew() {
             return;
         }
         if self.agents.is_busy() {
-            self.stop_running().await;
-            self.release_places();
+            self.stop_process().await;
         } else {
             self.stop_session().await;
         }

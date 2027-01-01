@@ -4,12 +4,13 @@
 use ensemblr_base::ThinkingLevel;
 use ensemblr_harness::Turns;
 use ensemblr_harness::{
-    AssistantError, AssistantMessage, ContentBlock, Delta, Event, PermissionDecision, Reply,
-    StreamEvent, UserMessage,
+    AssistantError, AssistantMessage, ContentBlock, Delta, Event, PermissionDecision,
+    PermissionRequest, PermissionRequestId, Reply, StreamEvent, UserMessage,
 };
 use serde_json::{Value, json};
 
 use super::{Output, Translator};
+use crate::gate::TURN;
 use crate::wire;
 
 const MODEL: &str = "gpt-6-luna";
@@ -532,6 +533,60 @@ fn a_subagent_is_an_agent_call_its_thread_answers_under() {
         _ => None,
     });
     assert_eq!(result, Some((json!("pong"), None)));
+}
+
+/// What the hook of a call in `turn` asks, as the translator hands it on.
+fn hooked(translator: &Translator, turn: &str) -> PermissionRequest {
+    let mut extra = serde_json::Map::new();
+    extra.insert(TURN.to_owned(), turn.into());
+    let asked = PermissionRequest {
+        id: PermissionRequestId::new("gate-1".to_owned()),
+        tool_name: "Bash".to_owned(),
+        input: json!({"command": "ls"}),
+        tool_use_id: Some("call_7".to_owned()),
+        display_name: None,
+        description: None,
+        decision_reason: None,
+        blocked_path: None,
+        agent_id: None,
+        extra,
+    };
+    match translator.naming_subagent(Event::ToolGate(asked)) {
+        Event::ToolGate(asked) => asked,
+        other => panic!("not a hook's any more: {other:?}"),
+    }
+}
+
+#[test]
+fn a_hooks_call_names_the_subagent_whose_turn_it_is_in() {
+    let recorded: Vec<Value> = include_str!("../../tests/fixtures/subagent.jsonl")
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let thread = recorded[0]["params"]["threadId"].as_str().unwrap();
+    let mut translator = Translator::new(None, json!({}));
+    translator.attach(thread.to_owned(), MODEL.to_owned());
+    translator.user_message("Spawn one sub-agent that replies pong.");
+    let (own, child): (Vec<&Value>, Vec<&Value>) = recorded
+        .iter()
+        .filter(|message| message["method"] == "turn/started")
+        .map(|message| &message["params"])
+        .partition(|params| params["threadId"] == thread);
+    let turn_of = |params: &Value| params["turn"]["id"].as_str().unwrap().to_owned();
+    let (own, child) = (turn_of(own[0]), turn_of(child[0]));
+    let mut named = Vec::new();
+
+    for message in &recorded {
+        translator.incoming(wire::parse(&message.to_string()).unwrap());
+        let asked = hooked(&translator, &child);
+        assert!(!asked.extra.contains_key(TURN), "{asked:?}");
+        named.push(asked.subagent_call().map(str::to_owned));
+        assert_eq!(hooked(&translator, &own).subagent_call(), None);
+    }
+
+    let call = "call_35a65467c52a497cbc25eb8b326c586d";
+    named.dedup();
+    assert_eq!(named, [None, Some(call.to_owned()), None]);
 }
 
 #[test]

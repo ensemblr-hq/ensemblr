@@ -17,10 +17,12 @@ mod tools;
 use std::collections::HashMap;
 use std::fmt;
 use std::net::{Ipv4Addr, TcpListener};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use concierge_core::{AccessLevel, Harness, Task};
 use concierge_protocol::AgentSettings;
+use ensemblr_bridge::ops::EnsemblrProject;
 use ensemblr_harness::SpawnSettings;
 use ensemblr_sandbox::random_token;
 use tokio::sync::watch;
@@ -112,6 +114,8 @@ pub(crate) struct Hub {
     port: OnceLock<u16>,
     /// The Task each launch's token reaches, once its actor runs.
     launches: Mutex<HashMap<String, Arc<OnceLock<AgentLine>>>>,
+    /// How many launches got a token, which numbers the next one.
+    registered: AtomicU64,
     settings: watch::Sender<AgentSettings>,
 }
 
@@ -132,6 +136,7 @@ impl Hub {
         Self {
             port: OnceLock::new(),
             launches: Mutex::default(),
+            registered: AtomicU64::new(0),
             settings: watch::Sender::new(settings),
         }
     }
@@ -176,6 +181,7 @@ impl Hub {
         self.launches().insert(token.clone(), Arc::clone(&line));
         Some(Registration {
             hub: Arc::clone(self),
+            launch: self.registered.fetch_add(1, Ordering::Relaxed),
             port,
             token,
             line,
@@ -226,6 +232,8 @@ pub(crate) fn spawn(
 /// dropped, which has to happen after that Harness stopped.
 pub(crate) struct Registration {
     hub: Arc<Hub>,
+    /// This launch's number, which no other has.
+    launch: u64,
     port: u16,
     token: String,
     line: Arc<OnceLock<AgentLine>>,
@@ -247,6 +255,11 @@ impl Drop for Registration {
 }
 
 impl Registration {
+    /// Returns the launch's number, which the calls made with its token carry.
+    pub(crate) const fn launch(&self) -> u64 {
+        self.launch
+    }
+
     /// Sends the calls made with this token to the actor behind `line`.
     pub(crate) fn connect(&self, line: AgentLine) {
         let _connected_already = self.line.set(line);
@@ -285,6 +298,9 @@ pub(crate) struct Launched {
     /// Its token, when it has the tools. Shared, as a warm spare's
     /// reservation holds it beside the process.
     pub(crate) registration: Option<Arc<Registration>>,
+    /// The linked Ensemblr Projects it reaches, which its agents read and never
+    /// write either (ADR 0187).
+    pub(crate) projects: Vec<EnsemblrProject>,
 }
 
 impl Launched {
@@ -373,6 +389,7 @@ mod tests {
         let started = Launched {
             settings: on,
             registration: None,
+            projects: Vec::new(),
         };
         let codex_off = AgentSettings {
             native: NativeSubagents::default().with(Harness::Codex, false),
