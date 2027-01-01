@@ -37,8 +37,9 @@ pub(super) struct Activity {
     pub(super) deadline: Option<Instant>,
     foreground: VecDeque<BackgroundTaskView>,
     removed: VecDeque<RemovedTask>,
-    /// The latest calls' commands, by call id, oldest first. Claude Code and
-    /// Muse Code name the call that launched a task, never its command.
+    /// The latest calls' commands, by call id, oldest first, or by task id for
+    /// a task whose call returned. Claude Code and Muse Code name the call that
+    /// launched a task, never its command.
     commands: VecDeque<(String, String)>,
     uncertain_stops: HashMap<String, (Instant, BackgroundStatus)>,
     clear_pending: Vec<ClearReply>,
@@ -667,16 +668,6 @@ fn goal_notice(
 }
 
 impl Actor {
-    /// Builds an Ended entry for known background work or a correlated Subagent.
-    pub(super) fn background_end(&self, end: BackgroundEnded) -> Option<super::Change> {
-        let task = self.activity.ending_task(&end);
-        let subagent = end.call.is_some() && self.gate.subagents.contains_key(&end.id);
-        (task.is_some() || subagent).then(|| {
-            let kept = self.kept_run(&end, task);
-            normalize::background_end(end, task, subagent, kept, &self.redactor())
-        })
-    }
-
     /// Returns the tokens already recorded in background history before a membership change.
     fn recorded_background(&self, event: &Event) -> Option<std::collections::HashSet<String>> {
         if !matches!(

@@ -54,7 +54,7 @@ In:
    - Claude has no goal API, so the daemon sends `/goal <objective>` and `/goal clear` as user messages. A Clear while a turn runs interrupts the turn first. Claude Code 2.1.332 reports no goal state to an SDK host (Revision 1), so Ensemblr shows a Claude goal only if a frame reports one.
    - Codex has no slash commands, so the daemon turns a composer message that starts with `/goal` into the native call.
 6. **Command output entry.** Claude's local command output becomes a bounded Markdown timeline entry, so `/goal`, `/usage`, `/context` and `/mcp` answer. This is where a Claude goal's answer shows. A long output keeps its preview and a "Show N more lines" disclosure.
-7. **Timeline lifecycle.** Background work that isn't a Subagent gets its own Started and Ended entries, and a shell no longer ends as `SubagentEnded`. Goal set, cleared, reached, paused and resumed are notices. Since ADR 0329 (PS-535) an Ended entry also keeps the command, the exit code, the run time and the last 8 KiB of output, and its row opens like a tool call.
+7. **Timeline lifecycle.** Background work that isn't a Subagent gets its own Started and Ended entries, and a shell no longer ends as `SubagentEnded`. Goal set, cleared, reached, paused and resumed are notices. Since ADR 0330 (PS-535) an Ended entry also keeps the command, the exit code, the run time and the last 8 KiB of output, and its row opens like a tool call.
 8. **Marks.** The chat tab and the Agents panel row show a background count and a goal glyph.
 9. **Power.** Running background work keeps the Machine awake like a running turn.
 

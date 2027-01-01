@@ -195,7 +195,7 @@ Drawing Concierge's history through it settled these points:
   work line it opened from.
 - Six entries join the sketch's. `Printed` is what a local command
   printed, under its name. `BackgroundEnd` is how a background task ended
-  (ADR 0329): a line in a tool call's frame that opens to the command, the
+  (ADR 0330): a line in a tool call's frame that opens to the command, the
   report and the end of the output. Only Ensemblr uses it. `SubAgentResult` is an opened card's end: its
   report, its `Failure`, or why there is nothing. A card's lines are built
   with `as_card_step`, and `Line.in_card` says where each sits in the frame.

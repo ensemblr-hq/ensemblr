@@ -1,4 +1,4 @@
-//! A background task's end, from what the daemon kept of it (ADR 0329): the
+//! A background task's end, from what the daemon kept of it (ADR 0330): the
 //! closed line says what ended, how and for how long, and the open one shows
 //! the command, the report and the end of the output.
 

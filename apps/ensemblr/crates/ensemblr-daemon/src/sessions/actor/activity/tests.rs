@@ -370,7 +370,7 @@ fn replacement_progress_invalidates_the_previous_run() {
 }
 
 /// A call named `id` that runs `command`.
-fn call(id: &str, command: &str) -> Event {
+pub(super) fn call(id: &str, command: &str) -> Event {
     Event::Assistant(AssistantMessage {
         message: Message {
             id: format!("message-{id}"),

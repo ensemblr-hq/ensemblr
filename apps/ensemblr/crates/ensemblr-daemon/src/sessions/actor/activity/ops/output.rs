@@ -1,5 +1,5 @@
 //! Reads of background output: the ones the user's view asks for, and the last
-//! one of a task that ended, which its timeline entry waits for (ADR 0329).
+//! one of a task that ended, which its timeline entry waits for (ADR 0330).
 //! Neither holds the Session actor.
 
 use std::time::Duration;

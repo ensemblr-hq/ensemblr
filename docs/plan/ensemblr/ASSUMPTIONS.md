@@ -5274,6 +5274,7 @@ The user asked for "software factories": a Workspace whose agents each work in a
   - A call that waited for an approval counts from when it was made, as the duration on its line always has.
 - **Why:** the user's only way past a command that held the turn was Stop.
 - **How to undo:** revert the change; nothing is stored.
+- **ADR:** 0329.
 
 ## A finished background task's row opens (2027-01-01, PS-535)
 
@@ -5285,4 +5286,4 @@ The user asked for "software factories": a Workspace whose agents each work in a
   - The goal's rows moved 8 px to the left with the background work's, since the two stack in one run.
 - **Why:** the row couldn't be opened and mostly repeated the task's name, and a Codex task's output was gone after 30 seconds.
 - **How to undo:** revert the change. Entries written meanwhile still load, because an older daemon skips the field it doesn't know.
-- **ADR:** 0329.
+- **ADR:** 0330.

@@ -1,4 +1,4 @@
-//! What the timeline keeps of a background task that ended (ADR 0329).
+//! What the timeline keeps of a background task that ended (ADR 0330).
 
 use ensemblr_core::HarnessId;
 use ensemblr_core::terminal::Redactor;
@@ -7,7 +7,7 @@ use ensemblr_harness::{AssistantMessage, BackgroundEnded, BackgroundTask, Conten
 use ensemblr_protocol::BackgroundTaskView;
 
 use super::{Activity, Actor, RECENT_TASKS};
-use crate::sessions::normalize;
+use crate::sessions::normalize::{self, Change};
 
 impl Activity {
     /// Remembers the command of each call in `message`, in the place of the
@@ -21,7 +21,7 @@ impl Activity {
                 continue;
             };
             while self.commands.len() >= RECENT_TASKS
-                && let Some(oldest) = self.commands.iter().position(|(call, _)| !self.runs(call))
+                && let Some(oldest) = self.commands.iter().position(|(key, _)| !self.runs(key))
             {
                 self.commands.remove(oldest);
             }
@@ -31,21 +31,29 @@ impl Activity {
         }
     }
 
-    /// Whether a task that `call` launched still runs.
-    fn runs(&self, call: &str) -> bool {
+    /// Keeps the command of `call` for the task `id` it launched, which no
+    /// longer names it once the call returned.
+    pub(super) fn hand_over_command(&mut self, call: &str, id: &str) {
+        if let Some((key, _)) = self.commands.iter_mut().find(|(key, _)| key == call) {
+            id.clone_into(key);
+        }
+    }
+
+    /// Whether the task whose command is remembered under `key` still runs.
+    fn runs(&self, key: &str) -> bool {
         self.view
             .background
             .iter()
             .chain(&self.foreground)
-            .any(|row| row.task.call.as_deref() == Some(call))
+            .any(|row| command_key(&row.task) == key)
     }
 
     /// The command `task` runs, when its Harness or the call that launched it
     /// said, as an entry keeps it, with the secrets of `redactor` masked.
     pub(super) fn command_of(&self, task: &BackgroundTask, redactor: &Redactor) -> Option<String> {
         let launched = || {
-            let call = task.call.as_deref()?;
-            let (_, command) = self.commands.iter().rev().find(|(id, _)| id == call)?;
+            let key = command_key(task);
+            let (_, command) = self.commands.iter().rev().find(|(id, _)| id == key)?;
             Some(command.as_str())
         };
         let command = task.command.as_deref().or_else(launched)?;
@@ -53,7 +61,26 @@ impl Activity {
     }
 }
 
+/// What the command of `task` is remembered under: the call that launched it,
+/// or its own id once that call returned.
+fn command_key(task: &BackgroundTask) -> &str {
+    task.call.as_deref().unwrap_or(&task.id)
+}
+
 impl Actor {
+    /// Builds an Ended entry for known background work or a correlated Subagent.
+    pub(in crate::sessions::actor) fn background_end(
+        &self,
+        end: BackgroundEnded,
+    ) -> Option<Change> {
+        let task = self.activity.ending_task(&end);
+        let subagent = end.call.is_some() && self.gate.subagents.contains_key(&end.id);
+        (task.is_some() || subagent).then(|| {
+            let kept = self.kept_run(&end, task);
+            normalize::background_end(end, task, subagent, kept, &self.redactor())
+        })
+    }
+
     /// What masks the Workspace's secrets in text the timeline keeps.
     pub(super) fn redactor(&self) -> Redactor {
         crate::integrations::workspace_redactor(&self.out.shared, self.out.workspace)

@@ -745,7 +745,7 @@ const ACTORS_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 /// Runs before [`stopping`], which aborts what is left: has every Session's
 /// actor in `shared` end, whatever it was doing, and waits until they have. Each
 /// first records the ends of background tasks that still wait for their output
-/// (ADR 0329), which would go with it.
+/// (ADR 0330), which would go with it.
 pub(crate) async fn end_actors(shared: &Shared) {
     let stopping = &shared.sessions.stopping;
     stopping.send_replace(true);

@@ -257,10 +257,10 @@ pub enum BackgroundPhase {
         /// How it ended.
         outcome: BackgroundOutcome,
         /// What the task reported beyond its name and its outcome; an end
-        /// recorded before ADR 0329 holds the Harness's whole sentence.
+        /// recorded before ADR 0330 holds the Harness's whole sentence.
         summary: String,
         /// What the daemon kept of the run; `None` for an end recorded before
-        /// it kept anything (ADR 0329).
+        /// it kept anything (ADR 0330).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         kept: Option<Box<KeptRun>>,
     },
@@ -476,7 +476,7 @@ mod tests {
     use super::{EntryKind, TimelineEntry, TimelineSeq, TurnFailure};
 
     /// The row of a background task that ended before the daemon kept anything
-    /// of it (ADR 0329) still reads, and is written back as it was.
+    /// of it (ADR 0330) still reads, and is written back as it was.
     #[test]
     fn an_end_recorded_before_its_run_was_kept_still_reads() {
         let old = json!({

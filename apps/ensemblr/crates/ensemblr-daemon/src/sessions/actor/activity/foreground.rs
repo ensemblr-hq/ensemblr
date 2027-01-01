@@ -23,6 +23,8 @@ impl Activity {
             });
             if let Some(row) = returned {
                 row.task.call = None;
+                let id = row.task.id.clone();
+                self.hand_over_command(tool_use_id, &id);
             }
         }
     }
@@ -80,11 +82,13 @@ impl Actor {
 #[cfg(test)]
 mod tests {
     use ensemblr_core::HarnessId;
+    use ensemblr_core::terminal::Redactor;
     use ensemblr_harness::{Background, BackgroundStarted, BackgroundStatus, Event};
     use ensemblr_protocol::SessionCapabilities;
     use serde_json::json;
     use tokio::time::Instant;
 
+    use super::super::tests::call;
     use super::super::{Activity, Update};
 
     /// The task `id` of `kind`, started in the foreground by the call `call`.
@@ -161,6 +165,7 @@ mod tests {
     fn a_move_reported_after_the_result_still_finds_the_shells_details() {
         let now = Instant::now();
         let mut activity = registry(true);
+        activity.observe(&call("call-a", "just render"), now);
         activity.observe(&foreground("a", "local_bash", "call-a"), now);
         activity.observe(&returned("call-a"), now);
         assert_eq!(activity.view.foreground_calls, Vec::<String>::new());
@@ -169,6 +174,8 @@ mod tests {
         let task = &activity.view.background[0].task;
         assert_eq!(task.description, "Render");
         assert!(task.started_at.is_some());
+        let command = activity.command_of(task, &Redactor::default());
+        assert_eq!(command.as_deref(), Some("just render"));
     }
 
     #[test]
