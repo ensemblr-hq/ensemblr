@@ -29,4 +29,4 @@ The registry of running work stays live state, as ADR 0210 has it. The strip ove
 - Claude Code reads the output of a task whose file is gone as empty. Such a row says that the task printed nothing.
 - Codex lists a terminal only after the turn that started it, so the daemon doesn't know when it started. The row shows the time Codex reports, or none.
 - Entries recorded before this have no `kept`. Their rows open too, and the closed line keeps its old words.
-- The entry's new field is optional, so an older daemon or app reads the entry without it.
+- The entry's new field is optional, so an older daemon reads the log without it after a rollback. Ensemblr's protocol version goes to 107, as ADR 0174 asks when a message carries a changed type.
