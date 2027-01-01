@@ -14,6 +14,7 @@ use gpui_component::{ActiveTheme as _, IconName, v_flex};
 
 use super::{Column, frame, text};
 use crate::parts::Dense as _;
+use crate::probe::Probe as _;
 use crate::timeline::actions::TextPart;
 use crate::timeline::model::{CallState, Id, SubAgent, SubAgentResult};
 use crate::timeline::words;
@@ -27,6 +28,9 @@ const ASKED_MIN_WIDTH: f32 = 64.;
 /// How far the Stop button reaches past its icon on either side, so that the
 /// icon sits in the column of the other cards' marks.
 const STOP_REACH: f32 = (crate::parts::DENSE_CONTROL - frame::ICON) / 2.;
+
+/// The room the Stop button's focus ring gets beside the card's figures.
+const STOP_RING: f32 = 4.;
 
 /// The card of `card` at `id`; `joined` when a stacked card sits right
 /// above it. Cards that touch read as one block: the first rounds only its
@@ -97,7 +101,7 @@ fn stop(column: &Column, id: &Id, card: &SubAgent) -> Option<AnyElement> {
         .stop
         .clone()
         .filter(|_| card.stoppable && card.state == CallState::Running)?;
-    let (key, id) = (id.key.clone(), id.clone());
+    let (key, probed, id) = (id.key.clone(), id.clone(), id.clone());
     let button = Button::new(frame::element_id("stop-subagent", &id))
         .ghost()
         .dense()
@@ -111,9 +115,12 @@ fn stop(column: &Column, id: &Id, card: &SubAgent) -> Option<AnyElement> {
     Some(
         div()
             .debug_selector(move || format!("stop-subagent-{key}"))
+            .relative()
             .flex_none()
-            .mx(px(-STOP_REACH))
+            .ml(px(STOP_RING - STOP_REACH))
+            .mr(px(-STOP_REACH))
             .child(button)
+            .probe(format!("stop-subagent-{}", probed.key))
             .into_any_element(),
     )
 }

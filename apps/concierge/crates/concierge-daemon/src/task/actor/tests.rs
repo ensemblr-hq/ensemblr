@@ -1,6 +1,6 @@
 //! Which unread messages a replay takes, and how long a turn goes unheard.
 
-use super::{Turn, taken_by};
+use super::turn::{Turn, taken_by};
 
 /// `texts` as the messages `claude` hasn't read, oldest first. Returns them
 /// owned.

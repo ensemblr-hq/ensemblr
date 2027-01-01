@@ -11,9 +11,11 @@ use concierge_client::{
     QuestionOption, QuestionPrompt, RunningSubagent, TaskState, TaskStatus, Update,
 };
 use concierge_core::{AskReason, Harness};
-use gpui::{px, size};
+use gpui::{Keystroke, px, size};
 use gpui_component::ThemeMode;
+use image::RgbaImage;
 
+use super::surfaces::{Opened, open_main};
 use super::timeline::{state_with, task};
 use super::{
     calls, entry, headless_app, install_dictation, open_main_window, projects, returns, says,
@@ -335,6 +337,95 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     super::save(&image, path);
 }
 
+/// What is done to the Stop button of a running agent's row.
+#[derive(Clone, Copy)]
+enum Stop {
+    /// The pointer rests on it, which shows its tooltip.
+    Hovered,
+    /// The keyboard is on it.
+    Focused,
+}
+
+/// The item of the running agent's row in the sample history.
+const ROW: usize = 2;
+
+/// Writes the window with the Stop button as `stop` says, in `mode`'s theme,
+/// to `path`.
+fn render_stop(stop: Stop, mode: ThemeMode, path: &Path) {
+    let mut opened = open_main(mode, |app, cx| {
+        app.set_model_lists(model_lists(), cx);
+        app.select(Some(task_id(1)), cx);
+    });
+    opened.cx.update(crate::ui::keyboard::bind_keys);
+    let running = RunningSubagent {
+        call: "a1".to_owned(),
+        stoppable: true,
+    };
+    let state = TaskState {
+        subagents: vec![running],
+        ..state_with(TaskStatus::Working)
+    };
+    opened.attach_state(state, history(Scene::Working));
+    let button = format!("stop-subagent-{ROW}");
+    match stop {
+        Stop::Hovered => {
+            opened.hover_probed(&button);
+            opened.cx.advance_clock(TIP_DELAY);
+        }
+        Stop::Focused => focus_by_keyboard(&mut opened, &button),
+    }
+    opened.redraw();
+    opened.save(path);
+}
+
+/// Longer than GPUI waits before it shows a tooltip.
+const TIP_DELAY: Duration = Duration::from_millis(600);
+
+/// The most presses of Shift+Tab from the window's last control to the first.
+const MOST_TABS: usize = 60;
+
+/// Moves the keyboard back from the window's last control, with Shift+Tab,
+/// until the button probed as `button` in `opened` shows that it has it.
+///
+/// # Panics
+///
+/// When no press reaches the button.
+fn focus_by_keyboard(opened: &mut Opened, button: &str) {
+    let at_rest = shown_at(opened, button);
+    let reached = (0..MOST_TABS).any(|_| {
+        opened.in_window(|_, window, cx| {
+            if window.focused(cx).is_none() {
+                window.focus_prev(cx);
+            }
+            window.dispatch_keystroke(Keystroke::parse("shift-tab").unwrap(), cx);
+        });
+        shown_at(opened, button) != at_rest
+    });
+    assert!(reached, "Shift+Tab never reached {button}");
+}
+
+/// What `opened` shows where the control probed as `name` is.
+fn shown_at(opened: &mut Opened, name: &str) -> RgbaImage {
+    let frame = opened.cx.capture_screenshot(opened.window).unwrap();
+    let width = opened.in_window(|_, window, _| f32::from(window.viewport_size().width));
+    let bounds = ensemblr_ui::probe::bounds(name).unwrap();
+    #[expect(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a window's pixels, small and never negative"
+    )]
+    let pixels = |length: gpui::Pixels| (f32::from(length) * frame.width() as f32 / width) as u32;
+    image::imageops::crop_imm(
+        &frame,
+        pixels(bounds.origin.x),
+        pixels(bounds.origin.y),
+        pixels(bounds.size.width),
+        pixels(bounds.size.height),
+    )
+    .to_image()
+}
+
 /// Renders every scene, light and dark.
 #[cfg_attr(test, test)]
 #[cfg_attr(
@@ -352,5 +443,12 @@ pub(super) fn render_the_agents() {
             (Scene::Questions, "agents-questions"),
         ],
         render,
+    );
+    super::render_scenes(
+        &[
+            (Stop::Hovered, "agents-stop-hover"),
+            (Stop::Focused, "agents-stop-focus"),
+        ],
+        render_stop,
     );
 }

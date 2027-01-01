@@ -256,7 +256,10 @@ impl Actor {
             .collect();
         lost(&held, level, &left, &attached, detached).cloned()
     }
+}
 
+/// What another Machine, or the Task's Project, changes about the Folders.
+impl Actor {
     /// Another Machine made a Folder read only or detached it, lowered the
     /// Access level, switched a Grant off, moved the Task out of its Project,
     /// changed its Connectors or removed an Ensemblr link in `recorded` (or a
