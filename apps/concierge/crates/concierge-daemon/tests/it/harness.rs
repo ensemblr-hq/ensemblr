@@ -1,7 +1,7 @@
 //! A Task's Harness (ADR 0087, ADR 0089), driven through `concierge-client`
 //! with the fake `claude` from phase 2 and, where a test gives the daemon
 //! one, the fake `codex` in `support/fake-codex` or the fake `pi` in
-//! `support/fake-pi`. Without it a Codex or Pi Task can be read here but
+//! `ensemblr-fake-harness`'s `scripts/fake-pi`. Without it a Codex or Pi Task can be read here but
 //! takes no message.
 #![expect(
     clippy::unwrap_used,
@@ -10,7 +10,7 @@
 
 use crate::support::automation;
 use crate::support::started_run;
-use crate::support::{codex_task, replies};
+use crate::support::{codex_task, pi_task, replies};
 use std::fs;
 use std::path::PathBuf;
 
@@ -539,20 +539,6 @@ fn with_pi() -> Harness {
         pi: true,
         ..Fake::default()
     })
-}
-
-async fn pi_task(client: &Client) -> TaskInfo {
-    client
-        .create_task_on(
-            Some(TaskHarness::Pi),
-            Some(AccessLevel::FullAccess),
-            Some(ApprovalMode::Ask),
-            None,
-            Vec::new(),
-            Some(Vec::new()),
-        )
-        .await
-        .unwrap()
 }
 
 /// The session id the first `pi` the daemon started was asked to take.

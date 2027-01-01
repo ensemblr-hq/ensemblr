@@ -134,6 +134,10 @@ pub(crate) struct AppState {
     /// The Environments `merged` holds, in order.
     merged_from: Vec<ensemblr_core::EnvironmentId>,
     view: View,
+    /// How many times a daemon said its Harnesses or their models changed, or
+    /// was connected anew: whoever shows models asks for them again when it
+    /// moves (ADR 0327).
+    models_revision: u64,
     /// The view Settings or the wizard covers, which leaving them shows
     /// again (phase 15).
     under: View,
@@ -460,6 +464,11 @@ impl AppState {
     /// The client of the Environment `env`, while it is connected.
     pub(crate) fn client_for(&self, env: ensemblr_core::EnvironmentId) -> Option<&Client> {
         self.environments.client(env)
+    }
+
+    /// Moves whenever the models a daemon offers may have changed.
+    pub(crate) const fn models_revision(&self) -> u64 {
+        self.models_revision
     }
 
     /// Every Ready Environment's client.

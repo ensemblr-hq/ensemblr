@@ -272,6 +272,7 @@ fn prepare_actor(
         stale: Stale::default(),
         waiting_told: Vec::new(),
         launched_model,
+        started_at: Instant::now(),
         effort,
         outputs,
         queued: Vec::new(),
@@ -568,6 +569,9 @@ struct Actor {
     /// The model the running `claude` was started with, `None` for the
     /// default.
     launched_model: Option<String>,
+    /// When its latest Harness process was started, which says how old the
+    /// list of models that process knows is.
+    started_at: Instant,
     /// The thinking level the running `claude` runs at, `None` for the
     /// default: what it was started with, then what it took since.
     effort: Option<ThinkingLevel>,

@@ -96,6 +96,24 @@ impl Pi {
             .unwrap_or_else(|| user_home.join(DEFAULT_HOME))
     }
 
+    /// Where this `pi` looks for its sign-ins, which [`HomeWatch`] follows:
+    /// [`Pi::home_directory`] for `user_home`, unless only this process's own
+    /// `PI_CODING_AGENT_DIR` moves it, which `pi` inherits.
+    ///
+    /// [`HomeWatch`]: crate::HomeWatch
+    #[must_use]
+    pub fn sign_in_directory(&self, user_home: &Path) -> PathBuf {
+        let named = self
+            .environment
+            .iter()
+            .any(|(name, _)| name == HOME_VARIABLE);
+        std::env::var_os(HOME_VARIABLE)
+            .filter(|_| !named)
+            .and_then(|value| expand_home(Path::new(&value), user_home))
+            .filter(|home| home.is_absolute())
+            .unwrap_or_else(|| self.home_directory(user_home))
+    }
+
     /// A command that runs the binary through `wrapper`, when there is one,
     /// with the login shell's environment, without the AppImage runtime's
     /// variables, `extra` on top of it, and the wrapper's variables on top

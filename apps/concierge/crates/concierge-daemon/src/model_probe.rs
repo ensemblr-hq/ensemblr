@@ -2,7 +2,8 @@
 //! models, so the composer offers them before a Task on either has sent
 //! its first message.
 //!
-//! Claude Code's list comes early from the warm spare. Codex's and Pi's
+//! Claude Code's list comes early from the warm spare, and again from each
+//! spare that replaces it. Codex's and Pi's
 //! come from a Task's own session otherwise, and the store keeps the
 //! latest for the next start, so on a fresh install neither lists
 //! anything until a Task runs. Once the daemon starts, it starts each it
@@ -12,35 +13,86 @@
 //! it. It never sends a message, never starts a Codex thread and never
 //! keeps a Pi session, so it costs no API usage. A probe that fails, or
 //! finds no model, is logged and forgotten: what the store kept stands.
+//!
+//! While the daemon runs, Pi's models are listed again after each change to
+//! its sign-ins, and Codex's and Muse Code's every few hours (ADR 0327).
 
+use std::future::Future;
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use concierge_core::Harness;
 use ensemblr_harness::{SessionOptions, SpawnSettings, StartError};
+use ensemblr_pi::HomeWatch;
+use tokio::sync::watch;
+use tokio::time::{Instant, sleep};
 
 use crate::registry::Shared;
 use ensemblr_base::describe;
 
-/// Lists Codex's, Pi's and Muse Code's models in the background, each it has, when
-/// `enabled`.
-pub(crate) fn probe_after_start(shared: &Arc<Shared>, enabled: bool) {
-    if !enabled {
+/// Lists Codex's, Pi's and Muse Code's models in the background, each that
+/// `shared` has, until the daemon is `stopping`: now, then Pi's after each
+/// sign-in and the others' `every` so often. Without `every` it lists none.
+pub(crate) fn probe_after_start(
+    shared: &Arc<Shared>,
+    every: Option<Duration>,
+    stopping: &watch::Receiver<bool>,
+) {
+    let Some(every) = every else {
         return;
-    }
-    for harness in [Harness::Codex, Harness::Pi, Harness::Muse] {
-        if !shared.has_harness(harness) {
-            continue;
+    };
+    for harness in [Harness::Codex, Harness::Muse] {
+        if shared.has_harness(harness) {
+            let probing = Arc::clone(shared);
+            let listing = async move {
+                loop {
+                    run(&probing, harness).await;
+                    sleep(every).await;
+                }
+            };
+            shared.tasks.spawn(until_stop(stopping.clone(), listing));
         }
-        let shared = Arc::clone(shared);
-        shared
-            .tasks
-            .clone()
-            .spawn(async move { run(&shared, harness).await });
     }
+    if let Some(pi) = &shared.pi {
+        let pi_home = pi.pi().sign_in_directory(shared.layout.home());
+        let listing = follow_pi(Arc::clone(shared), pi_home);
+        shared.tasks.spawn(until_stop(stopping.clone(), listing));
+    }
+}
+
+/// Runs `listing` until the daemon is `stopping`, then drops it: it holds the
+/// daemon's state, which the store waits for before it closes.
+async fn until_stop(mut stopping: watch::Receiver<bool>, listing: impl Future<Output = ()>) {
+    tokio::select! {
+        () = listing => {}
+        _ = stopping.wait_for(|stopping| *stopping) => {}
+    }
+}
+
+/// Lists Pi's models, and again after each sign-in in its home `pi_home`. The
+/// watch starts first, so that no sign-in falls between the two. Returns only
+/// when the home can't be watched.
+async fn follow_pi(shared: Arc<Shared>, pi_home: PathBuf) {
+    let watch = tokio::task::spawn_blocking(move || HomeWatch::start(&pi_home)).await;
+    run(&shared, Harness::Pi).await;
+    let error = match watch {
+        Ok(Ok(watch)) => {
+            let again = || {
+                let shared = Arc::clone(&shared);
+                async move { run(&shared, Harness::Pi).await }
+            };
+            return watch.follow(again).await;
+        }
+        Ok(Err(error)) => describe(&error),
+        Err(error) => describe(&error),
+    };
+    tracing::warn!(%error, "couldn't watch for Pi's sign-ins; its models are listed again when Concierge starts");
 }
 
 /// Probes `harness` and reports what it offers.
 async fn run(shared: &Shared, harness: Harness) {
+    let started = Instant::now();
     let offered = match probe(shared, harness).await {
         Ok(Some(offered)) if !offered.models.is_empty() => offered,
         Ok(_) => {
@@ -64,7 +116,9 @@ async fn run(shared: &Shared, harness: Harness) {
         models = offered.models.len(),
         "listed the Harness's models"
     );
-    shared.offered_by(harness).report(&offered);
+    if shared.offered_by(harness).list(&offered, started) {
+        shared.publish_models();
+    }
 }
 
 /// What `harness` offers in the home directory; `None` when it isn't one

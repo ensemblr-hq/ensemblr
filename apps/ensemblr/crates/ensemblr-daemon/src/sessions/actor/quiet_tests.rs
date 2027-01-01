@@ -38,6 +38,7 @@ pub(super) fn publisher(fixture: &Fixture, depth: u8, state: SessionState) -> Pu
         workspace,
         harness: HarnessId::Fake,
         pi_wired: false,
+        since: std::time::Instant::now(),
         feed,
         normalizer: Normalizer::default(),
         changes: Vec::new(),
@@ -126,6 +127,7 @@ fn run_of(out: &Publisher, seq: u64) -> Spawn {
         can_branch: false,
         pi_wired: false,
         native_memory: true,
+        since: std::time::Instant::now(),
     }
 }
 

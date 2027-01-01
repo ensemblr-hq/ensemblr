@@ -117,7 +117,9 @@ pub enum Update {
         /// The Workspace as it is now.
         detail: Box<WorkspaceDetail>,
     },
-    /// A Harness's readiness changed. Summaries subscriptions get it.
+    /// A Harness's readiness changed, or the models one offers did, with
+    /// `harnesses` as before (ADR 0327): ask `list_models` again. Summaries
+    /// subscriptions get it.
     HarnessesChanged {
         /// Every Harness, as it is now.
         harnesses: Vec<HarnessInfo>,

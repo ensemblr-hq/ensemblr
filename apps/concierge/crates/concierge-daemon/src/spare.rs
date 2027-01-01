@@ -512,8 +512,10 @@ impl Inner {
             return Err(PrepareError::Start(error));
         }
         // Its handshake says what the next Chat's composer can offer.
-        if let Some(options) = self.spare.options() {
-            self.shared.offered.report(&options);
+        if let Some(options) = self.spare.options()
+            && self.shared.offered.report(&options)
+        {
+            self.shared.publish_models();
         }
         if let Some(reservation) = lock(&self.reservation).as_mut() {
             reservation.since = Instant::now();

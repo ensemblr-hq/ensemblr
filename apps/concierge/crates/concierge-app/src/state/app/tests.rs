@@ -733,3 +733,19 @@ fn a_narrow_window_folds_the_sidebar_and_its_toggle_opens_it(cx: &mut TestAppCon
         assert!(app.sidebar_shown());
     });
 }
+
+#[gpui::test]
+fn the_new_tasks_composer_lists_the_models_again_when_they_changed(cx: &mut TestAppContext) {
+    let fake = daemon_with_both_harnesses();
+    let (app, _runtime) = connected(&fake, cx);
+    wait_until(cx, |cx| {
+        app.read_with(cx, |app, _| !app.new_task_harness().offered().is_empty())
+    });
+    let asked = fake.requests("new_task_defaults").len();
+
+    app.update(cx, |app, cx| {
+        app.receive(ListFeed::Event(TaskListEvent::ModelsChanged), cx);
+    });
+
+    wait_until(cx, |_| fake.requests("new_task_defaults").len() > asked);
+}

@@ -9,7 +9,7 @@
 //! thing. The daemon's Task actor drives it as it drives the others.
 //!
 //! - [`Pi`] finds the user's `pi` the way their login shell would, and
-//!   reads its version and its home.
+//!   reads its version and its home. [`HomeWatch`] notices a sign-in there.
 //! - [`PiBackend`] starts a [`PiSession`] through the same
 //!   [`Wrapper`](ensemblr_harness::Wrapper), such as the OS sandbox, and
 //!   reports its process groups to the same
@@ -38,6 +38,7 @@
 
 mod config;
 pub mod factory;
+mod home;
 mod options;
 mod pi;
 mod placement;
@@ -52,6 +53,7 @@ use ensemblr_host::files::private_directory;
 use ensemblr_host::replace::write_replacing;
 
 pub use config::{session_directory, session_file};
+pub use home::HomeWatch;
 pub use pi::{OLDEST_SUPPORTED, Pi, TESTED_VERSIONS};
 pub use placement::{find_session_file, session_file_name};
 pub use session::{PiBackend, PiSession, session_not_found};

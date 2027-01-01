@@ -28,7 +28,8 @@ pub enum WorkspacesEvent {
     WorkspaceRemoved(WorkspaceId),
     /// Sessions were opened or changed: each one's latest summary.
     SessionsChanged(Vec<SessionSummary>),
-    /// A Harness's readiness changed: every Harness as it is now.
+    /// A Harness's readiness or the models one offers changed: every Harness
+    /// as it is now. Ask for the models again with `Client::list_models`.
     HarnessesChanged(Vec<HarnessInfo>),
     /// The daemon's Fleet list changed: ask `fleet_view` again.
     FleetChanged,

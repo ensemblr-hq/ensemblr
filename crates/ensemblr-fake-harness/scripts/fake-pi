@@ -1,5 +1,5 @@
 #!/bin/sh
-# A stand-in for `pi` in the daemon's tests: just enough of `pi --mode rpc`
+# A stand-in for `pi` in both daemons' tests: just enough of `pi --mode rpc`
 # for a Task to start a session, run a turn that answers with
 # FAKE_PI_REPLY ("hi" by default), and resume the session from its file
 # later.
@@ -9,8 +9,10 @@
 # to FAKE_PI_STDIN, and answers them as Pi does:
 #
 #   get_state             the session on model `fake/pi-fake`
-#   get_available_models  that one model, with a 1000-token window; none
-#                         while the file FAKE_PI_NO_MODELS names exists
+#   get_available_models  the models it found as it started: that one, with a
+#                         1000-token window, unless the file FAKE_PI_NO_MODELS
+#                         names was there, and those of its home, below
+#   set_model             refused, as Pi does, for a model it didn't find
 #   get_commands          no commands
 #   prompt                the turn: the session's file is written in
 #                         `--session-dir` once it takes the message, as
@@ -80,12 +82,44 @@ fi
 
 reply=${FAKE_PI_REPLY:-hi}
 model='{"provider":"fake","id":"pi-fake","name":"Fake","contextWindow":1000,"reasoning":false}'
+models=$model
+if [ -n "$FAKE_PI_NO_MODELS" ] && [ -e "$FAKE_PI_NO_MODELS" ]; then
+	models=
+fi
+# Adds a model of provider $1 with the id $2 to the ones it found.
+found() {
+	models="${models:+$models,}{\"provider\":\"$1\",\"id\":\"$2\",\"name\":\"$2\",\"contextWindow\":1000,\"reasoning\":false}"
+}
+# With FAKE_PI_HOME, it does with its home what Pi does as it starts: it makes
+# the home and an empty `auth.json`, locks that, and finds `mistral/large` for
+# a sign-in to mistral there and `local/tiny` for a provider in `models.json`.
+if [ -n "$FAKE_PI_HOME" ]; then
+	mkdir -p "$FAKE_PI_HOME"
+	[ -e "$FAKE_PI_HOME/auth.json" ] || printf '{}' >"$FAKE_PI_HOME/auth.json"
+	mkdir "$FAKE_PI_HOME/auth.json.lock" 2>/dev/null && rmdir "$FAKE_PI_HOME/auth.json.lock"
+	grep -q '"mistral"' "$FAKE_PI_HOME/auth.json" && found mistral large
+	grep -qs '"local"' "$FAKE_PI_HOME/models.json" && found local tiny
+fi
+# While the file FAKE_PI_BROKEN names exists, it starts and dies. While the
+# one FAKE_PI_HOLD names does, a turn that started doesn't end, and the
+# commands that come meanwhile are answered.
+if [ -n "$FAKE_PI_BROKEN" ] && [ -e "$FAKE_PI_BROKEN" ]; then
+	echo 'fake pi: broken' >&2
+	exit 1
+fi
 usage='{"input":100,"output":5,"cacheRead":0,"cacheWrite":0,"totalTokens":105}'
 
 answer() {
 	printf '{"id":"%s","type":"response","command":"%s","success":true,"data":%s}\n' "$1" "$2" "$3"
 }
 
+# Answers the turn that runs, and ends it.
+finish() {
+	echo '{"type":"message_start","message":{"role":"assistant","content":[],"provider":"fake","model":"pi-fake"}}'
+	printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"%s"}],"provider":"fake","model":"pi-fake","usage":%s,"stopReason":"stop"}}\n' "$reply" "$usage"
+	echo '{"type":"agent_end","messages":[],"willRetry":false}'
+	echo '{"type":"agent_settled","aborted":false}'
+}
 # Asks through Concierge's permission dialog before a command runs, as the
 # extension does, and runs it or not as the answer says.
 ask() {
@@ -123,11 +157,15 @@ while IFS= read -r line; do
 		answer "$id" "$kind" "{\"model\":$model,\"sessionId\":\"$session\"}"
 		;;
 	get_available_models)
-		if [ -n "$FAKE_PI_NO_MODELS" ] && [ -e "$FAKE_PI_NO_MODELS" ]; then
-			answer "$id" "$kind" '{"models":[]}'
-		else
-			answer "$id" "$kind" "{\"models\":[$model]}"
-		fi
+		answer "$id" "$kind" "{\"models\":[$models]}"
+		;;
+	set_model)
+		provider=$(printf '%s' "$line" | sed -n 's/.*"provider":"\([^"]*\)".*/\1/p')
+		wanted=$(printf '%s' "$line" | sed -n 's/.*"modelId":"\([^"]*\)".*/\1/p')
+		case "$models" in
+		*"\"provider\":\"$provider\",\"id\":\"$wanted\""*) answer "$id" "$kind" '{}' ;;
+		*) printf '{"id":"%s","type":"response","command":"set_model","success":false,"error":"Model not found: %s/%s"}\n' "$id" "$provider" "$wanted" ;;
+		esac
 		;;
 	get_commands)
 		answer "$id" "$kind" '{"commands":[]}'
@@ -151,10 +189,16 @@ while IFS= read -r line; do
 		if [ -n "$FAKE_PI_ASK" ] && [ -e "${FAKE_PI_ASK%/*}/pi-calls" ]; then
 			. "${FAKE_PI_ASK%/*}/pi-calls"
 		fi
-		echo '{"type":"message_start","message":{"role":"assistant","content":[],"provider":"fake","model":"pi-fake"}}'
-		printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"%s"}],"provider":"fake","model":"pi-fake","usage":%s,"stopReason":"stop"}}\n' "$reply" "$usage"
-		echo '{"type":"agent_end","messages":[],"willRetry":false}'
-		echo '{"type":"agent_settled","aborted":false}'
+		if [ -n "$FAKE_PI_HOLD" ] && [ -e "$FAKE_PI_HOLD" ]; then
+			(
+				while [ -e "$FAKE_PI_HOLD" ]; do
+					sleep 0.05
+				done
+				finish
+			) &
+		else
+			finish
+		fi
 		;;
 	*)
 		answer "$id" "$kind" '{}'

@@ -61,6 +61,7 @@ impl Scripted {
         };
         let homes = self.fixture.temp.path().join("homes");
         config.harness_homes.home = homes.join("home");
+        fs::create_dir_all(&config.harness_homes.home).unwrap();
         config.harness_homes.muse = homes.join("muse");
         let daemon = Daemon::start(config).await.unwrap();
         let client = Client::connect(daemon.socket(), "muse test").await.unwrap();

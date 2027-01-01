@@ -11,6 +11,7 @@ use ensemblr_harness::{ModelOption as SessionModel, SessionOptions, default_mode
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::watch;
+use tokio::time::Instant;
 
 use crate::store::StoreHandle;
 
@@ -44,6 +45,9 @@ pub(crate) struct Offered {
     /// [`from_session`] leaves out of `latest` included. A saved default
     /// model is still on offer while it is here.
     values: Mutex<Vec<String>>,
+    /// When the last listing that read the models started (ADR 0327). A
+    /// process older than that knows an older list.
+    listed: Mutex<Option<Instant>>,
     /// Where the models are kept for the next start, if anywhere.
     cache: Option<Arc<Cache>>,
 }
@@ -72,6 +76,7 @@ impl Default for Offered {
         Self {
             latest: watch::Sender::new(ClaudeOptions::default()),
             values: Mutex::default(),
+            listed: Mutex::default(),
             cache: None,
         }
     }
@@ -102,6 +107,7 @@ impl Offered {
                 commands: Vec::new(),
             }),
             values: Mutex::new(seed.values),
+            listed: Mutex::default(),
             cache: Some(Arc::new(Cache {
                 store,
                 key,
@@ -113,8 +119,33 @@ impl Offered {
 
     /// Records what a `claude` reported, with what earlier reports said of
     /// the Harness's defaults where this one doesn't (see
-    /// [`with_defaults`]). Watchers hear only of a change.
-    pub(crate) fn report(&self, session: &SessionOptions) {
+    /// [`with_defaults`]). Watchers hear only of a change. Returns whether
+    /// the models changed.
+    pub(crate) fn report(&self, session: &SessionOptions) -> bool {
+        self.take(session, false)
+    }
+
+    /// Records what a listing that started at `started` read, as
+    /// [`Offered::report`] does. Watchers hear of it even when it changed
+    /// nothing, since a Task may show the older list of its own process.
+    /// Returns whether the models changed.
+    pub(crate) fn list(&self, session: &SessionOptions, started: Instant) -> bool {
+        *self.listed.lock().unwrap_or_else(PoisonError::into_inner) = Some(started);
+        self.take(session, true)
+    }
+
+    /// Whether the models were listed after a process that started at
+    /// `started`, which then knows an older list.
+    pub(crate) fn listed_after(&self, started: Instant) -> bool {
+        self.listed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some_and(|listed| started < listed)
+    }
+
+    /// Takes `session`'s options as the latest, and tells watchers when they
+    /// differ or `tell` says so. Returns whether the models changed.
+    fn take(&self, session: &SessionOptions, tell: bool) -> bool {
         let options = with_defaults(from_session(session), &self.models());
         let values: Vec<String> = session
             .models
@@ -126,14 +157,14 @@ impl Offered {
             values: values.clone(),
         });
         *self.values.lock().unwrap_or_else(PoisonError::into_inner) = values;
+        let mut models_changed = false;
         self.latest.send_if_modified(|latest| {
-            if *latest == options {
-                false
-            } else {
-                *latest = options;
-                true
-            }
+            models_changed = latest.models != options.models;
+            let changed = *latest != options;
+            *latest = options;
+            changed || tell
         });
+        models_changed
     }
 
     /// Has the store keep `now`, unless it already does.

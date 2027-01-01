@@ -5249,3 +5249,15 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** the Codex driver both apps share refuses the old version, so calling it ready only moved the failure to the first message.
 - **How to undo:** revert the change; nothing is stored.
 - **ADR:** 0325.
+
+## Models listed again while the daemon runs (2027-01-01, PS-533)
+
+- **Decision:** the user asked, during the work, for the other Harnesses' models to be checked from time to time too. Chosen without the user:
+  - Every four hours, the age at which Concierge replaces its warm spare. In Concierge that spare covers Claude Code, so its timer lists Codex and Muse Code.
+  - Pi isn't on the timer. Its files say when to list.
+  - `models-store.json` is watched besides `auth.json` and `models.json`, because Pi fetches some providers' models after the sign-in and keeps them there.
+  - Ensemblr takes a model its running Pi doesn't know and starts Pi again at the next message, as Concierge does. The pick isn't refused, and the turn at work isn't cut short.
+  - A listing that finds a Harness signed out or gone updates its state. One that fails or takes too long leaves it as it was.
+- **Why:** a new provider in Pi needed a daemon restart in both apps, and so did a new model of any other Harness.
+- **How to undo:** revert the change; nothing is stored.
+- **ADR:** 0327.

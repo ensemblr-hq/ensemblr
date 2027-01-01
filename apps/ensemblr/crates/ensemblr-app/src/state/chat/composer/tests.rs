@@ -1,18 +1,27 @@
 //! The composer's state without a window: its popups, and what it refuses
 //! to send.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use ensemblr_client::{SlashCommandInfo, WorkspacesEvent};
+use ensemblr_core::HarnessId;
 use ensemblr_core::attachment::AttachmentKind;
+use ensemblr_core::catalogue::{Catalogue, ModelEntry};
 use ensemblr_core::followup::SendHow;
 use gpui::{AppContext as _, Entity, TestAppContext};
 use gpui_component::input::{InlineToken, InputContent};
+use serde_json::{Value, json};
 
 use super::{ComposerEvent, ComposerState, PopupItem};
 use crate::model::chat::TabKey;
 use crate::model::chat::composer::Sigil;
 use crate::model::workspaces::testing::{project, workspace, workspace_id};
 use crate::state::app::{AppState, Feed};
+use crate::state::config::ConfigModel;
+use crate::state::fake_daemon::{FakeDaemon, wait_until};
 use crate::strings::chat::composer as words;
+use crate::ui::chat::view::tests::{connected, fake};
 
 /// Builds in `cx` the composer of Workspace 1 on this Machine, whose Backlog
 /// is loaded and empty.
@@ -643,4 +652,71 @@ fn an_open_hash_popup_says_its_machine_went_offline(cx: &mut TestAppContext) {
         items(cx),
         [PopupItem::HeldBack(lists::issues_offline(&machine))]
     );
+}
+
+/// What the daemon answers `list_models` with when Pi offers `models`.
+fn listed(models: &[&str]) -> Value {
+    let models: Vec<ModelEntry> = models
+        .iter()
+        .map(|id| ModelEntry {
+            id: (*id).to_owned(),
+            harness: HarnessId::Pi,
+            provider: "mistral".to_owned(),
+            display_name: (*id).to_owned(),
+            levels: Vec::new(),
+            default_level: None,
+            is_default: false,
+            context_window: None,
+        })
+        .collect();
+    json!({"ok": {"type": "models", "catalogue": Catalogue::of(models)}})
+}
+
+/// How many models `catalogue` holds.
+fn count(catalogue: Option<&Catalogue>) -> usize {
+    catalogue.map_or(0, |catalogue| {
+        catalogue
+            .groups
+            .iter()
+            .map(|group| group.models.len())
+            .sum()
+    })
+}
+
+#[gpui::test]
+fn an_open_composer_and_settings_take_a_new_list_of_models(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let signed_in = Arc::new(AtomicBool::new(false));
+    let answers = Arc::clone(&signed_in);
+    let fake = fake(Vec::new(), move |request| {
+        (request["type"] == "list_models").then(|| {
+            if answers.load(Ordering::SeqCst) {
+                listed(&["small", "large"])
+            } else {
+                listed(&["small"])
+            }
+        })
+    });
+    let (app, _runtime) = connected(&fake, 0, cx);
+    let composer =
+        cx.new(|cx| ComposerState::new(app.clone(), workspace_id(1), TabKey::Draft(1), None, cx));
+    let io = app.read_with(cx, |app, _| app.io().cloned());
+    let settings = cx.new(|cx| ConfigModel::new(app.clone(), io, cx));
+    settings.update(cx, ConfigModel::load_catalogue);
+    let both_list = |models: usize, cx: &TestAppContext| {
+        composer.read_with(cx, |composer, _| count(composer.catalogue())) == models
+            && settings.read_with(cx, |settings, _| count(settings.catalogue())) == models
+    };
+    wait_until(cx, |cx| both_list(1, cx));
+
+    signed_in.store(true, Ordering::SeqCst);
+    app.update(cx, |app, cx| {
+        let harnesses = app.store().harnesses().to_vec();
+        app.receive(
+            Feed::Event(WorkspacesEvent::HarnessesChanged(harnesses)),
+            cx,
+        );
+    });
+
+    wait_until(cx, |cx| both_list(2, cx));
 }

@@ -147,35 +147,60 @@ impl Actor {
             .unwrap_or_else(|| self.offered.borrow().clone())
     }
 
-    /// Takes in what the running `claude` offers now, and tells
-    /// subscribers when that changed.
+    /// Takes in what the running Harness offers now, and tells
+    /// subscribers when that changed. A process keeps the models it started
+    /// with, so one older than the last listing adds only its commands
+    /// (ADR 0327). One pinned to a model or level doesn't say the Harness's
+    /// defaults; what others said fills them in (ADR 0094).
     pub(super) fn refresh_options(&mut self) {
         let Slot::Running(session) = &self.session else {
             return;
         };
         let offered = self.shared.offered_by(self.task.harness());
-        // A session pinned to a model or level doesn't say the Harness's
-        // defaults; what others said fills them in (ADR 0094).
-        let now =
-            options::with_defaults(options::from_session(session.options()), &offered.models());
+        let outdated = offered.listed_after(self.started_at);
+        let own = options::from_session(session.options());
+        let now = if outdated {
+            ClaudeOptions {
+                models: offered.models(),
+                ..own
+            }
+        } else {
+            options::with_defaults(own, &offered.models())
+        };
         if self.options.as_ref() == Some(&now) {
             return;
         }
         let seen = self.current_options();
-        offered.report(session.options());
+        if !outdated && offered.report(session.options()) {
+            self.shared.publish_models();
+        }
         self.options = Some(now.clone());
         if seen != now {
             self.broadcast(&Update::OptionsChanged { options: now });
         }
     }
 
-    /// The latest any `claude` offered changed. Until the Task's own ran,
-    /// that is what its subscribers see.
+    /// The latest any process of the Task's Harness offered changed. Until
+    /// the Task's own ran, that is what its subscribers see. After that, they
+    /// see its models only when a listing newer than the Task's process read
+    /// them (ADR 0327).
     pub(super) fn offered_changed(&mut self) {
-        if self.options.is_some() {
-            return;
-        }
-        let options = self.offered.borrow_and_update().clone();
+        let latest = self.offered.borrow_and_update().clone();
+        let options = match &self.options {
+            None => latest,
+            Some(own) => {
+                let offered = self.shared.offered_by(self.task.harness());
+                if own.models == latest.models || !offered.listed_after(self.started_at) {
+                    return;
+                }
+                let options = ClaudeOptions {
+                    models: latest.models,
+                    commands: own.commands.clone(),
+                };
+                self.options = Some(options.clone());
+                options
+            }
+        };
         self.broadcast(&Update::OptionsChanged { options });
     }
 }

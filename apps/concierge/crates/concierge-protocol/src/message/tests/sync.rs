@@ -83,6 +83,10 @@ fn held_messages_and_the_lists_other_machines_changed_are_updates() {
         round_trip(&Update::AutomationsChanged),
         json!({"type": "automations_changed"})
     );
+    assert_eq!(
+        round_trip(&Update::ModelsChanged),
+        json!({"type": "models_changed"})
+    );
 }
 
 #[test]

@@ -297,11 +297,15 @@ pub struct Config {
     /// What the Install and Sign-in Fixes run, which tests point at fakes
     /// (ADR 0199).
     pub installs: Installs,
-    /// Whether it watches `config.json` and the open Workspaces for changes.
+    /// Whether it watches `config.json`, the open Workspaces and Pi's sign-ins
+    /// for changes.
     /// `true` in [`Config::new`]; only tests that need no file events set it
     /// `false`, because macOS starts one event stream at a time across the
     /// whole system.
     pub watch_files: bool,
+    /// How often it lists the models of Claude Code, Codex and Muse Code again
+    /// (ADR 0327), which tests shorten.
+    pub relist_every: Duration,
     /// How long a turn waits for its checkpoint before it goes ahead without
     /// one: `ensemblr_core::checkpoint::CAPTURE_LIMIT_MS`, which tests raise
     /// so a busy machine drops none.
@@ -456,6 +460,7 @@ impl Config {
             ports: port::PORTS,
             installs: Installs::default(),
             watch_files: true,
+            relist_every: crate::sessions::RELIST_EVERY,
             checkpoint_limit: Duration::from_millis(ensemblr_core::checkpoint::CAPTURE_LIMIT_MS),
             issue_choices_wait: ISSUE_CHOICES_WAIT,
             forge_issues_wait: FORGE_ISSUES_WAIT,

@@ -236,6 +236,7 @@ pub(super) async fn branch(
     };
     let recorded = clock.elapsed();
     let own = HarnessSessionId::from_uuid(id.uuid()).to_base();
+    let since = std::time::Instant::now();
     let started = match (fork.parent.harness_session, fork.point.clone()) {
         (Some(from), Some(point)) => {
             let point = BranchPoint(point);
@@ -273,6 +274,7 @@ pub(super) async fn branch(
         position: position(&fork, origin),
         resumable: fork.point.is_some(),
         can_branch: true,
+        since,
     };
     actor::spawn(shared, &spawn, started, Arc::clone(&feed));
     tracing::info!(

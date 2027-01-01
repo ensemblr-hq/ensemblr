@@ -70,6 +70,26 @@ pub(crate) fn scripted_muse(bin: &Path, state: &Path) -> PathBuf {
     program(bin, "muse", &script)
 }
 
+/// The scripted `pi` both daemons' tests share.
+const SCRIPTED_PI: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../../crates/ensemblr-fake-harness/scripts/fake-pi"
+);
+
+/// The shared scripted `pi` at `bin/pi`, which keeps its sign-ins in the
+/// directory `home` and its records and switches in the directory `state`.
+/// Returns its path.
+pub(crate) fn scripted_pi(bin: &Path, home: &Path, state: &Path) -> PathBuf {
+    fs::create_dir_all(state).unwrap();
+    let (home, state) = (home.display(), state.display());
+    let script = format!(
+        "export FAKE_PI_HOME='{home}' FAKE_PI_ARGS='{state}/args' FAKE_PI_STDIN='{state}/stdin' \
+         FAKE_PI_NO_MODELS='{state}/no-models' FAKE_PI_BROKEN='{state}/broken' \
+         FAKE_PI_HOLD='{state}/hold'\nexec /bin/sh '{SCRIPTED_PI}' \"$@\""
+    );
+    program(bin, "pi", &script)
+}
+
 /// A program at `directory/name` running `script`. Returns its path.
 pub(crate) fn program(directory: &Path, name: &str, script: &str) -> PathBuf {
     fs::create_dir_all(directory).unwrap();

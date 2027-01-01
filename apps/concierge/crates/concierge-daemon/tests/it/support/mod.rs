@@ -91,9 +91,12 @@ const FAKE_MUSE: &str = concat!(
 /// says what it answers.
 const FAKE_CODEX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/support/fake-codex");
 
-/// Just enough of `pi --mode rpc` for a Pi Task's turns; the file says
-/// what it answers.
-const FAKE_PI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/support/fake-pi");
+/// The scripted `pi` both daemons' tests share: just enough of `pi --mode
+/// rpc` for a Pi Task's turns; the file says what it answers.
+const FAKE_PI: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../../crates/ensemblr-fake-harness/scripts/fake-pi"
+);
 
 /// Long enough that only a hang runs into it, however busy the machine: every
 /// wait for something that happens shares it.
@@ -238,6 +241,9 @@ pub(crate) struct Fake<'a> {
     /// The daemon lists the fake `codex`'s and `pi`'s models once it
     /// starts.
     pub(crate) model_probe: bool,
+    /// How often `model_probe` lists Codex's and Muse Code's models again,
+    /// when not every few hours.
+    pub(crate) relist_every: Option<Duration>,
     /// It starts signed out: `auth status` says so until
     /// [`Harness::sign_in`].
     pub(crate) logged_out: bool,
@@ -399,6 +405,8 @@ fn write_fake_pi(directory: &Path) {
         ("FAKE_PI_ASK", path("pi-ask")),
         ("FAKE_PI_DECISIONS", path("pi-decisions")),
         ("FAKE_PI_NO_MODELS", path("pi-no-models")),
+        ("FAKE_PI_BROKEN", path("pi-broken")),
+        ("FAKE_PI_HOME", path("home/.pi/agent")),
         ("HOME", path("home")),
     ] {
         writeln!(wrapper, "{name}='{value}'; export {name}").unwrap();
@@ -440,6 +448,7 @@ pub(crate) struct Harness {
     warm_spare: Option<WarmSpareSetup>,
     probe: bool,
     model_probe: bool,
+    relist_every: Option<Duration>,
     turn_renewal: Option<Duration>,
     held_retry: Option<Duration>,
     chat_idle: Option<Duration>,
@@ -613,6 +622,7 @@ impl Harness {
             warm_spare: fake.warm_spare,
             probe: fake.probe,
             model_probe: fake.model_probe,
+            relist_every: fake.relist_every,
             turn_renewal: fake.turn_renewal,
             held_retry: fake.held_retry,
             chat_idle: fake.chat_idle,
@@ -652,6 +662,9 @@ impl Harness {
         .with_catalog_probe(self.probe)
         .with_ensemblr_memory_wait(self.ensemblr_memory_wait)
         .with_model_probe(self.model_probe);
+        if let Some(every) = self.relist_every {
+            config.relist_every = every;
+        }
         if let Some(every) = self.turn_renewal {
             config = config.with_turn_renewal(every);
         }
@@ -1364,6 +1377,22 @@ pub(crate) async fn started_run(client: &Client, automation: AutomationId) -> Ru
         .await
         .unwrap()
         .started()
+        .unwrap()
+}
+
+/// Creates an Ask Chat on Pi with Full access and no Connectors through
+/// `client`. Returns it.
+pub(crate) async fn pi_task(client: &Client) -> TaskInfo {
+    client
+        .create_task_on(
+            Some(TaskHarness::Pi),
+            Some(AccessLevel::FullAccess),
+            Some(ApprovalMode::Ask),
+            None,
+            Vec::new(),
+            Some(Vec::new()),
+        )
+        .await
         .unwrap()
 }
 

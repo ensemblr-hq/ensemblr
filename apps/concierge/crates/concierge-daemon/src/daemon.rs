@@ -149,11 +149,7 @@ impl Daemon {
             settings: config.sandbox_settings,
             socket_directory,
         };
-        let webhook = if config.triggers.webhook {
-            WebhookListener::bind(config.webhook_port)
-        } else {
-            WebhookListener::Off
-        };
+        let webhook = webhook_listener(config.triggers.webhook, config.webhook_port);
         let webhook_address = webhook.address();
         let (codex, pi, muse) =
             other_backends((config.codex, config.pi, config.muse), &layout, &ledger);
@@ -190,10 +186,11 @@ impl Daemon {
         let agents_listener = shared.agents.listen();
         let registry = Arc::new(Registry::new(shared).with_warm_spare(config.warm_spare));
         connectors::probe_after_start(&registry.shared);
-        crate::model_probe::probe_after_start(&registry.shared, config.model_probe);
         registry.shared.accounts.resume();
         write_out_skills(Arc::clone(&registry.shared));
         let (shutdown, stopping) = watch::channel(false);
+        let relist_every = config.model_probe.then_some(config.relist_every);
+        crate::model_probe::probe_after_start(&registry.shared, relist_every, &stopping);
         let agents = agents::spawn(&registry.shared.agents, agents_listener, stopping.clone());
         let triggers = automation::spawn_engine(
             Arc::clone(&registry),
@@ -499,6 +496,15 @@ fn open_store(
     };
     let store = Store::open(&database).map_err(store_error)?;
     StoreHandle::from_store(store, Some(data_lock)).map_err(store_error)
+}
+
+/// The webhook server's listener on `port`, or none unless it is `on`.
+fn webhook_listener(on: bool, port: u16) -> WebhookListener {
+    if on {
+        WebhookListener::bind(port)
+    } else {
+        WebhookListener::Off
+    }
 }
 
 /// The directory of the daemon's `socket`, where its other sockets and

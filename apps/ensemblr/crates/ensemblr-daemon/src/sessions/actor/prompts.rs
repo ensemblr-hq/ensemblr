@@ -605,7 +605,7 @@ impl Actor {
     /// Starts the next queued message, if no turn runs, the queue isn't
     /// held and no plan waits for the user, who answers it first, as a
     /// message sent now would be refused. Nobody waits for the answer, so a
-    /// refusal is recorded.
+    /// refusal is recorded. An outdated process hands it to a new one.
     pub(super) async fn drain(&mut self) {
         self.drain_on_update = false;
         let waiting = self
@@ -619,6 +619,10 @@ impl Actor {
             || !waiting
             || modes::check_send(&self.out.shared, self.out.id).is_err()
         {
+            return;
+        }
+        if self.outdated {
+            self.handing_over = self.handing_over.or_else(|| self.first_queued_id());
             return;
         }
         let Some(admitted) = self.out.shared.updates.admit() else {
