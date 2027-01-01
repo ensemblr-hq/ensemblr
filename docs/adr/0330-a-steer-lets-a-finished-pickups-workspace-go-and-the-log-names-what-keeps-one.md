@@ -23,7 +23,7 @@ The timeline already marks each prompt as a Steer or not, so nothing new is stor
 
 ## Limits
 
-- The log names the first guard it meets, and the cheap checks come first. A pinned Workspace with uncommitted files is logged as pinned, and the files are logged once the pin is gone.
+- The log names the first guard it meets, and the cheap checks come first. A pinned Workspace that a window shows is logged as pinned, and the window is logged once the pin is gone.
 - A Steer that reaches the Harness just as its turn ends can start a turn and still be marked as a Steer; the Codex driver does this on purpose, so that the message isn't lost. Its answer then lets the Workspace go. None of the 807 Steers stored on the Machine that was checked had started a turn.
 - A Workspace open in a window stays until that window shows something else, on any Machine of the Fleet and also while the window is inactive, as before.
 - Nothing is logged for a Workspace whose issues the block hasn't looked for since it stopped working, such as one a message kept from its archive check. The block's next regular run looks. Nothing is logged either while the Project has no automation on, or on a Machine that doesn't run its automations, since no tick looks at its Workspaces then.
