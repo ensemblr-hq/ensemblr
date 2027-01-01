@@ -9,7 +9,17 @@ use ensemblr_core::review::comment::CommentAuthor;
 use super::super::surface::{Driver, Surface};
 use super::{dialog, on, surface};
 
-/// Every review surface.
+/// How far under the source picker the menu's second row, Uncommitted, is.
+const UNCOMMITTED_ROW: f32 = 49.;
+
+/// How far under the source picker the menu's last row, Discard All
+/// Uncommitted Changes…, is, under the fixture's two commits.
+const DISCARD_ROW: f32 = 177.;
+
+/// Every review surface. The diff menu is opened 60 px down because at
+/// 2560x1440 the short diff leaves the middle empty, and the thread scene
+/// opens the thread in place. The snapshot has no daemon, so the merge scene
+/// ends on the failure and Try again at the Checks tab's top.
 pub(super) fn scenes() -> Vec<Surface> {
     vec![
         surface("surface-review-change-menu", on("review-changes"), |d| {
@@ -36,7 +46,6 @@ pub(super) fn scenes() -> Vec<Surface> {
             "surface-review-thread-open",
             on("review-checks-ready"),
             |d| {
-                // A thread opens in place to its whole body and its actions.
                 d.scroll_down("checks-list", 360.);
                 let thread = your_thread();
                 d.scroll_into_view(&thread, "checks-list");
@@ -44,33 +53,29 @@ pub(super) fn scenes() -> Vec<Surface> {
             },
         ),
         surface("surface-review-diff-menu", on("review-diff-unified"), |d| {
-            // On a line: at 2560x1440 the short diff leaves the middle empty.
             d.right_click_below_top("code-surface", 60.);
         }),
         surface("hover-review-change-row", on("review-changes"), |d| {
-            // The selected row keeps its fill under the pointer.
             d.hover("change-README.md");
         }),
         surface("surface-review-source", on("review-changes"), |d| {
             d.click("changes-source");
         }),
-        surface("surface-review-source-chip", on("review-changes"), |d| {
-            // Uncommitted changes, the menu's second row, which the
-            // picker in the island then names.
-            d.click("changes-source");
-            d.click_below("changes-source", 49.);
-            d.find("changes-source-uncommitted");
-        }),
-        // The snapshot has no daemon, so the summary can't be made: the
-        // dialog closes and the reason shows at the Checks tab's top with
-        // Try again.
+        surface(
+            "surface-review-source-uncommitted",
+            on("review-changes"),
+            |d| {
+                d.click("changes-source");
+                d.click_below("changes-source", UNCOMMITTED_ROW);
+                d.find("changes-source-uncommitted");
+            },
+        ),
         surface("surface-review-merge", on("review-checks-ready"), |d| {
             d.click("pr-merge");
         }),
         surface("surface-review-reply", on("review-checks-ready"), |d| {
             dialog(d, |d| {
                 open_thread_menu(d);
-                // Add to Chat, Reply, Resolve | Delete Comment.
                 d.click_item("open-menu", 1, 0);
             });
             d.find("dialog-ok");
@@ -89,10 +94,7 @@ pub(super) fn scenes() -> Vec<Surface> {
         surface("surface-review-discard", on("review-changes"), |d| {
             dialog(d, |d| {
                 d.click("changes-source");
-                // All changes, Uncommitted | Commits, two commits |
-                // Discard All Uncommitted Changes…, opening under the
-                // island's picker.
-                d.click_below("changes-source", 177.);
+                d.click_below("changes-source", DISCARD_ROW);
             });
             d.find("dialog-ok");
         }),
