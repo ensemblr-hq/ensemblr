@@ -115,9 +115,15 @@ When AFK is on and a turn changes code, Ensemblr gives the agent a delivery loop
 2. Build, and revise the plan when the code teaches something.
 3. Review the change, or have it reviewed. The agent says in its report which it chose.
 4. Judge each finding, fix the ones that hold, run the checks and read the change again. Rounds repeat until one finds nothing new. If the plan itself proves wrong twice, the agent stops and reports without opening a pull request.
-5. Commit, push and open a pull request, or update the one the branch already has.
-6. Watch the checks. A failed check is a new finding: the agent fixes it with a new commit, never an amended one. It reads reviews and line comments but never replies to, resolves or dismisses a thread.
-7. Report: the path taken, the assumptions, the findings it disagreed with, what the checks and reviewers said, and what is still red or unfinished.
+5. Commit, bring in the base, push and open a pull request, or update the one the branch already has.
+6. Watch the checks. A failed check is a new finding: the agent fixes it with a new commit, never an amended one. It reads reviews and line comments but never replies to, resolves or dismisses a thread. Once the checks settle, it brings in the base again.
+7. Report: the path taken, the assumptions, the findings it disagreed with, what the checks and reviewers said, when the base came in and how each conflict was resolved, and what is still red or unfinished.
+
+To bring in the base, the agent fetches it. If the Workspace's branch is behind, it rebases onto the base, resolves any conflicts and runs the checks again. You can merge one Workspace while others run with AFK on, and they pick up the change before they report. There is no need to turn AFK off. Three limits apply:
+
+- After two of these rounds on an open pull request, the agent leaves a base that only moved alone and says so in its report. It still resolves a conflict.
+- A Session that has already reported doesn't start again when the base moves. Send it a message, or use **Resolve conflicts**.
+- A branch that carries another repository's commits gets the base merged in instead, because those commits keep their ids.
 
 A change that fits one reading, whose checks settle whether it is correct and whose shape was decided up front can take a short path. The short path skips steps 1, 3 and 4, but the agent still reads its diff back before it ships. A question gets an answer, not a pull request, and a one-line correction you named is made directly.
 
@@ -143,7 +149,7 @@ Commenting on an issue (`gh issue comment`, or an issue's comments endpoint) sta
 
 Ensemblr recognizes these commands by their text, so an unusual form of one can get through. If a merge must never happen without you, protect the branch on GitHub or GitLab.
 
-Rebasing, pulling and merging the base into the Workspace's branch are allowed, so the agent can resolve a conflict. It may push a rebased branch with `git push --force-with-lease`. A merge tool from a Connector is refused when its name pairs "merge" or "accept" with "pull", "pr", "mr" or "merge request".
+Rebasing, pulling and merging the base into the Workspace's branch are allowed, so the agent can keep the branch up to date and resolve conflicts. It may push a rebased branch with `git push --force-with-lease`. A merge tool from a Connector is refused when its name pairs "merge" or "accept" with "pull", "pr", "mr" or "merge request".
 
 This list guards against an agent's habits. It is not a security boundary: a script that calls `gh` by another route isn't caught.
 

@@ -143,7 +143,7 @@ A per-chat mode for when the user is away. Questions are refused with instructio
 _Avoid_: Autopilot, YOLO
 
 **Delivery loop**:
-What an agent under AFK does with a code change: plan, build, review, open a pull request, watch its checks, and report. It never merges.
+What an agent under AFK does with a code change: plan, build, review, bring in the Base branch, open a pull request, watch its checks, and report. It never merges the pull request.
 _Avoid_: Pipeline
 
 **Permission mode**:

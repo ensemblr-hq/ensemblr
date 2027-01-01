@@ -32,11 +32,12 @@ Don't use Claude Code's own `EnterWorktree`: a Session that moves itself leaves 
 ## What needs the user's say-so
 
 - Bringing the base branch in (a merge or rebase of the base, resolving its conflicts) only when the user asked for exactly that. Falling behind the base, a failing check or an open pull or merge request is not a request.
+- AFK is the exception. With AFK on, whoever ships the change may rebase the Workspace's branch onto its base whenever it is behind, with or without a conflict or an open request, and push it with `git push --force-with-lease`. A branch that carries another repository's commits gets the base merged in instead, and no forced push.
 - Merging a pull or merge request, with `ensemblr_merge_pull_request` or `gh pr merge` or `glab mr merge` or otherwise, only when the user asked. AFK never merges.
-- Force-pushing, rewriting history that was pushed, deleting branches, `git reset --hard` or `git clean` on work you didn't write: not without the user.
+- Force-pushing, rewriting history that was pushed, deleting branches, `git reset --hard` or `git clean` on work you didn't write: not without the user, AFK's rebase and its push aside.
 - History or a worktree that moved unexpectedly is something to look at and report, never to reset or rebase back.
 
-When the user is there and you are unsure, ask. When they are away (AFK), leave git as it is and say so in your report.
+When you are unsure, ask. When the user is away (AFK), leave what you are unsure about as it is and say so in your report.
 
 ## Names
 

@@ -703,6 +703,63 @@ fn the_delivery_loop_and_afk_speak_gitlab_when_the_workspace_is_on_it() {
 }
 
 #[test]
+fn afk_brings_in_the_base_before_it_ships_and_again_once_the_checks_settle() {
+    for (forge, change) in [
+        (Forge::Github, "pull request"),
+        (Forge::Gitlab, "merge request"),
+    ] {
+        let facts = BriefFacts {
+            forge: Some(forge),
+            ..facts(AFK, Role::Root, Mechanism::Ensemblr)
+        };
+        let afk = afk_block(&facts).unwrap();
+        assert!(
+            afk.contains(&format!(
+                "may rebase the Workspace's own branch onto its base whenever it is behind, with \
+                 or without a conflict or an open {change}"
+            )),
+            "{afk}"
+        );
+        assert!(afk.contains("AFK forces no other push."), "{afk}");
+
+        let said = delivery_block(&facts).unwrap();
+        let at = |text: &str| {
+            said.find(text)
+                .unwrap_or_else(|| panic!("{text:?} is missing: {said}"))
+        };
+        let steps = [
+            at("5. Ship: commit, bring in the base, push, and open a"),
+            at("`git push --force-with-lease --force-if-includes <remote> <branch>`"),
+            at("because the remote branch has commits yours lacks, take them in, run the checks"),
+            at("To bring in the base, fetch."),
+            at("first take in any commit someone else pushed to the branch"),
+            at("rebase onto it, resolve each conflict so that what both sides meant still happens"),
+            at("run the checks on the result"),
+            at("carry over what `git show --remerge-diff <merge>` says each one changed by hand"),
+            at("\n6. "),
+            at("Once the checks settle, and before you report, bring in the base again"),
+            at("force-push it with the same command and watch the checks again"),
+            at(&format!(
+                "When the {change} conflicts with its base, do that at once"
+            )),
+            at(&format!(
+                "After two of these rounds on an open {change}, leave a base that only moved"
+            )),
+            at("Still resolve a conflict."),
+            at("\n7. Report"),
+            at("each time you brought in the base, and how you resolved each conflict"),
+        ];
+        assert!(steps.is_sorted(), "{steps:?} in {said}");
+        assert_eq!(
+            said.matches("--force-with-lease").count(),
+            said.matches("--force-with-lease --force-if-includes")
+                .count(),
+            "every push the loop forces is checked for commits it lacks: {said}"
+        );
+    }
+}
+
+#[test]
 fn a_fork_is_told_which_repository_to_act_on_and_to_keep_the_commits_it_carries() {
     let carried = Carried {
         original: Some((4, "https://github.com/psoldunov/kaneo/pull/4".to_owned())),
@@ -727,7 +784,8 @@ fn a_fork_is_told_which_repository_to_act_on_and_to_keep_the_commits_it_carries(
         github.contains("pass `--repo psoldunov/kaneo`")
             && github.contains("may act on `usekaneo/kaneo`")
             && github.contains("#4 from `usekaneo/kaneo`")
-            && github.contains("never rebase or squash it"),
+            && github.contains("merge the base branch into it, never rebase or squash it")
+            && github.contains("even where an instruction above says to"),
         "{github}"
     );
     let gitlab = fork_block(&on(Some(Forge::Gitlab), fork)).unwrap();
@@ -740,9 +798,11 @@ fn a_fork_is_told_which_repository_to_act_on_and_to_keep_the_commits_it_carries(
         None
     );
     let said = preamble(&on(Some(Forge::Github), fork)).unwrap();
+    let rule = said.find(&github).unwrap();
     assert!(
-        said.find("rebase").unwrap() < said.find(&github).unwrap(),
-        "the fork's rule comes after the delivery loop's rebase: {said}"
+        said[..rule].contains("bring in the base again")
+            && !said[rule + github.len()..].contains("rebase"),
+        "the fork's rule comes after every rebase the delivery loop asks for: {said}"
     );
 }
 
