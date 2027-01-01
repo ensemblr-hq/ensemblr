@@ -73,8 +73,12 @@ impl DiagnosticsModel {
         this
     }
 
-    /// Asks the daemon for its diagnostics again.
+    /// Asks the daemon for its diagnostics again, and has the app check the
+    /// Harnesses again too: the fix under a Harness's rows comes from that
+    /// check, and an old one would offer an update the version above it no
+    /// longer needs.
     pub(crate) fn load(&mut self, cx: &mut Context<'_, Self>) {
+        self.app.update(cx, AppState::check_setup);
         let app = self.app.read(cx);
         self.generation = app.generation();
         let Some(client) = app.client().cloned() else {
@@ -180,5 +184,33 @@ pub(crate) fn version_info(app: &AppState) -> VersionInfo {
             .daemon_version()
             .filter(|_| app.connected())
             .map(str::to_owned),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::DiagnosticsModel;
+    use crate::state::app::tests::connected;
+    use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
+
+    #[gpui::test]
+    fn a_refresh_checks_what_each_harness_offers_to_fix_too(cx: &mut TestAppContext) {
+        let fake = FakeDaemon::start(|_| refused("unsupported", "not in this test"));
+        let (app, _runtime) = connected(&fake, cx);
+        let model = cx.new(|cx| DiagnosticsModel::new(app.clone(), cx));
+        let settled = |cx: &mut TestAppContext| {
+            !model.read_with(cx, |model, _| model.is_loading())
+                && !app.read_with(cx, |app, _| app.is_checking_setup())
+        };
+        wait_until(cx, settled);
+        let before = fake.requests("check_setup").len();
+
+        model.update(cx, DiagnosticsModel::load);
+        wait_until(cx, settled);
+
+        assert_eq!(fake.requests("diagnostics").len(), 2);
+        assert_eq!(fake.requests("check_setup").len(), before + 1);
     }
 }

@@ -6,11 +6,11 @@ Both apps refuse to start a Codex older than 0.166.0, because it can't report th
 
 ## Decision
 
-**A Codex older than `ensemblr_codex::OLDEST_SUPPORTED` is "Too old" in both apps**, whatever its sign-in says, as a Muse Code older than 1.5.5 is. It doesn't count as ready. In Concierge it can't open the Main window on its own, and a new Task that names no Harness starts on one that is ready. A Task that is on Codex already, or names it, still fails with the message from ADR 0299.
+**A Codex older than `ensemblr_codex::OLDEST_SUPPORTED` is "Too old" in both apps**, whatever its sign-in says, as a Muse Code older than 1.5.5 is. It doesn't count as ready. In Concierge it can't open the Main window on its own, and a new Task that names no Harness starts on one that is ready, when there is one. A Task that is on Codex already, or names it, still fails with the message from ADR 0299.
 
 **Its fix is the update.** On macOS the fix is **Update**, and on Linux what a missing Codex offers. For a Codex in Homebrew's `Caskroom`, **Update** runs the cask and OpenAI's installer comes second. `InstallPlan::update_way` decides that for every Harness.
 
-**A version that can't be read is not an old one.** Such a Codex counts as it did before, and the start says what is wrong.
+**A version that can't be read is not an old one.** Such a Codex counts as it did before: in Concierge as its sign-in says, with the start saying what is wrong, and in Ensemblr as "Version unreadable".
 
 **Claude Code and Pi keep their warning.** Neither app refuses an old one of those, so ADR 0050's reason not to block on a version number still holds for them.
 

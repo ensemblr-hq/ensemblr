@@ -101,7 +101,7 @@ pub(crate) fn codex_install() -> Fix {
 }
 
 /// Returns Codex's Install for one that Homebrew installed: the cask, then
-/// OpenAI's script.
+/// the vendor's script.
 pub(crate) fn codex_update_by_cask() -> Fix {
     Fix::Install {
         program: Program::Harness(HarnessId::Codex),

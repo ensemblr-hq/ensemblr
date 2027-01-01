@@ -506,7 +506,7 @@ fn harnesses_muse(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView 
 
 /// Returns Codex's tab with one from Homebrew that is older than Ensemblr
 /// runs, in `chrome` and `window` through `cx`: which version it needs, Update
-/// by the cask and OpenAI's installer second.
+/// by the cask and the vendor's installer second.
 fn harnesses_codex_too_old(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let program = "/opt/homebrew/bin/codex";
     let (version, needed) = ("0.165.0", "0.166.0");

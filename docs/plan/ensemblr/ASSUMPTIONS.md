@@ -5243,7 +5243,7 @@ The user asked for "software factories": a Workspace whose agents each work in a
   - Ensemblr changes with Concierge. The issue says Ensemblr did this for every Harness already, but its daemon checked Muse Code only.
   - Claude Code and Pi keep "Works · untested version", since a Session starts on an old one of those.
   - A Codex from Homebrew whose version can't be read keeps OpenAI's installer first. `brew install` leaves a cask that is current as it is, so it wouldn't repair one.
-  - A Codex from npm gets OpenAI's installer, as a Muse Code from anywhere but Homebrew gets Meta's.
+  - A Codex from npm gets OpenAI's installer, as a Muse Code from anywhere but Homebrew gets Meta's. Where npm's directory comes first on the `PATH`, as nvm's does, the old Codex is still the one found, so both guides name npm's command.
   - Concierge's second button for a Codex from Homebrew is a text of its own, "Use OpenAI's installer", because French writes the name after "de" differently from Meta's.
   - Concierge's Diagnostics no longer says "Sign in below" about a Codex or Muse Code that is signed out and too old. The button below it is Update.
 - **Why:** the Codex driver both apps share refuses the old version, so calling it ready only moved the failure to the first message.
