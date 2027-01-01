@@ -147,6 +147,9 @@ pub(super) enum Scene {
     DiagnosticsFixes,
     /// Diagnostics with a Muse Code too old to run, which offers its update.
     DiagnosticsMuseTooOld,
+    /// Diagnostics with a signed-out Codex from Homebrew too old to run, which
+    /// offers its update.
+    DiagnosticsCodexTooOld,
     /// Every Harness is installed, so the Harness row and Muse Code's
     /// Contributor mode show.
     DefaultsEveryHarness,
@@ -195,9 +198,10 @@ impl Scene {
             | Self::StorageCleanup
             | Self::StorageEmpty
             | Self::StorageFailed => SettingsSection::Storage,
-            Self::Diagnostics | Self::DiagnosticsFixes | Self::DiagnosticsMuseTooOld => {
-                SettingsSection::Diagnostics
-            }
+            Self::Diagnostics
+            | Self::DiagnosticsFixes
+            | Self::DiagnosticsMuseTooOld
+            | Self::DiagnosticsCodexTooOld => SettingsSection::Diagnostics,
             Self::About => SettingsSection::About,
         }
     }
@@ -227,6 +231,7 @@ impl Scene {
             Self::Diagnostics
             | Self::DiagnosticsFixes
             | Self::DiagnosticsMuseTooOld
+            | Self::DiagnosticsCodexTooOld
             | Self::Network => 1880.,
             Self::Defaults | Self::DefaultsEveryHarness | Self::Confirming | Self::ModelGone => {
                 1680.
@@ -429,6 +434,18 @@ fn diagnostics_for(scene: Scene) -> Diagnostics {
                 check.version = Some("1.4.0".to_owned());
                 check.outdated = true;
                 check.fixes.install_ways = vec![InstallWay::Vendor, InstallWay::Homebrew];
+            }
+        }
+    }
+    if matches!(scene, Scene::DiagnosticsCodexTooOld) {
+        for check in &mut shown.harnesses {
+            if check.harness == Harness::Codex {
+                check.status = HarnessStatus::LoggedOut;
+                check.program = Some(PathBuf::from("/opt/homebrew/bin/codex"));
+                check.version = Some("0.165.0".to_owned());
+                check.oldest_supported = "0.166.0".to_owned();
+                check.outdated = true;
+                check.fixes.install_ways = vec![InstallWay::Homebrew, InstallWay::Vendor];
             }
         }
     }
@@ -706,7 +723,10 @@ fn fill_app(scene: Scene, app: &mut AppState, cx: &mut gpui::Context<'_, AppStat
     if matches!(scene, Scene::DiagnosticsFixes) {
         app.setup_checked(Ok(fixes_check()), cx);
     }
-    if matches!(scene, Scene::DiagnosticsMuseTooOld) {
+    if matches!(
+        scene,
+        Scene::DiagnosticsMuseTooOld | Scene::DiagnosticsCodexTooOld
+    ) {
         let Diagnostics {
             claude, harnesses, ..
         } = diagnostics_for(scene);
@@ -991,6 +1011,10 @@ pub(super) fn render_settings() {
             (
                 Scene::DiagnosticsMuseTooOld,
                 "settings-screen-diagnostics-muse-too-old",
+            ),
+            (
+                Scene::DiagnosticsCodexTooOld,
+                "settings-screen-diagnostics-codex-too-old",
             ),
             (Scene::About, "settings-screen-about"),
         ],

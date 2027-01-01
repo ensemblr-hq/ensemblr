@@ -100,6 +100,23 @@ pub(crate) fn codex_install() -> Fix {
     }
 }
 
+/// Returns Codex's Install for one that Homebrew installed: the cask, then
+/// OpenAI's script.
+pub(crate) fn codex_update_by_cask() -> Fix {
+    Fix::Install {
+        program: Program::Harness(HarnessId::Codex),
+        ways: vec![
+            step(Way::Homebrew, "brew install --cask codex", "Homebrew"),
+            step(
+                Way::Vendor,
+                "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
+                "OpenAI's installer",
+            ),
+        ],
+        copy: "brew install --cask codex".to_owned(),
+    }
+}
+
 /// Codex's Sign-in.
 pub(crate) fn codex_sign_in() -> Fix {
     Fix::SignIn {

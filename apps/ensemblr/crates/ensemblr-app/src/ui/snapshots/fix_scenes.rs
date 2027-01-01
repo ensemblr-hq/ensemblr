@@ -18,9 +18,9 @@ use super::settings::{on_settings, on_settings_in};
 use super::surface::{Act, Build, Surface};
 use super::{Chromes, Scene};
 use crate::model::fix_row::testing::{
-    claude_install, claude_sign_in, codex_install, codex_sign_in, failure, gh_missing,
-    gh_signed_out, github, gitlab, glab_missing, glab_signed_out, harness, missing, muse_install,
-    muse_sign_in, not_installed, run, signed_out, with,
+    claude_install, claude_sign_in, codex_install, codex_sign_in, codex_update_by_cask, failure,
+    gh_missing, gh_signed_out, github, gitlab, glab_missing, glab_signed_out, harness, missing,
+    muse_install, muse_sign_in, not_installed, run, signed_out, with,
 };
 use crate::model::onboarding::Start;
 use crate::model::onboarding::testing::{none_ready, ready};
@@ -62,6 +62,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("settings-harnesses-signing-in", harnesses_signing_in),
         scene("settings-harnesses-muse", harnesses_muse),
         scene("settings-harnesses-muse-code", harnesses_muse_code),
+        scene("settings-harnesses-codex-too-old", harnesses_codex_too_old),
     ]
 }
 
@@ -450,26 +451,29 @@ fn harnesses_signing_in(chrome: Chrome, window: &mut Window, cx: &mut App) -> An
     settings_with(Pane::Harnesses, report, chrome, window, cx)
 }
 
-/// Returns Muse Code's tab over `report`, the daemon saying it is in
-/// `readiness`, in `chrome` and `window` through `cx`.
-fn muse_tab(
-    readiness: Readiness,
+/// Returns what the daemon says of `harness` at `program`, in `readiness`.
+fn info(harness: HarnessId, program: &str, readiness: Readiness) -> HarnessInfo {
+    HarnessInfo {
+        harness,
+        readiness,
+        program: Some(program.into()),
+        can_branch: true,
+    }
+}
+
+/// Returns a Harness's tab over `report`, the daemon saying `info` of it, in
+/// `chrome` and `window` through `cx`.
+fn harness_tab(
+    info: HarnessInfo,
     report: SetupReport,
     chrome: Chrome,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyView {
-    cx.set_global(row_scenes::StartTab(MUSE));
+    cx.set_global(row_scenes::StartTab(info.harness));
     let app = cx.new(|_| {
         let mut app = crowded();
-        app.fold(Feed::Event(WorkspacesEvent::HarnessesChanged(vec![
-            HarnessInfo {
-                harness: MUSE,
-                readiness,
-                program: Some("/Users/you/.local/bin/muse".into()),
-                can_branch: true,
-            },
-        ])));
+        app.fold(Feed::Event(WorkspacesEvent::HarnessesChanged(vec![info])));
         app
     });
     let view = on_settings_in(
@@ -496,7 +500,31 @@ fn harnesses_muse(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView 
         fit: VersionFit::Tested,
     };
     let report = with(none_ready(), vec![muse], Vec::new());
-    muse_tab(running, report, chrome, window, cx)
+    let muse = info(MUSE, "/Users/you/.local/bin/muse", running);
+    harness_tab(muse, report, chrome, window, cx)
+}
+
+/// Returns Codex's tab with one from Homebrew that is older than Ensemblr
+/// runs, in `chrome` and `window` through `cx`: which version it needs, Update
+/// by the cask and OpenAI's installer second.
+fn harnesses_codex_too_old(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let program = "/opt/homebrew/bin/codex";
+    let (version, needed) = ("0.165.0", "0.166.0");
+    let state = CheckState::Failed(CheckProblem::Harness {
+        problem: HarnessProblem::TooOld {
+            needed: needed.to_owned(),
+        },
+    });
+    let old = Check {
+        facts: ready(CODEX, version, program).facts,
+        ..harness(CODEX, state, vec![codex_update_by_cask()])
+    };
+    let report = with(none_ready(), vec![old], Vec::new());
+    let too_old = Readiness::TooOld {
+        version: version.to_owned(),
+        needed: needed.to_owned(),
+    };
+    harness_tab(info(CODEX, program, too_old), report, chrome, window, cx)
 }
 
 /// Returns Muse Code's tab with its sign-in waiting on a code, in `chrome`
@@ -507,5 +535,6 @@ fn harnesses_muse_code(chrome: Chrome, window: &mut Window, cx: &mut App) -> Any
         vec![harness(MUSE, signed_out(), vec![muse_sign_in()])],
         vec![muse_code()],
     );
-    muse_tab(Readiness::NotSignedIn, report, chrome, window, cx)
+    let muse = info(MUSE, "/Users/you/.local/bin/muse", Readiness::NotSignedIn);
+    harness_tab(muse, report, chrome, window, cx)
 }

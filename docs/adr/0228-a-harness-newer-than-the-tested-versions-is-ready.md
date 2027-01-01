@@ -1,5 +1,7 @@
 # A Harness newer than the tested versions is ready
 
+Amended by ADR 0325: a Codex older than the tested versions is "Too old" and not ready, as Muse Code is (ADR 0324).
+
 Each Harness's driver has a range of versions it was tested with. Ensemblr treated every version outside it the same: a grey "Works · untested version" pill in place of "Ready", a sentence saying the version hadn't been tested, and one more check to look at in Setup. Harnesses update often, sometimes daily, and most updates change nothing Ensemblr relies on. So a user who kept a Harness up to date saw a warning most of the time. A version older than the range is a different case: Ensemblr may rely on what it lacks. Codex before its oldest supported version never reports the gate hook as trusted, so its tool calls can't be checked.
 
 ## Decision

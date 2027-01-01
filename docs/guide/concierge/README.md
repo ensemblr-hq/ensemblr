@@ -39,7 +39,7 @@ A card shows one of these states: **Not installed**, **Too old**, **Not signed i
 
 **Too old**
 
-- Muse Code older than 1.5.5 can't run a Task. On macOS, **Update** runs Meta's installer, and **Use Homebrew** runs Homebrew's cask instead. If Homebrew installed your Muse Code, **Update** runs the cask, and **Use Meta's installer** is the second choice. While it runs the card says "Updating Muse Code…". On Linux, update it the way you installed it, then choose **Check again**.
+- Codex older than 0.166.0 and Muse Code older than 1.5.5 can't run a Task. On macOS, **Update** runs the vendor's installer (OpenAI's for Codex, Meta's for Muse Code), and **Use Homebrew** runs Homebrew's cask instead. If Homebrew installed the program, **Update** runs the cask, and **Use OpenAI's installer** or **Use Meta's installer** is the second choice. While it runs the card says "Updating Codex…" or "Updating Muse Code…". On Linux, update it the way you installed it, then choose **Check again**.
 
 **Not signed in**
 
@@ -55,7 +55,7 @@ Under the cards, "Pi works too. Set it up from its documentation." links to **Pi
 
 When Concierge finds a Harness that is ready, it says "Found Claude Code. Concierge is restarting its background service to use it…" and moves on to the Main window by itself. If you installed a Harness in a terminal, choose **Check again** to make it look now.
 
-Later problems with a Harness, such as a version Concierge no longer supports, show in **Settings** under **Diagnostics**, which offers the same **Update** for Muse Code. See [Settings](#settings).
+Later problems with a Harness, such as a version Concierge no longer supports, show in **Settings** under **Diagnostics**, which offers the same **Update** for Codex and Muse Code. See [Settings](#settings).
 
 ### Sign in to a Sync server
 

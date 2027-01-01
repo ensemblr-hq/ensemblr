@@ -8,7 +8,7 @@
 //! `sudo`, and nothing starts until the caller asks.
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use tokio::process::Command;
@@ -64,6 +64,19 @@ impl InstallPlan {
                 format!("curl -fsSL {} | {shell}", self.script_url)
             }
             InstallWay::Homebrew => format!("brew install --cask {}", self.cask),
+        }
+    }
+
+    /// The way that updates `program`, its resolved executable path, where it
+    /// is: Homebrew's for one under `Caskroom/<cask>`, otherwise the vendor's
+    /// script, which would leave Homebrew's as it is and put a second beside it.
+    #[must_use]
+    pub fn update_way(&self, program: &Path) -> InstallWay {
+        let cask = Path::new("Caskroom").join(self.cask);
+        if program.ancestors().any(|path| path.ends_with(&cask)) {
+            InstallWay::Homebrew
+        } else {
+            InstallWay::Script
         }
     }
 }

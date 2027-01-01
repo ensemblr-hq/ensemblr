@@ -60,11 +60,11 @@ pub(crate) struct Setup {
 
 /// What the Setup screen shows, or `None` when the Main window shows the
 /// sidebar and the open Task as usual. It shows while no Harness can run a
-/// Task: each one is missing or signed out, or the daemon restarts to use one
-/// it found (ADR 0200). Not before the first check answers, so a launch with
-/// everything set up never shows it, and not while the daemon is unreachable,
-/// whose notice says what to do. A dropped connection keeps it, since the
-/// daemon drops it when it restarts.
+/// Task: each one is missing, signed out or too old to run one, or the daemon
+/// restarts to use one it found (ADR 0200, ADR 0325). Not before the first
+/// check answers, so a launch with everything set up never shows it, and not
+/// while the daemon is unreachable, whose notice says what to do. A dropped
+/// connection keeps it, since the daemon drops it when it restarts.
 pub(crate) fn setup(
     connection: &Connection,
     claude: Option<&ClaudeCheck>,
@@ -137,10 +137,10 @@ fn gates(claude: &ClaudeCheck, harnesses: &[HarnessCheck]) -> bool {
 }
 
 /// Whether the Harness `check` is about is too old to start a Task, so it
-/// needs an update before anything else. Only Muse Code: the daemon refuses
-/// one older than its hooks work on, whatever its sign-in says.
+/// needs an update before anything else. Only Codex and Muse Code: the daemon
+/// refuses one older than its hooks work on, whatever its sign-in says.
 pub(crate) const fn too_old(check: &HarnessCheck) -> bool {
-    check.outdated && matches!(check.harness, Harness::Muse)
+    check.outdated && matches!(check.harness, Harness::Codex | Harness::Muse)
 }
 
 /// Whether the Harness `check` is about can run a Task: signed in, and not
@@ -207,7 +207,7 @@ fn harness_card(harness: Harness, harnesses: &[HarnessCheck]) -> Card {
         .map_or_else(|| unchecked_card(harness), checked_card)
 }
 
-/// The card of the Harness `check` is about.
+/// The card of the Harness `check` is about, Codex or Muse Code.
 fn checked_card(check: &HarnessCheck) -> Card {
     let (mark, status, detail, stage) = match &check.status {
         _ if too_old(check) => (
@@ -258,7 +258,7 @@ fn checked_card(check: &HarnessCheck) -> Card {
     let fix = fix(check.harness, stage, &check.fixes, check.sign_in.as_ref());
     Card {
         harness: check.harness,
-        mark: aged(waiting_mark(mark, fix.as_ref()), check.outdated),
+        mark: waiting_mark(mark, fix.as_ref()),
         status: status.to_owned(),
         detail,
         fix,

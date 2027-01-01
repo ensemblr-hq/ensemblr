@@ -113,9 +113,9 @@ pub(crate) fn harness_outdated(check: &HarnessCheck) -> Option<Status> {
 enum TooOld {
     /// `claude`, which updates itself with a command.
     Claude,
-    /// `codex` or `pi`.
+    /// `pi`.
     Harness,
-    /// `muse`, whose update is the fix under the rows.
+    /// `codex` or `muse`, whose update is the fix under the rows.
     Updatable,
 }
 
@@ -152,8 +152,10 @@ pub(crate) fn not_installed(harness: Harness) -> Status {
     )
 }
 
-/// Whether `codex` is signed in, or `pi` offers a model to run Tasks on,
-/// which is what signed in means for Pi.
+/// Whether `codex` or `muse` is signed in, or `pi` offers a model to run Tasks
+/// on, which is what signed in means for Pi. One that is too old to run and
+/// signed out doesn't say how to sign in: the fix under the rows updates it
+/// first.
 pub(crate) fn harness_signed_in(check: &HarnessCheck) -> Status {
     match &check.status {
         HarnessStatus::Ready => Status::new(
@@ -161,6 +163,9 @@ pub(crate) fn harness_signed_in(check: &HarnessCheck) -> Status {
             tr("diagnostics-word-yes"),
             (check.harness == Harness::Pi).then(|| tr("diagnostics-pi-signed-in").to_owned()),
         ),
+        HarnessStatus::LoggedOut if setup::too_old(check) => {
+            Status::new(Tone::Warning, tr("diagnostics-word-no"), None)
+        }
         HarnessStatus::LoggedOut => Status::new(
             Tone::Warning,
             tr("diagnostics-word-no"),
@@ -508,8 +513,8 @@ mod tests {
     }
 
     #[test]
-    fn an_old_codex_warns_without_naming_claude() {
-        let mut old = other(Harness::Codex, HarnessStatus::Ready);
+    fn an_old_pi_warns_without_naming_claude() {
+        let mut old = other(Harness::Pi, HarnessStatus::Ready);
         assert_eq!(harness_outdated(&old), None);
         assert_eq!(harness_version(&old), "0.163.0");
 
@@ -528,15 +533,22 @@ mod tests {
     }
 
     #[test]
-    fn an_old_muse_says_why_and_leaves_the_update_to_the_button() {
-        let mut old = other(Harness::Muse, HarnessStatus::Ready);
-        old.version = Some("0.150.0".to_owned());
-        old.outdated = true;
+    fn a_harness_too_old_to_run_leaves_the_update_to_the_button() {
+        for harness in [Harness::Codex, Harness::Muse] {
+            let mut old = other(harness, HarnessStatus::LoggedOut);
+            old.version = Some("0.150.0".to_owned());
+            old.outdated = true;
 
-        assert_eq!(
-            harness_outdated(&old).unwrap().reason.as_deref(),
-            Some("Older than 0.163.0, the oldest version Concierge supports.")
-        );
+            assert_eq!(
+                harness_outdated(&old).unwrap().reason.as_deref(),
+                Some("Older than 0.163.0, the oldest version Concierge supports.")
+            );
+            assert_eq!(
+                harness_signed_in(&old),
+                status(Tone::Warning, "No", None),
+                "the button below updates it, so nothing says to sign in there"
+            );
+        }
     }
 
     #[test]

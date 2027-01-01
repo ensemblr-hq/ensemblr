@@ -193,7 +193,7 @@ diagnostics-word-off = Disattivato
 # Reason: the version of Claude Code is too old. { $oldest } is the oldest supported version.
 diagnostics-too-old-claude = Precedente a { $oldest }, la versione minima supportata da Concierge. Aggiorna con «claude update» o con il metodo usato per installarlo
 
-# Reason: the version of Codex, Pi or Muse Code is too old. { $oldest } is the oldest supported version.
+# Reason: the version of Pi is too old. { $oldest } is the oldest supported version.
 diagnostics-too-old-harness = Precedente a { $oldest }, la versione minima supportata da Concierge. Aggiorna con il metodo usato per installarlo
 
 # The same, where the update is offered below. $oldest is the oldest version that works.

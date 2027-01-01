@@ -1,5 +1,7 @@
 # The daemon checks Claude Code's setup, and the setup screen helps sign in
 
+Amended by ADR 0325: an old Codex or Muse Code, which no Task starts on, does show the Setup screen. An old Claude Code stays a notice.
+
 Concierge needs the user's `claude` installed and signed in (ADR 0001). Until now a missing or signed-out `claude` showed up only as a notice in the Main window, and a daemon that started before Claude Code was installed couldn't run a Task until someone restarted it. THE-268 adds a setup screen that checks both and helps fix what's missing, and Settings' Diagnostics shows the same results. Three parts needed decisions: who runs the checks, how a daemon that started without `claude` takes in a new install, and how far Concierge can go in signing someone in without breaking ADR 0001.
 
 ## Decision
