@@ -410,6 +410,7 @@ fn sub_agents_started_together_share_a_frame() {
     let card = |stacked| SubAgent {
         asked: "Read the invoices".into(),
         kind: None,
+        mark: None,
         steps: 3,
         took: None,
         state: CallState::Running,

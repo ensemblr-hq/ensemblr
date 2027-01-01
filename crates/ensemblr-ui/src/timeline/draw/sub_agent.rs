@@ -10,9 +10,10 @@ use gpui::{
     div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, IconName, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, v_flex};
 
 use super::{Column, frame, text};
+use crate::harness_mark::Mark;
 use crate::parts::Dense as _;
 use crate::probe::Probe as _;
 use crate::timeline::actions::TextPart;
@@ -62,7 +63,7 @@ pub(super) fn card(
                 .border_b_1()
                 .border_color(cx.theme().border)
         })
-        .child(frame::icon(IconName::Bot, cx))
+        .child(icon(card.mark, cx))
         .child(
             div()
                 .min_w(px(ASKED_MIN_WIDTH))
@@ -90,6 +91,19 @@ pub(super) fn card(
         .children(stop(column, id, card))
         .child(frame::chevron(card.open, cx));
     frame::toggles(line, column, id, cx).into_any_element()
+}
+
+/// A card's icon: the logo `mark`, in its brand's colour when it has one, or
+/// else a robot.
+fn icon(mark: Option<Mark>, cx: &App) -> Icon {
+    let Some(mark) = mark else {
+        return frame::icon(IconName::Bot, cx);
+    };
+    let icon = frame::icon(mark.icon(), cx);
+    match mark.color() {
+        Some(color) => icon.text_color(color),
+        None => icon,
+    }
 }
 
 /// The Stop button of `card` at `id`, through `column`'s action: none unless

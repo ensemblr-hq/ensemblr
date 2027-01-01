@@ -26,7 +26,7 @@ A stint starts, and a message reaches an agent at work, only for a call that the
 
 **Two settings, for every Task on the Machine.** "Cross-Harness orchestration" lets agents run on another Harness than the Task's. Off, the tools start them on the Task's own. A second switch for each Harness that has Subagents of its own (Claude Code, Codex and Muse Code) turns those off, so that it starts agents only through Concierge. All are on by default, which keeps today's Tasks as they are. A change applies from a Task's next turn and cuts off none that runs: a message sent during that turn waits for a Harness started with the new settings. They are stored with the defaults for new Tasks, beside Muse's Contributor mode, and no Project or Task overrides them yet.
 
-**"Subagent" is the one word for both kinds.** A helper from the Harness's own tool and one from Concierge's look the same in a Task and behave the same, so a second word would split rows that don't differ.
+**"Subagent" is the one word for both kinds.** A helper from the Harness's own tool and one from Concierge's behave the same in a Task, so a second word would split rows that don't differ. Only the icon tells them apart: a row that names its Harness has that Harness's logo, and a native one has the robot.
 
 ## Consequences
 

@@ -295,6 +295,7 @@ pub(super) fn sub_agents() -> Vec<Line> {
             Entry::SubAgent(SubAgent {
                 asked: asked.to_owned().into(),
                 kind: Some("general-purpose".into()),
+                mark: None,
                 steps: 14,
                 took: Some(Duration::from_secs(131)),
                 state,

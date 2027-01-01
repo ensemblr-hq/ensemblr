@@ -148,6 +148,7 @@ fn agent(key: &str, asked: &str, state: CallState) -> Line {
         Entry::SubAgent(SubAgent {
             asked: asked.to_owned().into(),
             kind: Some("general-purpose".into()),
+            mark: None,
             steps: 40,
             took: Some(Duration::from_secs(298)),
             state,

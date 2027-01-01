@@ -491,6 +491,7 @@ fn subagent(
         Entry::SubAgent(SubAgent {
             asked: description.to_owned().into(),
             kind: kind.map(|kind| kind.clone().into()),
+            mark: None,
             steps: calls.len(),
             took,
             state: state.clone(),

@@ -8,11 +8,13 @@
 //! timeline.
 
 use concierge_client::Author;
+use ensemblr_lang::Msg;
+use ensemblr_ui::harness_mark::Mark;
 
 use crate::model::harness::ModelLists;
+use crate::model::picker;
 use crate::model::timeline::{Item, StartedAgent, Timeline, ToolCall};
 use crate::words::{msg, tr_with};
-use ensemblr_lang::Msg;
 
 /// What a card says when Claude gave its Subagent no description.
 const UNDESCRIBED: Msg = msg("timeline-subagent-undescribed");
@@ -38,6 +40,8 @@ pub(crate) struct Brief {
     /// The kind of Subagent, such as "general-purpose", when Claude named
     /// one; of one that Concierge started, its Harness and model.
     pub(crate) kind: Option<String>,
+    /// The logo of the Harness that `kind` names.
+    pub(crate) mark: Option<Mark>,
 }
 
 impl Brief {
@@ -49,6 +53,7 @@ impl Brief {
             return Self {
                 description: agent.description.clone(),
                 kind: Some(runs_on(agent, lists)),
+                mark: Some(picker::mark(agent.harness)),
             };
         }
         let input = serde_json::from_str::<serde_json::Value>(&tool.input).ok();
@@ -63,6 +68,7 @@ impl Brief {
         Self {
             description: field("description").unwrap_or_else(|| UNDESCRIBED.get().to_owned()),
             kind: field("subagent_type"),
+            mark: None,
         }
     }
 }

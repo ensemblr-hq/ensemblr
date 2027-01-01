@@ -7,6 +7,7 @@ use concierge_client::{
     TaskState, TaskStatus, TurnOutcome, Update,
 };
 use concierge_core::{Harness, MachineId};
+use ensemblr_ui::harness_mark::Mark;
 
 use super::{
     Brief, SubagentState, is_stoppable, running_label, shown_steps, state, took, tool_calls,
@@ -433,6 +434,7 @@ fn a_card_reads_its_description_and_kind_from_the_call() {
         Brief {
             description: "Read alpha".to_owned(),
             kind: Some("general-purpose".to_owned()),
+            mark: None,
         }
     );
     assert_eq!(running_label(3), "3 Subagents running");
@@ -534,6 +536,7 @@ fn an_agent_on_another_harness_is_a_card_of_its_call_with_its_own_steps() {
         Brief {
             description: "Check the totals".to_owned(),
             kind: Some("Codex · GPT-6.3 Astra".to_owned()),
+            mark: Some(Mark::Codex),
         }
     );
 }

@@ -13,6 +13,8 @@ use std::time::Duration;
 
 use gpui::{RenderImage, SharedString};
 
+use crate::harness_mark::Mark;
+
 pub use self::cards::{
     Answered, Approval, ApprovalCard, ApprovalOutcome, Asked, Choice, ChoiceStyle, Questions, Why,
     WhyTone,
@@ -378,6 +380,8 @@ pub struct SubAgent {
     pub asked: SharedString,
     /// Its kind, when it has one.
     pub kind: Option<SharedString>,
+    /// The logo of the program it runs on, when `kind` names that.
+    pub mark: Option<Mark>,
     /// How many steps it took.
     pub steps: usize,
     /// How long it ran, or has run.

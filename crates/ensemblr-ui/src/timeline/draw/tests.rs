@@ -10,6 +10,7 @@ use gpui::{
 use gpui_component::v_flex;
 
 use super::Column;
+use crate::harness_mark::Mark;
 use crate::timeline::actions::Actions;
 use crate::timeline::model::*;
 use crate::timeline::preset::Preset;
@@ -102,6 +103,7 @@ fn every_kind() -> Vec<Line> {
             Entry::SubAgent(SubAgent {
                 asked: "Read the invoices".into(),
                 kind: Some("general".into()),
+                mark: None,
                 steps: 14,
                 took: Some(Duration::from_secs(131)),
                 state: CallState::Done,
@@ -245,6 +247,7 @@ fn only_a_running_sub_agent_that_can_be_stopped_has_a_stop_and_it_opens_nothing(
             Entry::SubAgent(SubAgent {
                 asked: "Read the invoices".into(),
                 kind: Some("Codex".into()),
+                mark: Some(Mark::Codex),
                 steps: 2,
                 took: Some(Duration::from_secs(4)),
                 state,

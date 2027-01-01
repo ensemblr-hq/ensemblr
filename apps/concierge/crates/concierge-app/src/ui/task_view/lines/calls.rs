@@ -143,6 +143,7 @@ pub(super) fn subagent(
         Entry::SubAgent(SubAgent {
             asked: brief.description.into(),
             kind: brief.kind.map(Into::into),
+            mark: brief.mark,
             steps: tools,
             took,
             state: card_state(state),
