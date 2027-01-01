@@ -12,7 +12,7 @@ mod left;
 use std::sync::{Arc, OnceLock};
 
 use ensemblr_core::{MoveId, ProjectId, WorkspaceId};
-use ensemblr_protocol::WorkState;
+use ensemblr_protocol::{Failure, WorkState};
 use tokio::sync::OwnedMutexGuard;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
@@ -157,6 +157,10 @@ async fn archive(shared: Arc<Shared>, left: Left) {
         (Err(_), Some(Err(guard))) => {
             drop(reserved);
             log_kept(&shared, &left, *guard);
+        }
+        (Err(Failure::WorkspaceBusy { .. }), None) => {
+            drop(reserved);
+            log_kept(&shared, &left, Guard::Busy);
         }
         (Err(failure), None) => {
             tracing::debug!(%project, %workspace, %failure, "left a pickup's Workspace for later");

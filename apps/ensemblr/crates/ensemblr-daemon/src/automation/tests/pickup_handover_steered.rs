@@ -263,6 +263,29 @@ async fn a_steered_sub_agent_lets_the_workspace_go() {
     assert!(!triaged.stays().await);
 }
 
+#[tokio::test]
+async fn a_steered_sub_agent_that_was_stopped_keeps_the_workspace() {
+    let (log, _logging) = logging();
+    let triaged = Triaged::gated().await;
+    let leaf = triaged.sub_agent().await;
+    triaged.asked(leaf, None).await;
+    assert_eq!(triaged.send(leaf, SendHow::Steer).await, Disposition::Steer);
+    let stop = Request::InterruptSession { session: leaf };
+    ops::handle(&triaged.fixture.shared, stop).await.unwrap();
+    turn_over(&triaged.fixture, leaf).await;
+    let request = triaged.asked(triaged.session, None).await;
+    triaged.allow(triaged.session, request).await;
+    turn_over(&triaged.fixture, triaged.session).await;
+
+    assert!(triaged.stays().await);
+
+    let kept = kept(&log);
+    assert!(
+        kept.len() == 1 && kept[0].contains("a message sent into a turn of it got no answer"),
+        "{kept:#?}"
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_queued_message_sent_as_its_own_turn_keeps_the_workspace() {
     let triaged = Triaged::gated().await;
@@ -338,13 +361,18 @@ async fn the_log_names_each_guard_that_keeps_a_workspace_once() {
     fixture.tick(T0 + 4 * MINUTE).await;
     fixture.tick(T0 + 5 * MINUTE).await;
     show(fixture, None);
+    let operation = fixture.shared.state.workspace_lock(triaged.workspace);
     fixture.tick(T0 + 6 * MINUTE).await;
+    fixture.tick(T0 + 7 * MINUTE).await;
+    drop(operation.unwrap());
+    fixture.tick(T0 + 8 * MINUTE).await;
 
     assert!(!live(fixture, triaged.workspace));
     let kept = kept(&log);
-    assert_eq!(kept.len(), 2, "{kept:#?}");
+    assert_eq!(kept.len(), 3, "{kept:#?}");
     assert!(kept[0].contains("it is pinned"), "{kept:#?}");
     assert!(kept[1].contains("a window shows it"), "{kept:#?}");
+    assert!(kept[2].contains("another operation on it"), "{kept:#?}");
     let workspace = triaged.workspace.to_string();
     assert!(
         kept.iter().all(|line| line.contains(&workspace)),

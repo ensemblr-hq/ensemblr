@@ -8,7 +8,7 @@ ADR 0283 archives a pickup's Workspace once none of its issues is marked any mor
 
 **Only a message that starts another turn keeps the Workspace.** A Steer joins the turn that runs, and the answer that ends that turn covers it. So a steered Session gets the archive check of ADR 0285 and its Workspace goes as it would have without the message. That holds for its sub-agents too, whoever steered them. These still keep the Workspace: a message sent after the answer, a queued one sent as its own turn, and a follow-up to a sub-agent that had finished.
 
-**A Steer that nothing answered keeps the Workspace.** When the last step of any Session in it is a Steer, the agent may never have read the message. The pickup's own Session has to end with an answer anyway, as ADR 0283 says.
+**A Steer that nothing answered keeps the Workspace.** A Session that was steered has to end with an answer, a sub-agent's included. One that was stopped, failed or ended on a tool call may never have read the message. The pickup's own Session has to end with an answer anyway, as ADR 0283 says, and a sub-agent nobody steered doesn't.
 
 **The daemon log names the guard that keeps a Workspace.** Once the block's newest run says that none of a Workspace's issues is marked and the Workspace stays, the daemon writes one line with the Project, the Workspace, the block and the first guard that stopped the archive. It writes each guard of a Workspace once until the daemon restarts, so a pin that lasts for days is one line. A Workspace that an archive already holds isn't logged as kept.
 
@@ -24,6 +24,6 @@ The timeline already marks each prompt as a Steer or not, so nothing new is stor
 ## Limits
 
 - The log names the first guard it meets, and the cheap checks come first. A pinned Workspace with uncommitted files is logged as pinned, and the files are logged once the pin is gone.
-- A Steer that reached the Harness just as its turn ended could start a turn and still be marked as a Steer. None of the 807 Steers stored on the Machine that was checked did.
+- A Steer that reaches the Harness just as its turn ends can start a turn and still be marked as a Steer; the Codex driver does this on purpose, so that the message isn't lost. Its answer then lets the Workspace go. None of the 807 Steers stored on the Machine that was checked had started a turn.
 - A Workspace open in a window stays until that window shows something else, on any Machine of the Fleet and also while the window is inactive, as before.
-- Nothing is logged for a Workspace whose issues the block hasn't looked for since it stopped working, such as one a message kept from its archive check. The block's next regular run looks.
+- Nothing is logged for a Workspace whose issues the block hasn't looked for since it stopped working, such as one a message kept from its archive check. The block's next regular run looks. Nothing is logged either while the Project has no automation on, or on a Machine that doesn't run its automations, since no tick looks at its Workspaces then.

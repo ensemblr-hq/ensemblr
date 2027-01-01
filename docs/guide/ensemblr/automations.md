@@ -316,7 +316,7 @@ The Workspace stays if:
 
 - something in it is still running or waiting, including a queued message, an open plan, an unfinished goal or an armed **Continue at reset**
 - it holds uncommitted files, commits the Base branch lacks, or has had a pull or merge request
-- a message started another turn in any of its Sessions, a sub-agent's included: one you sent after the answer, a queued one that became its own turn, or a follow-up to a finished sub-agent. A message sent into a running turn doesn't keep the Workspace, unless the agent stopped before it answered
+- a message started another turn in any of its Sessions, a sub-agent's included: one you sent after the answer, a queued one that became its own turn, or a follow-up to a finished sub-agent. A message sent into a running turn keeps the Workspace only if that Session didn't end with an answer
 - you used it: pinned it, left it open, added a chat, restored it from the archive, or it has a live Child worktree
 - another pickup had already made a Workspace for one of its issues, as when a build block takes over from triage
 - its Session failed, was stopped or ended without an answer

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use ensemblr_core::plan::PlanState;
 use ensemblr_core::{BranchName, Lifecycle, MoveId, SessionId, WorkspaceId};
 use ensemblr_protocol::{GoalStatus, SessionState, SessionSummary, WorkState};
-use rusqlite::{Connection, OptionalExtension as _, params};
+use rusqlite::{Connection, params};
 
 use super::guard::Guard;
 use super::left::{self, Left};
@@ -26,24 +26,26 @@ const PROMPTS: &str = "SELECT COUNT(*) FROM timeline WHERE session = ?1 AND kind
      AND parent_call IS NULL AND json_extract(body, '$.kind.continued_by') IS NULL
      AND json_extract(body, '$.kind.steered') IS NOT 1";
 
-/// The kind of the last step of a Session's own thread, or `steer`: the newest
-/// of what it wrote, thought or ran, what it was told and a turn that failed. A
-/// failure the user's Stop writes is one. No row says that a turn ended well, so
-/// one a restart, or closing its chat, cut off right after a text passes for an
-/// answer.
-const LAST_STEP: &str = "SELECT CASE WHEN kind = 'user_prompt'
-         AND json_extract(body, '$.kind.steered') IS 1 THEN 'steer' ELSE kind END
-     FROM timeline WHERE session = ?1 AND parent_call IS NULL AND kind IN
+/// Whether a Session's own thread holds a Steer.
+const STEERED: &str = "SELECT EXISTS (SELECT 1 FROM timeline WHERE session = ?1
+     AND kind = 'user_prompt' AND parent_call IS NULL
+     AND json_extract(body, '$.kind.steered') IS 1)";
+
+/// Whether the last step of a Session's own thread was text: the newest of what
+/// it wrote, thought or ran, what it was told and a turn that failed. A failure
+/// the user's Stop writes is one. No row says that a turn ended well, so one a
+/// restart, or closing its chat, cut off right after a text passes.
+const ANSWERED: &str = "SELECT EXISTS (SELECT 1 FROM (SELECT kind FROM timeline
+     WHERE session = ?1 AND parent_call IS NULL AND kind IN
          ('text', 'thinking', 'tool_call', 'tool_result', 'user_prompt', 'failure')
-     ORDER BY seq DESC LIMIT 1";
+     ORDER BY seq DESC LIMIT 1) WHERE kind = 'text')";
 
 /// Whether any message waits in a Session's queue, a parked one included.
 const QUEUED: &str = "SELECT EXISTS (SELECT 1 FROM queued_messages WHERE session = ?1)";
 
 /// Whether a later check could still archive `workspace`: no pull or merge
 /// request is on record for it and no message started a second turn in any of
-/// its Sessions.
-/// Neither clears, unlike a pin, an open window or changed files.
+/// its Sessions. Neither clears, unlike a pin, an open window or changed files.
 pub(in crate::automation::pickup) fn could_be_free(
     shared: &Shared,
     workspace: WorkspaceId,
@@ -237,8 +239,8 @@ async fn unwritten_and_merged(shared: &Arc<Shared>, left: &Left) -> Result<(), G
     .unwrap_or(Err(Guard::Unreadable))
 }
 
-/// Whether the root Session of `left` got as far as an answer, no message waits
-/// for any Session of its Workspace, none was left at a Steer and none holds a
+/// Whether the root Session of `left` and each one that was steered got as far as
+/// an answer, no message waits for any Session of its Workspace and none holds a
 /// prompt that started a turn but the one it was started with, a sub-agent's
 /// brief included.
 ///
@@ -249,17 +251,15 @@ fn unwritten(shared: &Shared, left: &Left) -> Result<(), Guard> {
     let sessions = left::sessions_of(shared, left.workspace);
     sessions::flush_timeline(shared);
     let read = |sql: &Connection| -> Result<Result<(), Guard>, StoreError> {
-        if last_step(sql, left.root)?.as_deref() != Some("text") {
+        if !holds(sql, ANSWERED, left.root)? {
             return Ok(Err(Guard::Unanswered));
         }
         for session in &sessions {
-            let queued: bool =
-                sql.query_row(QUEUED, params![session.to_string()], |row| row.get(0))?;
-            let kept = if queued {
+            let kept = if holds(sql, QUEUED, *session)? {
                 Guard::Queued
             } else if prompted_again(sql, *session)? {
                 Guard::PromptedAgain
-            } else if last_step(sql, *session)?.as_deref() == Some("steer") {
+            } else if holds(sql, STEERED, *session)? && !holds(sql, ANSWERED, *session)? {
                 Guard::SteerUnanswered
             } else {
                 continue;
@@ -274,16 +274,13 @@ fn unwritten(shared: &Shared, left: &Left) -> Result<(), Guard> {
     })
 }
 
-/// What [`LAST_STEP`] says of `session`; `None` when it has done nothing yet.
+/// What `query`, one of this module's yes-or-no questions, answers of `session`.
 ///
 /// # Errors
 ///
-/// [`StoreError`] when the timeline can't be read.
-fn last_step(sql: &Connection, session: SessionId) -> Result<Option<String>, StoreError> {
-    let session = params![session.to_string()];
-    Ok(sql
-        .query_row(LAST_STEP, session, |row| row.get(0))
-        .optional()?)
+/// [`StoreError`] when the store can't be read.
+fn holds(sql: &Connection, query: &str, session: SessionId) -> Result<bool, StoreError> {
+    Ok(sql.query_row(query, params![session.to_string()], |row| row.get(0))?)
 }
 
 /// Whether the worktree of `git` is on `branch` with nothing uncommitted or

@@ -5291,7 +5291,7 @@ The user asked for "software factories": a Workspace whose agents each work in a
 ## A Steer lets a finished pickup's Workspace go (2027-01-01, PS-536)
 
 - **Decision:** the issue's triage set the rule for messages, the log line and what stays as it was. Chosen without the user while building:
-  - A sub-agent whose last step is a Steer keeps the Workspace too. ADR 0283 asks for an answer from the pickup's own Session only, so a sub-agent that was steered and then ended on a tool call doesn't keep it.
+  - A sub-agent that was steered and then stopped, failed or ended on a tool call keeps the Workspace. ADR 0283 asks for an answer from the pickup's own Session only, and that stays so for a sub-agent nobody steered.
   - The line is logged at the info level, once for each guard of a Workspace until the daemon restarts. It names the first guard the checks meet.
   - A turn, a queued message, an armed Continue at reset, background work and an unfinished goal are logged as five different guards, because background work and a goal show least in the app.
   - A Workspace that stays because another block made an earlier one, or because its own block is off, is logged as well.
