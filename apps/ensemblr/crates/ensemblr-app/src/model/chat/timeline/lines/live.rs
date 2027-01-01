@@ -28,9 +28,18 @@ pub(crate) struct LiveBlock<'a> {
 pub(crate) struct UnderWay<'a> {
     /// Where the Session is.
     pub(crate) state: SessionState,
-    /// The kind of the call that runs, when one does.
-    pub(crate) call: Option<&'a ToolKind>,
+    /// The call that runs, when one does.
+    pub(crate) call: Option<RunningCall<'a>>,
     /// For how long the turn has run.
+    pub(crate) elapsed: Option<Duration>,
+}
+
+/// The call the working row names.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RunningCall<'a> {
+    /// Its kind.
+    pub(crate) kind: &'a ToolKind,
+    /// For how long it has run, when known.
     pub(crate) elapsed: Option<Duration>,
 }
 
@@ -74,18 +83,24 @@ pub(crate) fn live_lines(
     streamed.chain(working).collect()
 }
 
-/// The working row, while `under_way`, the newest block being `last`.
+/// The working row, while `under_way`, the newest block being `last`. Its time
+/// is the call's while the label names one, and the turn's otherwise.
 fn working(under_way: UnderWay<'_>, last: Option<&LiveKind>) -> Working {
-    let (label, needs_you): (SharedString, bool) = match (under_way.state, last) {
-        (SessionState::AwaitingAnswer, _) => (words::WAITING_ANSWER.into(), true),
-        (_, Some(LiveKind::Text)) => (words::WRITING.into(), false),
-        (_, Some(LiveKind::Thinking)) => (words::THINKING.into(), false),
-        (_, Some(LiveKind::ToolInput { .. })) => (words::PREPARING.into(), false),
-        (_, None) => (doing(under_way.call), false),
+    let turn = under_way.elapsed;
+    let (label, needs_you, elapsed): (SharedString, bool, _) = match (under_way.state, last) {
+        (SessionState::AwaitingAnswer, _) => (words::WAITING_ANSWER.into(), true, turn),
+        (_, Some(LiveKind::Text)) => (words::WRITING.into(), false, turn),
+        (_, Some(LiveKind::Thinking)) => (words::THINKING.into(), false, turn),
+        (_, Some(LiveKind::ToolInput { .. })) => (words::PREPARING.into(), false, turn),
+        (_, None) => (
+            doing(under_way.call.map(|call| call.kind)),
+            false,
+            under_way.call.and_then(|call| call.elapsed).or(turn),
+        ),
     };
     Working {
         label,
-        elapsed: under_way.elapsed,
+        elapsed,
         needs_you,
         elsewhere: false,
     }
@@ -114,7 +129,7 @@ mod tests {
     use ensemblr_ui::timeline::{CallState, Entry, ToolKind};
     use gpui::SharedString;
 
-    use super::{LiveBlock, UnderWay, live_lines};
+    use super::{LiveBlock, RunningCall, UnderWay, live_lines};
 
     #[test]
     fn a_streaming_call_runs_and_the_working_row_says_what_is_under_way() {
@@ -167,12 +182,52 @@ mod tests {
             }
         };
         assert_eq!(
-            row(SessionState::Running, Some(&ToolKind::Shell)),
+            row(SessionState::Running, Some(SHELL)),
             ("Running a command".to_owned(), false)
         );
         assert_eq!(
             row(SessionState::AwaitingAnswer, None),
             ("Waiting for your answer".to_owned(), true)
+        );
+    }
+
+    /// A shell call that has run for 50 seconds.
+    const SHELL: RunningCall<'static> = RunningCall {
+        kind: &ToolKind::Shell,
+        elapsed: Some(Duration::from_secs(50)),
+    };
+
+    #[test]
+    fn the_working_row_shows_the_named_calls_time_and_the_turns_otherwise() {
+        let elapsed = |state, call, block: Option<&LiveKind>| {
+            let tail = SharedString::default();
+            let blocks: Vec<LiveBlock<'_>> = block
+                .map(|kind| LiveBlock { kind, tail: &tail })
+                .into_iter()
+                .collect();
+            let under_way = UnderWay {
+                state,
+                call,
+                elapsed: Some(Duration::from_mins(9)),
+            };
+            match live_lines(&blocks, Some(under_way), None).pop() {
+                Some(line) => match line.entry {
+                    Entry::Working(working) => working.elapsed,
+                    other => panic!("not the working row: {other:?}"),
+                },
+                None => panic!("no working row"),
+            }
+        };
+        let (call, turn) = (SHELL.elapsed, Some(Duration::from_mins(9)));
+        assert_eq!(elapsed(SessionState::Running, Some(SHELL), None), call);
+        assert_eq!(elapsed(SessionState::Running, None, None), turn);
+        assert_eq!(
+            elapsed(SessionState::Running, Some(SHELL), Some(&LiveKind::Text)),
+            turn
+        );
+        assert_eq!(
+            elapsed(SessionState::AwaitingAnswer, Some(SHELL), None),
+            turn
         );
     }
 

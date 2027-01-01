@@ -77,6 +77,11 @@ ui-timeline-sub-agent-facts = { $steps } · { $time }
 # The tooltip of the Stop button on a running Subagent's row, which stops that one alone.
 ui-timeline-stop-sub-agent = 停止此子智能体
 
+# The button on the line of a shell command that holds the turn: the command goes on beside the conversation.
+ui-timeline-move-to-background = 移至后台
+# The tooltip of that button: what a press does.
+ui-timeline-move-to-background-tip = 命令会继续运行，智能体也会继续工作。
+
 # The task list's line: "Tasks · 3 of 7 done".
 ui-timeline-tasks = 任务 · 已完成 { $done } 项，共 { $all } 项
 

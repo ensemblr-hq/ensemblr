@@ -596,7 +596,7 @@ impl Actor {
             return Ok(());
         }
         if let Err(error) = self.session.interrupt().await {
-            return self.interrupt_failed(&error);
+            return self.turn_request_failed(&error);
         }
         self.out.normalizer.interrupting();
         Ok(())

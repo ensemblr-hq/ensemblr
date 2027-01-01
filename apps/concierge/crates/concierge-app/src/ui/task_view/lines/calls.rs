@@ -5,13 +5,13 @@
 use std::time::Duration;
 
 use ensemblr_ui::timeline::{
-    CallState, Entry, Id, Line, OUTPUT_HEAD, ReadImage, SubAgent, SubAgentResult, ToolCall,
-    WorkLine, Working, cut, image_read, read_pictures,
+    CallState, Entry, Id, Line, OUTPUT_HEAD, ReadImage, SubAgent, SubAgentResult, ToBackground,
+    ToolCall, WorkLine, Working, cut, image_read, read_pictures,
 };
 use gpui::{App, Entity};
 
 use crate::model::file_menu::tool_file;
-use crate::model::rows::{Activity, Fold, WorkSummary, activity, turn_began};
+use crate::model::rows::{Activity, Fold, WorkSummary, activity, activity_began};
 use crate::model::subagents::{self, Brief, SubagentState};
 use crate::model::timeline::{Item, ToolResult};
 use crate::model::tool_words::words;
@@ -73,6 +73,7 @@ pub(super) fn tool(
             file: tool_file(&call.tool, &call.input),
             line: None,
             image,
+            to_background: ToBackground::No,
             open,
         }),
     )
@@ -226,8 +227,9 @@ pub(super) fn elsewhere(index: usize, machine: &str, by: Option<&str>) -> Line {
     )
 }
 
-/// The row under everything while Claude is at work: what it is doing and
-/// for how long the turn has run, so a quiet minute reads as work going on.
+/// The row under everything while Claude is at work: what it is doing and for
+/// how long, so a quiet minute reads as work going on. The time is the running
+/// tool's, the first one's when it counts several, and the turn's otherwise.
 ///
 /// `view` supplies the timeline, `index` identifies the line and `cx` supplies
 /// the clock.
@@ -235,7 +237,7 @@ pub(super) fn working(view: &Entity<TaskView>, index: usize, cx: &App) -> Line {
     let model = view.read(cx).model.read(cx);
     let live = model.is_on_a_turn();
     let activity = activity(model.timeline(), live);
-    let began = turn_began(model.timeline()).filter(|_| live);
+    let began = activity_began(model.timeline(), &activity).filter(|_| live);
     let now = now_ms(cx);
     Line::new(
         Id::new("working", index),

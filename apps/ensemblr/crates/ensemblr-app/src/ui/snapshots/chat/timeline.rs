@@ -191,6 +191,28 @@ pub(in crate::ui::snapshots) fn idle_with(
     scene(SessionState::Idle, chrome, window, cx, make, as_made)
 }
 
+/// The Main window on a Session whose turn runs `rows`, with `detail`, its
+/// activity marked in the window, and the moves of the calls in `asked` on
+/// their way.
+pub(super) fn running_with(
+    rows: Vec<Row>,
+    detail: SessionDetail,
+    asked: &'static [&'static str],
+    (chrome, window, cx): (Chrome, &mut Window, &mut App),
+) -> AnyView {
+    let app = composer::with_marks(
+        app(SessionState::Running),
+        fixtures::session(),
+        &detail.activity,
+    );
+    let built: MakeTimeline = Box::new(move |_, cx| {
+        let timeline = timeline(rows, Vec::new(), detail, &[], cx);
+        timeline.update(cx, |timeline, _| timeline.seed_moves(asked));
+        timeline
+    });
+    timeline_window(app, Some(built), chrome, window, cx, |_, _, _, _| {})
+}
+
 /// The Main window over the first permission request, its Session's
 /// detail carrying `activity`: the strip over the approval card.
 /// The Session runs on Codex, the Harness that reports a goal: Claude Code

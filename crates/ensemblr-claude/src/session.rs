@@ -565,6 +565,17 @@ impl Session for CliSession {
         activity::stop_result(id, reply).map(|()| BackgroundStop::Sent)
     }
 
+    /// Moves the foreground command of the tool call `call` to the background.
+    /// Returns whether Claude Code found it there.
+    ///
+    /// # Errors
+    ///
+    /// Returns a refusal, a reply that says neither or a transport failure.
+    async fn move_to_background(&mut self, call: &str) -> Result<bool, SessionError> {
+        let request = Request::MoveToBackground(call.to_owned());
+        activity::moved(self.control(request, ACTIVITY_CONTROL_TIMEOUT).await)
+    }
+
     /// Requests the plain-text tail for task `id`, including after it ends.
     ///
     /// # Errors

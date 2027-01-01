@@ -8,7 +8,8 @@ use concierge_client::{Author, Entry, EntryId, EntryKind, PermissionPrompt, Turn
 use concierge_core::{MachineId, OutputChange};
 
 use super::{
-    Activity, Facts, Fold, History, OutputFile, Row, Step, WorkSummary, activity, tally, turn_began,
+    Activity, Facts, Fold, History, OutputFile, Row, Step, WorkSummary, activity, activity_began,
+    tally, turn_began,
 };
 use crate::model::timeline::Timeline;
 
@@ -283,6 +284,27 @@ fn a_message_sent_while_claude_works_leaves_its_turn_open() {
     let rows = shown(&timeline, true);
     assert!(matches!(rows[1], Row::Work { turn: 0, .. }), "{rows:?}");
     assert_eq!(turn_began(&timeline), Some(3_000));
+}
+
+#[test]
+fn the_working_rows_time_is_the_running_tools_and_the_turns_otherwise() {
+    let began = |timeline: &Timeline| activity_began(timeline, &activity(timeline, true));
+    let mut timeline = timeline(vec![says(Author::User, "Sort my invoices")]);
+    assert_eq!(began(&timeline), Some(1_000), "the turn's");
+
+    add(&mut timeline, 2, calls("c1", "Read"));
+    add(&mut timeline, 3, returns("c1", false));
+    assert_eq!(began(&timeline), Some(1_000), "no tool runs");
+
+    add(&mut timeline, 4, calls("c2", "Bash"));
+    assert_eq!(began(&timeline), Some(4_000), "the tool's");
+
+    add(&mut timeline, 5, calls("c3", "Bash"));
+    assert_eq!(activity(&timeline, true).label(), "Running 2 tools");
+    assert_eq!(began(&timeline), Some(4_000), "the first of them");
+
+    add(&mut timeline, 6, returns("c2", false));
+    assert_eq!(began(&timeline), Some(5_000), "the one left");
 }
 
 #[test]

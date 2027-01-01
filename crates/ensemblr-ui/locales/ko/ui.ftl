@@ -77,6 +77,11 @@ ui-timeline-sub-agent-facts = { $steps } · { $time }
 # The tooltip of the Stop button on a running Subagent's row, which stops that one alone.
 ui-timeline-stop-sub-agent = 이 하위 에이전트 중지
 
+# The button on the line of a shell command that holds the turn: the command goes on beside the conversation.
+ui-timeline-move-to-background = 백그라운드로 이동
+# The tooltip of that button: what a press does.
+ui-timeline-move-to-background-tip = 명령은 계속 실행되고 에이전트는 작업을 이어 가요.
+
 # The task list's line: "Tasks · 3 of 7 done".
 ui-timeline-tasks = 할 일 · { $all }개 중 { $done }개 완료
 

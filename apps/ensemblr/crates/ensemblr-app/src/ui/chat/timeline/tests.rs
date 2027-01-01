@@ -26,6 +26,8 @@ use crate::state::chat::timeline::tests::{feed, prompt, session, text, timeline,
 use crate::state::chat::timeline::{SessionTimeline, TimelineFeed};
 use crate::state::fake_daemon::{FakeDaemon, done, wait_until};
 
+mod moves;
+
 thread_local! {
     /// Rows drawn since the test last looked.
     static DRAWN: Cell<usize> = const { Cell::new(0) };

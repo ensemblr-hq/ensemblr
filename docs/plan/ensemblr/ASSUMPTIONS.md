@@ -5262,3 +5262,16 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** a new provider in Pi needed a daemon restart in both apps, and so did a new model of any other Harness.
 - **How to undo:** revert the change; nothing is stored.
 - **ADR:** 0327.
+
+## A running command moves to the background (2027-01-01, PS-534)
+
+- **Decision:** the issue's triage set the control, the time in the working row and the playbook text. Chosen without the user while building:
+  - The button sits on the command's own line, not on the working row, so each of several running commands has one.
+  - It shows once Claude Code reports the command in the foreground, two or three seconds after it starts, so a quick command never flashes it.
+  - The daemon lists those calls for the app (`foreground_calls`). The app doesn't work them out from its timeline.
+  - The capability starts at Claude Code 2.1.358. Earlier versions may take the request too, but nothing here proves it.
+  - A press that finds no match says nothing. Only a refusal shows a toast.
+  - A call that waited for an approval counts from when it was made, as the duration on its line always has.
+- **Why:** the user's only way past a command that held the turn was Stop.
+- **How to undo:** revert the change; nothing is stored.
+- **ADR:** 0329.

@@ -83,6 +83,12 @@ impl SessionTimeline {
                     self.revision += 1;
                 }
                 SessionChange::Activity(activity) => {
+                    let before = self.activity();
+                    if before.stale != activity.stale
+                        || before.foreground_calls != activity.foreground_calls
+                    {
+                        self.revision += 1;
+                    }
                     self.take_activity(&activity, cx);
                     self.detail.get_or_insert_with(Default::default).activity = activity;
                 }

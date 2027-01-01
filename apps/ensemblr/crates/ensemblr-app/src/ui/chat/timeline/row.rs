@@ -10,9 +10,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ensemblr_client::SessionState;
-use ensemblr_core::timeline::{EntryKind, TimelineSeq};
+use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
 use ensemblr_core::{HarnessId, WorktreeId};
-use ensemblr_ui::timeline::{Column, Entry, Line, ToolKind};
+use ensemblr_ui::timeline::{Column, Entry, Line};
 use gpui::{
     AnyElement, App, Div, Entity, Global, IntoElement as _, ParentElement as _, Styled as _,
     WeakEntity, px,
@@ -20,7 +20,9 @@ use gpui::{
 use gpui_component::v_flex;
 
 use crate::model::chat::timeline::Row;
-use crate::model::chat::timeline::lines::{Built, LiveBlock, Source, UnderWay, live_lines};
+use crate::model::chat::timeline::lines::{
+    Built, LiveBlock, RunningCall, Source, UnderWay, live_lines,
+};
 use crate::model::chat::timeline::rows::EntryRow;
 use crate::state::app::AppState;
 use crate::state::chat::timeline::SessionTimeline;
@@ -137,23 +139,34 @@ pub(super) fn live(built: &Built, timeline: &Entity<SessionTimeline>, cx: &App) 
         })
         .collect();
     let state = state(read, cx);
+    let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
+    let since = |at: i64| Duration::from_millis(u64::try_from(now - at).unwrap_or(0));
     let under_way = state.filter(SessionState::in_turn).map(|state| UnderWay {
         state,
-        call: running_call(built),
-        elapsed: started(read).map(|at| {
-            let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
-            Duration::from_millis(u64::try_from(now - at).unwrap_or(0))
-        }),
+        call: running_call(built, read, since),
+        elapsed: started(read).map(since),
     });
     let root = root(read, cx);
     live_lines(&blocks, under_way, root.as_deref())
 }
 
-/// The kind of the call that runs, the newest one.
-fn running_call(built: &Built) -> Option<&ToolKind> {
+/// The newest call of `built` that runs, its time counted by `since` from when
+/// `timeline` recorded it.
+fn running_call<'a>(
+    built: &'a Built,
+    timeline: &SessionTimeline,
+    since: impl Fn(i64) -> Duration,
+) -> Option<RunningCall<'a>> {
     built.lines.iter().rev().find_map(|line| match &line.entry {
         Entry::Tool(call) if call.state == ensemblr_ui::timeline::CallState::Running => {
-            Some(&call.kind)
+            let recorded = match Source::of(&line.id) {
+                Some(Source::Entry(seq)) => call_of(timeline, seq),
+                _ => None,
+            };
+            Some(RunningCall {
+                kind: &call.kind,
+                elapsed: recorded.map(|entry| since(entry.at)),
+            })
         }
         _ => None,
     })
@@ -264,6 +277,20 @@ pub(super) fn entry_of(timeline: &SessionTimeline, seq: TimelineSeq) -> Option<A
         Some(Row::Entry(entry)) if entry.entry.seq == seq => Some(entry.clone()),
         _ => None,
     }
+}
+
+/// The entry `seq` of `timeline`, a row's own or a step of a Subagent, if the
+/// window holds it.
+pub(super) fn call_of(timeline: &SessionTimeline, seq: TimelineSeq) -> Option<&TimelineEntry> {
+    timeline.rows().iter().rev().find_map(|row| match row {
+        Row::Entry(entry) if entry.entry.seq == seq => Some(&entry.entry),
+        Row::Entry(entry) => entry
+            .steps
+            .iter()
+            .find(|step| step.seq == seq)
+            .map(|step| &**step),
+        _ => None,
+    })
 }
 
 /// The prompt that started `turn`, if the window holds it.

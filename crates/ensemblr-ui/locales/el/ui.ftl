@@ -84,6 +84,11 @@ ui-timeline-sub-agent-facts = { $steps } · { $time }
 # The tooltip of the Stop button on a running Subagent's row, which stops that one alone.
 ui-timeline-stop-sub-agent = Διακοπή αυτού του υποπράκτορα
 
+# The button on the line of a shell command that holds the turn: the command goes on beside the conversation.
+ui-timeline-move-to-background = Μεταφορά στο παρασκήνιο
+# The tooltip of that button: what a press does.
+ui-timeline-move-to-background-tip = Η εντολή συνεχίζει να εκτελείται και ο πράκτορας προχωρά.
+
 # The task list's line: "Tasks · 3 of 7 done".
 ui-timeline-tasks = Εργασίες · { $done } από { $all } ολοκληρώθηκαν
 

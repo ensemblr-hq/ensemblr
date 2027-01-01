@@ -674,6 +674,7 @@ impl Session for MuseSession {
             goal: ensemblr_harness::GoalCapability::Native,
             goal_budget: false,
             stop_background: true,
+            move_to_background: false,
             read_output: true,
             interrupt_spares_background: false,
         }

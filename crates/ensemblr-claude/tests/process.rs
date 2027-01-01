@@ -1467,6 +1467,42 @@ async fn stale_background_controls_do_not_reach_claude() {
 }
 
 #[tokio::test]
+async fn a_move_reports_a_match_a_miss_and_a_refusal() {
+    let reply = |body: &str| {
+        format!(
+            r#"<
+> {{"type":"control_response","response":{{{body},"request_id":"{{{{request_id}}}}"}}}}
+"#
+        )
+    };
+    let fake = Fake::new(&format!(
+        "{HANDSHAKE}{}{}{}",
+        reply(r#""subtype":"success","response":{"backgrounded":true}"#),
+        reply(r#""subtype":"success","response":{"backgrounded":false}"#),
+        reply(r#""subtype":"error","error":"not now""#),
+    ));
+    let mut session = fake.start().await;
+
+    assert!(session.move_to_background("toolu_1").await.unwrap());
+    assert!(!session.move_to_background("toolu_2").await.unwrap());
+    assert!(matches!(
+        session.move_to_background("toolu_3").await,
+        Err(SessionError::Refused(reason)) if reason == "not now"
+    ));
+
+    let moves: Vec<Value> = fake
+        .stdin()
+        .into_iter()
+        .filter(|line| line["request"]["subtype"] == "background_tasks")
+        .map(|line| line["request"]["tool_use_id"].clone())
+        .collect();
+    assert_eq!(
+        moves,
+        [json!("toolu_1"), json!("toolu_2"), json!("toolu_3")]
+    );
+}
+
+#[tokio::test]
 async fn an_interrupt_before_the_run_starts_is_sent_again_when_it_does() {
     let fake = Fake::new(&format!(
         r#"{HANDSHAKE}<

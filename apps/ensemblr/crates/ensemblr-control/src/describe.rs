@@ -34,6 +34,7 @@ const TERMINAL: &str = include_str!("playbook/terminal.md");
 const CONCIERGE: &str = include_str!("playbook/concierge.md");
 const KANEO_WRITES: &str = include_str!("playbook/kaneo_writes.md");
 const LINEAR_WRITES: &str = include_str!("playbook/linear_writes.md");
+const WAITING: &str = include_str!("playbook/waiting.md");
 const WORKSPACE: &str = include_str!("playbook/workspace.md");
 const MEMORY: &str = include_str!("playbook/memory.md");
 const MEMORY_RECALL: &str = include_str!("playbook/memory_recall.md");
@@ -95,8 +96,8 @@ fn parts(audience: Audience) -> Vec<&'static str> {
         AudienceKind::Concierge => return vec![CONCIERGE],
         AudienceKind::Bridge | AudienceKind::Automation => return Vec::new(),
         AudienceKind::Terminal => &[TERMINAL],
-        AudienceKind::Root if ensemblr => &[INTRO, ORCHESTRATOR],
-        AudienceKind::Root => &[INTRO, NATIVE_ROOT],
+        AudienceKind::Root if ensemblr => &[INTRO, ORCHESTRATOR, WAITING],
+        AudienceKind::Root => &[INTRO, NATIVE_ROOT, WAITING],
         AudienceKind::Manager => &[INTRO, MANAGER, SUB_AGENT],
         AudienceKind::Leaf => &[INTRO, LEAF, SUB_AGENT],
     };

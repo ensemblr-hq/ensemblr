@@ -25,7 +25,7 @@ pub use self::changes::{
 };
 pub use self::tool::{
     CallInput, CallState, ChatTab, ControlIcon, ImageShown, OUTPUT_HEAD, ReadImage, RichResult,
-    TestRun, ToolCall, ToolKind, cut,
+    TestRun, ToBackground, ToolCall, ToolKind, cut,
 };
 
 /// Who a line is, to the app and to GPUI.
@@ -548,7 +548,7 @@ pub struct WorkLine {
 pub struct Working {
     /// What, in words: "Running a command".
     pub label: SharedString,
-    /// For how long the turn has run.
+    /// For how long it has gone on: the call the label names, else the turn.
     pub elapsed: Option<Duration>,
     /// Whether the agent waits for the user: the diamond, still.
     pub needs_you: bool,

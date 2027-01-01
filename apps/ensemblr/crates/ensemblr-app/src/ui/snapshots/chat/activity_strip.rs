@@ -35,6 +35,7 @@ pub(super) const CLAUDE: SessionCapabilities = SessionCapabilities {
     goal_budget: false,
     goal: GoalCapability::SlashCommand,
     stop_background: true,
+    move_to_background: true,
     read_output: true,
     interrupt_spares_background: false,
 };
@@ -45,6 +46,7 @@ const CODEX: SessionCapabilities = SessionCapabilities {
     goal_budget: true,
     goal: GoalCapability::Native,
     stop_background: true,
+    move_to_background: false,
     read_output: true,
     interrupt_spares_background: true,
 };

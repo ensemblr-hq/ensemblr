@@ -30,6 +30,10 @@ pub(crate) enum ActivityCommand {
         run: String,
         done: Reply<()>,
     },
+    Move {
+        call: String,
+        done: Reply<()>,
+    },
     Output {
         task: String,
         run: String,
@@ -135,6 +139,9 @@ impl Actor {
         match command {
             ActivityCommand::Stop { task, run, done } => {
                 let _gone = done.send(self.stop_background(&task, &run).await);
+            }
+            ActivityCommand::Move { call, done } => {
+                let _gone = done.send(self.move_to_background(&call).await);
             }
             ActivityCommand::Output { task, run, done } => self.request_output(task, run, done),
             ActivityCommand::Goal {
@@ -250,8 +257,9 @@ impl Actor {
         self.out.request_failed(error)
     }
 
-    /// Reports an interrupt transport error, marking activity stale if needed.
-    pub(in crate::sessions) fn interrupt_failed(
+    /// Reports the `error` of a request about the running turn, an interrupt or
+    /// a move, marking activity stale if contact was lost. Returns the failure.
+    pub(in crate::sessions) fn turn_request_failed(
         &mut self,
         error: &SessionError,
     ) -> Result<(), Failure> {

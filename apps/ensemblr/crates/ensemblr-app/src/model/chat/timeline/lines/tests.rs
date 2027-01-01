@@ -9,7 +9,7 @@ use ensemblr_core::message::Message;
 use ensemblr_core::permission::{ApprovalAnswer, AskReason, RefuseReason};
 use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq, TurnFailure};
 use ensemblr_ui::timeline::{
-    Approval, ApprovalOutcome, CallState, Changes, Entry, Line, PromptState,
+    Approval, ApprovalOutcome, CallState, Changes, Entry, Line, PromptState, ToBackground,
 };
 use serde_json::json;
 
@@ -124,6 +124,7 @@ pub(super) fn lines_of(
 pub(super) fn facts<'a>(detail: &'a SessionDetail, ignored: &'a HashSet<PathBuf>) -> Facts<'a> {
     static NONE: std::sync::LazyLock<(HashSet<TimelineSeq>, HashSet<u32>)> =
         std::sync::LazyLock::new(Default::default);
+    static MOVES: std::sync::LazyLock<HashSet<String>> = std::sync::LazyLock::new(HashSet::new);
     Facts {
         store: None,
         running: None,
@@ -137,6 +138,7 @@ pub(super) fn facts<'a>(detail: &'a SessionDetail, ignored: &'a HashSet<PathBuf>
         shown_changes: &NONE.1,
         branch: None,
         ignored,
+        moves: &MOVES,
         resets: super::ResetFacts::default(),
     }
 }
@@ -1026,4 +1028,49 @@ fn a_discard_names_the_worktree_and_keeps_its_recovery_ref_verbatim() {
         Some(&result),
     );
     assert_eq!(verbs, [format!("Discarded parser, kept as {kept}")]);
+}
+
+/// A call offers the move only while it runs and the Harness says it holds the
+/// turn, and waits once it was asked for.
+#[test]
+fn only_a_command_that_holds_the_running_turn_offers_to_move() {
+    let input = || json!({"command": "ffmpeg -i in.mov out.mp4"});
+    let rows = [
+        prompt(1, 1, false),
+        call(2, 1, "Bash", input(), None),
+        call(3, 1, "Bash", input(), None),
+        call(4, 1, "Bash", input(), Some(false)),
+    ];
+    let mut detail = idle_detail();
+    detail.activity.foreground_calls = vec!["c2".to_owned(), "c4".to_owned()];
+    let offers = |detail: &SessionDetail, running: Option<u32>, moves: &[&str]| {
+        let (ignored, moves) = (
+            HashSet::new(),
+            moves.iter().map(|call| (*call).to_owned()).collect(),
+        );
+        let facts = Facts {
+            running,
+            moves: &moves,
+            calls_open: false,
+            ..facts(detail, &ignored)
+        };
+        build(&rows, &facts)
+            .lines
+            .iter()
+            .filter_map(|line| match &line.entry {
+                Entry::Tool(call) => Some(call.to_background),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+
+    let (no, offered) = (ToBackground::No, ToBackground::Offered);
+    assert_eq!(offers(&detail, Some(1), &[]), [offered, no, no]);
+    assert_eq!(
+        offers(&detail, Some(1), &["c2"]),
+        [ToBackground::Asked, no, no]
+    );
+    assert!(offers(&detail, None, &[]).iter().all(|offer| *offer == no));
+    detail.activity.stale = true;
+    assert_eq!(offers(&detail, Some(1), &[]), [no, no, no]);
 }

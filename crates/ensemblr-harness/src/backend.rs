@@ -145,6 +145,20 @@ pub trait Session: std::fmt::Debug + Send {
             .map(|()| BackgroundStop::Sent)
     }
 
+    /// Moves the shell command the tool call `call` runs to the background, so
+    /// the call returns and the turn goes on. Returns whether the Harness found
+    /// it running in the foreground.
+    ///
+    /// # Errors
+    ///
+    /// Returns a refusal if moving is unsupported.
+    async fn move_to_background(&mut self, call: &str) -> Result<bool, SessionError> {
+        let _ = call;
+        Err(SessionError::Refused(
+            "moving a command to the background is unsupported".to_owned(),
+        ))
+    }
+
     /// Requests a tail for `id`, returning a reply future independent of this Session.
     ///
     /// # Errors

@@ -241,6 +241,11 @@ pub const MORE_COPY: Msg = msg("ui-timeline-more-copy");
 /// The tooltip of a running sub-agent's own Stop button.
 pub const STOP_SUB_AGENT: Msg = msg("ui-timeline-stop-sub-agent");
 
+/// The button that moves the command of a running call to the background.
+pub const MOVE_TO_BACKGROUND: Msg = msg("ui-timeline-move-to-background");
+/// [`MOVE_TO_BACKGROUND`]'s tooltip: what the press does.
+pub const MOVE_TO_BACKGROUND_TIP: Msg = msg("ui-timeline-move-to-background-tip");
+
 /// A checkpoint's action.
 pub const RESTORE: Msg = msg("ui-timeline-restore");
 /// [`RESTORE`]'s tooltip: what the press does to the files.

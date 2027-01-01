@@ -40,6 +40,7 @@ tag_fn! {
         Request::ContinueAtReset { .. } => "continue_at_reset",
         Request::InterruptSession { .. } => "interrupt_session",
         Request::StopBackground { .. } => "stop_background",
+        Request::MoveToBackground { .. } => "move_to_background",
         Request::ReadBackgroundOutput { .. } => "read_background_output",
         Request::ChangeGoal { .. } => "change_goal",
         Request::CloseSession { .. } => "close_session",

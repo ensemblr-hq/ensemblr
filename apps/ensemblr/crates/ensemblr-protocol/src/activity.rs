@@ -35,6 +35,10 @@ pub struct SessionActivity {
     pub goal: Option<GoalView>,
     /// Background tasks known to the daemon.
     pub background: Vec<BackgroundTaskView>,
+    /// The tool calls whose shell commands hold the turn and can move to the
+    /// background: what `MoveToBackground` takes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub foreground_calls: Vec<String>,
     /// The activity operations supported for this Session.
     pub capabilities: SessionCapabilities,
     /// The Harness lost contact and the last reported activity may have changed.

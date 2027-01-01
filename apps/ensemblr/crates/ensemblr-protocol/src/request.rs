@@ -285,6 +285,14 @@ pub enum Request {
         /// The run token supplied with the task.
         run: String,
     },
+    /// Move the shell command a tool call runs to the background, so the turn
+    /// goes on → `Done`, also when the command already ended or moved.
+    MoveToBackground {
+        /// The Session.
+        session: SessionId,
+        /// The call, from `SessionActivity::foreground_calls`.
+        call: String,
+    },
     /// Read one background task's output tail → `BackgroundOutput`.
     ReadBackgroundOutput {
         /// The Session.
