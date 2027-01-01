@@ -1,4 +1,4 @@
-## What both apps say when a turn or an agent failed (ADR 0211, 0327).
+## What both apps say when a turn or an agent failed (ADR 0211, 0328).
 
 ui-failure-rate-limit = { $agent }: συμπληρώθηκε το όριο συχνότητας αιτημάτων της συνδρομής.
 ui-failure-billing = { $agent }: ο λογαριασμός του παρόχου δεν μπορεί να πληρώσει αυτόν τον γύρο.

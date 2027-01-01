@@ -9,8 +9,10 @@ use concierge_core::{Model, ThinkingLevel};
 use concierge_protocol::{ClaudeOptions, CommandOption, Failure, FailureKind, ModelOption};
 use ensemblr_harness::{ModelOption as SessionModel, SessionOptions, default_model};
 use serde::{Deserialize, Serialize};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 use tokio::sync::watch;
+use tokio::time::Instant;
 
 use crate::store::StoreHandle;
 
@@ -44,6 +46,10 @@ pub(crate) struct Offered {
     /// [`from_session`] leaves out of `latest` included. A saved default
     /// model is still on offer while it is here.
     values: Mutex<Vec<String>>,
+    /// When the last listing that read the models started (ADR 0327). A
+    /// process older than that knows an older list. Held while a listing or a
+    /// report is taken in, so neither lands between the other's two steps.
+    listed: Mutex<Option<Instant>>,
     /// Where the models are kept for the next start, if anywhere.
     cache: Option<Arc<Cache>>,
 }
@@ -68,10 +74,12 @@ struct Cache {
 }
 
 impl Default for Offered {
+    /// What no Harness has reported to yet, kept nowhere.
     fn default() -> Self {
         Self {
             latest: watch::Sender::new(ClaudeOptions::default()),
             values: Mutex::default(),
+            listed: Mutex::default(),
             cache: None,
         }
     }
@@ -102,6 +110,7 @@ impl Offered {
                 commands: Vec::new(),
             }),
             values: Mutex::new(seed.values),
+            listed: Mutex::default(),
             cache: Some(Arc::new(Cache {
                 store,
                 key,
@@ -111,11 +120,87 @@ impl Offered {
         }
     }
 
-    /// Records what a `claude` reported, with what earlier reports said of
-    /// the Harness's defaults where this one doesn't (see
-    /// [`with_defaults`]). Watchers hear only of a change.
-    pub(crate) fn report(&self, session: &SessionOptions) {
-        let options = with_defaults(from_session(session), &self.models());
+    /// Records what a process that started at `started` reported, `session`,
+    /// with what earlier reports said of the Harness's defaults where this one
+    /// doesn't (see [`with_defaults`]). One older than the last listing knows
+    /// an older list, so it changes nothing. Watchers hear only of a change.
+    /// Returns whether the models changed.
+    pub(crate) fn report(&self, session: &SessionOptions, started: Instant) -> bool {
+        self.take_unless_older(session, started, false)
+    }
+
+    /// Records what a listing that started at `started` read, as
+    /// [`Offered::report`] does. Watchers hear of it even when it changed
+    /// nothing, since a Task may show the older list of its own process. Of two
+    /// listings that overlap, the one that started last stands. Returns whether
+    /// the models changed.
+    pub(crate) fn list(&self, session: &SessionOptions, started: Instant) -> bool {
+        self.take_unless_older(session, started, true)
+    }
+
+    /// Takes in `session`, which a process that started at `started` reported
+    /// or, with `listing`, a listing read, unless a newer listing was taken in
+    /// before. None is taken in between the two steps. Returns whether the
+    /// models changed.
+    fn take_unless_older(&self, session: &SessionOptions, started: Instant, listing: bool) -> bool {
+        let mut listed = self.last_listed();
+        if is_older(started, *listed) {
+            return false;
+        }
+        if listing {
+            *listed = Some(started);
+        }
+        self.take(session, listing)
+    }
+
+    /// What a process that started at `started` and reported `session` offers
+    /// now: its own commands, and the models of the last listing when that is
+    /// newer than the process (ADR 0327) or the process couldn't list any. One
+    /// pinned to a model or level doesn't say the Harness's defaults; what
+    /// others said fills them in (ADR 0094).
+    pub(crate) fn current(&self, session: &SessionOptions, started: Instant) -> ClaudeOptions {
+        let own = from_session(session);
+        if session.models.is_empty() || self.listed_after(started) {
+            ClaudeOptions {
+                models: self.models(),
+                ..own
+            }
+        } else {
+            with_defaults(own, &self.models())
+        }
+    }
+
+    /// Whether the models were listed within the last `span`.
+    pub(crate) fn listed_within(&self, span: Duration) -> bool {
+        self.last_listed()
+            .is_some_and(|listed| listed.elapsed() < span)
+    }
+
+    /// Whether the models were listed after a process that started at
+    /// `started`, which then knows an older list.
+    pub(crate) fn listed_after(&self, started: Instant) -> bool {
+        is_older(started, *self.last_listed())
+    }
+
+    /// Locks and returns when the last listing started.
+    fn last_listed(&self) -> MutexGuard<'_, Option<Instant>> {
+        self.listed.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Takes `session`'s options as the latest, and tells watchers when they
+    /// differ or `tell` says so. One that couldn't list its models changes only
+    /// the commands. Returns whether the models changed.
+    fn take(&self, session: &SessionOptions, tell: bool) -> bool {
+        let reported = from_session(session);
+        if session.models.is_empty() {
+            self.latest.send_if_modified(|latest| {
+                let changed = latest.commands != reported.commands;
+                latest.commands = reported.commands;
+                changed || tell
+            });
+            return false;
+        }
+        let options = with_defaults(reported, &self.models());
         let values: Vec<String> = session
             .models
             .iter()
@@ -126,14 +211,14 @@ impl Offered {
             values: values.clone(),
         });
         *self.values.lock().unwrap_or_else(PoisonError::into_inner) = values;
+        let mut models_changed = false;
         self.latest.send_if_modified(|latest| {
-            if *latest == options {
-                false
-            } else {
-                *latest = options;
-                true
-            }
+            models_changed = latest.models != options.models;
+            let changed = *latest != options;
+            *latest = options;
+            changed || tell
         });
+        models_changed
     }
 
     /// Has the store keep `now`, unless it already does.
@@ -226,6 +311,12 @@ pub(crate) fn chosen_model(model: Option<String>) -> Result<Option<Model>, Failu
                 .map_err(|invalid| Failure::new(FailureKind::InvalidRequest, invalid.to_string()))
         })
         .transpose()
+}
+
+/// Whether a process or listing that started at `started` knows an older list
+/// than the listing that started at `listed`, if there was one.
+fn is_older(started: Instant, listed: Option<Instant>) -> bool {
+    listed.is_some_and(|listed| started < listed)
 }
 
 /// What a session offers, as clients see it: Claude Code's own pick and
@@ -406,6 +497,7 @@ mod tests {
     use concierge_protocol::{ClaudeOptions, FailureKind};
     use ensemblr_harness::{ModelOption as SessionModel, SessionOptions};
     use serde_json::{Map, json};
+    use tokio::time::{Duration, Instant};
 
     use super::{
         CACHE_KEY, Offered, chosen_model, from_session, newest_of_each_family, with_defaults,
@@ -419,6 +511,75 @@ mod tests {
             description: String::new(),
             extra: Map::new(),
         }
+    }
+
+    #[test]
+    fn a_process_older_than_the_last_listing_changes_nothing() {
+        let offering = |model: &str| SessionOptions {
+            models: vec![listed(model, model)],
+            commands: Vec::new(),
+        };
+        let offered = Offered::default();
+        let before = Instant::now();
+        let listing = before + Duration::from_secs(1);
+
+        assert!(!offered.listed_within(Duration::from_secs(60)));
+        assert!(offered.list(&offering("new"), listing));
+        assert!(offered.listed_within(Duration::from_secs(60)));
+        assert!(!offered.list(&offering("old"), before));
+        let older = offered.report(&offering("old"), before);
+        let models = offered.models();
+        let newer = offered.report(&offering("newest"), listing + Duration::from_secs(1));
+
+        assert!(!older);
+        assert!(
+            models.iter().any(|model| model.value == "new"),
+            "{models:?}"
+        );
+        assert!(newer);
+    }
+
+    #[test]
+    fn a_process_that_lists_no_models_leaves_the_last_list() {
+        let offered = Offered::default();
+        offered.report(
+            &SessionOptions {
+                models: vec![listed("gpt", "GPT")],
+                commands: Vec::new(),
+            },
+            Instant::now(),
+        );
+        let before = offered.models();
+        let none = SessionOptions::default();
+
+        let changed = offered.report(&none, Instant::now());
+
+        assert!(!changed);
+        assert_eq!(offered.models(), before);
+        assert_eq!(offered.current(&none, Instant::now()).models, before);
+    }
+
+    #[test]
+    fn a_process_older_than_the_last_listing_offers_what_that_listed() {
+        let offering = |model: &str| SessionOptions {
+            models: vec![listed(model, model)],
+            commands: Vec::new(),
+        };
+        let offered = Offered::default();
+        let before = Instant::now();
+        let listing = before + Duration::from_secs(1);
+        offered.list(&offering("new"), listing);
+
+        let older = offered.current(&offering("old"), before);
+        let newer = offered.current(&offering("newest"), listing + Duration::from_secs(1));
+
+        let values = |options: &ClaudeOptions| -> Vec<String> {
+            let models = options.models.iter();
+            models.map(|model| model.value.clone()).collect()
+        };
+        assert!(values(&older).contains(&"new".to_owned()));
+        assert!(!values(&older).contains(&"old".to_owned()));
+        assert!(values(&newer).contains(&"newest".to_owned()));
     }
 
     /// What Claude Code 2.1.292 lists for a Max subscription.
@@ -499,10 +660,10 @@ mod tests {
         let mut watcher = offered.watch();
         let opus = session_with(&[("opus", "Opus 5.5")]);
 
-        offered.report(&opus);
+        offered.report(&opus, Instant::now());
         assert!(watcher.has_changed().unwrap());
         watcher.mark_unchanged();
-        offered.report(&opus);
+        offered.report(&opus, Instant::now());
 
         assert!(!watcher.has_changed().unwrap());
         assert_eq!(*offered.watch().borrow(), from_session(&opus));
@@ -513,11 +674,14 @@ mod tests {
         let offered = Offered::default();
         assert_eq!(offered.values(), Vec::<String>::new());
 
-        offered.report(&session_with(&[
-            ("default", "Default (recommended)"),
-            ("opus", "Opus 5.5"),
-            ("claude-opus-4-6", "Opus 4.6"),
-        ]));
+        offered.report(
+            &session_with(&[
+                ("default", "Default (recommended)"),
+                ("opus", "Opus 5.5"),
+                ("claude-opus-4-6", "Opus 4.6"),
+            ]),
+            Instant::now(),
+        );
 
         let shown: Vec<String> = offered.models().into_iter().map(|m| m.value).collect();
         assert_eq!(shown, ["default", "opus"]);
@@ -663,40 +827,45 @@ mod tests {
     #[test]
     fn what_a_pinned_session_cant_say_comes_from_what_was_said_before() {
         let offered = Offered::default();
-        offered.report(&SessionOptions {
-            models: vec![
-                with_extra(
-                    "openai/gpt-5.5",
-                    "GPT-5.5",
-                    &json!({"isDefault": true, "defaultReasoningEffort": "medium",
+        offered.report(
+            &SessionOptions {
+                models: vec![
+                    with_extra(
+                        "openai/gpt-5.5",
+                        "GPT-5.5",
+                        &json!({"isDefault": true, "defaultReasoningEffort": "medium",
                             "supportedEffortLevels": ["low", "medium", "high"]}),
-                ),
-                with_extra(
-                    "openai/gpt-4.1",
-                    "GPT-4.1",
-                    &json!({"defaultReasoningEffort": "high",
+                    ),
+                    with_extra(
+                        "openai/gpt-4.1",
+                        "GPT-4.1",
+                        &json!({"defaultReasoningEffort": "high",
                             "supportedEffortLevels": ["low", "high"]}),
-                ),
-            ],
-            commands: Vec::new(),
-        });
+                    ),
+                ],
+                commands: Vec::new(),
+            },
+            Instant::now(),
+        );
 
-        offered.report(&SessionOptions {
-            models: vec![
-                with_extra(
-                    "openai/gpt-5.5",
-                    "GPT-5.5",
-                    &json!({"supportedEffortLevels": ["low", "medium", "high"]}),
-                ),
-                // It no longer offers the level said before.
-                with_extra(
-                    "openai/gpt-4.1",
-                    "GPT-4.1",
-                    &json!({"supportedEffortLevels": ["low"]}),
-                ),
-            ],
-            commands: Vec::new(),
-        });
+        offered.report(
+            &SessionOptions {
+                models: vec![
+                    with_extra(
+                        "openai/gpt-5.5",
+                        "GPT-5.5",
+                        &json!({"supportedEffortLevels": ["low", "medium", "high"]}),
+                    ),
+                    with_extra(
+                        "openai/gpt-4.1",
+                        "GPT-4.1",
+                        &json!({"supportedEffortLevels": ["low"]}),
+                    ),
+                ],
+                commands: Vec::new(),
+            },
+            Instant::now(),
+        );
 
         assert_eq!(
             summary(&offered.watch().borrow()),
@@ -715,7 +884,7 @@ mod tests {
     #[test]
     fn a_new_default_replaces_the_one_said_before() {
         let offered = Offered::default();
-        offered.report(&codex());
+        offered.report(&codex(), Instant::now());
         let mut moved = codex();
         for model in &mut moved.models {
             model.extra.insert(
@@ -724,7 +893,7 @@ mod tests {
             );
         }
 
-        offered.report(&moved);
+        offered.report(&moved, Instant::now());
 
         let marked: Vec<String> = offered
             .models()
@@ -771,11 +940,14 @@ mod tests {
         let offered = Offered::cached(store.clone(), CACHE_KEY);
         assert_eq!(offered.models(), []);
 
-        offered.report(&session_with(&[
-            ("default", "Default (recommended)"),
-            ("opus", "Opus 5.5"),
-            ("claude-opus-4-6", "Opus 4.6"),
-        ]));
+        offered.report(
+            &session_with(&[
+                ("default", "Default (recommended)"),
+                ("opus", "Opus 5.5"),
+                ("claude-opus-4-6", "Opus 4.6"),
+            ]),
+            Instant::now(),
+        );
         while store.meta(CACHE_KEY).await.unwrap().is_none() {
             tokio::task::yield_now().await;
         }

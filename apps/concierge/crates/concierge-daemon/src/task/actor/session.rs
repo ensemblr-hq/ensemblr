@@ -121,6 +121,7 @@ impl Actor {
             None,
         );
         self.stale = Stale::default();
+        self.started_at = Instant::now();
         self.session = Slot::Starting(starting);
         self.tell_waiting();
     }

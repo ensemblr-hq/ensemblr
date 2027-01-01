@@ -1,5 +1,7 @@
 # The composer names the Harness's default level and lists every Harness's models before the first message
 
+Amended by [ADR 0327](0327-pis-models-follow-its-sign-ins-and-the-other-harnesses-are-listed-every-few-hours.md): the daemon lists models again while it runs, not only when it starts.
+
 Partly supersedes ADR 0091. The model picker said "Opus 5.5 · Default" for a thinking level left to the Harness, and the user couldn't tell whether that meant Low or Max. Codex's model menu had no row for Codex's own pick, so a Task on Codex's default model had nothing checked, and once the user picked a model nothing led back to Codex's. Pi listed no models until a Task on Pi had sent its first message. And the two-line placeholder ADR 0091 introduced looked crowded.
 
 ## Decision

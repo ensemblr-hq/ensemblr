@@ -1,5 +1,5 @@
 //! What both apps say when a turn or an agent failed, and what a failed agent's
-//! opened card shows (ADR 0211, 0327). A failed turn's own row is each app's:
+//! opened card shows (ADR 0211, 0328). A failed turn's own row is each app's:
 //! they offer different ways out of it.
 
 use ensemblr_base::{CancelledBy, Harness, Limit, TurnFailure};

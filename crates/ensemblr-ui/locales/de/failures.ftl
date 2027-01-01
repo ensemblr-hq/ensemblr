@@ -1,4 +1,4 @@
-## What both apps say when a turn or an agent failed (ADR 0211, 0327).
+## What both apps say when a turn or an agent failed (ADR 0211, 0328).
 
 ui-failure-rate-limit = { $agent } hat das Ratenlimit seines Tarifs erreicht.
 ui-failure-billing = Das Anbieterkonto von { $agent } kann diesen Turn nicht bezahlen.

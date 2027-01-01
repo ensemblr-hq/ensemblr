@@ -94,7 +94,7 @@ pub(crate) enum Item {
     Permission(PermissionLine),
 }
 
-/// Why a turn failed, as the history keeps it (ADR 0327).
+/// Why a turn failed, as the history keeps it (ADR 0328).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FailedTurn {
     /// What the daemon said of it, in a sentence of its own or the Harness's.
@@ -512,7 +512,8 @@ impl Timeline {
             | Update::SharingChanged { .. }
             | Update::TypingChanged { .. }
             | Update::ProjectsChanged
-            | Update::AutomationsChanged => {}
+            | Update::AutomationsChanged
+            | Update::ModelsChanged => {}
         }
     }
 

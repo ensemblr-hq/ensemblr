@@ -1,5 +1,5 @@
 //! Why a turn, or the work of an agent, failed: how the log keeps it
-//! (ADR 0327).
+//! (ADR 0328).
 
 use concierge_core::{CancelledBy, FailureCause, Limit, TurnFailure};
 use serde::{Deserialize, Serialize};

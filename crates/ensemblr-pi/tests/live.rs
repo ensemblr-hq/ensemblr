@@ -20,9 +20,10 @@ use ensemblr_harness::{
     StartError, TurnResult,
 };
 use ensemblr_pi::{
-    EXTENSION, EXTENSION_FILE, Pi, PiBackend, PiSession, TESTED_VERSIONS, session_file,
+    EXTENSION, EXTENSION_FILE, HomeWatch, Pi, PiBackend, PiSession, TESTED_VERSIONS, session_file,
     session_not_found,
 };
+use tokio::sync::mpsc;
 use tokio::time::timeout;
 
 /// How long one turn may take before the test gives up on it.
@@ -199,6 +200,133 @@ async fn a_live_session_asks_before_a_command_asks_a_question_and_resumes_by_fil
             .as_deref()
             .is_some_and(|text| text.contains("note.txt")),
         "{result:?}"
+    );
+    session.stop().await.unwrap();
+}
+
+/// A made-up key is enough, since Pi lists a provider's models without asking
+/// the provider, so this uses no account. The home is a throwaway one that
+/// `PI_CODING_AGENT_DIR` names. A listing that set off another would come
+/// before the one for `models.json`, without its model.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_live_sign_in_is_listed_once_and_a_listing_sets_off_no_other() {
+    if !enabled() {
+        eprintln!("skipped: set CONCIERGE_LIVE_PI=1 to run against the installed pi");
+        return;
+    }
+    let pi = Pi::locate().await.expect("pi is installed");
+    let home = tempfile::tempdir().unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let backend = PiBackend::new(pi, PathBuf::new(), home.path().to_owned());
+    let settings = SpawnSettings {
+        environment: vec![(
+            "PI_CODING_AGENT_DIR".into(),
+            Some(home.path().as_os_str().to_owned()),
+        )],
+        ..SpawnSettings::new(directory.path())
+    };
+    let watch = HomeWatch::start(home.path()).unwrap();
+    let _no_provider = backend.offered_with(&settings).await;
+    let (listed, mut listings) = mpsc::unbounded_channel();
+    tokio::spawn(watch.follow(move || {
+        let (backend, settings, listed) = (backend.clone(), settings.clone(), listed.clone());
+        async move {
+            let offer = backend.offered_with(&settings).await.unwrap();
+            let models: Vec<String> = offer.models.into_iter().map(|model| model.value).collect();
+            let _test_over = listed.send(models);
+        }
+    }));
+
+    std::fs::write(
+        home.path().join("auth.json"),
+        r#"{"mistral":{"type":"api_key","key":"made-up"}}"#,
+    )
+    .unwrap();
+    let signed_in = timeout(TURN_TIMEOUT, listings.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        signed_in.iter().any(|model| model.starts_with("mistral/")),
+        "{signed_in:?}"
+    );
+    std::fs::write(
+        home.path().join("models.json"),
+        r#"{"providers":{"local":{"baseUrl":"http://127.0.0.1:9/v1","api":"openai-completions","apiKey":"made-up","models":[{"id":"tiny"}]}}}"#,
+    )
+    .unwrap();
+    let added = timeout(TURN_TIMEOUT, listings.recv())
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert!(added.iter().any(|model| model == "local/tiny"), "{added:?}");
+    assert!(listings.try_recv().is_err());
+}
+
+/// Pi refuses a model it didn't find as it started, and finds it once it reads
+/// its models again (ADR 0327). The keys are made up and no message is sent, so
+/// this uses no account.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_live_session_moves_to_a_provider_added_since_it_started() {
+    if !enabled() {
+        eprintln!("skipped: set CONCIERGE_LIVE_PI=1 to run against the installed pi");
+        return;
+    }
+    let pi = Pi::locate().await.expect("pi is installed");
+    let home = tempfile::tempdir().unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let extension = directory.path().join(EXTENSION_FILE);
+    std::fs::write(&extension, EXTENSION).unwrap();
+    std::fs::write(
+        home.path().join("auth.json"),
+        r#"{"mistral":{"type":"api_key","key":"made-up"}}"#,
+    )
+    .unwrap();
+    let settings = SpawnSettings {
+        environment: vec![(
+            "PI_CODING_AGENT_DIR".into(),
+            Some(home.path().as_os_str().to_owned()),
+        )],
+        ..SpawnSettings::new(directory.path())
+    };
+    let id: SessionId = "28a5b85d-1e6e-45f4-a642-61ac2d4563c8".parse().unwrap();
+    let backend = PiBackend::new(pi, extension, home.path().to_owned());
+    let mut session = backend
+        .start(&settings, SessionStart::New(id))
+        .await
+        .unwrap();
+    std::fs::write(
+        home.path().join("auth.json"),
+        r#"{"mistral":{"type":"api_key","key":"made-up"},"deepseek":{"type":"api_key","key":"made-up"}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        home.path().join("models.json"),
+        r#"{"providers":{"local":{"baseUrl":"http://127.0.0.1:9/v1","api":"openai-completions","apiKey":"made-up","models":[{"id":"tiny"}]}}}"#,
+    )
+    .unwrap();
+
+    let offer = backend.offered_with(&settings).await.unwrap();
+    let signed_in = offer
+        .models
+        .iter()
+        .find(|model| model.value.starts_with("deepseek/"))
+        .unwrap();
+    let to_signed_in = session.set_model(Some(&signed_in.value)).await;
+    let moved = session.set_model(Some("local/tiny")).await;
+    let never = session.set_model(Some("local/none")).await;
+
+    assert!(to_signed_in.is_ok(), "{to_signed_in:?}");
+    assert!(moved.is_ok(), "{moved:?}");
+    assert!(never.is_err());
+    assert!(
+        session
+            .options()
+            .commands
+            .iter()
+            .all(|command| !command.name.starts_with("concierge")),
+        "the user is shown Concierge's own command"
     );
     session.stop().await.unwrap();
 }

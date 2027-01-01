@@ -112,22 +112,30 @@ impl ComposerState {
         }
     }
 
-    /// Asks for the models the picker offers, keeping the answer and
-    /// redrawing through `cx` when it comes.
-    pub(super) fn load_catalogue(&self, cx: &mut Context<'_, Self>) {
+    /// Asks for the models again through `cx` when a daemon said they may have
+    /// changed since the last time. The ones listed stay until the answer.
+    pub(super) fn follow_models(&mut self, cx: &mut Context<'_, Self>) {
+        if self.app.read(cx).models_revision() != self.models_revision {
+            self.load_catalogue(cx);
+        }
+    }
+
+    /// Asks for the models the picker offers, in place of an answer still on
+    /// its way, keeping the answer and redrawing through `cx` when it comes.
+    pub(super) fn load_catalogue(&mut self, cx: &mut Context<'_, Self>) {
+        self.models_revision = self.app.read(cx).models_revision();
         let Some(listing) = self.client_run(cx, |client| async move { client.list_models().await })
         else {
             return;
         };
-        cx.spawn(async move |this, cx| {
+        self.listing = Some(cx.spawn(async move |this, cx| {
             if let Ok(catalogue) = listing.await {
                 let _closed = this.update(cx, |this, cx| {
                     this.catalogue = Some(catalogue);
                     cx.notify();
                 });
             }
-        })
-        .detach();
+        }));
     }
 
     /// Says why `error` stopped a change in the strip. A refused change

@@ -122,6 +122,8 @@ Keyboard: the arrow keys move in a column, right and left arrow move between the
 
 A change applies from the Task's next message, and the history notes it, for example "Model changed to…" or "Thinking level changed to…". A Pi Task never offers Anthropic's models. Until the Harness has started once, the picker says the models show up once it has.
 
+A provider you add in Pi, with `/login` or in its `models.json`, shows up in the picker a few seconds later. New models of the other Harnesses show up within about four hours, or when you restart Concierge.
+
 ![The model picker with Opus 5.5 highlighted, its thinking levels on the right and Access level and Approval mode in the footer](images/tasks-model-picker.png)
 
 ![The picker on another Harness's tab of a Task that has sent, saying to start a new Task to use Codex](images/tasks-model-picker-held.png)

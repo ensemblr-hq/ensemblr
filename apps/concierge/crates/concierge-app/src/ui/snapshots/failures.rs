@@ -1,4 +1,4 @@
-//! What went wrong, in the Task view (ADR 0327): a failed agent's card between
+//! What went wrong, in the Task view (ADR 0328): a failed agent's card between
 //! finished ones, closed, open and with its raw error; finished and stopped
 //! agents opened in the same place; and turns that failed, folded work above
 //! them. At the three widths of the visual matrix, and in the smallest window.

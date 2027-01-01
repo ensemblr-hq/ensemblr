@@ -1,4 +1,4 @@
-## What both apps say when a turn or an agent failed (ADR 0211, 0327).
+## What both apps say when a turn or an agent failed (ADR 0211, 0328).
 
 ui-failure-rate-limit = { $agent }이(가) 요금제의 요청 한도에 도달했어요.
 ui-failure-billing = { $agent }의 제공업체 계정에서 이 턴의 비용을 결제할 수 없어요.

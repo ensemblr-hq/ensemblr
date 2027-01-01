@@ -1,4 +1,4 @@
-## What both apps say when a turn or an agent failed (ADR 0211, 0327).
+## What both apps say when a turn or an agent failed (ADR 0211, 0328).
 
 # A failed turn's or agent's sentence; each names the agent, such as Claude Code. Case: a rate limit.
 ui-failure-rate-limit = { $agent } hit its plan's rate limit.

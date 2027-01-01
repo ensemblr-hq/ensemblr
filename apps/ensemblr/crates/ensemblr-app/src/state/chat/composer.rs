@@ -131,6 +131,10 @@ pub(crate) struct ComposerState {
     /// A message is on its way.
     sending: bool,
     catalogue: Option<Catalogue>,
+    /// The catalogue on its way, if it was asked for.
+    listing: Option<Task<()>>,
+    /// The app's `models_revision` the catalogue was last asked for at.
+    models_revision: u64,
     /// The Workspace's saved Session summaries, newest first, as the
     /// daemon last listed them.
     summaries: Vec<ensemblr_client::SavedSummary>,
@@ -204,8 +208,11 @@ impl ComposerState {
             (draft, problem.filter(|why| !why.is_empty()))
         });
         let draft = given;
-        cx.observe(&app, |this, _, cx| this.backlog_changed(cx))
-            .detach();
+        cx.observe(&app, |this, _, cx| {
+            this.backlog_changed(cx);
+            this.follow_models(cx);
+        })
+        .detach();
         let mut this = Self {
             app,
             workspace,
@@ -224,6 +231,8 @@ impl ComposerState {
             refusal: None,
             sending: false,
             catalogue: None,
+            listing: None,
+            models_revision: 0,
             summaries: Vec::new(),
             offered_commands: None,
             command_lists: 0,

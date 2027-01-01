@@ -1,4 +1,4 @@
-//! Why a turn or an agent failed, between the store and clients (ADR 0327).
+//! Why a turn or an agent failed, between the store and clients (ADR 0328).
 
 use concierge_core::{FailureCause, TurnFailure};
 use concierge_event::NoticeRemedy;

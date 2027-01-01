@@ -100,6 +100,8 @@ A Harness is the agent program Ensemblr runs for a Session. Ensemblr supports fo
 
 Ensemblr drives the Harness programs you install yourself. It never reads or stores their credentials. Each Harness has to be installed and signed in before its models appear; the setup wizard and Settings walk you through that (see [Settings](settings.md)).
 
+A provider you add in Pi, with `/login` or in its `models.json`, shows up in the model picker a few seconds later. New models of the other Harnesses show up within about four hours, or when you restart Ensemblr.
+
 A Muse Code Session needs Muse Code 1.5.5 or later, and it differs in a few ways:
 
 - Muse also reads your Claude Code and Codex rules and skills, as it does in a terminal.

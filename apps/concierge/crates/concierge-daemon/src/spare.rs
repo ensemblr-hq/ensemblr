@@ -111,7 +111,10 @@ struct Reservation {
     /// How many times the Concierge Skills had been written when it
     /// started: it loaded them as they were then (ADR 0090).
     skills: u64,
-    /// When its `claude` was started, by the monotonic clock.
+    /// When its `claude` was started, and with that listed its models
+    /// (ADR 0327).
+    started: Instant,
+    /// When its `claude` was ready, by the monotonic clock.
     since: Instant,
     /// The same moment by the wall clock, which keeps counting while the
     /// machine sleeps.
@@ -260,6 +263,9 @@ fn launched(reservation: &Reservation) -> Launched {
 }
 
 impl Inner {
+    /// [`Reserve::adopt`] for `request`. A Chat that asked for another mode, or
+    /// starts on another model or level, can't take this spare; the next Chat
+    /// that matches it still can.
     async fn adopt(&self, request: &Task) -> Option<Adoption> {
         if self.shared.is_stopping() || !launch::is_plain_chat(request) {
             return None;
@@ -267,9 +273,6 @@ impl Inner {
         let _gate = self.gate.try_lock().ok()?;
         let reservation = {
             let mut reserved = lock(&self.reservation);
-            // A Chat that asked for another mode, or starts on another model
-            // or level, can't take this spare; the next Chat that matches
-            // it still can.
             if reserved.as_ref()?.start != ChatStart::of(request) {
                 return None;
             }
@@ -297,6 +300,7 @@ impl Inner {
                 model: reservation.settings.model,
                 effort: reservation.settings.effort,
                 unused_after: self.setup.unused_after,
+                started: reservation.started,
             },
         })
     }
@@ -438,14 +442,21 @@ impl Inner {
 
     /// Makes a Scratch and starts a `claude` for the next plain Chat, which
     /// starts with `start`.
+    ///
+    /// None starts while Ensemblr is connected: its token would belong to no
+    /// Task (ADR 0124), and a spare runs unsandboxed, where Ensemblr's root
+    /// would be writable. The skills are read once they are written, since a
+    /// later write makes the spare stale. The reservation is recorded before
+    /// `claude` starts, so a stop that interrupts the start still finds the
+    /// Scratch to remove. The handshake says what the next Chat's composer can
+    /// offer, and is the listing of Claude Code's models that open Tasks follow
+    /// (ADR 0327). One without models keeps the last list.
     async fn prepare(&self, start: ChatStart) -> Result<(), PrepareError> {
         let backend = self.shared.backend.as_ref().ok_or(PrepareError::NoClaude)?;
         let build = backend.cli().build().await;
         let connectors = connectors::for_plain_chat(&self.shared)
             .await
             .ok_or(PrepareError::Connectors)?;
-        // Its token would belong to no Task (ADR 0124), and a spare runs
-        // unsandboxed, where Ensemblr's root would be writable.
         if connectors.ensemblr
             || crate::ensemblr::read_only_root(&self.shared, None)
                 .await
@@ -468,7 +479,6 @@ impl Inner {
         )
         .with_model(start.model.clone())
         .with_thinking_level(start.thinking_level);
-        // Read once they are written: a later write makes the spare stale.
         let skills = crate::skills::prepared(&self.shared).await;
         let generation = self.shared.skills.generation();
         let agents = agents::Launched {
@@ -492,8 +502,7 @@ impl Inner {
             self.remove_scratch(&scratch).await;
             return Err(PrepareError::NotPlain);
         };
-        // Recorded before `claude` starts, so a stop that interrupts the
-        // start still finds the Scratch to remove.
+        let started = Instant::now();
         *lock(&self.reservation) = Some(Reservation {
             task,
             scratch: scratch.clone(),
@@ -503,17 +512,19 @@ impl Inner {
             settings: settings.clone(),
             build,
             skills: generation,
+            started,
             since: Instant::now(),
             since_wall: self.shared.clock.now(),
         });
-        let started = Instant::now();
         if let Err(error) = self.spare.prepare(settings).await {
             self.forget().await;
             return Err(PrepareError::Start(error));
         }
-        // Its handshake says what the next Chat's composer can offer.
-        if let Some(options) = self.spare.options() {
-            self.shared.offered.report(&options);
+        let options = self.spare.options();
+        if let Some(options) = options.filter(|options| !options.models.is_empty())
+            && self.shared.offered.list(&options, started)
+        {
+            self.shared.publish_models();
         }
         if let Some(reservation) = lock(&self.reservation).as_mut() {
             reservation.since = Instant::now();

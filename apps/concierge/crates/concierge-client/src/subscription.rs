@@ -136,6 +136,9 @@ pub enum TaskListEvent {
     /// The Automations changed, here or on another Machine. Ask for them again with
     /// [`Client::list_automations`](crate::Client::list_automations).
     AutomationsChanged,
+    /// The models a Harness offers changed. Ask for them again with
+    /// [`Client::new_task_defaults`](crate::Client::new_task_defaults).
+    ModelsChanged,
     /// The connection dropped, or this client fell too far behind the
     /// updates. The next call to [`TaskListSubscription::next`] subscribes
     /// again.
@@ -208,6 +211,7 @@ impl TaskListSubscription {
                 Update::ConnectorsChanged => return Ok(TaskListEvent::ConnectorsChanged),
                 Update::ProjectsChanged => return Ok(TaskListEvent::ProjectsChanged),
                 Update::AutomationsChanged => return Ok(TaskListEvent::AutomationsChanged),
+                Update::ModelsChanged => return Ok(TaskListEvent::ModelsChanged),
                 _ => {}
             }
         }

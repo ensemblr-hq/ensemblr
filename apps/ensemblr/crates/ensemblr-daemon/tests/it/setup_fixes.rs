@@ -113,6 +113,7 @@ impl World {
             ..Config::new(places).without_file_watching()
         };
         config.harness_homes.home = self.dir.path().join("home");
+        fs::create_dir_all(&config.harness_homes.home).unwrap();
         tune(&mut config);
         let sudo_dir = self.dir.path().join("sudo-bin");
         program(

@@ -202,6 +202,10 @@ pub enum Update {
     /// The Automations changed, here or on another Machine: a client showing
     /// them asks for them again. A Task list subscription gets this.
     AutomationsChanged,
+    /// The models a Harness offers changed: a client showing them, as a new
+    /// Task's composer does, asks for the new Task defaults again. A Task
+    /// list subscription gets this.
+    ModelsChanged,
     /// A Task asks to use Computer use this turn.
     ComputerUseConsent {
         /// The Task.

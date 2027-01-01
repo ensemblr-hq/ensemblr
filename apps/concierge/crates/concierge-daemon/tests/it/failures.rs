@@ -1,5 +1,5 @@
 //! Why a turn or an agent failed, as the history keeps it beside the sentence
-//! it always had (ADR 0327), driven through `concierge-client` with the fake
+//! it always had (ADR 0328), driven through `concierge-client` with the fake
 //! Harnesses.
 #![expect(
     clippy::unwrap_used,

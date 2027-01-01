@@ -1,4 +1,4 @@
-## What both apps say when a turn or an agent failed (ADR 0211, 0327).
+## What both apps say when a turn or an agent failed (ADR 0211, 0328).
 
 ui-failure-rate-limit = { $agent } 已达到套餐的速率上限。
 ui-failure-billing = { $agent } 的服务提供方账户无法支付本轮费用。

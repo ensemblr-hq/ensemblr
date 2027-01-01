@@ -1,6 +1,6 @@
 # The daemon runs a vendor's installer and sign-in when the user asks
 
-Amended by ADR 0327: in Concierge, a sign-in that replaces a login the Harness still claims runs to its own end.
+Amended by ADR 0328: in Concierge, a sign-in that replaces a login the Harness still claims runs to its own end.
 
 Both apps drive programs the user installs and signs in to themselves: Claude Code, Codex and Pi, and in Ensemblr also git and `gh`. Until now the apps only pointed at the fix. Ensemblr's Setup checks offered a command to copy or a page to open, and "the app never runs a fix itself" (phase 15). Concierge installed nothing (ADR 0001), though ADR 0050 already lets its daemon start `claude auth login`. Someone who has never opened a terminal met a list of commands at first launch. This ADR lets the daemon take the two steps a vendor's own program can take unattended, and keeps every credential out of our hands.
 

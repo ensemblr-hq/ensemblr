@@ -1,6 +1,6 @@
 //! Why a turn, or the work of an agent, failed: the sentence every reader of
 //! the history gets, and beside it the cause that tells a client what helps
-//! (ADR 0327).
+//! (ADR 0328).
 
 use concierge_core::{FailureCause, TurnFailure};
 use concierge_event::TaskActivity;

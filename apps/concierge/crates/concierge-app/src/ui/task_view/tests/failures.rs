@@ -1,4 +1,4 @@
-//! A failed turn's row and a failed agent's opened card (ADR 0327): the
+//! A failed turn's row and a failed agent's opened card (ADR 0328): the
 //! sentence, the raw error behind Details, and the ways on, by pointer and by
 //! keyboard.
 

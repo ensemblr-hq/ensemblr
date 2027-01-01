@@ -96,6 +96,30 @@ impl Pi {
             .unwrap_or_else(|| user_home.join(DEFAULT_HOME))
     }
 
+    /// Where this `pi` looks for its sign-ins, which [`HomeWatch`] follows:
+    /// [`Pi::home_directory`] for `user_home`, unless only this process's own
+    /// `PI_CODING_AGENT_DIR` moves it, which `pi` inherits.
+    ///
+    /// [`HomeWatch`]: crate::HomeWatch
+    #[must_use]
+    pub fn sign_in_directory(&self, user_home: &Path) -> PathBuf {
+        self.sign_ins_under(user_home, std::env::var_os(HOME_VARIABLE))
+    }
+
+    /// [`Pi::sign_in_directory`] for `user_home`, where this process's own
+    /// `PI_CODING_AGENT_DIR` is `inherited`.
+    fn sign_ins_under(&self, user_home: &Path, inherited: Option<OsString>) -> PathBuf {
+        let named = self
+            .environment
+            .iter()
+            .any(|(name, _)| name == HOME_VARIABLE);
+        inherited
+            .filter(|_| !named)
+            .and_then(|value| expand_home(Path::new(&value), user_home))
+            .filter(|home| home.is_absolute())
+            .unwrap_or_else(|| self.home_directory(user_home))
+    }
+
     /// A command that runs the binary through `wrapper`, when there is one,
     /// with the login shell's environment, without the AppImage runtime's
     /// variables, `extra` on top of it, and the wrapper's variables on top
@@ -167,7 +191,7 @@ mod tests {
 
     use ensemblr_harness::CliVersion;
 
-    use super::{Pi, TESTED_VERSIONS, parse_version};
+    use super::{HOME_VARIABLE, Pi, TESTED_VERSIONS, parse_version};
 
     /// Checks that Pi gets neither AppImage variables nor a synthetic bundle path.
     #[test]
@@ -242,5 +266,23 @@ mod tests {
             with("").home_directory(user),
             Path::new("/home/user/.pi/agent")
         );
+    }
+
+    #[test]
+    fn sign_ins_are_where_the_login_shell_says_else_where_this_process_says() {
+        let user = Path::new("/home/user");
+        let mine = || Some(OsString::from("/srv/mine"));
+        let plain = Pi::at("/bin/pi");
+        let named = Pi {
+            environment: vec![(HOME_VARIABLE.into(), "/srv/shell".into())],
+            ..plain.clone()
+        };
+
+        assert_eq!(
+            plain.sign_ins_under(user, None),
+            Path::new("/home/user/.pi/agent")
+        );
+        assert_eq!(plain.sign_ins_under(user, mine()), Path::new("/srv/mine"));
+        assert_eq!(named.sign_ins_under(user, mine()), Path::new("/srv/shell"));
     }
 }

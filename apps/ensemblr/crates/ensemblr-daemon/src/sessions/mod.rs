@@ -88,7 +88,7 @@ pub(crate) use self::feeds::{
     at_rest, at_rest_now, disconnected, follow, imported, opened, plan_pending, subscribe,
     unsubscribe,
 };
-pub(crate) use self::harnesses::{Choice, Unpicked};
+pub(crate) use self::harnesses::{Choice, RELIST_EVERY, Unpicked};
 pub(crate) use self::notes::{flush_timeline, note, stop};
 use self::open::send;
 pub(crate) use self::open::{
@@ -588,17 +588,20 @@ pub(crate) fn mode_of(
 }
 
 /// Runs once the daemon's state is open: starts the store writer, probes
-/// the Harnesses in the background, and tells the hub
+/// the Harnesses in the background, now and every few hours, and tells the hub
 /// of every recorded Session. None of those runs: they show as idle, and
 /// the next message resumes one (spec 5).
 pub(crate) fn started(shared: &Arc<Shared>) {
     let writer = Arc::clone(&shared.sessions.writer);
     tokio::spawn(writer::run(writer, Arc::downgrade(shared)));
     let probing = Arc::clone(shared);
-    shared
-        .tasks
-        .clone()
-        .spawn(async move { probing.sessions.harnesses.probe(&probing).await });
+    shared.tasks.clone().spawn(async move {
+        probing.sessions.harnesses.probe(&probing).await;
+        let every = probing.config.relist_every;
+        let probed = Arc::downgrade(&probing);
+        drop(probing);
+        harnesses::relist_now_and_then(probed, every).await;
+    });
     let (recorded, projects) = {
         let records = shared.state.records();
         let projects: HashMap<_, _> = records

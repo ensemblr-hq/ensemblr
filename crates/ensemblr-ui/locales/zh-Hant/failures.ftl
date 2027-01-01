@@ -1,4 +1,4 @@
-## What both apps say when a turn or an agent failed (ADR 0211, 0327).
+## What both apps say when a turn or an agent failed (ADR 0211, 0328).
 
 ui-failure-rate-limit = { $agent } 已達方案的頻率限制。
 ui-failure-billing = { $agent } 的供應商帳號無法支付這一輪的費用。

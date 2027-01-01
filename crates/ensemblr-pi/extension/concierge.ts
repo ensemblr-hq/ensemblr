@@ -20,6 +20,9 @@
  *   any tool runs, so a token in it never reaches a command, and it isn't
  *   on the command line. A dialog can't carry it: Pi doesn't read its RPC
  *   input until `session_start` is over.
+ * - The command `concierge-reload-models` has Pi read its sign-ins and models
+ *   again. Pi does that only as it starts, and a model from a later sign-in
+ *   would be refused (ADR 0327). Only Concierge sends it; no list shows it.
  *
  * Concierge's daemon answers the dialogs; nothing here decides anything.
  * A dialog nobody answers, or an answer that isn't Concierge's, blocks the
@@ -34,6 +37,9 @@ const QUESTION = "concierge:question";
 
 /** The variable the Task's own MCP servers arrive in. */
 const MCP_SERVERS = "CONCIERGE_PI_MCP_SERVERS";
+
+/** The command Concierge has Pi read its models again with. */
+const RELOAD_MODELS = "concierge-reload-models";
 
 /** The tool Concierge's Questions arrive under, as Claude Code names it. */
 const QUESTION_TOOL = "AskUserQuestion";
@@ -79,19 +85,32 @@ function addMcpServers(pi: ExtensionAPI) {
   }
 }
 
+/**
+ * Registers everything above with Pi.
+ *
+ * A Questions call isn't put to Concierge as a tool call: it asks for itself.
+ * A call another tool made is, like any other, so a script can't run what the
+ * model would have had to ask for. A Question Concierge refuses tells the
+ * model what to do instead.
+ *
+ * @param pi - Pi's extension API.
+ */
 export default function concierge(pi: ExtensionAPI) {
   addMcpServers(pi);
+  pi.registerCommand(RELOAD_MODELS, {
+    description: "Reads Pi's sign-ins and models again.",
+    handler: async (_args, ctx) => {
+      await ctx.modelRegistry.refresh({ allowNetwork: false });
+    },
+  });
   /** The callers of the Questions calls another tool made, by call. */
   const nestedQuestions = new Map<string, string>();
 
   pi.on("tool_call", async (event, ctx) => {
-    // Questions ask for themselves.
     if (event.toolName === QUESTION_TOOL) {
       if (event.parentToolCallId !== undefined) nestedQuestions.set(event.toolCallId, event.parentToolCallId);
       return undefined;
     }
-    // A call another tool made asks like any other: a script can't run
-    // what the model would have had to ask for.
     const call = JSON.stringify({
       toolCallId: event.toolCallId,
       parentToolCallId: event.parentToolCallId,
@@ -116,7 +135,6 @@ export default function concierge(pi: ExtensionAPI) {
       nestedQuestions.delete(toolCallId);
       const asked = JSON.stringify({ toolCallId, parentToolCallId, questions: params.questions });
       const reply = answer(await ctx.ui.input(QUESTION, asked, { signal }));
-      // Refused rather than put to the user: the model reads what to do instead.
       if (typeof reply?.refused === "string") {
         return { content: [{ type: "text", text: reply.refused }], details: undefined };
       }

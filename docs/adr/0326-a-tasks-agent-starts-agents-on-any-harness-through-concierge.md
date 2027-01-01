@@ -1,6 +1,6 @@
 # A Task's agent starts agents on any Harness through Concierge
 
-Amended by ADR 0327: why an agent failed is kept with its result, and its opened card says it as a failed turn does.
+Amended by ADR 0328: why an agent failed is kept with its result, and its opened card says it as a failed turn does.
 
 Applies to Concierge. Amends [ADR 0053](0053-subagents-are-recorded-under-their-call-and-keep-their-task-at-work.md) and [ADR 0089](0089-a-task-can-run-on-pi-and-other-providers-come-through-it.md).
 

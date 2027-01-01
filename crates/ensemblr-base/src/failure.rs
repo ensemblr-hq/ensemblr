@@ -82,7 +82,7 @@ pub enum CancelledBy {
 }
 
 /// Why a turn, or the work of an agent, failed: the code and what the Harness
-/// said (ADR 0327).
+/// said (ADR 0328).
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct FailureCause {

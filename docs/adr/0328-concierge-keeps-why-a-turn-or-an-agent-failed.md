@@ -29,7 +29,7 @@ An agent on Pi whose login had run out showed "Failed" in red over `OAuth token 
 - Concierge stores what the provider said without masking secrets, as its notices always have. It has no list of a Task's secrets to mask, which Ensemblr has for a Workspace.
 - A rate limit is kept without its reset time. Concierge has no countdown and no Continue at reset.
 - After a failed Sign in on an expired login, Diagnostics goes on showing why it failed until the next try, even if the user signs in from a terminal meanwhile.
-- The protocol version is 60.
+- The protocol version is 61.
 
 ## Considered options
 

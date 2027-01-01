@@ -1,6 +1,6 @@
 # One timeline for both apps, set by each app's preset
 
-Amended by ADR 0327: what an opened sub-agent card shows sits in its frame, a failed one shows the failure row, and both apps say a failure in the same sentence.
+Amended by ADR 0328: what an opened sub-agent card shows sits in its frame, a failed one shows the failure row, and both apps say a failure in the same sentence.
 
 Concierge draws its Task history in `concierge-app`'s `task_view`, and Ensemblr draws its chat timeline in `ensemblr-app`'s `ui/chat/timeline/row/`. The two grew apart:
 - A finished tool call carries a check in one and no mark in the other.

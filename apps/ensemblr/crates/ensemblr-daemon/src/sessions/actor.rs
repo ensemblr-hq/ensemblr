@@ -9,6 +9,7 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
 use ensemblr_base::ThinkingLevel;
 use ensemblr_core::checkpoint::TurnId;
@@ -176,6 +177,9 @@ pub(crate) struct Spawn {
     pub(crate) pi_wired: bool,
     /// Whether this launch retains the Harness native memory.
     pub(crate) native_memory: bool,
+    /// When its process was started, which says how old the list of models it
+    /// knows is.
+    pub(crate) since: Instant,
 }
 
 /// Starts the actor of a Session on `session`, registered as running.
@@ -203,6 +207,7 @@ pub(crate) fn spawn(
         workspace: spawn.workspace,
         harness: spawn.harness,
         pi_wired: spawn.pi_wired,
+        since: spawn.since,
         feed,
         normalizer: Normalizer::new(super::connectors_said(shared, spawn)),
         changes: Vec::new(),
@@ -275,6 +280,8 @@ pub(super) struct Publisher {
     pub(super) harness: HarnessId,
     /// The launch of this process gave Pi its tools ([`Spawn::pi_wired`]).
     pi_wired: bool,
+    /// When this process was started ([`Spawn::since`]).
+    since: Instant,
     pub(super) feed: Arc<SessionFeed>,
     pub(super) normalizer: Normalizer,
     /// Reused for each event's changes.
@@ -656,7 +663,9 @@ impl Actor {
     ) {
         let harnesses = &self.out.shared.sessions.harnesses;
         let options = self.session.options();
-        harnesses.offered(self.out.harness, options);
+        if harnesses.offered(self.out.harness, options, self.out.since) {
+            self.out.shared.live.hub.models_changed();
+        }
         let models = harnesses.models(self.out.harness);
         let commands = super::factory::merge(super::harnesses::commands(options));
         harnesses.listed(self.out.workspace, self.out.harness, &commands);

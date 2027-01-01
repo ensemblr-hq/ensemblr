@@ -1,5 +1,5 @@
 //! What the row of a failed turn, and the one in a failed agent's opened card,
-//! say and offer (ADR 0327): the sentences both apps share, and only the ways
+//! say and offer (ADR 0328): the sentences both apps share, and only the ways
 //! on that the failure earns and Concierge has. It can't send a message again
 //! from the history, so no row offers that.
 

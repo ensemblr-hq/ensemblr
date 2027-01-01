@@ -593,7 +593,7 @@ pub enum EntryKind {
     Unarchived,
 }
 
-/// Why a turn, or an agent the Task set to work, failed (ADR 0327).
+/// Why a turn, or an agent the Task set to work, failed (ADR 0328).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EntryCause {
     /// What went wrong, and what the Harness said of it.

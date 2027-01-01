@@ -3,6 +3,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Instant;
 
 use ensemblr_claude::CliBackend;
 use ensemblr_codex::CodexBackend;
@@ -10,14 +11,15 @@ use ensemblr_core::HarnessId;
 use ensemblr_core::config::UserConfig;
 use ensemblr_harness::SpawnSettings;
 use ensemblr_muse::MuseBackend;
-use ensemblr_pi::PiBackend;
+use ensemblr_pi::{HomeWatch, PiBackend};
 use ensemblr_protocol::Readiness;
+use tokio::task::JoinSet;
 use tokio::time::timeout;
 
 use super::readiness::{self, Probed, Program};
 use super::{
-    CATALOGUE_TIMEOUT, Found, Harnesses, PI_DIRECTORY, READINESS_TIMEOUT, can_run, catalogue,
-    commands, home, model_list_failure, without_inherited_ensemblr,
+    CATALOGUE_TIMEOUT, Found, Harnesses, PI_DIRECTORY, Probe, READINESS_TIMEOUT, can_run,
+    catalogue, commands, is_passing, model_list_failure, probe_again, without_inherited_ensemblr,
 };
 use crate::sessions::contributor_mode;
 use crate::sessions::harness::HarnessBackend;
@@ -38,12 +40,11 @@ impl Harnesses {
         self.restore(shared);
         shared.live.hub.put_harnesses(self.infos());
         let config = shared.state.user_config();
-        let home = home();
         tokio::join!(
-            Box::pin(self.probe_one(shared, HarnessId::ClaudeCode, &config, &home)),
-            Box::pin(self.probe_one(shared, HarnessId::Codex, &config, &home)),
-            Box::pin(self.probe_one(shared, HarnessId::Pi, &config, &home)),
-            Box::pin(self.probe_one(shared, HarnessId::Muse, &config, &home)),
+            Box::pin(self.probe_one(shared, HarnessId::ClaudeCode, &config, Probe::Asked)),
+            Box::pin(self.probe_one(shared, HarnessId::Codex, &config, Probe::Asked)),
+            Box::pin(self.probe_one(shared, HarnessId::Pi, &config, Probe::Asked)),
+            Box::pin(self.probe_one(shared, HarnessId::Muse, &config, Probe::Asked)),
         );
     }
 
@@ -59,14 +60,18 @@ impl Harnesses {
         }
     }
 
-    /// Probes `harness`: whether it runs, then which models it offers.
+    /// Probes `harness` as `config` names it: whether it runs, then which
+    /// models it offers. One that runs already stays as it was until its list
+    /// is back, and after a `why` of [`Probe::Relist`] also when it couldn't be
+    /// asked.
     pub(super) async fn probe_one(
         &self,
         shared: &Arc<Shared>,
         harness: HarnessId,
         config: &UserConfig,
-        home: &Path,
+        why: Probe,
     ) {
+        let runs = self.backend(harness).is_some();
         let at = readiness::program_override(config, harness);
         let probed = timeout(READINESS_TIMEOUT, readiness::probe(harness, at))
             .await
@@ -75,9 +80,7 @@ impl Harnesses {
                 program: None,
             });
         let backend = match (&probed.readiness, &probed.program) {
-            (Readiness::Ready { .. }, Some(program)) => {
-                self.backend_for(shared, program, home).await
-            }
+            (Readiness::Ready { .. }, Some(program)) => self.backend_for(shared, program).await,
             _ => None,
         };
         let found = Found {
@@ -87,41 +90,94 @@ impl Harnesses {
                 .as_ref()
                 .map(|program| program.path().to_owned()),
         };
-        if let Some(backend) = backend {
-            let listing = Found {
-                readiness: Readiness::Unprobed,
-                ..found.clone()
-            };
-            self.put(
-                harness,
-                listing,
-                (harness != HarnessId::Pi).then(|| backend.clone()),
-            );
-            shared.live.hub.put_harnesses(self.infos());
-            self.list_models(shared, harness, &backend, found, home)
+        let (found, backend) = if let Some(backend) = backend {
+            if !runs {
+                let listing = Found {
+                    readiness: Readiness::Unprobed,
+                    ..found.clone()
+                };
+                self.put(
+                    harness,
+                    listing,
+                    (harness != HarnessId::Pi).then(|| backend.clone()),
+                );
+                shared.live.hub.put_harnesses(self.infos());
+            }
+            let readiness = self
+                .list_models(shared, harness, &backend, found.readiness)
                 .await;
+            let can_run = can_run(harness, &readiness);
+            (Found { readiness, ..found }, can_run.then_some(backend))
         } else {
             let readiness = if found.readiness.is_ready() {
                 Readiness::ModelsUnreadable
             } else {
                 found.readiness
             };
-            self.put(harness, Found { readiness, ..found }, None);
+            (Found { readiness, ..found }, None)
+        };
+        if runs && why == Probe::Relist && is_passing(&found.readiness) {
+            tracing::warn!(
+                harness = harness.word(),
+                readiness = ?found.readiness,
+                "couldn't list a Harness's models again; the last list stays"
+            );
+            return;
         }
+        self.put(harness, found, backend);
         shared.live.hub.put_harnesses(self.infos());
+    }
+
+    /// Follows Pi's home at `pi_home`: each sign-in there lists Pi's models
+    /// again (ADR 0327). The home followed before is let go of when Pi has
+    /// moved to another. Call it before a listing, so that no sign-in falls
+    /// between the two. Nothing is followed while `Config::watch_files` is off.
+    /// It doesn't keep the daemon's state while it waits, which would hold up
+    /// the daemon's stop.
+    ///
+    /// The listing runs in a task of its own, since it may be the one that
+    /// finds Pi's home moved and ends this task.
+    async fn follow_pi(&self, shared: &Arc<Shared>, pi_home: &Path) {
+        let followed = lock(&self.pi_watch)
+            .as_ref()
+            .is_some_and(|(home, _)| home == pi_home);
+        if followed || !shared.config.watch_files {
+            return;
+        }
+        let home = pi_home.to_owned();
+        let watch = match tokio::task::spawn_blocking(move || HomeWatch::start(&home)).await {
+            Ok(Ok(watch)) => watch,
+            Ok(Err(error)) => {
+                tracing::warn!(%error, "couldn't watch for Pi's sign-ins");
+                return;
+            }
+            Err(error) => {
+                tracing::warn!(%error, "couldn't watch for Pi's sign-ins");
+                return;
+            }
+        };
+        let daemon = Arc::downgrade(shared);
+        let mut following = JoinSet::new();
+        following.spawn(watch.follow(move || {
+            let listing = daemon
+                .upgrade()
+                .map(|shared| probe_again(&shared, HarnessId::Pi, Probe::Relist));
+            async move {
+                if let Some(listing) = listing {
+                    let _ended = listing.await;
+                }
+            }
+        }));
+        *lock(&self.pi_watch) = Some((pi_home.to_owned(), following));
     }
 
     /// The backend that runs `program`, its process groups on the ledger of the
     /// daemon in `shared` (ADR 0203). Claude Code's context meter reads against the
-    /// window it compacts at (ADR 0176); `home` is where Pi looks for its own folder.
+    /// window it compacts at (ADR 0176). Pi's own folder is followed from here on
+    /// ([`Self::follow_pi`]).
     /// Returns `None` when Pi's extension or Muse Code's data folder can't be
     /// written.
-    async fn backend_for(
-        &self,
-        shared: &Arc<Shared>,
-        program: &Program,
-        home: &Path,
-    ) -> Option<HarnessBackend> {
+    async fn backend_for(&self, shared: &Arc<Shared>, program: &Program) -> Option<HarnessBackend> {
         let ledger = crate::leftovers::ledger(shared);
         match program {
             Program::Claude(cli) => Some(HarnessBackend::ClaudeCode(
@@ -145,6 +201,8 @@ impl Harnesses {
                 }
             }
             Program::Pi(pi) => {
+                let home = &shared.config.harness_homes.home;
+                self.follow_pi(shared, &pi.sign_in_directory(home)).await;
                 let directory = shared.config.places.data_dir.join(PI_DIRECTORY);
                 match ensemblr_pi::install_extension(&directory).await {
                     Ok(extension) => Some(HarnessBackend::Pi(
@@ -160,38 +218,36 @@ impl Harnesses {
         }
     }
 
-    /// Lists `backend`'s models in the home directory, and updates readiness
-    /// for `harness`. Claude Code, Codex and Muse Code can still open a known model or
-    /// resume a conversation when discovery fails. Pi needs an eligible model.
+    /// Lists `backend`'s models in the home directory and keeps them for
+    /// `harness`, telling the hub when they changed. Returns `ready` once they
+    /// are listed, else why they aren't. Claude Code, Codex and Muse Code can
+    /// still open a known model or resume a conversation when discovery fails.
+    /// Pi needs an eligible model.
     async fn list_models(
         &self,
         shared: &Shared,
         harness: HarnessId,
         backend: &HarnessBackend,
-        found: Found,
-        home: &Path,
-    ) {
+        ready: Readiness,
+    ) -> Readiness {
         let settings = SpawnSettings {
             contributor_mode: contributor_mode(shared, None),
             environment: without_inherited_ensemblr(),
-            ..SpawnSettings::new(home)
+            ..SpawnSettings::new(&shared.config.harness_homes.home)
         };
+        let started = Instant::now();
         let listed = timeout(CATALOGUE_TIMEOUT, catalogue::offered(backend, &settings)).await;
-        let readiness = match listed {
+        match listed {
             Ok(Ok(options)) if !options.models.is_empty() => {
                 let models = catalogue::entries(harness, &options);
                 catalogue::save(shared, harness, &models, &options);
-                lock(&self.models).insert(harness, models);
                 lock(&self.commands).insert((None, harness), commands(&options));
-                found.readiness
+                if self.list(harness, models, started) {
+                    shared.live.hub.models_changed();
+                }
+                ready
             }
             outcome => model_list_failure(harness, outcome),
-        };
-        let runs = can_run(harness, &readiness);
-        self.put(
-            harness,
-            Found { readiness, ..found },
-            runs.then(|| backend.clone()),
-        );
+        }
     }
 }

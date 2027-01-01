@@ -3081,6 +3081,7 @@ dependencies = [
  "ensemblr-base",
  "ensemblr-harness",
  "ensemblr-host",
+ "notify",
  "serde_json",
  "tempfile",
  "tokio",
