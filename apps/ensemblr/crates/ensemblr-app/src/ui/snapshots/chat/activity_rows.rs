@@ -3,29 +3,37 @@
 //! and the marks on the chat tabs and the Agents rows (`activity-marks-*`).
 
 use ensemblr_client::{ActivityBrief, GoalStatus, SessionDetail, SessionState, SessionSummary};
-use ensemblr_core::harness_activity::{BackgroundKind, BackgroundOutcome};
-use ensemblr_core::timeline::{BackgroundPhase, EntryKind, SessionNotice};
+use ensemblr_core::harness_activity::{BackgroundKind, BackgroundOutcome, BackgroundOutput};
+use ensemblr_core::timeline::{BackgroundPhase, EntryKind, KeptRun, SessionNotice, TimelineSeq};
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Window};
 
+use super::super::surface::Surface;
+use super::super::surfaces::surface;
 use super::super::{Scene, scene};
 use super::activity_strip::{CLAUDE, tasks, with_goal};
 use super::composer::{app_with, chat_window, open_session, session};
 use super::fixtures::{self, prompt, text};
-use super::timeline::idle_with;
+use super::timeline::{idle_with, with_open};
 use crate::model::chat::TabKey;
 use crate::model::chat::timeline::Row;
 
 /// This part's scenes.
 pub(super) fn scenes() -> Vec<Scene> {
     let mut scenes = vec![
-        scene("activity-timeline-background", background),
         scene("activity-timeline-goal", goal),
         scene("activity-timeline-command-output", command_output),
         scene("activity-marks-tabs", tabs),
     ];
     scenes.extend(super::super::review::activity::scenes());
     scenes
+}
+
+/// The background work's rows, with the keyboard on the last one.
+pub(in crate::ui::snapshots) fn surfaces() -> Vec<Surface> {
+    vec![surface("activity-timeline-background", background, |d| {
+        d.tab_to(FOCUSED_ROW);
+    })]
 }
 
 /// Returns `kind` as entry `seq` of the first turn, a row of its own.
@@ -55,8 +63,14 @@ fn started(seq: u64, id: &str, kind: BackgroundKind) -> Row {
     )
 }
 
-/// A background task's Ended row.
-fn ended(seq: u64, id: &str, kind: BackgroundKind, outcome: BackgroundOutcome, said: &str) -> Row {
+/// A background task's Ended row, with what was `kept` of it; `None` for one
+/// recorded before anything was.
+fn ended(
+    (seq, id): (u64, &str),
+    kind: BackgroundKind,
+    (outcome, said): (BackgroundOutcome, &str),
+    kept: Option<KeptRun>,
+) -> Row {
     row(
         seq,
         EntryKind::Background {
@@ -67,55 +81,120 @@ fn ended(seq: u64, id: &str, kind: BackgroundKind, outcome: BackgroundOutcome, s
             phase: BackgroundPhase::Ended {
                 outcome,
                 summary: said.to_owned(),
+                kept: kept.map(Box::new),
             },
         },
     )
 }
 
-/// Every kind started, and each outcome an end can have.
-fn background(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let rows = vec![
+/// What was kept of a run of `command` that took `secs` and left `exit`,
+/// without its output.
+fn ran(command: &str, secs: u64, exit: i32) -> KeptRun {
+    KeptRun {
+        command: Some(command.to_owned()),
+        exit_code: Some(exit),
+        duration_ms: Some(secs * 1_000),
+        output: None,
+    }
+}
+
+/// The end of a test run's output, of which the start was cut.
+fn suite_output() -> BackgroundOutput {
+    let passes = (1..=14).fold(String::new(), |log, n| {
+        format!("{log}        PASS [   0.0{n:02}s] parser::tests::case_{n}\n")
+    });
+    BackgroundOutput {
+        text: format!("{passes}\n     Summary [   9.412s] 765 tests run: 765 passed, 1 skipped\n"),
+        total_bytes: 61_440,
+        truncated: true,
+    }
+}
+
+/// A tool call for the rows' icons and words to line up with, every kind
+/// started, and each way an end reads: as it was recorded before anything was
+/// kept of it, failed with a reason, open with output and without it, failed
+/// with an exit code and stopped. The last four show at the smallest window.
+fn background_rows() -> Vec<Row> {
+    let shell = || BackgroundKind::Shell;
+    vec![
         prompt(1, 1, "Run the suite in the background and watch the build."),
-        started(2, "b1", BackgroundKind::Shell),
+        started(2, "b1", shell()),
         started(3, "b2", BackgroundKind::Monitor),
         started(4, "b3", BackgroundKind::Workflow),
         started(5, "b4", BackgroundKind::Other("remote".to_owned())),
         started(6, "b5", BackgroundKind::McpTask),
         ended(
-            7,
-            "b1",
-            BackgroundKind::Shell,
-            BackgroundOutcome::Completed,
-            "cargo nextest: 765 passed, 1 skipped",
+            (7, "b5"),
+            BackgroundKind::McpTask,
+            (BackgroundOutcome::Completed, "Indexed 4,120 files"),
+            None,
         ),
         ended(
-            8,
-            "b2",
-            BackgroundKind::Monitor,
-            BackgroundOutcome::Stopped,
-            "",
-        ),
-        ended(
-            9,
-            "b3",
+            (8, "b3"),
             BackgroundKind::Workflow,
-            BackgroundOutcome::Failed,
-            "Step 3 of 5 exited with status 101 after the lint gate rejected the change",
+            (
+                BackgroundOutcome::Failed,
+                "Step 3 of 5 stopped after the lint gate\nrejected the change",
+            ),
+            Some(KeptRun::default()),
+        ),
+        fixtures::tool_call(
+            9,
+            1,
+            "Bash",
+            serde_json::json!({"command": "git status --short"}),
+            &[fixtures::result(10, "")],
         ),
         ended(
-            10,
-            "b4",
+            (OPEN[0].0, "b1"),
+            shell(),
+            (BackgroundOutcome::Completed, ""),
+            Some(KeptRun {
+                output: Some(suite_output()),
+                ..ran("cargo nextest run -p parser --no-fail-fast", 72, 0)
+            }),
+        ),
+        ended(
+            (OPEN[1].0, "b4"),
             BackgroundKind::Other("remote".to_owned()),
-            BackgroundOutcome::Other("ended".to_owned()),
-            "",
+            (BackgroundOutcome::Completed, ""),
+            Some(KeptRun::default()),
         ),
-        text(
-            11,
-            1,
-            "The suite passed; the workflow failed at the lint gate.",
+        ended(
+            (13, "b6"),
+            shell(),
+            (BackgroundOutcome::Failed, ""),
+            Some(ran("just build", 341, 101)),
         ),
-    ];
-    idle_with(rows, chrome, window, cx)
+        ended(
+            (14, "b2"),
+            BackgroundKind::Monitor,
+            (BackgroundOutcome::Stopped, ""),
+            Some(KeptRun {
+                duration_ms: Some(3_900_000),
+                ..KeptRun::default()
+            }),
+        ),
+    ]
+}
+
+/// The rows of the background scene that are open: one with output and one
+/// without it.
+const OPEN: [TimelineSeq; 2] = [TimelineSeq(11), TimelineSeq(12)];
+
+/// What the row the keyboard is on is probed as: the last one.
+const FOCUSED_ROW: &str = "background-end-14";
+
+/// The background rows, two of them open, in a turn that still runs, so the
+/// tool call shows beside them.
+fn background(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    with_open(
+        SessionState::Running,
+        (background_rows(), &OPEN),
+        chrome,
+        window,
+        cx,
+    )
 }
 
 /// What the background scene's tasks were called.
@@ -125,6 +204,10 @@ const BACKGROUND_TITLES: &[(&str, &str)] = &[
     ("b3", "Deploy the preview"),
     ("b4", "Sync the cache"),
     ("b5", "Index the repository"),
+    (
+        "b6",
+        "Build every crate of the workspace for release with debug info and the snapshot feature on, then pack both apps",
+    ),
 ];
 
 /// A goal notice row.

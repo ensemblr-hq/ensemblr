@@ -3,7 +3,7 @@
 //! `tabs` (C: B1–B2), `rich` (an answer's code, chart and pictures), from `fixtures` (B: a Session's rows of every kind,
 //! its detail and live tail, as `SessionTimeline::with_rows` takes them).
 
-mod activity_rows;
+pub(super) mod activity_rows;
 mod activity_strip;
 pub(crate) mod chips;
 pub(super) mod code;

@@ -89,14 +89,13 @@ impl Tails {
         self.0
             .values()
             .find(|tail| tail.process.as_deref() == Some(id))
-            .map(|tail| {
-                let bytes: Vec<u8> = tail.bytes.iter().copied().collect();
-                BackgroundOutput {
-                    text: String::from_utf8_lossy(&bytes).into_owned(),
-                    total_bytes: tail.total,
-                    truncated: tail.cut,
-                }
-            })
+            .map(Tail::output)
+    }
+
+    /// The same for the command `item`, whose process id another command may
+    /// have had before it.
+    pub(super) fn of_item(&self, item: &str) -> Option<BackgroundOutput> {
+        self.0.get(item).map(Tail::output)
     }
 }
 
@@ -112,6 +111,16 @@ struct Tail {
 }
 
 impl Tail {
+    /// Copies the retained plain text and its accounting.
+    fn output(&self) -> BackgroundOutput {
+        let bytes: Vec<u8> = self.bytes.iter().copied().collect();
+        BackgroundOutput {
+            text: String::from_utf8_lossy(&bytes).into_owned(),
+            total_bytes: self.total,
+            truncated: self.cut,
+        }
+    }
+
     /// Reserves one daemon-wide slot for the new tail, optionally identified by `process`.
     fn reserve(process: Option<&str>) -> Option<Self> {
         RESERVED

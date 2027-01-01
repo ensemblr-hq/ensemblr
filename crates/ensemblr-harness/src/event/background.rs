@@ -138,6 +138,16 @@ pub struct BackgroundEnded {
     /// only its description once it was stopped.
     #[serde(default)]
     pub summary: String,
+    /// The exit code of a command, when the Harness reports one. The driver
+    /// fills this in, as it does the two fields below.
+    #[serde(skip)]
+    pub exit_code: Option<i32>,
+    /// How long the work ran, in milliseconds, when the Harness reports it.
+    #[serde(skip)]
+    pub duration_ms: Option<u64>,
+    /// What the work printed, when the Harness sends it along with the end.
+    #[serde(skip)]
+    pub output: Option<BackgroundOutput>,
     /// Everything else in the message, such as the tokens it used.
     #[serde(flatten)]
     pub extra: Map<String, Value>,

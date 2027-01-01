@@ -36,7 +36,7 @@ pub(crate) mod tracker;
 pub(crate) mod trackers;
 
 /// Output redaction for consumers that never resolve a process environment.
-pub(crate) use self::secrets::{redact_with, redactor as workspace_redactor};
+pub(crate) use self::secrets::{redact_tail, redact_with, redactor as workspace_redactor};
 
 use std::sync::Arc;
 

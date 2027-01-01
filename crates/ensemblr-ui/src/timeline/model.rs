@@ -3,6 +3,7 @@
 //! components in [`super::draw`] draw it. Nothing here knows a Task, a
 //! Session or a client.
 
+mod background;
 mod cards;
 mod changes;
 mod tool;
@@ -15,6 +16,7 @@ use gpui::{RenderImage, SharedString};
 
 use crate::harness_mark::Mark;
 
+pub use self::background::BackgroundEnd;
 pub use self::cards::{
     Answered, Approval, ApprovalCard, ApprovalOutcome, Asked, Choice, ChoiceStyle, Questions, Why,
     WhyTone,
@@ -132,6 +134,8 @@ pub enum Entry {
     Answer(Answer),
     /// What a local command printed: quieter than an answer, under its name.
     Printed(Printed),
+    /// How a background task ended.
+    BackgroundEnd(BackgroundEnd),
     /// What the agent thought.
     Thinking(Thinking),
     /// A tool call.

@@ -5,7 +5,7 @@ use std::time::Duration;
 use ensemblr_core::HarnessId;
 use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::{Message, PromptId};
-use ensemblr_core::timeline::{BackgroundPhase, EntryKind};
+use ensemblr_core::timeline::{BackgroundPhase, EntryKind, KeptRun};
 use ensemblr_harness::{
     BackgroundOutcome, BackgroundOutput, BackgroundStop, GoalCapability, GoalChange, GoalStatus,
     SessionError,
@@ -211,14 +211,20 @@ impl Actor {
         };
         let row = self.activity.view.background.remove(index);
         self.activity.uncertain_stops.remove(id);
+        let redactor = self.redactor();
         let entry = EntryKind::Background {
             id: row.task.id.clone(),
             kind: row.task.kind.clone(),
-            description: row.task.title().unwrap_or_default().to_owned(),
+            description: normalize::kept_words(row.task.title().unwrap_or_default(), &redactor),
             run: Some(row.run.clone()),
             phase: BackgroundPhase::Ended {
                 outcome: BackgroundOutcome::Other("replaced".to_owned()),
                 summary: String::new(),
+                kept: Some(Box::new(KeptRun {
+                    command: self.activity.command_of(&row, &redactor),
+                    duration_ms: self.ran_for(&row.task),
+                    ..KeptRun::default()
+                })),
             },
         };
         self.activity.remember_removed(row, true);

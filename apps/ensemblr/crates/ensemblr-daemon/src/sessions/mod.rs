@@ -77,7 +77,7 @@ use ensemblr_core::{ProjectId, SessionId, SessionRecord, WorkspaceId};
 use ensemblr_harness::ContributorMode;
 use ensemblr_protocol::{Failure, Request, Response};
 use rusqlite::OptionalExtension as _;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::AbortHandle;
 
 pub(crate) use self::approvals::{Answered, Asked, ask, confirming};
@@ -143,6 +143,9 @@ pub(crate) struct Sessions {
     pub(crate) harnesses: Harnesses,
     /// The Sessions with a Harness running, by id.
     running: Mutex<HashMap<SessionId, Running>>,
+    /// Set once the daemon stops. Each actor holds a receiver until its
+    /// Session ends.
+    stopping: watch::Sender<bool>,
     /// Continue at reset eligibility and armed timers, for this daemon run.
     resets: actor::continue_at::Resets,
     /// Where entries wait for the store.
@@ -187,6 +190,7 @@ impl Sessions {
         Self {
             harnesses: Harnesses::new(config),
             running: Mutex::default(),
+            stopping: watch::Sender::new(false),
             resets: Mutex::default(),
             writer: Arc::new(EntryWriter::new()),
             positions: Mutex::default(),
@@ -733,6 +737,24 @@ pub(crate) async fn queue_timeline(shared: &Shared, row: crate::store::TimelineR
 /// How many timeline entries wait to be written.
 pub(crate) fn timeline_waiting(shared: &Shared) -> usize {
     shared.sessions.writer.waiting()
+}
+
+/// How long a stopping daemon waits for its Sessions' actors to end.
+const ACTORS_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Runs before [`stopping`], which aborts what is left: has every Session's
+/// actor in `shared` end, whatever it was doing, and waits until they have. Each
+/// first records the ends of background tasks that still wait for their output
+/// (ADR 0330), which would go with it.
+pub(crate) async fn end_actors(shared: &Shared) {
+    let stopping = &shared.sessions.stopping;
+    stopping.send_replace(true);
+    if tokio::time::timeout(ACTORS_WAIT, stopping.closed())
+        .await
+        .is_err()
+    {
+        tracing::warn!("a Session didn't end in time as the daemon stopped");
+    }
 }
 
 /// Runs as the daemon stops: ends every Session's actor. The entries still

@@ -21,10 +21,10 @@ use std::time::Duration;
 use crate::support::{Fixture, add_project, create, new_workspace};
 use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::{Message, PromptId, TakeId};
-use ensemblr_core::timeline::{BackgroundPhase, EntryKind, TimelineEntry};
+use ensemblr_core::timeline::{BackgroundPhase, EntryKind, KeptRun, TimelineEntry};
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_daemon::testing::InProcess;
-use ensemblr_harness::BackgroundOutcome;
+use ensemblr_harness::{BackgroundOutcome, BackgroundOutput};
 use ensemblr_protocol::{
     AgentFailure, Failure, GoalChange, NewSession, Request, Response, SessionState, SourceRequest,
     Taken,
@@ -627,7 +627,9 @@ async fn claude_clear_waits_for_result_or_harness_exit() {
     }
 }
 
-/// A stalled output RPC leaves the actor free to process Stop and coalesces duplicate reads.
+/// A stalled output RPC leaves the actor free to process Stop and coalesces
+/// duplicate reads. The end the Stop brings reads the output once more, since
+/// the user's read may have been answered before the task's last words.
 #[tokio::test]
 async fn claude_output_does_not_block_a_stop() {
     let (_fixture, daemon, bin, session) = running(CLAUDE, &[]).await;
@@ -658,12 +660,13 @@ async fn claude_output_does_not_block_a_stop() {
     let ((first, second), ()) = tokio::time::timeout(PATIENCE, concurrent).await.unwrap();
     assert_eq!(first, second);
     assert!(matches!(first, Ok(Response::BackgroundOutput(tail)) if tail.text == "ready"));
+    ended(&daemon, session, "shell").await;
     assert_eq!(
         fs::read_to_string(bin.join("reads"))
             .unwrap()
             .lines()
             .count(),
-        1
+        2
     );
     daemon.close();
 }
@@ -806,16 +809,19 @@ async fn stop_retires_the_old_run_after_an_undecodable_replacement() {
             _ => None,
         })
         .collect();
-    assert_eq!(
-        phases,
-        [
-            &BackgroundPhase::Started,
-            &BackgroundPhase::Ended {
-                outcome: BackgroundOutcome::Other("replaced".to_owned()),
-                summary: String::new(),
-            },
-        ]
-    );
+    let [
+        BackgroundPhase::Started,
+        BackgroundPhase::Ended {
+            outcome: BackgroundOutcome::Other(outcome),
+            kept: Some(kept),
+            ..
+        },
+    ] = phases[..]
+    else {
+        panic!("not one start and one end: {phases:?}");
+    };
+    assert_eq!(outcome, "replaced");
+    assert!(kept.duration_ms.is_some() && kept.output.is_none());
     daemon.close();
 }
 
@@ -863,6 +869,154 @@ async fn background_history_starts_when_work_joins_background_membership() {
         })
         .collect();
     assert_eq!(titles, ["Moved shell", "Moved shell"]);
+    let (_, _, kept) = ended(&daemon, session, "moved").await;
+    assert_eq!(
+        kept.output, None,
+        "a read that timed out still ends the task"
+    );
+    daemon.close();
+}
+
+/// Has the fixture in `bin` send `frames`, one on a line.
+fn send_frames(bin: &Path, frames: &str) {
+    fs::write(bin.join("activity-staged"), frames).unwrap();
+    fs::rename(bin.join("activity-staged"), bin.join("activity-events")).unwrap();
+}
+
+/// Waits until `session` recorded the end of the task `id`, and returns its
+/// outcome, its report and what was kept of it.
+async fn ended(
+    daemon: &InProcess,
+    session: SessionId,
+    id: &str,
+) -> (BackgroundOutcome, String, KeptRun) {
+    tokio::time::timeout(PATIENCE, async {
+        loop {
+            let found = entries(daemon, session)
+                .await
+                .into_iter()
+                .find_map(|entry| match entry.kind {
+                    EntryKind::Background {
+                        id: task,
+                        phase:
+                            BackgroundPhase::Ended {
+                                outcome,
+                                summary,
+                                kept: Some(kept),
+                            },
+                        ..
+                    } if task == id => Some((outcome, summary, *kept)),
+                    _ => None,
+                });
+            if let Some(found) = found {
+                return found;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap()
+}
+
+/// How the fixture's shell ends, in Claude Code's words.
+const SHELL_FAILED: &str = r#"{"type":"system","subtype":"task_notification","task_id":"shell","run_id":"1","status":"failed","summary":"Background command \"Shell\" failed with exit code 2"}"#;
+
+/// A finished shell's entry holds its exit code, its run time and the output
+/// the Harness still had, and holds them after the daemon starts again.
+#[tokio::test]
+async fn a_finished_task_keeps_its_last_output_after_a_restart() {
+    let (fixture, daemon, bin, session) =
+        running(CLAUDE, &["activity-test", "release-output"]).await;
+    shell_run(&daemon, session, "Shell").await;
+    send_frames(&bin, SHELL_FAILED);
+
+    let (outcome, summary, kept) = ended(&daemon, session, "shell").await;
+
+    assert_eq!((outcome, summary.as_str()), (BackgroundOutcome::Failed, ""));
+    assert_eq!(kept.exit_code, Some(2));
+    assert!(kept.duration_ms.is_some());
+    let output = BackgroundOutput {
+        text: "ready".to_owned(),
+        total_bytes: 5,
+        truncated: false,
+    };
+    assert_eq!(kept.output, Some(output));
+    daemon.close();
+    let daemon = InProcess::open(ensemblr_daemon::Config {
+        harnesses: true,
+        ..fixture.config()
+    })
+    .unwrap();
+    assert_eq!(ended(&daemon, session, "shell").await.2, kept);
+    daemon.close();
+}
+
+/// An end whose output is still being read is recorded without it when the
+/// Harness goes first.
+#[tokio::test]
+async fn an_end_is_recorded_when_the_harness_goes_before_its_output_came() {
+    let (_fixture, daemon, bin, session) = running(CLAUDE, &["activity-test"]).await;
+    shell_run(&daemon, session, "Shell").await;
+    send_frames(&bin, SHELL_FAILED);
+    marked(&bin.join("reads")).await;
+
+    daemon
+        .request(Request::RestartHarness { session })
+        .await
+        .unwrap();
+
+    let (outcome, _, kept) = ended(&daemon, session, "shell").await;
+    assert_eq!(outcome, BackgroundOutcome::Failed);
+    assert_eq!((kept.exit_code, kept.output), (Some(2), None));
+    daemon.close();
+}
+
+/// An end whose output is still being read is recorded without it when the
+/// daemon stops first.
+#[tokio::test]
+async fn an_end_is_recorded_when_the_daemon_stops_before_its_output_came() {
+    let (fixture, daemon, bin, session) = running(CLAUDE, &["activity-test"]).await;
+    shell_run(&daemon, session, "Shell").await;
+    send_frames(&bin, SHELL_FAILED);
+    marked(&bin.join("reads")).await;
+
+    daemon.stop().await;
+
+    let daemon = InProcess::open(fixture.config()).unwrap();
+    let (outcome, _, kept) = ended(&daemon, session, "shell").await;
+    assert_eq!(outcome, BackgroundOutcome::Failed);
+    assert_eq!((kept.exit_code, kept.output), (Some(2), None));
+    daemon.close();
+}
+
+/// The same when the daemon stops while the Session waits for its Harness to
+/// answer another request.
+#[tokio::test]
+async fn an_end_is_recorded_when_the_daemon_stops_during_another_request() {
+    let (fixture, daemon, bin, session) = running(CLAUDE, &["activity-test", "timeout-stop"]).await;
+    shell_run(&daemon, session, "Shell").await;
+    let other = r#"{"type":"system","subtype":"task_started","task_id":"other","run_id":"1","task_type":"local_bash","description":"Other","is_backgrounded":true}"#;
+    send_frames(&bin, &format!("{other}\n{SHELL_FAILED}"));
+    marked(&bin.join("reads")).await;
+    let activity = daemon.session_activity(session).unwrap();
+    assert_eq!(activity.background[0].task.id, "other");
+    let stop = daemon.request(Request::StopBackground {
+        session,
+        task: "other".into(),
+        run: activity.background[0].run.clone(),
+    });
+    let stops = bin.join("stops");
+    tokio::select! {
+        answer = stop => panic!("the stop was answered: {answer:?}"),
+        () = marked(&stops) => {}
+    }
+
+    daemon.stop().await;
+
+    let daemon = InProcess::open(fixture.config()).unwrap();
+    let (outcome, _, kept) = ended(&daemon, session, "shell").await;
+    assert_eq!(outcome, BackgroundOutcome::Failed);
+    assert_eq!((kept.exit_code, kept.output), (Some(2), None));
     daemon.close();
 }
 

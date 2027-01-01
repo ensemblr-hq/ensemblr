@@ -307,6 +307,12 @@ chat-timeline-outcome-failed = сбой
 chat-timeline-outcome-replaced = заменено
 # The line of background work that ended. $kind is its kind and $outcome how it ended, as words.
 chat-timeline-background-ended = { $kind }: { $outcome }
+# What an ended task's line says of its command's exit code. $code is a number.
+chat-timeline-exit-code = Код выхода { $code }
+# What an ended task's open line says when its output couldn't be read.
+chat-timeline-no-output-kept = Вывод не сохранён.
+# What an ended task's open line says when the task printed nothing.
+chat-timeline-printed-nothing = Ничего не выведено.
 
 # The second line of a rate-limit row whose reset has passed. $time is a clock time.
 chat-timeline-reset-passed = Сброс был в { $time }.

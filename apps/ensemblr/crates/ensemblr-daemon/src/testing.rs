@@ -60,6 +60,13 @@ impl InProcess {
         crate::review::current_pr(&self.shared, workspace).await
     }
 
+    /// Stops what the daemon started as its shutdown does, which first has the
+    /// Sessions' actors end.
+    pub async fn stop(self) {
+        crate::sessions::end_actors(&self.shared).await;
+        self.close();
+    }
+
     /// Stops what the daemon started.
     pub fn close(self) {
         self.shared.close();

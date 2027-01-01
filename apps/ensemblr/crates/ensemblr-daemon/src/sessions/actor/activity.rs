@@ -14,18 +14,21 @@ use ensemblr_protocol::{BackgroundTaskView, Failure, SessionActivity, StopProble
 use tokio::time::Instant;
 
 use super::{Actor, Reply};
+use crate::sessions::normalize;
 pub(crate) use ops::ActivityCommand;
 pub(super) use ops::ClearReply;
 use ops::OutputReads;
 pub(in crate::sessions) use ops::{bypasses_send_check, goal_args};
 
 mod foreground;
+mod kept;
 mod ops;
 
 /// How long an uncertain stop suppresses a deliberate retry without a snapshot.
 const STOP_SETTLE: Duration = Duration::from_secs(10);
 
-/// How many snapshot removals to remember for a late lifecycle notification.
+/// How many snapshot removals to remember for a late lifecycle notification,
+/// and how many calls' commands for the tasks they may launch.
 const RECENT_TASKS: usize = 64;
 
 pub(super) struct Activity {
@@ -34,6 +37,10 @@ pub(super) struct Activity {
     pub(super) deadline: Option<Instant>,
     foreground: VecDeque<BackgroundTaskView>,
     removed: VecDeque<RemovedTask>,
+    /// The latest calls' commands, by call id, oldest first, or by run token
+    /// for a task whose call returned. Claude Code and Muse Code name the call that
+    /// launched a task, never its command.
+    commands: VecDeque<(String, String)>,
     uncertain_stops: HashMap<String, (Instant, BackgroundStatus)>,
     clear_pending: Vec<ClearReply>,
     pub(super) clear_deadline: Option<Instant>,
@@ -69,6 +76,7 @@ impl Activity {
             deadline: None,
             foreground: VecDeque::new(),
             removed: VecDeque::new(),
+            commands: VecDeque::new(),
             uncertain_stops: HashMap::new(),
             clear_pending: Vec::new(),
             clear_deadline: None,
@@ -78,12 +86,14 @@ impl Activity {
         }
     }
 
-    /// Whether background work should hold the same power policy as a turn.
+    /// Whether background work, or an end whose output is still to come,
+    /// should hold the same power policy as a turn.
     pub(in crate::sessions) fn keeps_awake(&self) -> bool {
         self.view
             .background
             .iter()
             .any(|row| row.task.status != BackgroundStatus::Paused)
+            || self.output.holds_end()
     }
 
     /// Folds `event` at `now`, then lists the calls that hold the turn again.
@@ -100,6 +110,9 @@ impl Activity {
 
     /// Folds `event` at `now` and returns its publication policy.
     fn fold(&mut self, event: &Event, now: Instant) -> Update {
+        if let Event::Assistant(message) = event {
+            self.remember_commands(message);
+        }
         let update = match event {
             Event::Background(event) => self.background(event),
             Event::Assistant(message) if message.error == Some(AssistantError::Disconnected) => {
@@ -221,6 +234,9 @@ impl Activity {
             row.task.command = row.task.command.take().or(task.command);
         } else if start.is_backgrounded == Some(false) {
             self.foreground.retain(|row| row.task.id != task.id);
+            self.removed.retain(|removed| {
+                !removed.ended || !same_run(&removed.row, &task.id, task.run_id.as_deref())
+            });
             if self.foreground.len() == RECENT_TASKS {
                 self.foreground.pop_front();
             }
@@ -652,14 +668,6 @@ fn goal_notice(
 }
 
 impl Actor {
-    /// Builds an Ended entry for known background work or a correlated Subagent.
-    pub(super) fn background_end(&self, end: BackgroundEnded) -> Option<super::Change> {
-        let task = self.activity.ending_task(&end);
-        let subagent = end.call.is_some() && self.gate.subagents.contains_key(&end.id);
-        (task.is_some() || subagent)
-            .then(|| crate::sessions::normalize::background_end(end, task, subagent))
-    }
-
     /// Returns the tokens already recorded in background history before a membership change.
     fn recorded_background(&self, event: &Event) -> Option<std::collections::HashSet<String>> {
         if !matches!(
@@ -691,12 +699,13 @@ impl Actor {
         for row in &self.activity.view.background {
             let task = &row.task;
             if task.kind != BackgroundKind::Subagent && !recorded.contains(&row.run) {
+                let name = task.title().unwrap_or_default();
                 self.out
                     .record(
                         EntryKind::Background {
                             id: task.id.clone(),
                             kind: task.kind.clone(),
-                            description: task.title().unwrap_or_default().to_owned(),
+                            description: normalize::kept_words(name, &self.redactor()),
                             run: Some(row.run.clone()),
                             phase: BackgroundPhase::Started,
                         },

@@ -1,10 +1,12 @@
-//! A background task's Started and Ended rows in the timeline (phase 22):
-//! one quiet line each, like a Subagent's card but flat: the kind's icon,
-//! what happened, and for an end the outcome and what the task reported.
+//! A background task's Started row in the timeline (phase 22): one quiet line,
+//! the kind's icon, what started and the task's name. How it ended is the
+//! shared timeline's (`ensemblr_ui::timeline::BackgroundEnd`), and this row's
+//! icon and words stand where that one's and a tool call's do.
 
-use ensemblr_core::harness_activity::{BackgroundKind, BackgroundOutcome};
-use ensemblr_core::timeline::BackgroundPhase;
+use ensemblr_core::harness_activity::BackgroundKind;
+use ensemblr_ui::commands::one_line;
 use ensemblr_ui::icon_size;
+use ensemblr_ui::space;
 use ensemblr_ui::theme::hover_fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -13,93 +15,51 @@ use gpui::{
     AnyElement, App, ElementId, Entity, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, h_flex};
 
+use crate::model::chat::activity::kind_icon;
 use crate::state::chat::activity::ActivityPopover;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::strings::chat::timeline as words;
-use crate::ui::chat::activity::kind_icon;
 
-/// The row's height: the dense row of the scale.
-const ROW_HEIGHT: f32 = ensemblr_ui::space::rows::DENSE;
-
-/// The row of the task `id`, of `kind`, at `phase`: its icon, the line
-/// naming what happened and the task from `description`, and an ended task's report after
-/// it. A failed end reads in the danger ink, and its report, which says why,
-/// wraps to two lines under the label and the task's name instead of being
-/// cut after the first words; every other row stays one line. The task's
-/// Harness id is its tip. While the task still runs, the row is a button
-/// that opens the background popover on it.
-pub(crate) fn draw(
-    id: &str,
+/// The row of the task `id`, of `kind` and called `description`, as it
+/// started. Its Harness id is its tip. While its `run` still goes on, the row
+/// is a button that opens the background popover on it.
+pub(crate) fn started(
+    (id, run): (&str, Option<&str>),
     kind: &BackgroundKind,
-    phase: &BackgroundPhase,
     description: &str,
-    run: Option<&str>,
     timeline: &Entity<SessionTimeline>,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
-    let (text, report, ink) = match phase {
-        BackgroundPhase::Started => (
-            words::background_started(kind),
-            String::new(),
-            theme.muted_foreground,
-        ),
-        BackgroundPhase::Ended { outcome, summary } => (
-            words::background_ended(kind, outcome),
-            summary.trim().to_owned(),
-            if *outcome == BackgroundOutcome::Failed {
-                theme.danger
-            } else {
-                theme.muted_foreground
-            },
-        ),
-    };
-    let held = timeline.read(cx);
-    let title = (!description.is_empty()).then(|| description.to_owned());
+    let muted = cx.theme().muted_foreground;
     let run = run
         .filter(|run| {
+            let held = timeline.read(cx);
             held.activity()
                 .background
                 .iter()
                 .any(|view| view.task.id == id && view.run == *run)
         })
         .map(str::to_owned);
-    let failed = matches!(
-        phase,
-        BackgroundPhase::Ended {
-            outcome: BackgroundOutcome::Failed,
-            ..
-        }
-    );
-    let why = Some(report.clone()).filter(|report| failed && !report.is_empty());
-    let detail = [
-        title,
-        Some(report).filter(|report| why.is_none() && !report.is_empty()),
-    ]
-    .into_iter()
-    .flatten()
-    .collect::<Vec<_>>()
-    .join(" · ");
-    let tip = SharedString::from(crate::strings::chat::timeline::task_tip(id));
     let task = id.to_owned();
     let timeline = timeline.clone();
     let hover = hover_fill(cx);
-    let wrapped = why.is_some();
     h_flex()
         .id(ElementId::from(SharedString::from(format!(
             "background-{id}"
         ))))
-        .w_full()
-        .min_h(px(ROW_HEIGHT))
-        .when(!wrapped, |row| row.h(px(ROW_HEIGHT)).items_center())
-        .when(wrapped, |row| row.py_1().items_start())
-        .px_2()
+        .debug_selector({
+            let id = id.to_owned();
+            move || format!("background-started-{id}")
+        })
+        .h(px(space::rows::DENSE))
+        .mx(px(-space::INLINE))
+        .px(px(space::INLINE))
         .gap_2()
-        .rounded_md()
+        .rounded_lg()
         .text_body()
-        .text_color(ink)
+        .text_color(muted)
         .when_some(run, |row, run| {
             row.cursor_pointer()
                 .hover(move |row| row.bg(hover))
@@ -111,63 +71,22 @@ pub(crate) fn draw(
                     });
                 })
         })
-        .tip(tip)
+        .tip(SharedString::from(words::task_tip(id)))
         .child(
-            div()
+            Icon::default()
+                .path(kind_icon(kind))
+                .size(px(icon_size::INLINE))
                 .flex_none()
-                .h(px(icon_size::INLINE.max(20.)))
-                .flex()
-                .items_center()
-                .child(
-                    Icon::default()
-                        .path(kind_icon(kind))
-                        .size(px(icon_size::INLINE))
-                        .text_color(ink),
-                ),
+                .text_color(muted),
         )
-        .child(words_column(text, detail, why, theme.muted_foreground))
-        .into_any_element()
-}
-
-/// The row's words: the label with the task's name on a first line, then,
-/// for a failure, the reason wrapped to two lines with an ellipsis. `text`
-/// is the label, `detail` what follows it on the first line, `why` the
-/// reason, and `muted` the ink of everything but the label.
-fn words_column(
-    text: String,
-    detail: String,
-    why: Option<String>,
-    muted: gpui::Hsla,
-) -> impl gpui::IntoElement {
-    v_flex()
-        .min_w_0()
-        .flex_1()
+        .child(div().flex_none().child(words::background_started(kind)))
         .child(
-            h_flex()
-                .min_w_0()
-                .gap_2()
-                .items_center()
-                .h(px(20.))
-                .child(div().flex_none().child(SharedString::from(text)))
-                .when(!detail.is_empty(), |line| {
-                    line.child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_small()
-                            .text_color(muted)
-                            .child(SharedString::from(detail)),
-                    )
-                }),
-        )
-        .children(why.map(|why| {
             div()
+                .flex_1()
                 .min_w_0()
-                .line_clamp(2)
-                .text_ellipsis()
+                .truncate()
                 .text_small()
-                .text_color(muted)
-                .child(SharedString::from(why))
-        }))
+                .child(one_line(description)),
+        )
+        .into_any_element()
 }

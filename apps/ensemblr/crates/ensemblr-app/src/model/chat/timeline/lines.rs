@@ -11,6 +11,7 @@
 //! answer. A line keeps the row it came from when it can, and moves down
 //! only to keep the fold's order.
 
+mod background;
 mod calls;
 mod command_output;
 mod connectors;

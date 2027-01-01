@@ -88,16 +88,59 @@ impl Terminal {
         }))
     }
 
-    /// Creates the lifecycle event for a terminal's observed `outcome`.
-    fn ended(&self, outcome: BackgroundOutcome) -> Event {
+    /// What the terminal printed so far, from its tail in `tails`, counting
+    /// the bytes the memory cap dropped.
+    fn printed(&self, tails: &Tails) -> BackgroundOutput {
+        let output = tails.of_item(&self.item).unwrap_or_default();
+        BackgroundOutput {
+            total_bytes: output.total_bytes.saturating_add(self.discarded_bytes),
+            truncated: output.truncated || self.discarded_bytes > 0,
+            ..output
+        }
+    }
+
+    /// Creates the lifecycle event for a terminal's observed `outcome` with
+    /// its last `output`, and the exit code and the run time of the command
+    /// `item` Codex completed, when it reported one. Codex says nothing else
+    /// about an end.
+    fn ended(
+        &self,
+        outcome: BackgroundOutcome,
+        item: Option<&Value>,
+        output: Option<BackgroundOutput>,
+    ) -> Event {
+        let number = |key| item.and_then(|item| item.get(key)).and_then(Value::as_i64);
         Event::Background(Background::Ended(BackgroundEnded {
             id: self.process.clone(),
             run_id: Some(self.process.clone()),
             call: None,
             outcome,
-            summary: self.command.clone(),
+            summary: String::new(),
+            exit_code: number("exitCode").and_then(|code| i32::try_from(code).ok()),
+            duration_ms: number("durationMs").and_then(|ms| u64::try_from(ms).ok()),
+            output,
             extra: serde_json::Map::new(),
         }))
+    }
+}
+
+/// What the finished command `item` printed: the output Codex sends with it,
+/// unless more than that `streamed` and some of it is left. Less streams when a
+/// terminal printed before the Session was resumed, or past the memory cap.
+fn last_output(streamed: Option<BackgroundOutput>, item: &Value) -> Option<BackgroundOutput> {
+    let whole = item.get("aggregatedOutput").and_then(Value::as_str);
+    match (streamed, whole.filter(|text| !text.is_empty())) {
+        (Some(streamed), Some(whole))
+            if !streamed.text.is_empty() && streamed.total_bytes > whole.len() as u64 =>
+        {
+            Some(streamed)
+        }
+        (_, Some(whole)) => Some(BackgroundOutput {
+            text: whole.to_owned(),
+            total_bytes: whole.len() as u64,
+            truncated: false,
+        }),
+        (streamed, None) => streamed,
     }
 }
 
@@ -212,24 +255,10 @@ impl Activity {
                 .values()
                 .find_map(|(terminal, _)| (terminal.process == id).then_some(terminal))
         });
-        let discarded = terminal.map_or(0, |terminal| terminal.discarded_bytes);
-        if let Some(output) = self.tails.output(id) {
-            return Ok(BackgroundOutput {
-                total_bytes: output.total_bytes.saturating_add(discarded),
-                truncated: output.truncated || discarded > 0,
-                ..output
-            });
-        }
-        if terminal.is_some() {
-            return Ok(BackgroundOutput {
-                text: String::new(),
-                total_bytes: discarded,
-                truncated: discarded > 0,
-            });
-        }
-        Err(SessionError::Refused(
-            "Codex has no terminal with that id".to_owned(),
-        ))
+        terminal
+            .map(|terminal| terminal.printed(&self.tails))
+            .or_else(|| self.tails.output(id))
+            .ok_or_else(|| SessionError::Refused("Codex has no terminal with that id".to_owned()))
     }
 
     /// Stores `delta` for command `id`, counting bytes lost to the memory cap on listed terminals.
@@ -281,7 +310,12 @@ impl Activity {
         let terminal = process
             .and_then(|process| self.terminals.remove(&process))
             .or_else(|| self.missing.remove(id).map(|(terminal, _)| terminal))?;
-        Some(terminal.ended(outcome))
+        let streamed = self
+            .capabilities
+            .read_output
+            .then(|| terminal.printed(&self.tails));
+        let output = last_output(streamed, item);
+        Some(terminal.ended(outcome, Some(item), output))
     }
 
     /// Ends terminals whose completed notification did not follow the list reply in time.
@@ -291,7 +325,12 @@ impl Activity {
                 return true;
             }
             self.tails.finish(&terminal.item);
-            events.push_back(terminal.ended(BackgroundOutcome::Other("ended".to_owned())));
+            let output = self
+                .capabilities
+                .read_output
+                .then(|| terminal.printed(&self.tails));
+            let outcome = BackgroundOutcome::Other("ended".to_owned());
+            events.push_back(terminal.ended(outcome, None, output));
             false
         });
     }
@@ -544,5 +583,57 @@ pub(super) async fn gate_event(gate: &mut Option<Relay>) -> Event {
     match gate {
         Some(gate) => gate.next_event().await,
         None => pending().await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_terminal_never_shows_what_an_earlier_one_printed_under_its_process_id() {
+        let mut tails = Tails::default();
+        assert!(tails.append("old", Some("p1"), "old output"));
+        tails.finish("old");
+        let terminal = Terminal {
+            process: "p1".to_owned(),
+            item: "new".to_owned(),
+            command: "true".to_owned(),
+            discarded_bytes: 0,
+        };
+        assert_eq!(terminal.printed(&tails), BackgroundOutput::default());
+    }
+
+    #[test]
+    fn a_finished_command_keeps_the_fuller_of_its_tail_and_the_output_sent_with_it() {
+        let tail = |text: &str| BackgroundOutput {
+            text: text.to_owned(),
+            total_bytes: text.len() as u64,
+            truncated: false,
+        };
+        let dropped = BackgroundOutput {
+            total_bytes: 512,
+            truncated: true,
+            ..tail("")
+        };
+        let longer = BackgroundOutput {
+            total_bytes: 512,
+            truncated: true,
+            ..tail("80\n")
+        };
+        let whole = json!({"aggregatedOutput": "listen on 80\n"});
+        let silent = json!({"aggregatedOutput": null});
+
+        for (streamed, item, kept) in [
+            (Some(tail("")), &whole, Some(tail("listen on 80\n"))),
+            (None, &whole, Some(tail("listen on 80\n"))),
+            (Some(tail("80\n")), &whole, Some(tail("listen on 80\n"))),
+            (Some(dropped), &whole, Some(tail("listen on 80\n"))),
+            (Some(longer.clone()), &whole, Some(longer)),
+            (Some(tail("")), &silent, Some(tail(""))),
+            (None, &silent, None),
+        ] {
+            assert_eq!(last_output(streamed, item), kept);
+        }
     }
 }

@@ -5275,3 +5275,15 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** the user's only way past a command that held the turn was Stop.
 - **How to undo:** revert the change; nothing is stored.
 - **ADR:** 0329.
+
+## A finished background task's row opens (2027-01-01, PS-535)
+
+- **Decision:** the issue asked for more than one line about a finished background task, on every Harness. Chosen without the user:
+  - The timeline entry keeps the command, the exit code, the run time and the last 8 KiB of output, with the Workspace's secrets masked. ADR 0210 kept no output.
+  - The daemon waits up to 5 seconds for Claude Code's last output before it records the end. An end without an answer is recorded without output.
+  - A closed row doesn't show the Harness's report, except a failure's reason. The open row shows it.
+  - Rows recorded before this keep their old words on the closed line.
+  - The goal's rows moved 8 px to the left with the background work's, since the two stack in one run.
+- **Why:** the row couldn't be opened and mostly repeated the task's name, and a Codex task's output was gone after 30 seconds.
+- **How to undo:** revert the change. Entries written meanwhile still load, because an older daemon skips the field it doesn't know.
+- **ADR:** 0330.

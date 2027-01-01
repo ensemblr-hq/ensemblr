@@ -57,10 +57,20 @@ pub(crate) fn parse_line(line: &str) -> Result<Incoming, NotJson> {
     read_object(line).map(message)
 }
 
-/// Parses a stdout line with the Session's run ids, dropping stale task frames.
+/// Parses a stdout line with what the Session's `runs` know of its tasks.
+/// Returns `None` for a stale task frame.
+///
+/// # Errors
+///
+/// [`NotJson`] when `line` isn't a JSON object.
 pub(crate) fn parse_current(line: &str, runs: &mut Runs) -> Result<Option<Incoming>, NotJson> {
     let object = read_object(line)?;
-    Ok(runs.observe(&object).then(|| message(object)))
+    if !runs.observe(&object) {
+        return Ok(None);
+    }
+    let mut incoming = message(object);
+    runs.reduce(&mut incoming);
+    Ok(Some(incoming))
 }
 
 /// Reads the JSON object that represents a single stdout frame.

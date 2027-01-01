@@ -524,6 +524,10 @@ A shell command that holds the turn can join this list. On Claude Code 2.1.358 o
 
 ![A running command's line with the pointer on its Move to background button](images/sessions-move-to-background.png)
 
+When a task ends, the timeline gets a line with the task's name, how it ended and how long it ran. The line of a failed task is red and shows the exit code or the reason. Click the line, or move to it with `⇥` and press `↵`, to open it. It then shows the command, the exit code and the last 8 KB of output. Ensemblr keeps these with the Session, so they are still there after a restart. When it has no output to show, the line says **No output was kept.** or **It printed nothing.** Claude Code gives the output of shell commands and monitors only, from version 2.1.332 on.
+
+![Ended background tasks in the chat: one opened to its command and output, one without output, a failed one and a stopped one](images/sessions-background-task-ended.png)
+
 ## Tab names and summaries
 
 A new tab is named from its first message by the text generation model, which is separate from the Session's own model. Unset, it is a small model a ready Harness offers: Claude Code's Haiku first, then Codex's smallest, then a small Pi model, then Muse's Ember. Settings has a **Text generation model** with its own **Thinking** level, and **Title instructions** under **Advanced** that add to the title prompt. If no small model runs on your machine, tabs keep their first line. You can rename any tab yourself.

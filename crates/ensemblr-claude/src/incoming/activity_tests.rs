@@ -1,9 +1,9 @@
 //! Activity frames defined by the Claude Code Agent SDK.
 
-use ensemblr_harness::{Background, Event};
+use ensemblr_harness::{Background, BackgroundEnded, Event};
 use serde_json::json;
 
-use super::{Incoming, parse_line};
+use super::{Incoming, Runs, parse_current, parse_line};
 
 /// Progress and live updates retain their reported task details.
 #[test]
@@ -143,4 +143,86 @@ fn a_delayed_frame_does_not_end_the_new_run() {
             .unwrap()
             .is_some()
     );
+}
+
+/// An end sentence is reduced to what it adds to the outcome and the name, and
+/// its exit code is kept apart. Anything else stays as Claude Code wrote it.
+#[test]
+fn an_end_sentence_keeps_only_what_it_adds() {
+    for (summary, exit_code, adds) in [
+        (
+            r#"Background command "Run the suite" completed (exit code 0)"#,
+            Some(0),
+            "",
+        ),
+        (
+            r#"Background command "Run the suite" failed with exit code 101"#,
+            Some(101),
+            "",
+        ),
+        (r#"Background command "Watch" was stopped"#, None, ""),
+        (
+            r#"Background command "grep "a b" failed.log" completed (exit code 1)"#,
+            Some(1),
+            "",
+        ),
+        (
+            r#"Background command "Serve" ended (exit code unknown: check its output)"#,
+            None,
+            "ended (exit code unknown: check its output)",
+        ),
+        (r#"Monitor "Build log" stream ended"#, None, "stream ended"),
+        (
+            r#"Monitor "Build log" script failed (exit 2)"#,
+            Some(2),
+            "script failed",
+        ),
+        ("Sleep 30 seconds", None, "Sleep 30 seconds"),
+    ] {
+        let end = end_of(&["local_bash"], summary);
+        assert_eq!((end.exit_code, end.summary.as_str()), (exit_code, adds));
+    }
+}
+
+#[test]
+fn a_subagents_answer_is_never_taken_for_an_end_sentence() {
+    for answer in [
+        r#"Background command "Build" completed (exit code 0)"#,
+        r#"Monitor "API latency" failed twice overnight; the pager was off."#,
+    ] {
+        for kinds in [&["local_agent"][..], &["local_bash", "local_agent"]] {
+            let end = end_of(kinds, answer);
+            assert_eq!((end.exit_code, end.summary.as_str()), (None, answer));
+        }
+    }
+}
+
+/// The end, with `summary`, of a task that started as each of the wire types
+/// `task_types` in turn, as a Session's stream reads it.
+fn end_of(task_types: &[&str], summary: &str) -> BackgroundEnded {
+    let mut runs = Runs::default();
+    for task_type in task_types {
+        let started = json!({
+            "type": "system",
+            "subtype": "task_started",
+            "task_id": "a",
+            "task_type": task_type,
+            "description": "Work",
+        });
+        parse_current(&started.to_string(), &mut runs).unwrap();
+    }
+    let ended = json!({
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "a",
+        "status": "completed",
+        "summary": summary,
+    });
+    let Some(Incoming::Event(event)) = parse_current(&ended.to_string(), &mut runs).unwrap() else {
+        panic!("{summary}: not an event");
+    };
+    let Event::Background(Background::Ended(end)) = *event else {
+        panic!("{summary}: not an end");
+    };
+    end
 }

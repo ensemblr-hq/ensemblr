@@ -31,13 +31,14 @@ mod usage;
 use ensemblr_core::failure::DetailSource;
 use ensemblr_core::terminal::Redactor;
 use ensemblr_core::timeline::{
-    BackgroundPhase, EntryKind, SessionNotice, SubagentOutcome, TOOL_OUTPUT_MAX, TaskItem,
-    TaskStatus, TurnFailure,
+    BACKGROUND_OUTPUT_MAX, BackgroundPhase, EntryKind, KeptRun, SessionNotice, SubagentOutcome,
+    TOOL_OUTPUT_MAX, TaskItem, TaskStatus, TurnFailure,
 };
 use ensemblr_harness::{
     AssistantMessage, Background, BackgroundEnded, BackgroundKind, BackgroundOutcome,
-    BackgroundTask, CompactionPhase, ContentBlock, Delta, Event, Init, StreamEvent, SystemMessage,
-    TurnResult, UserMessage, background_kind, starts_subagent,
+    BackgroundOutput, BackgroundTask, CompactionPhase, ContentBlock, Delta, Event, Init,
+    StreamEvent, SystemMessage, TurnResult, UserMessage, background_kind, plain_text,
+    starts_subagent,
 };
 use ensemblr_protocol::{ContextUsage, LiveKind, McpServerInfo, SessionState};
 use serde::Deserialize;
@@ -51,7 +52,10 @@ use self::usage::Usage;
 /// The tool that writes the agent's task list.
 const TODO_WRITE: &str = "TodoWrite";
 /// The most of one string a stored tool call's input keeps, in bytes.
-const TOOL_INPUT_STRING_MAX: usize = 64 * 1024;
+pub(super) const TOOL_INPUT_STRING_MAX: usize = 64 * 1024;
+/// The most of a background task's name, and of its command, its entries
+/// keep, in bytes: its tool call, where it has one, keeps more.
+const KEPT_WORDS_MAX: usize = 4 * 1024;
 
 /// What one event makes. The actor applies each in order (phase 6 adds
 /// the last three; the actor takes permission requests, Questions and
@@ -158,7 +162,8 @@ impl Normalizer {
             Event::Assistant(message) => self.assistant(message, out),
             Event::User(message) => user(message, out),
             Event::Background(Background::Ended(ended)) => {
-                out.push(background_end(ended, None, false));
+                let kept = KeptRun::default();
+                out.push(background_end(ended, None, false, kept, &self.redactor));
             }
             Event::CommandOutput(output) => {
                 out.push(entry(command_output(output.command, output.text), None));
@@ -531,7 +536,7 @@ fn cut_input(input: &mut Value) {
 
 /// Cuts `text` to at most `max` bytes on a character boundary. Returns
 /// whether it cut anything.
-fn cut_text(text: &mut String, max: usize) -> bool {
+pub(super) fn cut_text(text: &mut String, max: usize) -> bool {
     if text.len() <= max {
         return false;
     }
@@ -557,11 +562,16 @@ fn tasks(input: &Value) -> Option<Vec<TaskItem>> {
     Some(items.collect())
 }
 
-/// Creates the lifecycle entry for `ended`, using the known task and Subagent correlation.
+/// Creates the lifecycle entry for `ended`, using the known task and Subagent
+/// correlation, with what is `kept` of a task that is no Subagent, whose name
+/// and report have each secret `redactor` knows masked. A report that only
+/// repeats the task's name or its command is dropped.
 pub(super) fn background_end(
     ended: BackgroundEnded,
     row: Option<&ensemblr_protocol::BackgroundTaskView>,
     subagent: bool,
+    kept: KeptRun,
+    redactor: &Redactor,
 ) -> Change {
     let task = row.map(|row| &row.task);
     let kind = task
@@ -583,21 +593,78 @@ pub(super) fn background_end(
             outcome: outcome(&ended.outcome),
             summary: ended.summary,
         },
-        (kind, _) => EntryKind::Background {
-            id: ended.id,
-            description: task
-                .and_then(BackgroundTask::title)
-                .unwrap_or_default()
-                .to_owned(),
-            kind: kind.unwrap_or_else(|| BackgroundKind::Other("unknown".to_owned())),
-            run: row.map(|row| row.run.clone()),
-            phase: BackgroundPhase::Ended {
-                outcome: ended.outcome,
-                summary: ended.summary,
-            },
-        },
+        (kind, _) => {
+            let name = task.and_then(BackgroundTask::title).unwrap_or_default();
+            let description = kept_words(name, redactor);
+            let said = masked(ended.summary.trim(), redactor);
+            let repeats = said == description
+                || kept
+                    .command
+                    .as_deref()
+                    .is_some_and(|command| command.trim() == said);
+            let mut summary = if repeats { String::new() } else { said };
+            cut_text(&mut summary, BACKGROUND_OUTPUT_MAX);
+            EntryKind::Background {
+                id: ended.id,
+                description,
+                kind: kind.unwrap_or_else(|| BackgroundKind::Other("unknown".to_owned())),
+                run: row.map(|row| row.run.clone()),
+                phase: BackgroundPhase::Ended {
+                    outcome: ended.outcome,
+                    summary,
+                    kept: Some(Box::new(kept)),
+                },
+            }
+        }
     };
     entry(entry_kind, None)
+}
+
+/// What an entry keeps of a finished task's `output`: the last
+/// [`BACKGROUND_OUTPUT_MAX`] bytes of its plain text, each secret `redactor`
+/// knows masked. `None` when it printed something and none of it was left to
+/// keep.
+///
+/// An output whose Harness cut it without saying how much there was has a
+/// total no larger than its text, and so has what is kept of it.
+pub(super) fn kept_output(
+    output: &BackgroundOutput,
+    redactor: &Redactor,
+) -> Option<BackgroundOutput> {
+    let text = plain_text(&output.text);
+    let text = if output.truncated {
+        crate::integrations::redact_tail(redactor, &text)
+    } else {
+        masked(&text, redactor)
+    };
+    let unsized_cut = output.truncated && output.total_bytes <= output.text.len() as u64;
+    let start = text.ceil_char_boundary(text.len().saturating_sub(BACKGROUND_OUTPUT_MAX));
+    let text = text.get(start..).unwrap_or_default().to_owned();
+    (!text.is_empty() || output.total_bytes == 0).then_some(BackgroundOutput {
+        total_bytes: if unsized_cut {
+            text.len() as u64
+        } else {
+            output.total_bytes
+        },
+        text,
+        truncated: output.truncated || start > 0,
+    })
+}
+
+/// `text` with each secret `redactor` knows masked.
+fn masked(text: &str, redactor: &Redactor) -> String {
+    crate::integrations::redact_with(redactor, text).0
+}
+
+/// A background task's name or command `words` as its entries keep it: the
+/// start, marked with `…` when it was cut, with each secret `redactor` knows
+/// masked.
+pub(super) fn kept_words(words: &str, redactor: &Redactor) -> String {
+    let mut kept = masked(words.trim(), redactor);
+    if cut_text(&mut kept, KEPT_WORDS_MAX) {
+        kept.push('…');
+    }
+    kept
 }
 
 /// Makes an entry for `command` and its Markdown, with the same byte cap as tool output.

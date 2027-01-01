@@ -3,7 +3,8 @@
 use std::collections::HashMap;
 
 use ensemblr_harness::{
-    Background, BackgroundEnded, BackgroundOutcome, BackgroundStarted, Event, Goal, GoalStatus,
+    Background, BackgroundEnded, BackgroundOutcome, BackgroundOutput, BackgroundStarted, Event,
+    Goal, GoalStatus,
 };
 use serde_json::{Map, Value};
 
@@ -160,10 +161,11 @@ impl Translator {
     /// Ends the backgrounded call `item` finished, once.
     pub(super) fn background_ended(&mut self, item: &Value, out: &mut Vec<Event>) {
         let call = string(item, "itemId").to_owned();
+        let printed = printed(item.get("visibleOutput"), false);
         self.end_task(
             &call,
             string(item, "status"),
-            string(item, "visibleOutput"),
+            (string(item, "failureReason"), printed),
             out,
         );
     }
@@ -176,21 +178,30 @@ impl Translator {
         let Some(call) = self.work.calls.get(string(done, "toolCallId")).cloned() else {
             return;
         };
+        let cut = done.get("outputTruncated").and_then(Value::as_bool) == Some(true);
+        let printed = printed(done.get("output"), cut);
         self.end_task(
             &call,
             string(done, "terminalStatus"),
-            string(done, "output"),
+            (string(done, "reason"), printed),
             out,
         );
     }
 
-    /// Reports the end of the background task `call` if it still runs.
-    fn end_task(&mut self, call: &str, status: &str, summary: &str, out: &mut Vec<Event>) {
+    /// Reports the end of the background task `call` if it still runs: its
+    /// `status`, why it ended so and what it printed, when Muse said.
+    fn end_task(
+        &mut self,
+        call: &str,
+        status: &str,
+        (why, printed): (&str, Option<BackgroundOutput>),
+        out: &mut Vec<Event>,
+    ) {
         match self.work.background.get_mut(call) {
             Some(done) if !*done => *done = true,
             _ => return,
         }
-        out.push(ended(call, call, outcome(status), summary));
+        out.push(ended(call, call, outcome(status), (why, printed)));
     }
 
     /// Tracks a `subagent` item.
@@ -343,7 +354,12 @@ impl Translator {
         }
         subagent.ended = true;
         if let Some(call) = call {
-            out.push(ended(&subagent.task, &call, outcome, &subagent.said));
+            out.push(ended(
+                &subagent.task,
+                &call,
+                outcome,
+                (&subagent.said, None),
+            ));
         }
     }
 
@@ -362,7 +378,7 @@ impl Translator {
             .collect();
         calls.sort();
         for call in calls {
-            out.push(ended(&call, &call, BackgroundOutcome::Stopped, why));
+            out.push(ended(&call, &call, BackgroundOutcome::Stopped, (why, None)));
         }
         let mut ids: Vec<String> = self.work.subagents.keys().cloned().collect();
         ids.sort();
@@ -373,14 +389,34 @@ impl Translator {
     }
 }
 
-/// The end of the task `id` that the call `call` started.
-fn ended(id: &str, call: &str, outcome: BackgroundOutcome, summary: &str) -> Event {
+/// What a call printed: the whole of `text`, or its end when Muse `cut` it,
+/// which never says how much there was. `None` when Muse sent no text.
+fn printed(text: Option<&Value>, cut: bool) -> Option<BackgroundOutput> {
+    let text = text?.as_str()?;
+    Some(BackgroundOutput {
+        text: text.to_owned(),
+        total_bytes: text.len() as u64,
+        truncated: cut,
+    })
+}
+
+/// The end of the task `id` that the call `call` started, with what it
+/// reported and what it printed.
+fn ended(
+    id: &str,
+    call: &str,
+    outcome: BackgroundOutcome,
+    (summary, output): (&str, Option<BackgroundOutput>),
+) -> Event {
     Event::Background(Background::Ended(BackgroundEnded {
         id: id.to_owned(),
         run_id: None,
         call: Some(call.to_owned()),
         outcome,
         summary: summary.to_owned(),
+        exit_code: None,
+        duration_ms: None,
+        output,
         extra: Map::new(),
     }))
 }
@@ -416,4 +452,24 @@ pub(super) fn goal(params: &Value) -> Event {
             elapsed_secs: None,
         })
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn output_muse_never_sent_is_not_an_empty_one() {
+        let sent = |text: &str, truncated| {
+            Some(BackgroundOutput {
+                text: text.to_owned(),
+                total_bytes: text.len() as u64,
+                truncated,
+            })
+        };
+        assert_eq!(printed(Some(&"".into()), false), sent("", false));
+        assert_eq!(printed(Some(&"tail".into()), true), sent("tail", true));
+        assert_eq!(printed(Some(&Value::Null), false), None);
+        assert_eq!(printed(None, false), None);
+    }
 }

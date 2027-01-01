@@ -46,9 +46,9 @@ pub(crate) fn draw(seq: u64, notice: &SessionNotice, cx: &App) -> Option<AnyElem
     Some(
         h_flex()
             .id(ElementId::from(SharedString::from(format!("goal-{seq}"))))
-            .w_full()
             .min_h(px(ROW_HEIGHT))
-            .px_2()
+            .mx(px(-ensemblr_ui::space::INLINE))
+            .px(px(ensemblr_ui::space::INLINE))
             .py_1()
             .gap_2()
             .items_start()

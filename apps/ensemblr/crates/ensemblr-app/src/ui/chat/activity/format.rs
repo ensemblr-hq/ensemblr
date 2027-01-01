@@ -96,20 +96,6 @@ pub(super) fn task_line(task: &BackgroundTask) -> Option<String> {
         .or_else(command)
 }
 
-/// The icon of a kind of work, a path in the shared assets: the one table
-/// the popover's rows and detail and the timeline's notices all read, so a
-/// task looks the same wherever it appears.
-pub(crate) const fn kind_icon(kind: &BackgroundKind) -> &'static str {
-    match kind {
-        BackgroundKind::Subagent => "icons/bot.svg",
-        BackgroundKind::Shell => "icons/terminal.svg",
-        BackgroundKind::Monitor => "icons/monitor.svg",
-        BackgroundKind::Workflow => "icons/list-tree.svg",
-        BackgroundKind::McpTask => "icons/plug.svg",
-        BackgroundKind::Other(_) => "icons/box.svg",
-    }
-}
-
 /// Whether a task is stopping, as the daemon says or as the user just
 /// asked.
 pub(super) fn is_stopping(view: &BackgroundTaskView, request: Option<&StopRequest>) -> bool {

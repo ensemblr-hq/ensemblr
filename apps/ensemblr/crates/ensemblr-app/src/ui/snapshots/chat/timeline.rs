@@ -187,8 +187,20 @@ pub(in crate::ui::snapshots) fn idle_with(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyView {
-    let make = move |cx: &mut App| timeline(rows, Vec::new(), fixtures::idle_detail(), &[], cx);
-    scene(SessionState::Idle, chrome, window, cx, make, as_made)
+    with_open(SessionState::Idle, (rows, &[]), chrome, window, cx)
+}
+
+/// The Main window on a Session in `state` whose timeline is `rows`, the
+/// entries `open` opened.
+pub(in crate::ui::snapshots) fn with_open(
+    state: SessionState,
+    (rows, open): (Vec<Row>, &'static [TimelineSeq]),
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let make = move |cx: &mut App| timeline(rows, Vec::new(), fixtures::idle_detail(), open, cx);
+    scene(state, chrome, window, cx, make, as_made)
 }
 
 /// The Main window on a Session whose turn runs `rows`, with `detail`, its

@@ -981,7 +981,9 @@ async fn resumed_terminals_keep_full_pages_and_the_exit_that_raced_stop() {
     })
     .await;
     assert!(matches!(ended, Event::Background(Background::Ended(end))
-        if end.id == "1" && end.outcome == BackgroundOutcome::Completed));
+        if end.id == "1" && end.outcome == BackgroundOutcome::Completed
+            && end.summary.is_empty() && end.exit_code == Some(0)
+            && end.output.as_ref() == Some(&tail)));
     assert!(matches!(next_matching(&mut session, snapshot).await,
         Event::Background(Background::Snapshot(tasks)) if tasks.len() == 1 && tasks[0].id == "2"));
     assert_eq!(
@@ -1015,7 +1017,9 @@ async fn resumed_terminals_keep_full_pages_and_the_exit_that_raced_stop() {
     })
     .await;
     assert!(matches!(ended, Event::Background(Background::Ended(end))
-        if end.id == "2" && end.outcome == BackgroundOutcome::Other("ended".to_owned())));
+        if end.id == "2" && end.outcome == BackgroundOutcome::Other("ended".to_owned())
+            && end.summary.is_empty() && end.exit_code.is_none()
+            && end.output == Some(ensemblr_harness::BackgroundOutput::default())));
     session.stop().await.unwrap();
 }
 

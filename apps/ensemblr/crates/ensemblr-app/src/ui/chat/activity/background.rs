@@ -19,11 +19,12 @@ use gpui_component::scroll::Scrollbar;
 use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
 
 use super::format::{
-    Step, StopControl, elapsed_since, kind_icon, notes_height, position, stepped, stop_control,
-    stop_note, task_line, task_title,
+    Step, StopControl, elapsed_since, notes_height, position, stepped, stop_control, stop_note,
+    task_line, task_title,
 };
 use super::plan::{self, ROW};
 use super::{BACKGROUND_WIDTH, Handles, detail};
+use crate::model::chat::activity::kind_icon;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::strings::chat::activity as words;
 
