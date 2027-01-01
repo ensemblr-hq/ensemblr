@@ -275,12 +275,12 @@ fn only_a_running_sub_agent_that_can_be_stopped_has_a_stop_and_it_opens_nothing(
     assert_eq!(*stopped.borrow(), [Id::new(SharedString::from("mine"), 7)]);
     assert!(toggled.borrow().is_empty());
 
-    cx.update(|window, cx| {
-        window.blur(cx);
-        window.focus_next(cx);
-        window.focus_next(cx);
-    });
-    cx.simulate_keystrokes("enter");
+    cx.update(|window, cx| window.blur(cx));
+    for _ in ["its row", "its Stop"] {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.focus_next(cx));
+    }
+    crate::test_support::press("enter", cx);
     assert_eq!(stopped.borrow().len(), 2);
     assert!(toggled.borrow().is_empty());
 }
