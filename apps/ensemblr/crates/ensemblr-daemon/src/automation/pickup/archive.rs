@@ -64,13 +64,10 @@ pub(in crate::automation) fn archive_unmarked(
 }
 
 /// Logs that `guard` keeps the Workspace of `left`, the first time it does since
-/// the daemon started. One an archive holds already is on its way out: a Move
-/// never goes to the Environment it leaves, so a hold that does is an archive's.
+/// the daemon started. One that is [`leaving`] isn't kept.
 fn log_kept(shared: &Shared, left: &Left, guard: Guard) {
     let (project, workspace, block) = (left.by.project, left.workspace, left.by.automation);
-    let held_for = shared.state.holds().get(&workspace).map(|held| held.to);
-    let leaving = held_for.is_some_and(|to| to == environment::facts(shared).environment);
-    if !leaving && shared.automations.first_kept(workspace, guard) {
+    if !leaving(shared, workspace) && shared.automations.first_kept(workspace, guard) {
         tracing::info!(
             %project,
             %workspace,
@@ -78,6 +75,19 @@ fn log_kept(shared: &Shared, left: &Left, guard: Guard) {
             "kept a pickup's Workspace its block is done with: {guard}"
         );
     }
+}
+
+/// Whether `workspace` is being archived or deleted already, by the user or by an
+/// archive that so far only holds it. A Move never goes to the Environment it
+/// leaves, so a hold that does is an archive's.
+fn leaving(shared: &Shared, workspace: WorkspaceId) -> bool {
+    let work = {
+        let records = shared.state.records();
+        records.workspaces.get(&workspace).map(|entry| entry.work)
+    };
+    let held_for = shared.state.holds().get(&workspace).map(|held| held.to);
+    matches!(work, Some(WorkState::Archiving | WorkState::Deleting))
+        || held_for.is_some_and(|to| to == environment::facts(shared).environment)
 }
 
 /// A Workspace held as a Move holds it (ADR 0194), so nothing can start in it

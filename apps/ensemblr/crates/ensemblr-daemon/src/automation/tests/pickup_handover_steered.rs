@@ -9,8 +9,8 @@ use ensemblr_core::modes::ModeChange;
 use ensemblr_core::permission::ApprovalAnswer;
 use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
 use ensemblr_core::{SessionId, WorkspaceId};
-use ensemblr_protocol::{Request, Response};
-use tokio::time::Instant;
+use ensemblr_protocol::{Request, Response, WorkState};
+use tokio::time::{Instant, timeout};
 
 use super::fixture::{Fixture, MINUTE, T0};
 use super::pickup::{Log, logging, pause_at, picking_with, playing};
@@ -77,7 +77,7 @@ impl Triaged {
         let paused = pause_at(&fixture, PauseAt::BeforeHarness);
         let shared = Arc::clone(&fixture.shared);
         let back = tokio::spawn(async move {
-            paused.reached.notified().await;
+            timeout(PATIENCE, paused.reached.notified()).await.unwrap();
             turn_afk_off(&shared, &paused).await;
         });
         let triaged = Self::on(fixture).await;
@@ -392,7 +392,7 @@ async fn a_workspace_on_its_way_to_the_archive_is_not_logged_as_kept() {
     let ticking = Arc::clone(&shared);
     triaged.fixture.at(T0 + 2 * MINUTE);
     let tick = tokio::spawn(async move { tick_once(&ticking, T0 + 2 * MINUTE).await });
-    paused.reached.notified().await;
+    timeout(PATIENCE, paused.reached.notified()).await.unwrap();
 
     assert!(archive_unmarked(&shared, triaged.fixture.project).is_empty());
 
@@ -400,4 +400,20 @@ async fn a_workspace_on_its_way_to_the_archive_is_not_logged_as_kept() {
     tick.await.unwrap();
     assert!(!live(&triaged.fixture, triaged.workspace));
     assert_eq!(kept(&log), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_workspace_the_user_archives_is_not_logged_as_kept() {
+    let (log, _logging) = logging();
+    let triaged = Triaged::answered().await;
+    let shared = &triaged.fixture.shared;
+    let work = |work| workspaces::change(shared, triaged.workspace, |entry| entry.work = work);
+    work(WorkState::Archiving);
+
+    assert!(triaged.stays().await);
+
+    assert_eq!(kept(&log), Vec::<String>::new());
+    work(WorkState::Ready);
+    triaged.fixture.tick(T0 + 3 * MINUTE).await;
+    assert!(!live(&triaged.fixture, triaged.workspace));
 }

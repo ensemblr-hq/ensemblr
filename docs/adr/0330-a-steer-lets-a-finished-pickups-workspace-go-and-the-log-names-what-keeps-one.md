@@ -10,7 +10,7 @@ ADR 0283 archives a pickup's Workspace once none of its issues is marked any mor
 
 **A Steer that nothing answered keeps the Workspace.** A Session that was steered has to end with an answer, a sub-agent's included. One that was stopped, failed or ended on a tool call may never have read the message. The pickup's own Session has to end with an answer anyway, as ADR 0283 says, and a sub-agent nobody steered doesn't.
 
-**The daemon log names the guard that keeps a Workspace.** Once the block's newest run says that none of a Workspace's issues is marked and the Workspace stays, the daemon writes one line with the Project, the Workspace, the block and the first guard that stopped the archive. It writes each guard of a Workspace once until the daemon restarts, so a pin that lasts for days is one line. A Workspace that an archive already holds isn't logged as kept.
+**The daemon log names the guard that keeps a Workspace.** Once the block's newest run says that none of a Workspace's issues is marked and the Workspace stays, the daemon writes one line with the Project, the Workspace, the block and the first guard that stopped the archive. It writes each guard of a Workspace once until the daemon restarts, so a pin that lasts for days is one line. A Workspace that is being archived or deleted already, by the user or by the daemon, isn't logged as kept.
 
 The timeline already marks each prompt as a Steer or not, so nothing new is stored and older Sessions are judged by the same rule.
 
