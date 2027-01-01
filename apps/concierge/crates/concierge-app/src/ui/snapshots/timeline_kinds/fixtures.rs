@@ -8,9 +8,9 @@ use std::time::Duration;
 use ensemblr_ui::timeline::{
     Answer, Answered, Approval, ApprovalCard, ApprovalOutcome, Asked, Attachment, CallInput,
     CallState, Changes, Choice, ChoiceStyle, DiffLine, DiffSide, Entry, Failure, FileDiff,
-    FileLines, Id, Line, Notice, Picture, Printed, Prompt, PromptState, Questions, Recovery,
-    RichResult, Stored, SubAgent, SubAgentResult, TaskItem, TaskList, TaskState, TestRun, Thinking,
-    TileKind, ToolCall, ToolKind, Why, WhyTone, WorkLine, Working,
+    FileLines, Id, InCard, Line, Notice, Picture, Printed, Prompt, PromptState, Questions,
+    Recovery, RichResult, Stored, SubAgent, SubAgentResult, TaskItem, TaskList, TaskState, TestRun,
+    Thinking, TileKind, ToolCall, ToolKind, Why, WhyTone, WorkLine, Working,
 };
 use gpui::RenderImage;
 use image::{Frame, RgbaImage};
@@ -340,17 +340,17 @@ pub(super) fn sub_agents() -> Vec<Line> {
         every_kind(&CallState::Done)
             .into_iter()
             .take(2)
-            .map(Line::as_step),
+            .map(|line| line.as_card_step(InCard::Inside)),
     );
     lines.push(
         line(
             "s4",
             Entry::SubAgentResult(SubAgentResult::Reported {
                 markdown: "Invoice **R-0412** from Papeterie Roux is missing; the bank shows €212.00 paid on 14 March.".into(),
-                state: CallState::Done,
+                refused: false,
             }),
         )
-        .as_step(),
+        .as_card_step(InCard::Last { stacked: false }),
     );
     lines
 }

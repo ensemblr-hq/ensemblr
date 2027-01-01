@@ -9,6 +9,7 @@ use gpui::{Entity, TestAppContext};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 
+use crate::model::failure::SignIn;
 use crate::model::fix::Fix;
 use crate::model::setup::POLL;
 use crate::model::status::Connection;
@@ -250,6 +251,43 @@ fn signing_in_asks_the_daemon_for_the_chosen_account_and_checks_again(cx: &mut T
         assert!(!app.is_fixing(Harness::ClaudeCode));
         assert_eq!(app.error(), None);
     });
+}
+
+/// What the fake says while `claude`, whose login ran out, signs in again.
+fn renewing() -> Value {
+    let mut check = claude("ready");
+    check["sign_in"] = json!({"state": "waiting", "method": "subscription", "lines": []});
+    check
+}
+
+/// A sign-in that ends counts from when it is seen; one the user stopped
+/// doesn't count at all.
+#[gpui::test]
+fn a_sign_in_that_worked_is_remembered_and_one_the_user_stopped_isnt(cx: &mut TestAppContext) {
+    for (stops, after) in [(false, SignIn::Done), (true, SignIn::Needed)] {
+        let answer = Arc::new(Mutex::new(renewing()));
+        let fake = daemon(&answer);
+        let (app, _runtime) = connected(&fake, cx);
+        answered(&app, cx);
+        let stands = |cx: &TestAppContext| {
+            app.read_with(cx, |app, _| app.sign_in_after(Harness::ClaudeCode, 1))
+        };
+        assert_eq!(stands(cx), SignIn::Shown);
+
+        *answer.lock().unwrap_or_else(PoisonError::into_inner) = claude("ready");
+        if stops {
+            app.update(cx, |app, cx| app.stop_sign_in(Harness::ClaudeCode, cx));
+        } else {
+            app.update(cx, AppState::check_setup);
+        }
+        wait_until(cx, |cx| stands(cx) != SignIn::Shown);
+
+        assert_eq!(stands(cx), after);
+        let later = app.read_with(cx, |app, _| {
+            app.sign_in_after(Harness::ClaudeCode, u64::MAX)
+        });
+        assert_eq!(later, SignIn::Needed);
+    }
 }
 
 /// Uses `cx` to verify the localized failure when a discovered Harness cannot start.

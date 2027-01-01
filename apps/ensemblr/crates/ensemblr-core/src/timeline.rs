@@ -17,13 +17,13 @@ use serde_json::Value;
 
 use crate::attachment::Attachment;
 use crate::checkpoint::{CheckpointProblem, TurnId};
-use crate::failure::{
-    CancelledBy, ConnectorTrouble, ContinueBy, FailureDetail, Limit, WarningSource,
-};
+use crate::failure::{ConnectorTrouble, ContinueBy, FailureDetail, WarningSource};
 use crate::message::{PromptId, Token};
 use crate::modes::SessionModes;
 use crate::permission::{ApprovalAnswer, AskReason, RefuseReason};
 use crate::plan::PlanDecision;
+
+pub use ensemblr_base::TurnFailure;
 
 /// An entry's place in its Session's timeline, from 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -440,55 +440,6 @@ pub enum TaskStatus {
     Completed,
 }
 
-/// Why a turn failed: a code with its arguments (ADR 0115).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "code", rename_all = "snake_case")]
-pub enum TurnFailure {
-    /// The Harness hit its provider's rate limit.
-    RateLimit {
-        /// When it resets, in milliseconds since the Unix epoch, once
-        /// known.
-        resets_at: Option<i64>,
-    },
-    /// The model refused.
-    Refusal,
-    /// The Harness's process exited without ending the turn.
-    Crash {
-        /// Its exit code, or `None` if a signal ended it.
-        exit: Option<i32>,
-    },
-    /// The Harness lost its connection to its provider.
-    Disconnected,
-    /// The provider account can't pay for it.
-    Billing,
-    /// The user stopped the turn.
-    Interrupted,
-    /// The Harness isn't signed in.
-    NotSignedIn,
-    /// Something else.
-    Other,
-    /// The account cannot make the request.
-    AccountBlocked,
-    /// The provider could not serve the request.
-    ProviderUnavailable,
-    /// The provider rejected the request.
-    InvalidRequest,
-    /// The chosen model could not be used.
-    ModelUnavailable,
-    /// The prompt no longer fits the context window.
-    ContextFull,
-    /// The turn reached a run or output limit.
-    LimitReached {
-        /// Which limit it reached.
-        limit: Limit,
-    },
-    /// The Harness or a hook stopped the turn.
-    Cancelled {
-        /// What stopped it.
-        by: CancelledBy,
-    },
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -548,10 +499,10 @@ mod phase_23_tests {
     use serde_json::json;
 
     use super::{
-        CancelledBy, ConnectorTrouble, ContinueBy, EntryKind, FailureDetail, Limit, SessionNotice,
-        TimelineEntry, TurnFailure, WarningSource,
+        ConnectorTrouble, ContinueBy, EntryKind, FailureDetail, SessionNotice, TimelineEntry,
+        TurnFailure, WarningSource,
     };
-    use crate::failure::DetailSource;
+    use crate::failure::{CancelledBy, DetailSource, Limit};
 
     #[test]
     fn turn_failure_codes_round_trip_with_their_details() {

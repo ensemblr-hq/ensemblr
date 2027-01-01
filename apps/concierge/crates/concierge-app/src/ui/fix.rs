@@ -19,7 +19,7 @@ use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
 
-use crate::model::fix::{FAILURE_LINES, Failure, Fix, setup_guide};
+use crate::model::fix::{FAILURE_LINES, Failure, Fix, setup_guide, sign_in_method};
 use crate::state::app::AppState;
 use crate::words::{tr, tr_with};
 
@@ -227,11 +227,7 @@ impl Fixer {
     /// choice, under why the last sign-in failed.
     fn sign_in(&self, console: bool, failure: Option<&Failure>, cx: &App) -> AnyElement {
         let harness = self.harness;
-        let method = match harness {
-            Harness::ClaudeCode => SignInMethod::Subscription,
-            Harness::Muse => SignInMethod::DeviceCode,
-            Harness::Codex | Harness::Pi => SignInMethod::Browser,
-        };
+        let method = sign_in_method(harness);
         let app = self.app.clone();
         let mut buttons = h_flex().flex_wrap().gap_2().child(
             self.button("sign-in", tr("setup-fix-sign-in"), true)

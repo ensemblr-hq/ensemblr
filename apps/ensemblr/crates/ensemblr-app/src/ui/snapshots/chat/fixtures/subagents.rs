@@ -129,5 +129,39 @@ pub(crate) fn subagents() -> Vec<Row> {
     ]
 }
 
+/// Three Subagents started together, the failed one between two finished ones.
+pub(crate) fn failed_subagent() -> Vec<Row> {
+    let done = |said| Some((SubagentOutcome::Completed, 131_000, said));
+    vec![
+        prompt(1, 1, "Check the release notes, the links and the licences."),
+        launch(2, 1, "Explore"),
+        subagent(
+            (3, 1),
+            "Read the release notes",
+            done("They match the **merged** changes."),
+            2,
+        ),
+        launch(4, 1, "general-purpose"),
+        subagent(
+            (5, 1),
+            "Check every link",
+            Some((
+                SubagentOutcome::Failed,
+                22_000,
+                "API Error: 500 {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\
+                 \"message\":\"Internal server error\"},\"request_id\":\
+                 \"req_011CVqk7mM5eWm3yQfZkR2Lx011CVqk7mM5eWm3yQfZkR2Lx\"}",
+            )),
+            2,
+        ),
+        launch(6, 1, "Explore"),
+        subagent((7, 1), "List the licences", done("All are accepted."), 1),
+    ]
+}
+
+/// The failed one of [`failed_subagent`]'s cards, and the entry that ended it,
+/// which its Details fold by.
+pub(crate) const FAILED_SUBAGENT: (TimelineSeq, TimelineSeq) = (TimelineSeq(5), TimelineSeq(55));
+
 /// The first of [`subagents`]' cards, which the scene opens.
 pub(crate) const OPEN_SUBAGENT: TimelineSeq = TimelineSeq(3);

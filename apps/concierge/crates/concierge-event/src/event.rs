@@ -5,9 +5,9 @@ use std::path::PathBuf;
 
 use concierge_core::{
     Access, AccountChoice, AccountId, ApprovalMode, AskReason, Automation, AutomationId,
-    ConnectorChoices, EmailAddress, EnsemblrProject, Folder, FolderMode, Harness, Model, Name,
-    Output, Project, ProjectId, Run, RunId, RunOutcome, SessionId, Skill, SkillName, Task, TaskId,
-    ThinkingLevel,
+    ConnectorChoices, EmailAddress, EnsemblrProject, FailureCause, Folder, FolderMode, Harness,
+    Model, Name, Output, Project, ProjectId, Run, RunId, RunOutcome, SessionId, Skill, SkillName,
+    Task, TaskId, ThinkingLevel,
 };
 
 use crate::codec::Corrupt;
@@ -340,6 +340,9 @@ pub enum TaskActivity {
         /// The Subagent whose call it answers, as in
         /// [`TaskActivity::ToolCalled`].
         subagent: Option<String>,
+        /// Why the agent the call set to work failed, when it did. `None` for
+        /// a failure before causes were kept, and for any other tool.
+        cause: Option<FailureCause>,
     },
     /// The Task created or changed a file.
     OutputRecorded {
@@ -355,6 +358,9 @@ pub enum TaskActivity {
         text: String,
         /// Where it sends the user to deal with it, if anywhere.
         remedy: Option<NoticeRemedy>,
+        /// Why the turn failed, when the notice says that one did. `None` for
+        /// any other notice, and for a failure before causes were kept.
+        cause: Option<FailureCause>,
     },
     /// What a slash command Claude Code runs itself, without the model,
     /// printed, such as `/mcp` or `/context`. Not something Claude said.

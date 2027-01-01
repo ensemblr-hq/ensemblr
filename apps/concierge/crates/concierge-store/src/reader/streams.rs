@@ -1,6 +1,8 @@
 //! What the Reader says of this Machine's streams and where things live
 //! (ADR 0097).
 
+use std::collections::HashSet;
+
 use concierge_core::{AccountChoice, AccountId, MachineId, TaskId};
 
 use super::Reader;
@@ -28,6 +30,16 @@ impl Reader {
     /// [`StoreError::Database`] when SQLite fails.
     pub fn streams(&self) -> Result<Vec<(MachineId, AccountChoice)>, StoreError> {
         streams::live(&self.connection)
+    }
+
+    /// Every stream this Machine has or had, by Machine id: an event is this
+    /// Machine's own when one of them wrote it.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`] when SQLite fails.
+    pub fn own_streams(&self) -> Result<HashSet<MachineId>, StoreError> {
+        streams::own(&self.connection)
     }
 
     /// The live stream of `account`, if this Machine has one.

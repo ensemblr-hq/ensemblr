@@ -195,6 +195,7 @@ fn activity(rng: &mut Rng) -> TaskActivity {
             failed: false,
             refused: false,
             subagent: None,
+            cause: None,
         },
         _ => TaskActivity::OutputRecorded {
             task,

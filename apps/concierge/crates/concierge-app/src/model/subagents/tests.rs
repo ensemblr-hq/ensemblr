@@ -8,6 +8,7 @@ use concierge_client::{
 };
 use concierge_core::{Harness, MachineId};
 use ensemblr_ui::harness_mark::Mark;
+use ensemblr_ui::timeline::InCard;
 
 use super::{
     Brief, SubagentState, is_stoppable, running_label, shown_steps, state, took, tool_calls,
@@ -15,8 +16,11 @@ use super::{
 use crate::model::harness::ModelLists;
 use crate::model::quick::Answer;
 use crate::model::rows::tests::{calls, says};
-use crate::model::rows::{Fold, Row, activity};
+use crate::model::rows::{Fold, Row, Step, activity};
 use crate::model::timeline::{Item, Timeline};
+
+/// The last step of an opened card with no other under it.
+const LAST: InCard = InCard::Last { stacked: false };
 
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
 
@@ -62,6 +66,7 @@ fn returns(call: &str, output: &str, failed: bool) -> EntryKind {
         output: output.to_owned(),
         failed,
         refused: false,
+        cause: None,
     }
 }
 
@@ -104,20 +109,24 @@ fn card(item: usize, state: SubagentState, tools: usize, open: bool, stacked: bo
     }
 }
 
-fn step(item: usize) -> Row {
+/// The row of the message at `item`, a step of an opened card in place
+/// `in_card`.
+fn step(item: usize, in_card: InCard) -> Row {
     Row::Item {
         item,
-        step: true,
+        step: Step::Card(in_card),
         answer: false,
     }
 }
 
-fn step_tool(item: usize, done: bool, cut_off: bool) -> Row {
+/// The row of the call at `item`, a step of an opened card in place `in_card`,
+/// `done` or `cut_off`.
+fn step_tool(item: usize, (done, cut_off): (bool, bool), in_card: InCard) -> Row {
     Row::Tool {
         item,
         done,
         open: false,
-        step: true,
+        step: Step::Card(in_card),
         cut_off,
     }
 }
@@ -183,7 +192,7 @@ fn an_opened_card_shows_its_steps_as_they_arrive_then_its_result() {
         rows[3..],
         [
             card(3, SubagentState::Running, 1, true, false),
-            step_tool(5, false, false),
+            step_tool(5, (false, false), LAST),
             Row::Working,
         ],
         "{rows:?}"
@@ -193,7 +202,11 @@ fn an_opened_card_shows_its_steps_as_they_arrive_then_its_result() {
         entry: entry(8, says(Author::Claude, "Beta has two parts."), Some("a2")),
     });
     let rows = shown(&timeline, true, &["a2"]);
-    assert_eq!(rows[5], step(6), "{rows:?}");
+    assert_eq!(
+        rows[4..6],
+        [step_tool(5, (false, false), InCard::Inside), step(6, LAST)],
+        "{rows:?}"
+    );
 
     timeline.apply(Update::Entry {
         entry: entry(9, returns("a2", "Beta is newer.", false), None),
@@ -204,6 +217,7 @@ fn an_opened_card_shows_its_steps_as_they_arrive_then_its_result() {
         Row::SubagentEnd {
             item: 3,
             state: SubagentState::Done,
+            stacked: false,
         },
         "{rows:?}"
     );
@@ -251,16 +265,16 @@ fn a_history_read_again_gives_the_same_cards_done_failed_and_stopped() {
         [
             Row::Item {
                 item: 0,
-                step: false,
+                step: Step::No,
                 answer: false,
             },
             card(1, SubagentState::Done, 1, false, true),
             card(2, SubagentState::Failed, 0, false, true),
             card(3, SubagentState::Stopped, 1, true, false),
-            step_tool(5, false, true),
+            step_tool(5, (false, true), LAST),
             Row::Item {
                 item: 6,
-                step: false,
+                step: Step::No,
                 answer: true,
             },
         ]
@@ -273,6 +287,42 @@ fn a_history_read_again_gives_the_same_cards_done_failed_and_stopped() {
 }
 
 #[test]
+fn a_card_opened_between_others_keeps_the_frame_going_past_its_end() {
+    let timeline = Timeline::new(
+        history(vec![
+            (says(Author::User, "Check three things"), None),
+            (starts("a1", "First"), None),
+            (starts("a2", "Second"), None),
+            (starts("a3", "Third"), None),
+            (calls("r2", "Read"), Some("a2")),
+            (calls("r3", "Read"), Some("a3")),
+            (returns("a1", "Fine.", false), None),
+            (returns("a2", "Couldn't.", true), None),
+        ]),
+        &task_state(TaskStatus::Idle, &[]),
+    );
+
+    let rows = shown(&timeline, false, &["a2", "a3"]);
+
+    assert_eq!(
+        rows[1..],
+        [
+            card(1, SubagentState::Done, 0, false, true),
+            card(2, SubagentState::Failed, 1, true, false),
+            step_tool(4, (false, true), InCard::Inside),
+            Row::SubagentEnd {
+                item: 2,
+                state: SubagentState::Failed,
+                stacked: true,
+            },
+            card(3, SubagentState::Stopped, 1, true, false),
+            step_tool(5, (false, true), LAST),
+        ],
+        "{rows:?}"
+    );
+}
+
+#[test]
 fn a_subagents_entries_never_show_as_rows_of_their_own() {
     let timeline = two_at_work();
     for (live, open) in [(true, false), (false, false), (false, true)] {
@@ -280,10 +330,14 @@ fn a_subagents_entries_never_show_as_rows_of_their_own() {
         let rows = shown(&timeline, live, open);
         let top_level = rows.iter().filter_map(|row| match row {
             Row::Item {
-                item, step: false, ..
+                item,
+                step: Step::No,
+                ..
             }
             | Row::Tool {
-                item, step: false, ..
+                item,
+                step: Step::No,
+                ..
             } => Some(*item),
             _ => None,
         });
@@ -316,9 +370,9 @@ fn a_nested_subagents_entries_land_in_the_outer_card() {
         rows[1..],
         [
             card(1, SubagentState::Running, 2, true, false),
-            step_tool(2, true, false),
-            step_tool(3, false, false),
-            step(4),
+            step_tool(2, (true, false), InCard::Inside),
+            step_tool(3, (false, false), InCard::Inside),
+            step(4, LAST),
             Row::Working,
         ],
         "{rows:?}"
@@ -365,7 +419,7 @@ fn a_finished_turns_work_leaves_its_subagents_out_and_their_cards_follow_it() {
         rows[3],
         Row::Item {
             item: 5,
-            step: false,
+            step: Step::No,
             answer: true,
         }
     );

@@ -32,6 +32,7 @@ pub use background::{
 };
 pub use content::{ContentBlock, IMAGE_NOTE, Message, UserContent, image_note, result_image};
 pub use ensemblr_base::harness_activity::{Goal, GoalChange, GoalStatus};
+use ensemblr_base::{CancelledBy, Limit, TurnFailure};
 pub use partial::{Delta, MessageDelta, StreamEvent};
 
 /// How long a Harness waits for the answer to an [`Event::ToolGate`]
@@ -166,6 +167,41 @@ pub enum LimitKind {
     Spend,
     /// Attempts.
     Attempts,
+}
+
+impl From<FailureKind> for TurnFailure {
+    /// The code both apps keep for what a driver classified. A driver says
+    /// when a rate limit resets in an event of its own, so the code comes
+    /// without the time.
+    fn from(kind: FailureKind) -> Self {
+        match kind {
+            FailureKind::NotSignedIn => Self::NotSignedIn,
+            FailureKind::AccountBlocked => Self::AccountBlocked,
+            FailureKind::Billing => Self::Billing,
+            FailureKind::RateLimit => Self::RateLimit { resets_at: None },
+            FailureKind::ProviderUnavailable => Self::ProviderUnavailable,
+            FailureKind::Disconnected => Self::Disconnected,
+            FailureKind::InvalidRequest => Self::InvalidRequest,
+            FailureKind::ModelUnavailable => Self::ModelUnavailable,
+            FailureKind::ContextFull => Self::ContextFull,
+            FailureKind::Refusal => Self::Refusal,
+            FailureKind::Other => Self::Other,
+            FailureKind::Limit(limit) => Self::LimitReached {
+                limit: match limit {
+                    LimitKind::Output => Limit::Output,
+                    LimitKind::Turns => Limit::Turns,
+                    LimitKind::Spend => Limit::Spend,
+                    LimitKind::Attempts => Limit::Attempts,
+                },
+            },
+            FailureKind::Cancelled { by_hook: true } => Self::Cancelled {
+                by: CancelledBy::Hook,
+            },
+            FailureKind::Cancelled { by_hook: false } => Self::Cancelled {
+                by: CancelledBy::Harness,
+            },
+        }
+    }
 }
 
 /// A retry initiated by the Harness.

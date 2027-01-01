@@ -125,20 +125,8 @@ chat-timeline-recovery-edit-prompt = Επεξεργασία prompt
 # A recovery's button. Case: Recovery::ChangePermissionMode
 chat-timeline-recovery-change-permission-mode = Αλλαγή λειτουργίας δικαιωμάτων
 
-# A recovery's button. Case: Recovery::SignIn
-chat-timeline-recovery-sign-in = Σύνδεση
-
-# A recovery's button. Case: Recovery::SwitchModel
-chat-timeline-recovery-switch-model = Αλλαγή μοντέλου
-
 # A recovery's button. Case: Recovery::NewSession
 chat-timeline-recovery-new-session = Νέα συνεδρία
-
-# A recovery's button. Case: Recovery::StatusPage
-chat-timeline-recovery-open-status-page = Άνοιγμα σελίδας κατάστασης
-
-# A recovery's button. Case: Recovery::OpenDiagnostics
-chat-timeline-recovery-open-diagnostics = Άνοιγμα διαγνωστικών
 
 # A recovery's button. Case: Recovery::OpenSetup
 chat-timeline-recovery-open-setup = Άνοιγμα ρύθμισης
@@ -311,30 +299,6 @@ chat-timeline-outcome-replaced = αντικαταστάθηκε
 # The line of background work that ended. $kind is its kind and $outcome how it ended, as words.
 chat-timeline-background-ended = { $kind } { $outcome }
 
-# A failed turn's sentence. $agent is the Session's Harness, or "The agent" when unknown.
-chat-timeline-failure-rate-limit = { $agent }: συμπληρώθηκε το όριο συχνότητας αιτημάτων της συνδρομής.
-chat-timeline-failure-billing = Ο λογαριασμός του παρόχου δεν μπορεί να πληρώσει αυτόν τον γύρο.
-chat-timeline-failure-refusal = Το μοντέλο αρνήθηκε να απαντήσει.
-# $status is the exit status of its process.
-chat-timeline-failure-crash-status = { $agent }: σταμάτησε, η διεργασία του τερμάτισε με κατάσταση { $status }.
-chat-timeline-failure-crash-killed = { $agent }: σταμάτησε, η διεργασία του τερματίστηκε βίαια.
-chat-timeline-failure-disconnected = { $agent }: έχασε τη σύνδεσή του με τον πάροχο.
-chat-timeline-failure-not-signed-in = { $agent }: δεν είναι συνδεδεμένο.
-chat-timeline-failure-other = Ο γύρος απέτυχε.
-chat-timeline-failure-account-blocked = { $agent }: ο πάροχος απέκλεισε αυτόν τον λογαριασμό.
-chat-timeline-failure-provider-unavailable = { $agent }: ο πάροχος δεν είναι διαθέσιμος.
-chat-timeline-failure-invalid-request = Ο πάροχος απέρριψε το αίτημα.
-chat-timeline-failure-model-unavailable = Το μοντέλο δεν είναι διαθέσιμο σε αυτόν τον λογαριασμό.
-chat-timeline-failure-context-full = Η συνομιλία δεν χωρά πια στο παράθυρο περιβάλλοντος του μοντέλου.
-
-# The sentence for a turn that hit a limit.
-chat-timeline-limit-output = Το μοντέλο έφτασε το όριο εξόδου για αυτόν τον γύρο.
-chat-timeline-limit-turns = { $agent }: έφτασε το όριο γύρων.
-chat-timeline-limit-spend = { $agent }: έφτασε το όριο δαπάνης για αυτόν τον γύρο.
-chat-timeline-limit-attempts = { $agent }: εξαντλήθηκαν οι προσπάθειες.
-# The sentence for a turn that was cancelled.
-chat-timeline-cancelled-harness = { $agent }: ακύρωσε τον γύρο.
-chat-timeline-cancelled-hook = Ένα hook διέκοψε τον γύρο.
 # The second line of a rate-limit row whose reset has passed. $time is a clock time.
 chat-timeline-reset-passed = Έγινε επαναφορά στις { $time }.
 

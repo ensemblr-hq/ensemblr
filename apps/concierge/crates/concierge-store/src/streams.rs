@@ -3,7 +3,7 @@
 //! without gaps under a Machine id of its own (ADR 0011), so to its server a
 //! stream is an ordinary Machine.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use concierge_core::{AccountChoice, AccountId, MachineId};
 use rusqlite::{Connection, OptionalExtension as _, params};
@@ -77,6 +77,14 @@ pub(crate) fn live(connection: &Connection) -> Result<Vec<(MachineId, AccountCho
             choice(row.get::<_, Option<[u8; 16]>>(1)?),
         ))
     })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Every stream this Machine has or had, by Machine id, the ones it signed out
+/// of included.
+pub(crate) fn own(connection: &Connection) -> Result<HashSet<MachineId>, StoreError> {
+    let mut statement = connection.prepare_cached("SELECT machine FROM streams")?;
+    let rows = statement.query_map([], |row| Ok(machine_id(row.get(0)?)))?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 

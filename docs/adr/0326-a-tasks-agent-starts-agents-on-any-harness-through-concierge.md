@@ -1,5 +1,7 @@
 # A Task's agent starts agents on any Harness through Concierge
 
+Amended by ADR 0327: why an agent failed is kept with its result, and its opened card says it as a failed turn does.
+
 Applies to Concierge. Amends [ADR 0053](0053-subagents-are-recorded-under-their-call-and-keep-their-task-at-work.md) and [ADR 0089](0089-a-task-can-run-on-pi-and-other-providers-come-through-it.md).
 
 A Task runs on one Harness for its whole life (ADR 0088), and its agent could get help only from that Harness's own Subagents. Claude couldn't ask Codex for a second reading, a Codex Task couldn't hand a cheap job to a model that comes through Pi, and a Pi Task had no Subagents at all. The user had to start a second Task and carry the text across by hand (PS-531).

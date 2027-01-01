@@ -385,6 +385,26 @@ async fn a_sign_in_still_waiting_stops_once_claude_code_is_signed_in_another_way
     assert_eq!(check.sign_in, None);
 }
 
+/// Claude Code goes on saying it is signed in once its login ran out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_that_renews_a_login_outlives_the_old_ones_word() {
+    let setup = Setup::with_claude("2.1.296", WAITS).await;
+    fs::write(setup.path("signed-in"), "").unwrap();
+    setup.sign_in(SignInMethod::Subscription).await.unwrap();
+    let pid = setup.login_pid().await;
+
+    let check = setup.check().await;
+    setup.cancel_sign_in().await.unwrap();
+    gone(&pid).await;
+
+    assert_eq!(check.status, ClaudeStatus::Ready);
+    assert!(
+        matches!(check.sign_in, Some(SignInProgress::Waiting { .. })),
+        "{check:?}"
+    );
+    assert_eq!(setup.check().await.sign_in, None);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_second_sign_in_replaces_the_one_waiting() {
     let setup = Setup::with_claude("2.1.296", "sleep 1; touch \"$dir/finished$3\"").await;

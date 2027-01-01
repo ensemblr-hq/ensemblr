@@ -104,7 +104,7 @@ async fn root_change_stops_a_running_task(moving: bool) {
     updates_until(&mut subscription, |update| {
         matches!(update,
             Update::Entry { entry } if matches!(&entry.kind,
-                EntryKind::Notice { text, remedy: Some(NoticeRemedy::Continue) }
+                EntryKind::Notice { text, remedy: Some(NoticeRemedy::Continue), cause: None }
                     if text.contains("Ensemblr's root protection changed")
             )
         )

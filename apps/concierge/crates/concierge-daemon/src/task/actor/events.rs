@@ -2,6 +2,7 @@
 
 use std::mem;
 
+use concierge_core::{FailureCause, TurnFailure};
 use concierge_event::TaskActivity;
 use concierge_protocol::{QuestionPrompt, QuestionResolution, Resolution, TurnOutcome, Update};
 use ensemblr_harness::{
@@ -52,10 +53,8 @@ impl Actor {
             ClaudeEvent::ToolGate(request) => self.on_tool_gate(request).await,
             ClaudeEvent::Question(request) => self.on_question(request, None),
             ClaudeEvent::PermissionCancelled(id) => self.permission_cancelled(&id, None).await,
-            ClaudeEvent::Failure(_)
-            | ClaudeEvent::Retry(_)
-            | ClaudeEvent::Compaction(_)
-            | ClaudeEvent::Warning(_) => {}
+            ClaudeEvent::Failure(failure) => self.turn.heard.failure(failure),
+            ClaudeEvent::Retry(_) | ClaudeEvent::Compaction(_) | ClaudeEvent::Warning(_) => {}
             other => tracing::trace!(task = %task, event = ?other, "not recorded"),
         }
     }
@@ -90,7 +89,8 @@ impl Actor {
     /// Subagent's goes into history under the call that started it, and
     /// the files it writes are the Task's Outputs all the same; only
     /// Claude's own answer says how full the context window is and
-    /// replaces what streamed in.
+    /// replaces what streamed in. One that says what went wrong in an answer's
+    /// place waits for the turn's result, whose failure says the same.
     async fn on_assistant(&mut self, message: &AssistantMessage) {
         self.ensemblr_calls(message);
         let own = message.parent_tool_use_id.is_none();
@@ -104,7 +104,11 @@ impl Actor {
         self.subagents_called(message);
         self.agents_called(message);
         let activities = record::assistant_activities(self.task.id(), message);
-        self.record_activities(activities).await;
+        if own && message.error.is_some() {
+            self.turn.heard.instead_of_answer(activities);
+        } else {
+            self.record_activities(activities).await;
+        }
         if own && wrote_text {
             self.answers.end();
         }
@@ -156,8 +160,8 @@ impl Actor {
     }
 
     /// `activities` with the results of the calls refused in answer to their
-    /// permission request marked refused. Each refusal is forgotten once
-    /// its call's result came.
+    /// permission request marked refused, and with why the agents that couldn't
+    /// start failed. Both are forgotten once their call's result came.
     pub(super) fn with_refusals(&mut self, activities: Vec<TaskActivity>) -> Vec<TaskActivity> {
         activities
             .into_iter()
@@ -169,8 +173,10 @@ impl Actor {
                     failed,
                     refused,
                     subagent,
+                    cause,
                 } => {
                     let answered_no = self.refused.remove(&call);
+                    let unstarted = self.agents.why_unstarted(&call).filter(|_| failed);
                     TaskActivity::ToolFinished {
                         task,
                         refused: refused || (failed && answered_no),
@@ -178,6 +184,7 @@ impl Actor {
                         output,
                         failed,
                         subagent,
+                        cause: cause.or(unstarted),
                     }
                 }
                 other => other,
@@ -283,15 +290,12 @@ impl Actor {
         };
         self.settle_outputs().await;
         let interrupted = self.turn.interrupting;
-        let outcome = if interrupted {
-            TurnOutcome::Interrupted
-        } else if result.is_error || result.subtype.is_error() {
-            TurnOutcome::Failed {
-                message: describe_result(result, self.task.harness().agent()),
-            }
-        } else {
-            TurnOutcome::Completed
-        };
+        let failed = (!interrupted && (result.is_error || result.subtype.is_error())).then(|| {
+            let message = describe_result(result, self.task.harness().agent());
+            let otherwise = FailureCause::said(TurnFailure::Other, &message);
+            self.turn.heard.settle(message, otherwise)
+        });
+        let instead = self.turn.heard.recovered();
         self.turn.started = false;
         self.turn.interrupting = false;
         self.turn.stop_by = None;
@@ -302,9 +306,19 @@ impl Actor {
         self.withdraw_turn_prompts().await;
         self.end_turn_allowances();
         self.subagents.turn_ended(interrupted);
-        let failed = matches!(outcome, TurnOutcome::Failed { .. });
-        self.finish_turn(outcome).await;
-        self.turn.failed_result_at = failed.then(Instant::now);
+        let did_fail = failed.is_some();
+        if let Some(failed) = failed {
+            self.fail_turn(failed).await;
+        } else {
+            self.record_activities(instead).await;
+            self.finish_turn(if interrupted {
+                TurnOutcome::Interrupted
+            } else {
+                TurnOutcome::Completed
+            })
+            .await;
+        }
+        self.turn.failed_result_at = did_fail.then(Instant::now);
         self.deliver_held(held).await;
         self.agents.turn_over(&self.subagents);
         self.note_hand_over();

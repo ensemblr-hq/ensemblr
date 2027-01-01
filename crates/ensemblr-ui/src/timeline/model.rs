@@ -64,8 +64,25 @@ pub struct Line {
     /// the column's usual room goes before and after the run
     /// ([`super::spacing`]).
     pub compact: bool,
+    /// Where it sits in the frame of the opened sub-agent card it belongs to.
+    pub in_card: InCard,
     /// What it shows.
     pub entry: Entry,
+}
+
+/// Where a step of an opened sub-agent's card sits in the card's frame.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum InCard {
+    /// It is no step of a card.
+    #[default]
+    Outside,
+    /// Another of the card's steps follows.
+    Inside,
+    /// It is the card's last line, which closes the frame.
+    Last {
+        /// Whether another card started with it follows: the frame goes on.
+        stacked: bool,
+    },
 }
 
 impl Line {
@@ -76,6 +93,7 @@ impl Line {
             id,
             step: false,
             compact: false,
+            in_card: InCard::Outside,
             entry,
         }
     }
@@ -85,6 +103,15 @@ impl Line {
     #[must_use]
     pub const fn as_compact(mut self) -> Self {
         self.compact = true;
+        self
+    }
+
+    /// The same line, as a step of an opened sub-agent's card, which sits
+    /// `in_card` there.
+    #[must_use]
+    pub const fn as_card_step(mut self, in_card: InCard) -> Self {
+        self.step = true;
+        self.in_card = in_card;
         self
     }
 
@@ -399,12 +426,14 @@ pub struct SubAgent {
 /// An opened sub-agent card's result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SubAgentResult {
-    /// What it reported, as Markdown, and how it ended.
+    /// What it reported, as Markdown.
     Reported {
         markdown: SharedString,
-        /// How it ended: done, failed or refused.
-        state: CallState,
+        /// Whether it never ran, because its call was refused.
+        refused: bool,
     },
+    /// It failed: why, and what to do about it.
+    Failed(Box<Failure>),
     /// It reported nothing, and why.
     Nothing(SharedString),
 }

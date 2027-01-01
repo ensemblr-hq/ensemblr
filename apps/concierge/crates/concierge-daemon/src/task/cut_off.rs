@@ -111,11 +111,13 @@ fn cut_off(
             failed: true,
             refused: false,
             subagent,
+            cause: None,
         });
     let notice = TaskActivity::Notice {
         task,
         text: cut_off_notice(agent),
         remedy: None,
+        cause: None,
     };
     Ok(results.chain([notice]).map(Event::from).collect())
 }
@@ -219,6 +221,7 @@ mod tests {
             failed: false,
             refused: false,
             subagent: None,
+            cause: None,
         })
     }
 
@@ -260,6 +263,7 @@ mod tests {
             failed: true,
             refused: false,
             subagent: subagent.map(str::to_owned),
+            cause: None,
         }
     }
 
@@ -268,6 +272,7 @@ mod tests {
             task,
             text: cut_off_notice("Claude"),
             remedy: None,
+            cause: None,
         }
     }
 

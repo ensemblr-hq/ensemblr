@@ -29,6 +29,7 @@ mod encryption;
 mod ensemblr;
 mod ensemblr_bridge;
 mod ensemblr_messages;
+mod failures;
 mod files;
 mod filing;
 mod gate;

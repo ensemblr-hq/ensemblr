@@ -3,7 +3,7 @@
 use std::ffi::OsString;
 use std::path::Path;
 
-use concierge_core::Harness;
+use concierge_core::{Harness, TurnFailure};
 use ensemblr_claude::{CliBackend, resume_refused};
 use ensemblr_codex::{Codex, CodexBackend, OLDEST_SUPPORTED, thread_not_found};
 use ensemblr_harness::{Backend, Session, SessionStart, SpawnSettings, StartError};
@@ -12,6 +12,7 @@ use ensemblr_pi::{PiBackend, session_not_found};
 
 use crate::options::Offered;
 use crate::registry::Shared;
+use crate::task::failed::Failed;
 use ensemblr_base::describe;
 
 impl Shared {
@@ -117,13 +118,13 @@ impl HarnessBackend {
     ///
     /// # Errors
     ///
-    /// Why it couldn't start, as the Task's failure says it.
+    /// Why it couldn't start, as the Task's history keeps it.
     pub(crate) async fn start(
         &self,
         settings: &SpawnSettings,
         start: SessionStart,
         fallback: SessionStart,
-    ) -> Result<Box<dyn Session>, String> {
+    ) -> Result<Box<dyn Session>, Failed> {
         if let Self::Codex(backend) = self {
             require_supported(backend.codex()).await?;
         }
@@ -152,9 +153,10 @@ impl HarnessBackend {
             }
             Self::Muse(backend) => start_either(backend, settings, start, fallback).await,
         };
-        started.map_err(|failed| match failed {
-            Failed::NotLoggedIn => self.not_signed_in(),
-            Failed::Other(message) => message,
+        started.map_err(|refused| match refused {
+            Refused::NotLoggedIn => Failed::said(TurnFailure::NotSignedIn, self.not_signed_in()),
+            Refused::Said(message) => Failed::said(TurnFailure::Other, message),
+            Refused::Worded(message) => message.into(),
         })
     }
 
@@ -220,11 +222,14 @@ async fn require_supported_muse(muse: &Muse) -> Result<(), String> {
     }
 }
 
-/// Why a start failed: not signed in, which each Harness words its own
-/// way, or anything else, already described.
-enum Failed {
+/// Why a start failed.
+enum Refused {
+    /// Nobody is signed in, which each Harness words its own way.
     NotLoggedIn,
-    Other(String),
+    /// Anything else, as the Harness said it.
+    Said(String),
+    /// Anything else, as Concierge says it.
+    Worded(String),
 }
 
 /// Starts `start` on `backend` with `settings`, retrying `fallback` on an immediate exit,
@@ -237,7 +242,7 @@ async fn start_either<B: Backend>(
     settings: &SpawnSettings,
     start: SessionStart,
     fallback: SessionStart,
-) -> Result<Box<dyn Session>, Failed> {
+) -> Result<Box<dyn Session>, Refused> {
     match backend.start(settings, start).await {
         Ok(session) => Ok(Box::new(session)),
         Err(error @ StartError::Exited { .. }) if !resume_refused(&error) => {
@@ -248,16 +253,16 @@ async fn start_either<B: Backend>(
                 .await
                 .map(|session| Box::new(session) as Box<dyn Session>)
                 .map_err(|error| match error {
-                    StartError::NotLoggedIn => Failed::NotLoggedIn,
-                    error if resume_refused(&error) => Failed::Other(describe(&error)),
-                    error => Failed::Other(format!(
+                    StartError::NotLoggedIn => Refused::NotLoggedIn,
+                    error if resume_refused(&error) => Refused::Said(describe(&error)),
+                    error => Refused::Said(format!(
                         "{first}. Starting it the other way failed too: {}",
                         describe(&error)
                     )),
                 })
         }
-        Err(StartError::NotLoggedIn) => Err(Failed::NotLoggedIn),
-        Err(error) => Err(Failed::Other(describe(&error))),
+        Err(StartError::NotLoggedIn) => Err(Refused::NotLoggedIn),
+        Err(error) => Err(Refused::Said(describe(&error))),
     }
 }
 
@@ -270,15 +275,15 @@ async fn resume_only<B: Backend>(
     start: SessionStart,
     harness: Harness,
     not_found: fn(&StartError) -> bool,
-) -> Result<Box<dyn Session>, Failed> {
+) -> Result<Box<dyn Session>, Refused> {
     match backend.start(settings, start).await {
         Ok(session) => Ok(Box::new(session)),
-        Err(StartError::NotLoggedIn) => Err(Failed::NotLoggedIn),
-        Err(error) if not_found(&error) => Err(Failed::Other(format!(
+        Err(StartError::NotLoggedIn) => Err(Refused::NotLoggedIn),
+        Err(error) if not_found(&error) => Err(Refused::Worded(format!(
             "{harness} couldn't find this Task's conversation on this computer. It may not have \
              synced here yet; send again in a moment."
         ))),
-        Err(error) => Err(Failed::Other(format!(
+        Err(error) => Err(Refused::Said(format!(
             "{harness} couldn't resume this Task's conversation: {}",
             describe(&error)
         ))),

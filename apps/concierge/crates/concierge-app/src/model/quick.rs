@@ -5,7 +5,7 @@
 use crate::model::rows::is_users;
 use concierge_client::Author;
 
-use crate::model::timeline::{Item, NoticeText, Timeline};
+use crate::model::timeline::{FailedTurn, Item, NoticeText, Timeline};
 
 /// Where the Quick panel is with its question.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -54,9 +54,12 @@ pub(crate) struct Answer {
     pub(crate) streaming: bool,
     /// How many tools Claude used for it.
     pub(crate) tools: usize,
-    /// The last thing that happened to the turn, such as a failure, worded
-    /// when the panel draws it, in the language on screen then.
+    /// The last thing that happened to the turn, worded when the panel draws
+    /// it, in the language on screen then.
     pub(crate) notice: Option<NoticeText>,
+    /// Why the turn failed, when it did, and when, in milliseconds since the
+    /// Unix epoch.
+    pub(crate) failure: Option<(FailedTurn, u64)>,
     /// Claude waits for the user to allow something. The panel can't ask;
     /// the Main window can.
     pub(crate) needs_permission: bool,
@@ -86,8 +89,8 @@ impl Answer {
         // panel shows Claude's answer.
         let claudes = (start + 1..end)
             .filter(|&index| timeline.owner(index).is_none())
-            .filter_map(|index| timeline.items().get(index));
-        for item in claudes {
+            .filter_map(|index| Some((index, timeline.items().get(index)?)));
+        for (index, item) in claudes {
             match item {
                 // A local slash command's output answers the question too.
                 Item::Message {
@@ -98,6 +101,9 @@ impl Answer {
                 | Item::CommandOutput { text, .. } => parts.push(text),
                 Item::Tool(_) => answer.tools += 1,
                 Item::Notice { text, .. } => answer.notice = Some(text.clone()),
+                Item::Failure(failed) => {
+                    answer.failure = Some((failed.clone(), timeline.stamp(index)));
+                }
                 Item::Message { .. }
                 | Item::Output { .. }
                 | Item::Questions(_)
@@ -117,6 +123,7 @@ impl Answer {
         !self.text.is_empty()
             || self.tools > 0
             || self.notice.is_some()
+            || self.failure.is_some()
             || self.needs_permission
             || self.asks
     }
@@ -139,8 +146,8 @@ mod tests {
     };
 
     use super::{Answer, Phase};
+    use crate::model::timeline::Timeline;
     use crate::model::timeline::tests::{entry, message};
-    use crate::model::timeline::{NoticeText, Timeline};
 
     /// The timeline tests' Task state with `partial` as its streaming answer
     /// and `prompts` waiting, while Claude works.
@@ -273,13 +280,11 @@ mod tests {
                 message: "claude exited".to_owned(),
             },
         });
+        let failed = Answer::to_question(&shown, 1);
         assert_eq!(
-            Answer::to_question(&shown, 1)
-                .notice
-                .as_ref()
-                .map(NoticeText::text)
-                .as_deref(),
-            Some("The turn failed: claude exited")
+            failed.failure.map(|(failed, _)| failed.message).as_deref(),
+            Some("claude exited")
         );
+        assert_eq!(failed.notice, None);
     }
 }

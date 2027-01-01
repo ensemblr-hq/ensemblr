@@ -1,8 +1,9 @@
 //! A sub-agent's card on the surface step: its mark, what it was asked, its
 //! kind, "14 steps · 2m 11s" and a chevron. Cards started together share
-//! one frame, split by hairlines. Opened, its steps follow as ledger lines
-//! and then its result as Markdown. A finished one's mark is the check in
-//! ink, not green. A running one the user can stop has a Stop of its own.
+//! one frame, split by hairlines. Opened, its steps follow in the same frame
+//! as ledger lines, and then its result as Markdown, or why it failed as the
+//! failure row. A finished one's mark is the check in ink, not green. A
+//! running one the user can stop has a Stop of its own.
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -12,12 +13,13 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, IconName, v_flex};
 
-use super::{Column, frame, text};
+use super::{Column, frame, notes, text};
 use crate::harness_mark::Mark;
 use crate::parts::Dense as _;
 use crate::probe::Probe as _;
+use crate::space;
 use crate::timeline::actions::TextPart;
-use crate::timeline::model::{CallState, Id, SubAgent, SubAgentResult};
+use crate::timeline::model::{CallState, Id, InCard, Line, SubAgent, SubAgentResult};
 use crate::timeline::words;
 use crate::tooltip::Tipped as _;
 use crate::type_ramp::TypeRamp as _;
@@ -36,7 +38,8 @@ const STOP_RING: f32 = 4.;
 /// The card of `card` at `id`; `joined` when a stacked card sits right
 /// above it. Cards that touch read as one block: the first rounds only its
 /// top, the last only its bottom, those between neither, and a hairline
-/// parts each from the next. Its hover keeps its corners, so it stays in
+/// parts each from the next. An opened card's own lines close its frame
+/// ([`in_frame`]). Its hover keeps its corners, so it stays in
 /// its own band. Where the column is narrow the kind gives way first, and
 /// its tooltip has it whole.
 pub(super) fn card(
@@ -58,10 +61,9 @@ pub(super) fn card(
         .h(px(frame::LINE + 4.))
         .bg(cx.theme().secondary)
         .when(joined, Styled::rounded_t_none)
-        .when(card.stacked, |line| {
-            line.rounded_b_none()
-                .border_b_1()
-                .border_color(cx.theme().border)
+        .when(card.stacked || card.open, Styled::rounded_b_none)
+        .when(card.stacked && !card.open, |line| {
+            line.border_b_1().border_color(cx.theme().border)
         })
         .child(icon(card.mark, cx))
         .child(
@@ -91,6 +93,31 @@ pub(super) fn card(
         .children(stop(column, id, card))
         .child(frame::chevron(card.open, cx));
     frame::toggles(line, column, id, cx).into_any_element()
+}
+
+/// `step`, drawn from `line`, on its opened card's surface and as wide as its
+/// head: the last one closes the frame, or parts it from the next card with a
+/// hairline. A line of no card stays as it is.
+pub(super) fn in_frame(step: AnyElement, line: &Line, cx: &App) -> AnyElement {
+    if line.in_card == InCard::Outside {
+        return step;
+    }
+    let source = line.id.source;
+    let frame = div()
+        .debug_selector(move || format!("in-card-{source}"))
+        .mx(px(-frame::INSET))
+        .px(px(frame::INSET))
+        .bg(cx.theme().secondary)
+        .child(step);
+    match line.in_card {
+        InCard::Outside | InCard::Inside => frame,
+        InCard::Last { stacked: false } => frame.pb(px(space::STACK)).rounded_b_lg(),
+        InCard::Last { stacked: true } => frame
+            .pb(px(space::STACK))
+            .border_b_1()
+            .border_color(cx.theme().border),
+    }
+    .into_any_element()
 }
 
 /// A card's icon: the logo `mark`, in its brand's colour when it has one, or
@@ -139,8 +166,8 @@ fn stop(column: &Column, id: &Id, card: &SubAgent) -> Option<AnyElement> {
     )
 }
 
-/// An opened card's end: its report as Markdown under how it ended, or a
-/// word on why there is nothing to show.
+/// An opened card's end: its report as Markdown, why it failed and what to do
+/// about it, or a word on why there is nothing to show.
 pub(super) fn result(
     column: &Column,
     id: &Id,
@@ -153,18 +180,17 @@ pub(super) fn result(
             .text_color(cx.theme().muted_foreground)
             .child(why.clone())
             .into_any_element(),
-        SubAgentResult::Reported { markdown, state } => {
-            let label = match state {
-                CallState::Refused => frame::label(msg("ui-timeline-draw-refused"), cx),
-                CallState::Failed { .. } => {
-                    frame::label(msg("ui-timeline-draw-failed"), cx).text_color(cx.theme().danger)
-                }
-                _ => frame::label(msg("ui-timeline-draw-result"), cx),
+        SubAgentResult::Failed(failure) => notes::failure(column, id, failure, cx),
+        SubAgentResult::Reported { markdown, refused } => {
+            let label = if *refused {
+                frame::label(msg("ui-timeline-draw-refused"), cx)
+            } else {
+                frame::label(msg("ui-timeline-draw-result"), cx)
             };
             let body = text::text(column, id, TextPart::Report, markdown, cx);
             v_flex()
                 .gap_1()
-                .pl(px(frame::INDENT - frame::INSET))
+                .pl(px(frame::INDENT))
                 .child(label)
                 .child(body)
                 .into_any_element()

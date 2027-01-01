@@ -14,9 +14,6 @@ chat-problems-not-sent-yet = Aún no se envió
 
 chat-problems-never-answered = Aún no ha respondido.
 
-# The disclosure under a failure, a notice and a start block.
-chat-problems-details = Detalles
-
 # The toggle of a running sign-in's output, apart from the failure's own Details.
 chat-problems-sign-in-output = Salida del inicio de sesión
 
@@ -210,8 +207,5 @@ chat-problems-continues-at = continúa a las { $time }
 chat-problems-afk-continues-at = AFK continúa a las { $time }
 # A tooltip's addition while a Continue at reset is armed.
 chat-problems-tooltip-continues = continúa a las { $time }
-# The HTTP status line under a failure's detail. $status is the code.
-# Same as English.
-chat-problems-http-status = HTTP { $status }
 # The start block's second sentence. $ago is how long ago, such as "4 min ago".
 chat-problems-last-answered = Última respuesta: { $ago }.

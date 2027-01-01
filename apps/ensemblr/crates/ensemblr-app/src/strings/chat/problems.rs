@@ -25,7 +25,7 @@ pub(crate) const SENT_BY_AFK: Msg = msg("chat-problems-sent-by-afk");
 pub(crate) const NOT_SENT_YET: Msg = msg("chat-problems-not-sent-yet");
 pub(crate) const NEVER_ANSWERED: Msg = msg("chat-problems-never-answered");
 /// The disclosure under a failure, a notice and a start block.
-pub(crate) const DETAILS: Msg = msg("chat-problems-details");
+pub(crate) const DETAILS: Msg = ensemblr_ui::failures::DETAILS;
 
 /// The toggle of a running sign-in's output, apart from the failure's own Details.
 pub(crate) const SIGN_IN_OUTPUT: Msg = msg("chat-problems-sign-in-output");
@@ -48,11 +48,6 @@ pub(crate) fn afk_continues_at(time: &str) -> String {
 /// A tooltip's addition while a Continue at reset is armed.
 pub(crate) fn tooltip_continues(time: &str) -> String {
     tr_with("chat-problems-tooltip-continues", &[("time", time.into())])
-}
-
-/// The HTTP status line under a failure's detail.
-pub(crate) fn http_status(status: u16) -> String {
-    tr_with("chat-problems-http-status", &[("status", status.into())])
 }
 
 /// What a failed turn is, in a few words: "Hit a rate limit". The row's

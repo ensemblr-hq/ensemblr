@@ -85,6 +85,31 @@ timeline-edit = Edit
 # The tooltip of that button.
 timeline-edit-tip = Put it back in the message box
 
+## A failed turn.
+
+# Under a failed turn: what to do next. Case: signing in helps.
+timeline-failure-next-sign-in = Sign in, then send your message again.
+# Case: Pi, which is signed in from its own program. Keep pi and /login as they are.
+timeline-failure-next-pi = Run pi in a terminal and type /login, then send your message again.
+# Case: it failed on another Machine, where signing in has to happen. $agent is the agent's name.
+timeline-failure-next-elsewhere = Sign in to { $agent } on the Machine this ran on.
+# Case: a rate limit or billing.
+timeline-failure-next-plan = Check the plan and billing, then continue.
+# Case: the message itself was declined.
+timeline-failure-next-change = Change your message and send it again.
+# Case: sending the message again may work.
+timeline-failure-next-again = Send your message again.
+# Case: the provider blocked the account. Details is the toggle under this line.
+timeline-failure-next-blocked = The provider says why under Details. Send your message again once it's cleared.
+# Case: the provider is down.
+timeline-failure-next-wait = Send your message again in a moment.
+# Case: the account may not use the model.
+timeline-failure-next-model = Pick another model, then send your message again.
+# Case: the conversation is too long.
+timeline-failure-next-context = Shorten your message, or start a new Chat.
+# Case: a limit, or the agent cancelled. Continue is the button under this line.
+timeline-failure-next-continue = Continue picks up where it stopped.
+
 ## The permission card's buttons.
 
 # The permission card's note while the Task is held back. $held is the reason without its final full stop.

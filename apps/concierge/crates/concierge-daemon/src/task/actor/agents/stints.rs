@@ -1,22 +1,26 @@
-//! The stints of the Task's agents: starting one, following it, and ending it.
+//! The stints of the Task's agents: starting one and following it. How one
+//! ends is in `ends`.
 
 use std::mem;
 
-use concierge_core::{ConnectorChoices, ConnectorName, Grant, Harness, Task};
+use concierge_core::{
+    ConnectorChoices, ConnectorName, FailureCause, Grant, Harness, Task, TurnFailure,
+};
 use concierge_event::TaskActivity;
 use ensemblr_harness::{
     AssistantMessage, ContentBlock, Event as ClaudeEvent, PermissionRequest, SessionError,
     TurnResult, UserMessage, exit_summary, mcp_tool_prefix, plain_text,
 };
-use tokio::sync::{oneshot, watch};
+use tokio::sync::oneshot;
 
 use super::relabel::relabeled;
-use super::{Agent, End, Leaving, Place, Stint, told};
+use super::{Agent, End, Place, Stint, told};
 use crate::agents::Answer;
 use crate::connectors::{self, Undecided};
 use crate::task::actor::events::{describe_result, keep_read_pictures, text_in};
 use crate::task::actor::session::send_with_memory;
 use crate::task::actor::{Actor, Signal, Slot, Started, Starting, describe};
+use crate::task::failed::{Failed, Heard};
 use crate::task::launch::Seat;
 use crate::task::outputs::Outputs;
 use crate::task::record;
@@ -38,21 +42,6 @@ const UNKNOWN_APP: &str = "Concierge doesn't know this Codex app yet, so it can'
 /// nothing says what the Task allows of that server.
 const UNDECIDED: &str = "Concierge couldn't read this Task's Connectors, so it refused this call. \
      Try it again.";
-
-impl Stint {
-    /// `how` it ended, with what it answered before. One that was stopped has
-    /// no answer.
-    fn ending(&self, how: End) -> End {
-        let earlier = self.answers.join("\n\n");
-        match how {
-            End::Done(answer) if !earlier.is_empty() => End::Done(format!("{earlier}\n\n{answer}")),
-            End::Failed(reason) if !earlier.is_empty() => {
-                End::Failed(format!("{reason}\n\nBefore that it answered:\n\n{earlier}"))
-            }
-            how => how,
-        }
-    }
-}
 
 impl Agent {
     /// `task` as this agent runs it: on its own Harness, session and model,
@@ -110,6 +99,7 @@ impl Actor {
             slot: Slot::Starting(starting),
             messages: vec![message],
             started: Some(started),
+            heard: Heard::default(),
             said: None,
             answers: Vec::new(),
             place: Place::default(),
@@ -127,7 +117,7 @@ impl Actor {
         match signal {
             Signal::Started(started) => match *started {
                 Ok(started) => self.agent_started(id, started).await,
-                Err(reason) => self.agent_start_failed(id, reason).await,
+                Err(failed) => self.agent_start_failed(id, failed).await,
             },
             Signal::Event(event) => match *event {
                 Some(event) => self.agent_event(id, event).await,
@@ -177,11 +167,12 @@ impl Actor {
         self.brief_agent(id, shared_memory).await;
     }
 
-    /// The Harness of the agent `id` couldn't start, for `reason`. That is
+    /// The Harness of the agent `id` couldn't start, as `failed` says. That is
     /// the result of the call that began the stint, so the history gets it
     /// from there, and it ends the wait of every other call. An agent whose
     /// first stint this was is forgotten once the Task's agent knows.
-    async fn agent_start_failed(&mut self, id: &str, reason: String) {
+    async fn agent_start_failed(&mut self, id: &str, failed: Failed) {
+        let reason = failed.message.clone();
         tracing::warn!(task = %self.task.id(), agent = id, %reason, "an agent couldn't start");
         let Some(agent) = self.agents.get_mut(id) else {
             return;
@@ -190,8 +181,9 @@ impl Actor {
             return;
         };
         let first = agent.endings.is_empty();
-        agent.end(End::Failed(reason.clone()));
+        agent.end(End::Failed(failed.clone()));
         self.agents.launching.remove(&stint.call);
+        self.agents.unstarted.insert(stint.call, failed.cause);
         self.agents.answer_waiting();
         let hears = stint.started;
         if hears.is_some_and(|hears| hears.send(Answer::Refused(reason)).is_ok()) {
@@ -228,7 +220,7 @@ impl Actor {
             Err(SessionError::Exited) => {}
             Err(error) => {
                 let reason = format!("It couldn't be told its work: {}", describe(&error));
-                self.agent_ended(id, End::Failed(reason)).await;
+                self.agent_ended(id, End::Failed(reason.into())).await;
             }
         }
     }
@@ -258,6 +250,11 @@ impl Actor {
                 self.permission_cancelled(&request, Some(id)).await;
             }
             ClaudeEvent::Result(result) => self.agent_answered(id, &result).await,
+            ClaudeEvent::Failure(failure) => {
+                if let Some(stint) = self.agents.stint_mut(id) {
+                    stint.heard.failure(failure);
+                }
+            }
             other => {
                 tracing::trace!(task = %self.task.id(), agent = id, event = ?other, "not recorded");
             }
@@ -265,9 +262,17 @@ impl Actor {
     }
 
     /// Records `message`, which the agent `id` wrote, and notes the files its
-    /// calls may write.
+    /// calls may write. One that says what went wrong in an answer's place
+    /// waits for the result, whose failure says the same.
     async fn agent_wrote(&mut self, id: &str, message: &AssistantMessage) {
         let home = self.shared.layout.home().to_owned();
+        let activities = record::assistant_activities(self.task.id(), message);
+        if message.error.is_some() {
+            if let Some(stint) = self.agents.stint_mut(id) {
+                stint.heard.instead_of_answer(activities);
+            }
+            return;
+        }
         if let Some(stint) = self.agents.stint_mut(id) {
             let said = text_in(&message.message.content);
             if !said.trim().is_empty() {
@@ -286,7 +291,6 @@ impl Actor {
                 }
             }
         }
-        let activities = record::assistant_activities(self.task.id(), message);
         self.record_activities(activities).await;
     }
 
@@ -378,20 +382,27 @@ impl Actor {
         };
         if result.is_error || result.subtype.is_error() {
             let reason = describe_result(result, name);
-            self.agent_ended(id, End::Failed(reason)).await;
+            let otherwise = FailureCause::said(TurnFailure::Other, &reason);
+            let failed = stint.heard.settle(reason, otherwise);
+            self.agent_ended(id, End::Failed(failed)).await;
             return;
         }
+        let instead = stint.heard.recovered();
         let answer = result
             .result
             .clone()
             .filter(|text| !text.trim().is_empty())
             .or_else(|| stint.said.take());
-        if stint.messages.is_empty() {
+        let is_done = stint.messages.is_empty();
+        if !is_done {
+            stint.answers.extend(answer.clone());
+            stint.said = None;
+        }
+        self.record_activities(instead).await;
+        if is_done {
             let answer = answer.unwrap_or_else(|| NO_ANSWER.to_owned());
             self.agent_ended(id, End::Done(answer)).await;
         } else {
-            stint.answers.extend(answer);
-            stint.said = None;
             self.brief_agent(id, None).await;
         }
     }
@@ -408,188 +419,20 @@ impl Actor {
         let Slot::Running(mut session) = mem::replace(&mut stint.slot, Slot::Stopped) else {
             return;
         };
-        let why = match session.stop().await {
-            Ok(exit) => plain_text(&exit_summary(exit.code, &exit.stderr)),
-            Err(error) => describe(&error),
+        let (why, crash) = match session.stop().await {
+            Ok(exit) => (
+                plain_text(&exit_summary(exit.code, &exit.stderr)),
+                FailureCause::said_last(TurnFailure::Crash { exit: exit.code }, &exit.stderr),
+            ),
+            Err(error) => {
+                let said = describe(&error);
+                let crash = FailureCause::said(TurnFailure::Crash { exit: None }, &said);
+                (said, crash)
+            }
         };
         drop(session);
         let reason = format!("{name} stopped before it was done. ({why})");
-        self.agent_ended(id, End::Failed(reason)).await;
+        let failed = stint.heard.settle(reason, crash);
+        self.agent_ended(id, End::Failed(failed)).await;
     }
-
-    /// Ends the stint of the agent `id` as `how`, tells whoever waits for it,
-    /// and hands it over when nobody does.
-    pub(super) async fn agent_ended(&mut self, id: &str, how: End) {
-        let cut_short = how == End::Stopped;
-        self.settle_stint(id, how, cut_short).await;
-        if !self.has_turn() {
-            self.settle_outputs().await;
-        }
-        self.subagents_changed();
-        self.agents.answer_waiting();
-        self.hand_over().await;
-    }
-
-    /// Takes the stint of the agent `id` off the Task as it ended, `how`: what
-    /// it asked is withdrawn, its call gets its result, and its process goes.
-    /// A stint that was stopped gets no result, so that it reads as stopped. Its
-    /// process is ended at once when the stint is `cut_short`, and by itself when
-    /// it is done.
-    async fn settle_stint(&mut self, id: &str, how: End, cut_short: bool) {
-        self.withdraw_prompts_of(&[id]).await;
-        self.withdraw_questions_of(id);
-        self.allowances
-            .retain(|_, allowance| allowance.agent.as_deref() != Some(id));
-        let Some(mut stint) = self.agents.get_mut(id).and_then(|agent| agent.stint.take()) else {
-            return;
-        };
-        if let Some(waiting) = stint.started.take() {
-            let _gone = waiting.send(Answer::Refused(told::NEVER_STARTED.to_owned()));
-        }
-        let how = stint.ending(how);
-        tracing::info!(task = %self.task.id(), agent = id, stopped = how == End::Stopped, "an agent ended");
-        let reason = match &how {
-            End::Failed(reason) => Some(reason.as_str()),
-            End::Done(_) | End::Stopped => None,
-        };
-        self.close_calls_under(&stint.call, reason).await;
-        let result = match &how {
-            End::Done(answer) => Some((answer.clone(), false)),
-            End::Failed(reason) => Some((reason.clone(), true)),
-            End::Stopped => None,
-        };
-        if let Some((output, failed)) = result {
-            self.record_activities(vec![TaskActivity::ToolFinished {
-                task: self.task.id(),
-                call: stint.call.clone(),
-                output,
-                failed,
-                refused: false,
-                subagent: None,
-            }])
-            .await;
-        }
-        if let Some(agent) = self.agents.get_mut(id) {
-            agent.leaving = Some(leave(stint, cut_short, agent.leaving.take()));
-            agent.end(how);
-        }
-    }
-
-    /// Ends the stint of every agent at work as `how`. Their processes go in
-    /// the background. Returns whether any worked.
-    async fn end_agents(&mut self, how: &End) -> bool {
-        let working: Vec<String> = self
-            .agents
-            .stints()
-            .map(|(agent, _)| agent.id.clone())
-            .collect();
-        for id in &working {
-            self.settle_stint(id, how.clone(), true).await;
-        }
-        !working.is_empty()
-    }
-
-    /// Stops every agent at work, as the Task or its turn is stopped. No answer
-    /// is handed over any more.
-    pub(in crate::task::actor) async fn stop_agents(&mut self) {
-        let owed = self.agents.owes_answers();
-        let worked = self.end_agents(&End::Stopped).await;
-        self.agents.forget_endings();
-        if owed || worked {
-            self.subagents_changed();
-        }
-    }
-
-    /// Ends every agent at work as failed, as the Task's Harness stopped on its
-    /// own. The Task's agent hears that, and what others answered before, once a
-    /// Harness runs again.
-    pub(in crate::task::actor) async fn cut_off_agents(&mut self) {
-        let name = self.task.harness().agent();
-        let why = format!("It was cut off: this Task's {name} stopped on its own.");
-        if self.end_agents(&End::Failed(why)).await {
-            self.subagents_changed();
-        }
-    }
-
-    /// Stops every agent at work, and returns once no process of one is left.
-    /// What others answered before is still told, unless the caller forgets it.
-    pub(in crate::task::actor) async fn close_agents(&mut self) {
-        if self.end_agents(&End::Stopped).await {
-            self.subagents_changed();
-        }
-        let leaving: Vec<Leaving> = self
-            .agents
-            .known
-            .iter()
-            .filter_map(|agent| agent.leaving.clone())
-            .collect();
-        for processes in leaving {
-            processes.gone().await;
-        }
-    }
-
-    /// Hands the Task's agent how its agents ended, in a message that starts
-    /// a turn, once it has none to hear it in. Nothing goes while the user's
-    /// Stop holds, or while a turn is on its way or still ending: the end of
-    /// that turn, or of its preparation, comes here again. Like any other
-    /// message it goes to a Harness that runs with what the user set last.
-    pub(in crate::task::actor) async fn hand_over(&mut self) {
-        if self.has_turn()
-            || self.preparing.is_some()
-            || self.turn.stop_by.is_some()
-            || self.subagents.stop_by.is_some()
-            || self.stop_hold.holds()
-            || self.shared.is_stopping()
-            || !self.agents.has_to_hand_over()
-        {
-            return;
-        }
-        self.drop_stale_process().await;
-        let Some(endings) = self.agents.hand() else {
-            return;
-        };
-        tracing::info!(task = %self.task.id(), "handing over how agents ended");
-        self.outputs.begin().await;
-        self.deliver(told::handed_over(&endings)).await;
-        self.settle_status();
-        if matches!(self.session, Slot::Stopped) {
-            self.start_session().await;
-        }
-        self.restart_if_stale().await;
-    }
-}
-
-/// Lets the process of `stint` go: at once when it was `cut_short`, one still
-/// starting included, and by itself when it is done. Its sandbox goes after it.
-/// Returns what says that it is gone, and so are those of the agent that were
-/// leaving `before`.
-fn leave(stint: Stint, cut_short: bool, before: Option<Leaving>) -> Leaving {
-    let Stint {
-        slot,
-        place: Place { sandbox, .. },
-        ..
-    } = stint;
-    let (here, gone) = watch::channel(());
-    tokio::spawn(async move {
-        match slot {
-            Slot::Running(mut session) => {
-                let left = if cut_short {
-                    session.terminate().await
-                } else {
-                    session.stop().await
-                };
-                if let Err(error) = left {
-                    tracing::warn!(error = %describe(&error), "couldn't stop an agent cleanly");
-                }
-            }
-            Slot::Starting(starting) => starting.abandon().await,
-            Slot::Stopped => {}
-        }
-        drop(sandbox);
-        if let Some(before) = before {
-            before.gone().await;
-        }
-        drop(here);
-    });
-    Leaving(gone)
 }

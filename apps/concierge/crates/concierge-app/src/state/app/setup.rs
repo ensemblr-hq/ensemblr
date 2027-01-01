@@ -12,9 +12,11 @@ use ensemblr_lang::Msg;
 use gpui::Context;
 
 use super::AppState;
+use crate::model::failure::SignIn;
 use crate::model::fix::Fix;
 use crate::model::harness::ready_among;
 use crate::model::setup::{POLL, POLL_WHILE_RUNNING, Setup, setup};
+use crate::state::now_ms;
 use crate::words::{msg, tr};
 
 /// Why a new Task is refused while the Setup screen shows.
@@ -63,11 +65,13 @@ impl AppState {
     ) {
         match checked {
             Ok(check) => {
+                let waited = self.signing_in();
                 self.new_task_harness
                     .set_ready(ready_among(&check.claude, &check.harnesses));
                 self.claude = Some(check.claude);
                 self.harnesses = check.harnesses;
                 self.claude_failure = None;
+                self.note_signed_in(&waited);
                 self.showed_setup |= self.setup().is_some();
             }
             Err(message) => {
@@ -77,6 +81,45 @@ impl AppState {
         }
         self.poll_setup(cx);
         cx.notify();
+    }
+
+    /// The Harnesses whose sign-in waits for the user.
+    fn signing_in(&self) -> Vec<Harness> {
+        Harness::ALL
+            .into_iter()
+            .filter(|&harness| matches!(self.fix_for(harness), Some(Fix::SigningIn { .. })))
+            .collect()
+    }
+
+    /// Notes which of `waited`, the Harnesses whose sign-in waited until this
+    /// check, are signed in now: nothing is left to fix, and the user didn't
+    /// stop it.
+    fn note_signed_in(&mut self, waited: &[Harness]) {
+        for &harness in waited {
+            if self.fix_for(harness).is_none() && !self.stopped_sign_ins.remove(&harness) {
+                self.signed_in.insert(harness, now_ms());
+            }
+        }
+    }
+
+    /// Where the sign-in of `harness` stands for something that failed for want
+    /// of one at `failed_at`, in milliseconds since the Unix epoch.
+    pub(crate) fn sign_in_after(&self, harness: Harness, failed_at: u64) -> SignIn {
+        let signs_in = matches!(
+            self.fix_for(harness),
+            Some(Fix::SignIn { .. } | Fix::SigningIn { .. })
+        );
+        if signs_in {
+            SignIn::Shown
+        } else if self
+            .signed_in
+            .get(&harness)
+            .is_some_and(|at| *at >= failed_at)
+        {
+            SignIn::Done
+        } else {
+            SignIn::Needed
+        }
     }
 
     /// Starts asking about the Harnesses every [`POLL`] while the Setup screen
@@ -201,6 +244,7 @@ impl AppState {
         method: SignInMethod,
         cx: &mut Context<'_, Self>,
     ) {
+        self.stopped_sign_ins.remove(&harness);
         self.fix_harness(
             harness,
             FixAction::SignIn { method },
@@ -211,6 +255,7 @@ impl AppState {
 
     /// Stops the sign-in waiting for the browser, or forgets how it failed.
     pub(crate) fn stop_sign_in(&mut self, harness: Harness, cx: &mut Context<'_, Self>) {
+        self.stopped_sign_ins.insert(harness);
         self.fix_harness(
             harness,
             FixAction::StopSignIn,

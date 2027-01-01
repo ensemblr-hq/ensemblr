@@ -56,6 +56,7 @@ fn history() -> Vec<Entry> {
                 output: "ok".to_owned(),
                 failed: false,
                 refused: false,
+                cause: None,
             },
         )
     };

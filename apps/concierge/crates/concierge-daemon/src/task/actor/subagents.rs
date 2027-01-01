@@ -355,6 +355,7 @@ impl Actor {
                 failed,
                 refused: false,
                 subagent: running.parent.clone(),
+                cause: None,
             }])
             .await;
         }

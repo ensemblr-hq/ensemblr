@@ -155,6 +155,8 @@ pub(crate) struct QuickPanel {
     max_rows: GrowCap,
     /// Whether the answer was copied since it was last asked for.
     copied: bool,
+    /// Whether the user opened the Details of the answer's failure.
+    details_open: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -259,6 +261,7 @@ impl QuickPanel {
             harness,
             max_rows: GrowCap::new(START_ROWS),
             copied: false,
+            details_open: false,
             _subscriptions: subscriptions,
         }
     }
@@ -471,6 +474,7 @@ impl QuickPanel {
 
     fn submit(&mut self, cx: &mut Context<'_, Self>) {
         self.copied = false;
+        self.details_open = false;
         let text = self.composer.read(cx).value().to_string();
         self.state.update(cx, |state, cx| state.submit(&text, cx));
     }

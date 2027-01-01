@@ -105,6 +105,7 @@ fn updates_survive_the_wire() {
                 EntryKind::Notice {
                     text: "MCP server notes did not start".to_owned(),
                     remedy: None,
+                    cause: None,
                 },
             ),
         },
@@ -222,6 +223,7 @@ fn a_tool_result_says_whether_it_was_refused_and_an_older_one_reads_as_not() {
         output: "The user refused to let Claude use this tool.".to_owned(),
         failed: true,
         refused: true,
+        cause: None,
     };
 
     assert_eq!(round_trip(&refused)["refused"], json!(true));
@@ -239,6 +241,7 @@ fn a_tool_result_says_whether_it_was_refused_and_an_older_one_reads_as_not() {
             output: "No such file".to_owned(),
             failed: true,
             refused: false,
+            cause: None,
         }
     );
 }

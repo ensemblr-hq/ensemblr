@@ -165,6 +165,7 @@ impl Actor {
                     task,
                     text: dropped_notice(held),
                     remedy: None,
+                    cause: None,
                 };
                 vec![notice.into()]
             })

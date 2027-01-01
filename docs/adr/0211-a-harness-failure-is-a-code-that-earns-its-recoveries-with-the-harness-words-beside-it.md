@@ -1,5 +1,7 @@
 # A Harness failure is a code that earns its recoveries, with the Harness's words beside it
 
+Amended by ADR 0327: the codes live in `ensemblr-base`, their sentences in `ensemblr-ui`, and Concierge uses both.
+
 Builds on ADR 0115, 0121, 0203 and 0210. Claude Code, Codex and Pi report about two hundred error states between them: before a Session starts, while it starts or resumes, during a turn, and when the process dies or goes silent. The daemon mapped them to eight `TurnFailure` codes and a handful of request failures, dropped the Harness's own words, and sent some to the wrong code: a refused model change read as "That chat isn't running." The app answered most of them with Retry, which repeats the failure.
 
 ## Decision

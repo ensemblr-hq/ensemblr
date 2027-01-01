@@ -275,6 +275,7 @@ pub(super) fn history(transcript: Transcript) -> Vec<Entry> {
                 output: "User has answered your questions".to_owned(),
                 failed: false,
                 refused: false,
+                cause: None,
             },
         ),
         message(6, Author::Claude, after),

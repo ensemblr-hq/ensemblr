@@ -658,6 +658,33 @@ async fn signing_in_to_codex_waits_for_the_browser_and_ends_when_codex_does() {
     assert_eq!(codex_of(&ready).sign_in, None);
 }
 
+/// Codex goes on saying it is signed in once its login ran out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_sign_in_that_renews_a_login_outlives_the_old_ones_word() {
+    let rig = Rig::start("exit 0", false, Some("exec sleep 60")).await;
+    fs::write(rig.path("signed-in"), "").unwrap();
+    rig.fix(
+        Harness::Codex,
+        FixAction::SignIn {
+            method: SignInMethod::Browser,
+        },
+    )
+    .await;
+
+    let check = rig.check().await;
+    rig.fix(Harness::Codex, FixAction::StopSignIn).await;
+
+    assert_eq!(codex_of(&check).status, HarnessStatus::Ready);
+    assert!(
+        matches!(
+            codex_of(&check).sign_in,
+            Some(SignInProgress::Waiting { .. })
+        ),
+        "{check:?}"
+    );
+    assert_eq!(codex_of(&rig.check().await).sign_in, None);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_muse_sign_in_shows_the_code_and_the_page_and_ends_signed_in() {
     let rig = Rig::muse().await;

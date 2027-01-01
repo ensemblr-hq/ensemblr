@@ -16,9 +16,9 @@ use gpui::{
     SharedString, Styled as _, WeakEntity, Window, div,
 };
 use gpui_component::ActiveTheme as _;
-use gpui_component::message_scroller::MessageScrollerState;
 use gpui_component::text::TextView;
 
+use crate::model::failure::Way;
 use crate::model::previews::PreviewKind;
 use crate::model::rows::{Fold, Row};
 use crate::model::timeline::Item;
@@ -27,8 +27,9 @@ use crate::state::transcript::Shown;
 use crate::ui::file_menu::{FileTarget, MenuHost, file_element, on_link, open_file, with_menu};
 use crate::ui::markdown;
 use crate::ui::task_view::TaskView;
-use crate::ui::task_view::lines::prompts::{RETRY, TAKE_BACK, WITHOUT_UNMAPPED};
-use crate::ui::task_view::lines::{ASKING, CONTINUE, PARTIAL};
+use crate::ui::task_view::lines::prompts::{RETRY, WITHOUT_UNMAPPED};
+use crate::ui::task_view::lines::{ASKING, PARTIAL};
+use crate::ui::task_view::recover::{recover, sign_in};
 
 /// The answers a permission card offers, by the id its callback gets.
 pub(super) const DENY: &str = "deny";
@@ -59,7 +60,7 @@ pub(super) fn history(
                 && let Some(Item::Tool(call)) = view.model.read(cx).timeline().items().get(*item)
             {
                 let call = call.call.clone();
-                view.toggle(Fold::ReadDetails(call.into()), cx);
+                view.toggle(Fold::Details(call.into()), cx);
             }
         })),
         copy: Some(on(|view, row, _, _, cx| {
@@ -112,6 +113,7 @@ fn recovery_paused(view: WeakEntity<TaskView>) -> ensemblr_ui::timeline::actions
         }
         match choice {
             Some(RETRY | WITHOUT_UNMAPPED) => true,
+            Some(choice) if Way::of_id(choice) == Some(Way::Continue) => true,
             None => match view.history.rows().get(id.source) {
                 Some(Row::Item { item, .. }) => matches!(
                     model.timeline().items().get(*item),
@@ -144,6 +146,13 @@ fn toggle(
             };
             view.toggle(Fold::Call(call.into()), cx);
         }
+        Row::SubagentEnd { item, .. } => {
+            let call = match view.model.read(cx).timeline().items().get(*item) {
+                Some(Item::Tool(call)) => call.call.clone(),
+                _ => return,
+            };
+            view.toggle(Fold::Details(call.into()), cx);
+        }
         Row::Item { .. } | Row::Pending { .. } | Row::Held { .. } => {
             if let Ok(key) = id.key.parse() {
                 view.toggle(Fold::Message(key), cx);
@@ -151,31 +160,6 @@ fn toggle(
         }
         _ => {}
     }
-}
-
-/// A refused message's recoveries: Retry, Send without it, Edit.
-fn recover(view: WeakEntity<TaskView>) -> ensemblr_ui::timeline::actions::OnChoice {
-    Rc::new(
-        move |id: &Id, choice: &SharedString, _: &mut Window, cx: &mut App| {
-            let _gone = view.update(cx, |view, cx| {
-                let Some(Row::Pending { id: pending, .. }) =
-                    view.history.rows().get(id.source).cloned()
-                else {
-                    return;
-                };
-                view.model.update(cx, |model, cx| match choice.as_ref() {
-                    RETRY => {
-                        model.resend(pending, cx);
-                    }
-                    WITHOUT_UNMAPPED => {
-                        model.resend_without_unmapped(pending, cx);
-                    }
-                    TAKE_BACK => model.take_back(pending, cx),
-                    _ => {}
-                });
-            });
-        },
-    )
 }
 
 /// A press on a file: Open opens it as its menu's Open does; the others
@@ -350,11 +334,13 @@ fn answers(view: &Entity<TaskView>, cx: &App) -> markdown::Answers {
     markdown::Answers::answer(Preset::concierge().shown()).media(Some(media))
 }
 
-/// The slots the view fills itself: the card of Claude's Questions.
+/// The slots the view fills itself: the card of Claude's Questions, and the
+/// sign-in under way for a failure.
 fn slot(view: WeakEntity<TaskView>) -> ensemblr_ui::timeline::actions::DrawSlot {
     Rc::new(
         move |id: &Id, cx: &mut App| match (view.upgrade(), id.key.as_ref()) {
             (Some(view), ASKING) => view.read(cx).questions.clone().into_any_element(),
+            (Some(view), _) => sign_in(&view, id, cx).unwrap_or_else(|| div().into_any_element()),
             _ => div().into_any_element(),
         },
     )
@@ -424,14 +410,7 @@ impl TaskView {
             Some(NoticeRemedy::Connectors { connectors }) => {
                 app.update(cx, |app, cx| app.open_connectors_settings(connectors, cx));
             }
-            Some(NoticeRemedy::Continue) => {
-                let went = self
-                    .model
-                    .update(cx, |task, cx| task.send_unboxed(CONTINUE.to_owned(), cx));
-                if went {
-                    self.rows.update(cx, MessageScrollerState::scroll_to_end);
-                }
-            }
+            Some(NoticeRemedy::Continue) => self.send_continue(cx),
             None => {}
         }
     }

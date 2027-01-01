@@ -178,6 +178,7 @@ mod tests {
                 task,
                 text: "Hello".to_owned(),
                 remedy: None,
+                cause: None,
             }),
         );
         let change = recorded(

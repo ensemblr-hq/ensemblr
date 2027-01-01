@@ -83,6 +83,31 @@ timeline-edit = 編集
 # The tooltip of that button.
 timeline-edit-tip = メッセージ欄に戻す
 
+## A failed turn.
+
+# Under a failed turn: what to do next. Case: signing in helps.
+timeline-failure-next-sign-in = サインインしてから、メッセージをもう一度送信してください。
+# Case: Pi, which is signed in from its own program. Keep pi and /login as they are.
+timeline-failure-next-pi = ターミナルで pi を実行して /login と入力してから、メッセージをもう一度送信してください。
+# Case: it failed on another Machine, where signing in has to happen. $agent is the agent's name.
+timeline-failure-next-elsewhere = これを実行したマシンで { $agent } にサインインしてください。
+# Case: a rate limit or billing.
+timeline-failure-next-plan = 料金プランと請求情報を確認してから続けてください。
+# Case: the message itself was declined.
+timeline-failure-next-change = メッセージを変更して、もう一度送信してください。
+# Case: sending the message again may work.
+timeline-failure-next-again = メッセージをもう一度送信してください。
+# Case: the provider blocked the account. Details is the toggle under this line.
+timeline-failure-next-blocked = 理由はプロバイダーが「詳細」に示しています。解消してから、メッセージをもう一度送信してください。
+# Case: the provider is down.
+timeline-failure-next-wait = しばらくしてから、メッセージをもう一度送信してください。
+# Case: the account may not use the model.
+timeline-failure-next-model = 別のモデルを選んでから、メッセージをもう一度送信してください。
+# Case: the conversation is too long.
+timeline-failure-next-context = メッセージを短くするか、新規チャットを始めてください。
+# Case: a limit, or the agent cancelled. Continue is the button under this line.
+timeline-failure-next-continue = 「続ける」で、止まったところから再開できます。
+
 ## The permission card's buttons.
 
 # The permission card's note while the Task is held back. $held is the reason without its final full stop.

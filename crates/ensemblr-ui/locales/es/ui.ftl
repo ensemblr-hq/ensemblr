@@ -194,9 +194,6 @@ ui-timeline-draw-open-picture = Abrir en tu visor de imágenes
 # Small label over a sub-agent card's result when the sub-agent's call was refused; also over a tool line's refused result. Keep it to one word.
 ui-timeline-draw-refused = Rechazado
 
-# Small label over a sub-agent card's result when the call failed. Keep it to one word.
-ui-timeline-draw-failed = Falló
-
 # Small label over a sub-agent card's result when the call succeeded. Keep it to one word.
 ui-timeline-draw-result = Resultado
 

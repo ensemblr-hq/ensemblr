@@ -1,11 +1,11 @@
 //! Harness failure details and the codes carried by the timeline and protocol.
 
+use ensemblr_base::failure::{bounded, without_controls};
 use serde::{Deserialize, Serialize};
 
 use crate::terminal::Redactor;
 
-/// The most of a failure's detail an entry keeps, in bytes (4 KiB).
-pub const DETAIL_MAX: usize = 4 * 1024;
+pub use ensemblr_base::failure::{CancelledBy, DETAIL_MAX, Limit};
 
 /// The bounded text that accompanies a failure or notice.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,71 +63,13 @@ impl FailureDetail {
         http_status: Option<u16>,
         keep_tail: bool,
     ) -> Option<Self> {
-        let text = text.trim();
-        let kept = if keep_tail {
-            let start = text.ceil_char_boundary(text.len().saturating_sub(DETAIL_MAX));
-            text.get(start..).unwrap_or_default()
-        } else {
-            let end = text.floor_char_boundary(DETAIL_MAX);
-            text.get(..end).unwrap_or_default()
-        };
-        (!text.is_empty()).then(|| Self {
+        let (kept, cut) = bounded(text, keep_tail);
+        (!kept.is_empty()).then(|| Self {
             source,
             text: kept.to_owned(),
             http_status,
-            cut: kept.len() < text.len(),
+            cut,
         })
-    }
-}
-
-/// Returns `text` without terminal control sequences or control characters
-/// other than the newlines and tabs used to format the detail.
-fn without_controls(text: &str) -> String {
-    let mut chars = text.chars().peekable();
-    let mut plain = String::new();
-    while let Some(ch) = chars.next() {
-        match ch {
-            '\x1b' => match chars.peek() {
-                Some('[') => {
-                    chars.next();
-                    skip_parameters(&mut chars, '\x3f');
-                }
-                Some(']' | 'P' | 'X' | '^' | '_') => {
-                    chars.next();
-                    skip_control_string(&mut chars);
-                }
-                _ => skip_parameters(&mut chars, '\x2f'),
-            },
-            '\u{9b}' => skip_parameters(&mut chars, '\x3f'),
-            '\u{90}' | '\u{98}' | '\u{9d}' | '\u{9e}' | '\u{9f}' => {
-                skip_control_string(&mut chars);
-            }
-            '\n' | '\t' => plain.push(ch),
-            ch if !ch.is_control() => plain.push(ch),
-            _ => {}
-        }
-    }
-    plain
-}
-
-/// Advances `chars` over escape intermediates or CSI parameters through
-/// `last_parameter`, and consumes the ASCII final byte if present.
-fn skip_parameters(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, last_parameter: char) {
-    while chars
-        .next_if(|ch| (' '..=last_parameter).contains(ch))
-        .is_some()
-    {}
-    chars.next_if(|ch| *ch > last_parameter && *ch <= '~');
-}
-
-/// Advances `chars` through a terminal control string and its terminator.
-fn skip_control_string(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
-    while let Some(ch) = chars.next() {
-        match ch {
-            '\x07' | '\x18' | '\x1a' | '\u{9c}' => break,
-            '\x1b' if chars.next_if_eq(&'\\').is_some() => break,
-            _ => {}
-        }
     }
 }
 
@@ -141,30 +83,6 @@ pub enum DetailSource {
     Harness,
     /// The Harness process's standard error.
     Stderr,
-}
-
-/// The limit that ended a turn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Limit {
-    /// Output tokens.
-    Output,
-    /// Turns.
-    Turns,
-    /// Spend.
-    Spend,
-    /// Attempts.
-    Attempts,
-}
-
-/// What cancelled a turn without the user's Stop action.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CancelledBy {
-    /// The Harness.
-    Harness,
-    /// A hook.
-    Hook,
 }
 
 /// Why a Session's Harness did not start.

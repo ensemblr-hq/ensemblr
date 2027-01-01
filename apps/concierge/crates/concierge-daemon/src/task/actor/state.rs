@@ -22,6 +22,7 @@ use crate::connection::ConnectionId;
 use crate::notify::{Need, Notice};
 use crate::registry::Shared;
 use crate::sync::files;
+use crate::task::failed::Failed;
 use crate::task::outputs::Roots;
 use crate::task::record;
 
@@ -125,6 +126,7 @@ impl Actor {
             let before = accesses.get(index).copied().flatten();
             if let Some(entry) = record::entry(recorded, before, roots) {
                 let entry = self.company.senders.name(entry, recorded);
+                let entry = record::failed_here(entry, origin == Origin::Here);
                 self.last_entry = Some(entry.id);
                 if origin == Origin::Here && is_own_answer(&entry) {
                     self.answers.recorded(entry.id);
@@ -148,8 +150,13 @@ impl Actor {
     /// [`Actor::notice`], with where it sends the user to deal with it.
     pub(super) async fn notice_with(&mut self, text: String, remedy: Option<NoticeRemedy>) {
         let task = self.task.id();
-        self.record_activities(vec![TaskActivity::Notice { task, text, remedy }])
-            .await;
+        self.record_activities(vec![TaskActivity::Notice {
+            task,
+            text,
+            remedy,
+            cause: None,
+        }])
+        .await;
     }
 
     /// Records what Claude did. A store that fails is logged; the Task goes
@@ -178,8 +185,25 @@ impl Actor {
         self.record_activities(activities).await;
     }
 
-    /// Tells subscribers a turn ended as `outcome`, and the history why when it
-    /// failed. The caller settles the status.
+    /// The turn failed, as `failed` says: the history gets why, and then the
+    /// turn ends as [`Actor::finish_turn`] has it.
+    pub(super) async fn fail_turn(&mut self, failed: Failed) {
+        self.answers.end();
+        self.record_activities(vec![TaskActivity::Notice {
+            task: self.task.id(),
+            text: turn_failed_notice(&failed.message),
+            remedy: None,
+            cause: Some(failed.cause),
+        }])
+        .await;
+        self.finish_turn(TurnOutcome::Failed {
+            message: failed.message,
+        })
+        .await;
+    }
+
+    /// Tells subscribers a turn ended as `outcome`. One that failed goes
+    /// through [`Actor::fail_turn`]. The caller settles the status.
     ///
     /// When the Task is a Run, its first turn ending is the Run's end. A
     /// Computer use session lasts one turn; the next asks again. Nobody waits
@@ -187,9 +211,6 @@ impl Actor {
     /// to do; a Chat's waits for a reply (ADR 0168).
     pub(super) async fn finish_turn(&mut self, outcome: TurnOutcome) {
         self.answers.end();
-        if let TurnOutcome::Failed { message } = &outcome {
-            self.notice(turn_failed_notice(message)).await;
-        }
         self.shared.computer_use.turn_ended(self.task.id());
         self.idle_stop = if self.run.is_some() {
             RUN_IDLE

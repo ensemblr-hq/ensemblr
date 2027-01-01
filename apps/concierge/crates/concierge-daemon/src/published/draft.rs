@@ -179,6 +179,7 @@ fn kept(kind: &EntryKind) -> Option<PublishedEntryKind> {
             output,
             failed,
             refused,
+            cause: None,
         } => PublishedEntryKind::ToolResult {
             call: call.clone(),
             output: cut(output),
@@ -299,6 +300,7 @@ mod tests {
                     output: "done".to_owned(),
                     failed: false,
                     refused: false,
+                    cause: None,
                 },
             ),
         ];
@@ -337,6 +339,7 @@ mod tests {
                 EntryKind::Notice {
                     text: "careful".to_owned(),
                     remedy: None,
+                    cause: None,
                 },
             ),
             entry(4, EntryKind::Archived),
@@ -542,6 +545,7 @@ mod tests {
                     output: "answered".to_owned(),
                     failed: false,
                     refused: false,
+                    cause: None,
                 },
             ),
         ];

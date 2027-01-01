@@ -30,9 +30,9 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, h_flex};
 
 use super::actions::Actions;
-use super::model::{Entry, Line};
+use super::model::{Entry, InCard, Line};
 use super::preset::Preset;
-use super::spacing::gap_above;
+use super::spacing::{gap_above, joins_card};
 use crate::type_ramp::TypeRamp as _;
 
 pub use self::approval::{NEEDS_YOU_EDGE, approval_card};
@@ -98,15 +98,16 @@ impl Column {
         let before = index.checked_sub(1).and_then(|before| lines.get(before));
         let gap = gap_above(before, line);
         // Between two steps the room sits inside the rail, which runs on
-        // unbroken down the ledger.
-        let (outside, inside) = if line.step && before.is_some_and(|before| before.step) {
+        // unbroken down the ledger, and in a card's frame, which has no gap.
+        let (outside, inside) = if line.step
+            && (line.in_card != InCard::Outside || before.is_some_and(|before| before.step))
+        {
             (0., gap)
         } else {
             (gap, 0.)
         };
         // A card under a stacked card joins its frame: it squares its top.
-        let joined = matches!(before.map(|before| &before.entry), Some(Entry::SubAgent(card)) if card.stacked)
-            && matches!(line.entry, Entry::SubAgent(_));
+        let joined = before.is_some_and(|before| joins_card(before, line));
         let content = match &line.entry {
             Entry::SubAgent(card) if joined => sub_agent::card(self, &line.id, card, true, cx),
             _ => self.entry(line, cx),
@@ -124,7 +125,7 @@ impl Column {
                     .w_full()
                     .max_w(px(READING_WIDTH))
                     .child(if line.step {
-                        step(content, inside, cx)
+                        sub_agent::in_frame(step(content, inside, cx), line, cx)
                     } else {
                         content
                     }),

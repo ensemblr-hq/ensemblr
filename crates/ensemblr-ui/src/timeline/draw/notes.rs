@@ -447,6 +447,7 @@ fn recoveries(column: &Column, id: &Id, recoveries: &[Recovery], cx: &mut App) -
                 "recover-{}-{}",
                 id.key, recovery.id
             )))
+            .probe(format!("recover-{}", recovery.id))
             .dense()
             .label(recovery.label.clone())
             .disabled(recovery.disabled || paused);

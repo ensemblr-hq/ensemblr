@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use concierge_core::{Access, AccountChoice, Folder, Name, TaskId};
-use concierge_event::{Event, EventId, Hlc, NoticeRemedy, Recorded, TaskActivity, TaskEvent};
+use concierge_event::{Event, EventId, Hlc, Recorded, TaskActivity, TaskEvent};
 use concierge_protocol::{
     Author, Entry, EntryId, EntryKind, Failure, FailureKind, HistoryCursor, HistoryPage,
     PermissionPrompt, TaskInfo, TaskStatus,
@@ -18,10 +18,12 @@ use crate::sync::files::Located;
 
 pub(crate) mod access;
 pub(crate) mod account;
+pub(crate) mod failures;
 pub(crate) mod permissions;
 pub(crate) mod questions;
 pub(crate) mod senders;
 
+pub(crate) use failures::failed_here;
 pub(crate) use senders::Senders;
 
 /// The most characters of a title made from a first message, or taken
@@ -115,6 +117,7 @@ pub(crate) fn user_activities(task: TaskId, message: &UserMessage) -> Vec<TaskAc
                 // that failed; the actor marks those.
                 refused: block.is_refusal(),
                 subagent: message.parent_tool_use_id.clone(),
+                cause: None,
             }),
             _ => None,
         })
@@ -354,12 +357,14 @@ fn activity_kind(activity: &TaskActivity, roots: &Roots) -> Option<EntryKind> {
             output,
             failed,
             refused,
+            cause,
             ..
         } => EntryKind::ToolResult {
             call: call.clone(),
             output: capped(output),
             failed: *failed,
             refused: *refused,
+            cause: cause.clone().map(failures::entry_cause),
         },
         TaskActivity::OutputRecorded { output, .. } => {
             // Recorded on any Machine, at that Machine's path; shown at
@@ -374,22 +379,12 @@ fn activity_kind(activity: &TaskActivity, roots: &Roots) -> Option<EntryKind> {
                 change: output.change(),
             }
         }
-        TaskActivity::Notice { text, remedy, .. } => EntryKind::Notice {
-            text: text.clone(),
-            remedy: remedy.as_ref().map(|remedy| match remedy {
-                NoticeRemedy::NetworkSettings { refused } => {
-                    concierge_protocol::NoticeRemedy::NetworkSettings {
-                        refused: refused.clone(),
-                    }
-                }
-                NoticeRemedy::Connectors { connectors } => {
-                    concierge_protocol::NoticeRemedy::Connectors {
-                        connectors: connectors.clone(),
-                    }
-                }
-                NoticeRemedy::Continue => concierge_protocol::NoticeRemedy::Continue,
-            }),
-        },
+        TaskActivity::Notice {
+            text,
+            remedy,
+            cause,
+            ..
+        } => failures::notice(text, remedy.as_ref(), cause.clone()),
         TaskActivity::CommandOutput { command, text, .. } => EntryKind::CommandOutput {
             command: command.clone(),
             text: capped(text),

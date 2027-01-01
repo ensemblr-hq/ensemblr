@@ -142,8 +142,12 @@ pub(super) fn assistant_failure(message: &Value) -> Option<HarnessFailure> {
     Some(failure(kind, error))
 }
 
-/// Classifies Pi's unstructured provider text, using the caller's fallback
-/// when the text has no more specific match.
+/// The OAuth error of a sign-in that expired or was revoked (RFC 6749, 5.2).
+/// It comes with a 400, so no status tells it from a rejected request.
+const EXPIRED_SIGN_IN: &str = "invalid_grant";
+
+/// Classifies Pi's unstructured provider text, `error`, and returns
+/// `fallback` when the text has no more specific match.
 fn provider_kind(error: &str, fallback: FailureKind) -> FailureKind {
     let error = error.to_ascii_lowercase();
     let has_status = |status: &str| {
@@ -152,7 +156,7 @@ fn provider_kind(error: &str, fallback: FailureKind) -> FailureKind {
             .any(|word| word == status)
     };
     if has_status("401")
-        || ["unauthorized", "api key", "api_key"]
+        || ["unauthorized", "api key", "api_key", EXPIRED_SIGN_IN]
             .iter()
             .any(|sign| error.contains(sign))
     {

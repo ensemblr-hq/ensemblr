@@ -301,6 +301,7 @@ fn supervisor_history(now: u64) -> Vec<Entry> {
                         .to_owned(),
                     failed: false,
                     refused: false,
+                    cause: None,
                 },
             ),
         ),

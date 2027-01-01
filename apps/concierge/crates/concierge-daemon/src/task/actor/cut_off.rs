@@ -60,6 +60,7 @@ impl Actor {
                 failed: true,
                 refused: false,
                 subagent: open.subagent,
+                cause: None,
             })
             .collect();
         self.record_activities(results).await;
@@ -88,6 +89,7 @@ impl Actor {
                 failed: true,
                 refused: false,
                 subagent: open.subagent,
+                cause: None,
             })
             .collect();
         self.record_activities(results).await;

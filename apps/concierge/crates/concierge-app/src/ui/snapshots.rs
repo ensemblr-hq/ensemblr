@@ -51,6 +51,7 @@ mod collaborators;
 mod composer;
 mod connectors;
 mod ensemblr_links;
+mod failures;
 mod files;
 mod fixtures;
 mod grants;
@@ -109,7 +110,7 @@ fn directory() -> PathBuf {
 /// Every scene renderer that writes its PNGs once, by the name
 /// `CONCIERGE_SCENES` picks it with. The Ensemblr Connector's scenes go
 /// through `shoot_with`, which renders each twice itself.
-const SCENES: [(&str, fn()); 42] = [
+const SCENES: [(&str, fn()); 43] = [
     ("main", render_the_main_window),
     ("accounts", accounts::render_the_accounts),
     ("approval", approval::render_approval),
@@ -122,6 +123,7 @@ const SCENES: [(&str, fn()); 42] = [
     ("composer", composer::render_the_composer),
     ("connectors", connectors::render_connectors),
     ("ensemblr-links", ensemblr_links::render_the_ensemblr_links),
+    ("failures", failures::render_the_failures),
     ("files", files::render_the_file_menus),
     ("grants", grants::render_grants_and_computer_use),
     (

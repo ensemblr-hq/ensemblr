@@ -42,6 +42,7 @@ fn noticed() -> Vec<Entry> {
             EntryKind::Notice {
                 text: text.to_owned(),
                 remedy: Some(remedy),
+                cause: None,
             },
         )
     };

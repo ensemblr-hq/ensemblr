@@ -79,6 +79,31 @@ timeline-edit = 编辑
 # The tooltip of that button.
 timeline-edit-tip = 放回消息输入框
 
+## A failed turn.
+
+# Under a failed turn: what to do next. Case: signing in helps.
+timeline-failure-next-sign-in = 请登录，再重新发送消息。
+# Case: Pi, which is signed in from its own program. Keep pi and /login as they are.
+timeline-failure-next-pi = 在终端中运行 pi，输入 /login，再重新发送消息。
+# Case: it failed on another Machine, where signing in has to happen. $agent is the agent's name.
+timeline-failure-next-elsewhere = 请在运行这项工作的计算机上登录 { $agent }。
+# Case: a rate limit or billing.
+timeline-failure-next-plan = 请检查套餐和计费情况，再继续。
+# Case: the message itself was declined.
+timeline-failure-next-change = 请修改消息，再次发送。
+# Case: sending the message again may work.
+timeline-failure-next-again = 请重新发送消息。
+# Case: the provider blocked the account. Details is the toggle under this line.
+timeline-failure-next-blocked = 在「详情」中查看服务提供方给出的原因。问题解决后再重新发送消息。
+# Case: the provider is down.
+timeline-failure-next-wait = 请稍后重新发送消息。
+# Case: the account may not use the model.
+timeline-failure-next-model = 请选择其他模型，再重新发送消息。
+# Case: the conversation is too long.
+timeline-failure-next-context = 请缩短消息或新建聊天。
+# Case: a limit, or the agent cancelled. Continue is the button under this line.
+timeline-failure-next-continue = 选择「继续」可从中断处接着做。
+
 ## The permission card's buttons.
 
 # The permission card's note while the Task is held back. $held is the reason without its final full stop.

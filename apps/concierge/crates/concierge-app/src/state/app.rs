@@ -162,6 +162,11 @@ pub(crate) struct AppState {
     fixing: HashSet<Harness>,
     /// The Harnesses whose "Show details" is open.
     details_open: HashSet<Harness>,
+    /// When a sign-in started here was last seen to work, by its Harness, in
+    /// milliseconds since the Unix epoch.
+    signed_in: HashMap<Harness, u64>,
+    /// The Harnesses whose sign-in the user stopped, until its end is seen.
+    stopped_sign_ins: HashSet<Harness>,
     /// The version the daemon said it is, once it has.
     daemon_version: Option<String>,
     /// A restart of the daemon the user asked for.
@@ -309,6 +314,8 @@ impl AppState {
             claude_failure: None,
             fixing: HashSet::new(),
             details_open: HashSet::new(),
+            signed_in: HashMap::new(),
+            stopped_sign_ins: HashSet::new(),
             daemon_version: None,
             restart: Restart::None,
             supervisor: None,

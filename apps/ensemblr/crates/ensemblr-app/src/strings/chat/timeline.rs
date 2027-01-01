@@ -5,12 +5,13 @@
 //! 0115).
 
 use ensemblr_core::HarnessId;
-use ensemblr_core::failure::{CancelledBy, ConnectorTrouble, Limit, WarningSource};
+use ensemblr_core::failure::{ConnectorTrouble, WarningSource};
 use ensemblr_core::harness_activity::{BackgroundKind, BackgroundOutcome};
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::permission::{ApprovalAnswer, AskReason, RefuseReason};
 use ensemblr_core::timeline::{SessionNotice, TurnFailure};
 use ensemblr_lang::Msg;
+use ensemblr_ui::failures;
 
 use crate::model::chat::failure::Recovery;
 use crate::strings::sidebar::harness;
@@ -282,68 +283,12 @@ pub(crate) fn agent_name(agent: Option<HarnessId>) -> &'static str {
     agent.map_or(tr("chat-timeline-agent-name-the-agent"), harness)
 }
 
-/// A failed turn's sentence, `agent` the Session's Harness when known.
+/// A failed turn's sentence, `agent` the Session's Harness when known: the one
+/// both apps say, but for a turn the user stopped.
 pub(crate) fn failure(failure: TurnFailure, agent: Option<HarnessId>) -> String {
-    let agent = agent_name(agent);
     match failure {
-        TurnFailure::RateLimit { .. } => tr_with(
-            "chat-timeline-failure-rate-limit",
-            &[("agent", agent.into())],
-        ),
-        TurnFailure::Billing => tr("chat-timeline-failure-billing").to_owned(),
-        TurnFailure::Refusal => tr("chat-timeline-failure-refusal").to_owned(),
-        TurnFailure::Crash { exit: Some(status) } => tr_with(
-            "chat-timeline-failure-crash-status",
-            &[("agent", agent.into()), ("status", status.into())],
-        ),
-        TurnFailure::Crash { exit: None } => tr_with(
-            "chat-timeline-failure-crash-killed",
-            &[("agent", agent.into())],
-        ),
-        TurnFailure::Disconnected => tr_with(
-            "chat-timeline-failure-disconnected",
-            &[("agent", agent.into())],
-        ),
-        TurnFailure::NotSignedIn => tr_with(
-            "chat-timeline-failure-not-signed-in",
-            &[("agent", agent.into())],
-        ),
         TurnFailure::Interrupted => YOU_STOPPED.get().to_owned(),
-        TurnFailure::Other => tr("chat-timeline-failure-other").to_owned(),
-        TurnFailure::AccountBlocked => tr_with(
-            "chat-timeline-failure-account-blocked",
-            &[("agent", agent.into())],
-        ),
-        TurnFailure::ProviderUnavailable => tr_with(
-            "chat-timeline-failure-provider-unavailable",
-            &[("agent", agent.into())],
-        ),
-        TurnFailure::InvalidRequest => tr("chat-timeline-failure-invalid-request").to_owned(),
-        TurnFailure::ModelUnavailable => tr("chat-timeline-failure-model-unavailable").to_owned(),
-        TurnFailure::ContextFull => tr("chat-timeline-failure-context-full").to_owned(),
-        TurnFailure::LimitReached { limit } => limit_sentence(limit, agent),
-        TurnFailure::Cancelled { by } => cancelled_sentence(by, agent),
-    }
-}
-
-/// The sentence for a turn that hit `limit`, `agent` named where it acted.
-fn limit_sentence(limit: Limit, agent: &str) -> String {
-    match limit {
-        Limit::Output => tr("chat-timeline-limit-output").to_owned(),
-        Limit::Turns => tr_with("chat-timeline-limit-turns", &[("agent", agent.into())]),
-        Limit::Spend => tr_with("chat-timeline-limit-spend", &[("agent", agent.into())]),
-        Limit::Attempts => tr_with("chat-timeline-limit-attempts", &[("agent", agent.into())]),
-    }
-}
-
-/// The sentence for a turn cancelled `by` someone, `agent` named where it acted.
-fn cancelled_sentence(by: CancelledBy, agent: &str) -> String {
-    match by {
-        CancelledBy::Harness => tr_with(
-            "chat-timeline-cancelled-harness",
-            &[("agent", agent.into())],
-        ),
-        CancelledBy::Hook => tr("chat-timeline-cancelled-hook").to_owned(),
+        _ => failures::sentence(failure, agent_name(agent)),
     }
 }
 
@@ -398,11 +343,11 @@ pub(crate) fn recovery(recovery: Recovery) -> &'static str {
         Recovery::Retry => tr("chat-timeline-recovery-retry"),
         Recovery::EditPrompt => tr("chat-timeline-recovery-edit-prompt"),
         Recovery::ChangePermissionMode => tr("chat-timeline-recovery-change-permission-mode"),
-        Recovery::SignIn => tr("chat-timeline-recovery-sign-in"),
-        Recovery::SwitchModel => tr("chat-timeline-recovery-switch-model"),
+        Recovery::SignIn => failures::SIGN_IN.get(),
+        Recovery::SwitchModel => failures::SWITCH_MODEL.get(),
         Recovery::NewSession => tr("chat-timeline-recovery-new-session"),
-        Recovery::StatusPage => tr("chat-timeline-recovery-open-status-page"),
-        Recovery::OpenDiagnostics => tr("chat-timeline-recovery-open-diagnostics"),
+        Recovery::StatusPage => failures::OPEN_STATUS_PAGE.get(),
+        Recovery::OpenDiagnostics => failures::OPEN_DIAGNOSTICS.get(),
         Recovery::OpenSetup => tr("chat-timeline-recovery-open-setup"),
         Recovery::OpenConnectors => tr("chat-timeline-recovery-open-connectors"),
         Recovery::Restart => tr("chat-timeline-recovery-restart"),
@@ -658,7 +603,7 @@ mod tests {
         );
         assert_eq!(
             failure(TurnFailure::NotSignedIn, None),
-            "The agent isn't signed in."
+            "The agent isn't signed in, or its sign-in has expired."
         );
     }
 

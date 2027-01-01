@@ -248,7 +248,7 @@ impl StartProblem {
                             div()
                                 .text_small()
                                 .text_color(theme.muted_foreground)
-                                .child(words::http_status(status)),
+                                .child(ensemblr_ui::failures::http_status(status)),
                         )
                     })
                 })

@@ -521,6 +521,7 @@ fn a_notice_shows_in_the_tasks_history_but_not_in_search() {
         task: task_id(1),
         text: "MCP server ledger did not start".to_owned(),
         remedy: None,
+        cause: None,
     });
     store
         .append_all([Event::Task(TaskEvent::Created(task(1))), notice.clone()])
@@ -612,6 +613,7 @@ fn search_finds_messages_and_tool_output_with_the_match_picked_out() {
                 failed: false,
                 refused: false,
                 subagent: None,
+                cause: None,
             }),
             message(1, "Nothing relevant here"),
         ])
@@ -859,6 +861,7 @@ fn tool_output_holding_the_snippet_markers_still_splits_cleanly() {
             failed: false,
             refused: false,
             subagent: None,
+            cause: None,
         }))
         .unwrap();
 

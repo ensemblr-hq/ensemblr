@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 pub(crate) enum Fold<'a> {
     Turn(usize),
     Call(Cow<'a, str>),
-    ReadDetails(Cow<'a, str>),
+    Details(Cow<'a, str>),
     Message(usize),
     Lines(usize, Cow<'a, Path>),
     Source(usize, Cow<'a, Path>),
@@ -93,7 +93,7 @@ impl History {
         self.seen = Some(seen);
         if reset {
             self.open
-                .retain(|fold| matches!(fold, Fold::Call(_) | Fold::ReadDetails(_)));
+                .retain(|fold| matches!(fold, Fold::Call(_) | Fold::Details(_)));
         }
         let mut change = self.lay_out(now);
         change.moved = true;

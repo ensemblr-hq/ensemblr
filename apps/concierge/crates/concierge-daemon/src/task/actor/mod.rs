@@ -81,6 +81,7 @@ use crate::options;
 use crate::registry::{Shared, unknown_task};
 use crate::sync::turns::Lease;
 use crate::task::Sandboxed;
+use crate::task::failed::Failed;
 use crate::task::launch::Given;
 use crate::task::record::Senders;
 use agents::{Agents, next_agent_signal};
@@ -326,7 +327,7 @@ enum HeldDelivery {
 /// A `claude` that is starting in the background.
 #[derive(Debug)]
 struct Starting {
-    receiver: oneshot::Receiver<Result<Started, String>>,
+    receiver: oneshot::Receiver<Result<Started, Failed>>,
     task: JoinHandle<()>,
 }
 
@@ -341,7 +342,7 @@ impl Drop for Starting {
 
 /// What the session has to say next.
 enum Signal {
-    Started(Box<Result<Started, String>>),
+    Started(Box<Result<Started, Failed>>),
     Event(Box<Option<ClaudeEvent>>),
 }
 
@@ -928,7 +929,7 @@ async fn next_signal(slot: &mut Slot) -> Signal {
         Slot::Starting(starting) => Signal::Started(Box::new(
             (&mut starting.receiver)
                 .await
-                .unwrap_or_else(|_| Err("The start was abandoned.".to_owned())),
+                .unwrap_or_else(|_| Err("The start was abandoned.".to_owned().into())),
         )),
         Slot::Running(session) => Signal::Event(Box::new(session.next_event().await)),
     }

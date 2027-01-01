@@ -85,6 +85,31 @@ timeline-edit = Επεξεργασία
 # The tooltip of that button.
 timeline-edit-tip = Επιστροφή στο πλαίσιο μηνύματος
 
+## A failed turn.
+
+# Under a failed turn: what to do next. Case: signing in helps.
+timeline-failure-next-sign-in = Συνδεθείτε και στείλτε ξανά το μήνυμά σας.
+# Case: Pi, which is signed in from its own program. Keep pi and /login as they are.
+timeline-failure-next-pi = Εκτελέστε το pi σε τερματικό, πληκτρολογήστε /login και στείλτε ξανά το μήνυμά σας.
+# Case: it failed on another Machine, where signing in has to happen. $agent is the agent's name.
+timeline-failure-next-elsewhere = Συνδεθείτε στο { $agent } στο μηχάνημα όπου εκτελέστηκε.
+# Case: a rate limit or billing.
+timeline-failure-next-plan = Ελέγξτε τη συνδρομή και τη χρέωση και μετά συνεχίστε.
+# Case: the message itself was declined.
+timeline-failure-next-change = Αλλάξτε το μήνυμά σας και στείλτε το ξανά.
+# Case: sending the message again may work.
+timeline-failure-next-again = Στείλτε ξανά το μήνυμά σας.
+# Case: the provider blocked the account. Details is the toggle under this line.
+timeline-failure-next-blocked = Ο πάροχος εξηγεί γιατί στις Λεπτομέρειες. Στείλτε ξανά το μήνυμά σας όταν λυθεί.
+# Case: the provider is down.
+timeline-failure-next-wait = Στείλτε ξανά το μήνυμά σας σε λίγο.
+# Case: the account may not use the model.
+timeline-failure-next-model = Επιλέξτε άλλο μοντέλο και στείλτε ξανά το μήνυμά σας.
+# Case: the conversation is too long.
+timeline-failure-next-context = Συντομεύστε το μήνυμά σας ή ξεκινήστε νέα συνομιλία.
+# Case: a limit, or the agent cancelled. Continue is the button under this line.
+timeline-failure-next-continue = Η Συνέχεια ξαναρχίζει από εκεί που σταμάτησε.
+
 ## The permission card's buttons.
 
 # The permission card's note while the Task is held back. $held is the reason without its final full stop.

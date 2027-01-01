@@ -14,6 +14,7 @@ pub(crate) mod defaults;
 pub(crate) mod diagnostics;
 pub(crate) mod dictation;
 pub(crate) mod draft;
+pub(crate) mod failure;
 pub(crate) mod file_menu;
 pub(crate) mod files;
 pub(crate) mod fix;

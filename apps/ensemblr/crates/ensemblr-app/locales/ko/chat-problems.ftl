@@ -14,9 +14,6 @@ chat-problems-not-sent-yet = 아직 보내지 않음
 
 chat-problems-never-answered = 아직 응답하지 않았어요.
 
-# The disclosure under a failure, a notice and a start block.
-chat-problems-details = 상세 정보
-
 # The toggle of a running sign-in's output, apart from the failure's own Details.
 chat-problems-sign-in-output = 로그인 출력
 
@@ -210,8 +207,5 @@ chat-problems-continues-at = { $time }에 계속
 chat-problems-afk-continues-at = 자리 비움 모드에서 { $time }에 계속
 # A tooltip's addition while a Continue at reset is armed.
 chat-problems-tooltip-continues = { $time }에 계속
-# The HTTP status line under a failure's detail. $status is the code.
-# Same as English.
-chat-problems-http-status = HTTP { $status }
 # The start block's second sentence. $ago is how long ago, such as "4 min ago".
 chat-problems-last-answered = 마지막 응답: { $ago }.

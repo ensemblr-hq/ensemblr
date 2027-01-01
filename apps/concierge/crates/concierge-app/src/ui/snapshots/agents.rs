@@ -390,7 +390,7 @@ const MOST_TABS: usize = 60;
 /// # Panics
 ///
 /// When no press reaches the button.
-fn focus_by_keyboard(opened: &mut Opened, button: &str) {
+pub(super) fn focus_by_keyboard(opened: &mut Opened, button: &str) {
     let at_rest = shown_at(opened, button);
     let reached = (0..MOST_TABS).any(|_| {
         opened.in_window(|_, window, cx| {
@@ -404,11 +404,17 @@ fn focus_by_keyboard(opened: &mut Opened, button: &str) {
     assert!(reached, "Shift+Tab never reached {button}");
 }
 
-/// What `opened` shows where the control probed as `name` is.
+/// The room around a control that its keyboard ring takes, in pixels.
+const RING_ROOM: f32 = 4.;
+
+/// What `opened` shows where the control probed as `name` is, its keyboard
+/// ring included.
 fn shown_at(opened: &mut Opened, name: &str) -> RgbaImage {
     let frame = opened.cx.capture_screenshot(opened.window).unwrap();
     let width = opened.in_window(|_, window, _| f32::from(window.viewport_size().width));
-    let bounds = ensemblr_ui::probe::bounds(name).unwrap();
+    let bounds = ensemblr_ui::probe::bounds(name)
+        .unwrap()
+        .dilate(px(RING_ROOM));
     #[expect(
         clippy::cast_precision_loss,
         clippy::cast_possible_truncation,

@@ -16,6 +16,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use concierge_core::Harness;
@@ -64,6 +65,10 @@ pub(crate) struct ClaudeSetup {
     /// searching, so checks that come together search once.
     found: Mutex<Found>,
     sign_in: Mutex<SignInState>,
+    /// Whether `claude` already said it was signed in when that sign-in
+    /// started, as it does of a login that ran out. Its word then doesn't say
+    /// that this one is done.
+    renews: AtomicBool,
     /// When the login shell was last asked for each optional Harness
     /// (`codex`, `pi`) the daemon started without. Held while asking, so
     /// one search runs at a time.
@@ -247,9 +252,11 @@ impl ClaudeSetup {
     /// Where the sign-in stands, taking in how it ended if it has. Once
     /// Claude Code is `logged_in`, by this sign-in or from a terminal, one
     /// still waiting is stopped, since finishing it later would sign in over
-    /// that, and one that failed is forgotten.
+    /// that, and one that failed is forgotten. One that renews a login runs to
+    /// its own end.
     pub(crate) async fn sign_in_progress(&self, logged_in: bool) -> Option<SignInProgress> {
         let mut state = self.sign_in.lock().await;
+        let logged_in = logged_in && !self.renews.load(Ordering::Relaxed);
         *state = match std::mem::take(&mut *state) {
             SignInState::Waiting {
                 method, sign_in, ..
@@ -434,6 +441,10 @@ impl Registry {
             return Err(Failure::new(FailureKind::Unsupported, message));
         };
         let admitted = self.shared.admit()?;
+        let renews = matches!(
+            backend.cli().auth_status().await,
+            Ok(AuthStatus::LoggedIn(_))
+        );
         let mut state = self.shared.claude_setup.sign_in.lock().await;
         if let SignInState::Waiting { sign_in, .. } = std::mem::take(&mut *state) {
             sign_in.stop().await;
@@ -442,7 +453,11 @@ impl Registry {
             .cli()
             .sign_in(cli_method(method))
             .map_err(Failure::claude_sign_in)?;
-        tracing::info!(?method, "started claude auth login");
+        tracing::info!(?method, renews, "started claude auth login");
+        self.shared
+            .claude_setup
+            .renews
+            .store(renews, Ordering::Relaxed);
         *state = SignInState::Waiting {
             method,
             sign_in,

@@ -132,7 +132,11 @@ async fn lowering_the_level_stops_a_claude_that_is_working_and_says_why() {
     let notices: Vec<(&str, Option<&NoticeRemedy>)> = history
         .iter()
         .filter_map(|entry| match &entry.kind {
-            EntryKind::Notice { text, remedy } => Some((text.as_str(), remedy.as_ref())),
+            EntryKind::Notice {
+                text,
+                remedy,
+                cause: None,
+            } => Some((text.as_str(), remedy.as_ref())),
             _ => None,
         })
         .collect();

@@ -4,10 +4,10 @@ use concierge_client::{
     TaskStatus, TurnOutcome, Update,
 };
 use concierge_core::{
-    AccessLevel, ApprovalMode, AskReason, Grant, MachineId, OutputChange, TaskId,
+    AccessLevel, ApprovalMode, AskReason, Grant, MachineId, OutputChange, TaskId, TurnFailure,
 };
 
-use super::{AnsweredQuestions, Item, NoticeText, Timeline, ToolCall, ToolResult, TurnEnd};
+use super::{AnsweredQuestions, Item, NoticeText, Timeline, ToolCall, ToolResult};
 
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
 const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
@@ -150,6 +150,7 @@ fn a_tool_result_completes_its_call() {
                 output: "ok".to_owned(),
                 failed: false,
                 refused: false,
+                cause: None,
             },
         ),
     });
@@ -164,6 +165,7 @@ fn a_tool_result_completes_its_call() {
                 output: "ok".to_owned(),
                 failed: false,
                 refused: false,
+                cause: None,
             }),
             agent: None,
         })]
@@ -304,7 +306,7 @@ fn an_interrupted_turn_drops_its_partial_answer_and_says_so() {
 }
 
 #[test]
-fn a_failed_turn_is_remembered_on_the_turn_it_ended_with_its_notice() {
+fn a_failed_turn_the_daemon_didnt_record_says_so_at_the_end_of_the_history() {
     let mut timeline = Timeline::new(
         vec![
             message(1, Author::User, "First"),
@@ -326,18 +328,12 @@ fn a_failed_turn_is_remembered_on_the_turn_it_ended_with_its_notice() {
         },
     });
 
-    assert_eq!(timeline.turn_end(0), None);
-    assert_eq!(
-        timeline.turn_end(2),
-        Some(&TurnEnd::Failed {
-            reason: "claude exited".to_owned(),
-            notice: Some(3),
-        })
-    );
-    assert!(matches!(
-        timeline.items().get(3),
-        Some(Item::Notice { text, .. }) if text.text() == "The turn failed: claude exited"
-    ));
+    let Some(Item::Failure(failed)) = timeline.items().get(3) else {
+        panic!("no failure in {:?}", timeline.items());
+    };
+    assert_eq!(failed.message, "claude exited");
+    assert_eq!(failed.cause.cause.failure, TurnFailure::Other);
+    assert_eq!(failed.cause.cause.detail.as_deref(), Some("claude exited"));
 }
 
 #[test]
@@ -357,7 +353,7 @@ fn a_stopped_turn_is_remembered_as_stopped() {
         outcome: TurnOutcome::Interrupted,
     });
 
-    assert_eq!(timeline.turn_end(0), Some(&TurnEnd::Interrupted));
+    assert!(timeline.was_interrupted(0));
 }
 
 #[test]
@@ -383,8 +379,12 @@ fn a_task_read_while_failed_marks_no_turn_failed() {
 
     // Its `claude` may have ended between turns, after the last one went
     // fine.
-    assert_eq!(timeline.turn_end(0), None);
-    assert_eq!(timeline.turn_end(2), None);
+    assert!(
+        timeline
+            .items()
+            .iter()
+            .all(|item| matches!(item, Item::Message { .. }))
+    );
 }
 
 #[test]
@@ -408,6 +408,7 @@ fn a_refused_call_is_no_failure() {
                 output: "The user refused to let Claude use this tool.".to_owned(),
                 failed: true,
                 refused: true,
+                cause: None,
             },
         ),
     });
@@ -434,6 +435,7 @@ fn a_notice_keeps_where_the_user_can_deal_with_it() {
             EntryKind::Notice {
                 text: "The MCP server \"linear\" didn't start.".to_owned(),
                 remedy: Some(remedy.clone()),
+                cause: None,
             },
         )],
         &state(None, vec![]),
@@ -455,6 +457,7 @@ fn only_a_message_from_the_user_counts_as_writing_after_a_notice() {
         EntryKind::Notice {
             text: "Claude stopped because the Task's Connectors changed.".to_owned(),
             remedy: Some(NoticeRemedy::Continue),
+            cause: None,
         },
     );
     let answered = Timeline::new(
@@ -599,6 +602,7 @@ fn result(sequence: u64, call: &str) -> Entry {
             output: "User has answered your questions".to_owned(),
             failed: false,
             refused: false,
+            cause: None,
         },
     )
 }

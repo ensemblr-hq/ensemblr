@@ -25,9 +25,9 @@ use std::mem;
 use std::path::PathBuf;
 
 use concierge_client::{
-    AnsweredQuestion, Author, Entry, EntryId, EntryKind, HeldMessage, NoticeRemedy,
-    PermissionPrompt, QuestionPrompt, RunningSubagent, TaskState, TaskStatus, TurnOutcome, Update,
-    turn_failed_notice,
+    AnsweredQuestion, Author, Entry, EntryCause, EntryId, EntryKind, HeldMessage, NoticeRemedy,
+    PermissionPrompt, QuestionPrompt, RunningSubagent, TaskState, TaskStatus, Update,
+    failed_turn_message,
 };
 use concierge_core::{Harness, OutputChange};
 
@@ -77,6 +77,8 @@ pub(crate) enum Item {
         /// section for MCP servers that couldn't reach their hosts.
         remedy: Option<NoticeRemedy>,
     },
+    /// A turn that failed.
+    Failure(FailedTurn),
     /// What a slash command Claude Code runs itself printed, such as
     /// `/mcp`. Not something Claude said.
     CommandOutput {
@@ -90,6 +92,15 @@ pub(crate) enum Item {
     Questions(AnsweredQuestions),
     /// A permission prompt that ended: why it asked and how it was answered.
     Permission(PermissionLine),
+}
+
+/// Why a turn failed, as the history keeps it (ADR 0327).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FailedTurn {
+    /// What the daemon said of it, in a sentence of its own or the Harness's.
+    pub(crate) message: String,
+    /// What went wrong, what the Harness said of it, and where it ran.
+    pub(crate) cause: EntryCause,
 }
 
 /// Questions Claude asked, as the history keeps them.
@@ -208,6 +219,8 @@ pub(crate) struct ToolResult {
     /// Whether it never ran: the user refused it, or a rule such as one of
     /// the Access level's did. That is no failure of Claude's.
     pub(crate) refused: bool,
+    /// Why the agent the call set to work failed, when it did.
+    pub(crate) cause: Option<EntryCause>,
 }
 
 impl ToolResult {
@@ -215,21 +228,6 @@ impl ToolResult {
     pub(crate) const fn is_failure(&self) -> bool {
         self.failed && !self.refused
     }
-}
-
-/// How a turn ended, when it didn't end the usual way.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum TurnEnd {
-    /// The user stopped it.
-    Interrupted,
-    /// It ended in an error.
-    Failed {
-        /// What went wrong, as the daemon said it.
-        reason: String,
-        /// The notice that says so in the history, while the history has
-        /// it.
-        notice: Option<usize>,
-    },
 }
 
 /// A message the user sent that the history doesn't have yet: on its way to
@@ -303,10 +301,9 @@ pub(crate) struct Timeline {
     called: HashMap<usize, u64>,
     /// The Subagents running, by their call, in the order they started.
     running: Vec<RunningSubagent>,
-    /// How the turns that didn't end the usual way ended, by the turn's
-    /// first item. The history doesn't keep it, so only turns that ended
-    /// since it was read are here.
-    ends: HashMap<usize, TurnEnd>,
+    /// The turns the user stopped, by the turn's first item. The history
+    /// doesn't keep it, so only turns that ended since it was read are here.
+    interrupted: HashSet<usize>,
     /// The user's messages the history doesn't have yet: the one on its way
     /// first, where its copy will be, then the refused ones in the order
     /// they were sent.
@@ -519,44 +516,12 @@ impl Timeline {
         }
     }
 
-    /// A turn ended as `outcome` says: the answer Claude was writing is done,
-    /// and the turn's end shows when it wasn't the usual one.
+    /// Adds what `entry` shows, unless it is here already.
     ///
-    /// A turn's end comes untimed, so it takes the time of the item before it.
-    /// The daemon records a failure's notice just before the end; one from a
-    /// daemon that didn't is said here.
-    fn finish_turn(&mut self, outcome: TurnOutcome) {
-        self.partial = None;
-        let turn = self.turn_of(self.answered);
-        self.answered = (self.answered + 1).min(self.asked);
-        let at = self.stamps.last().copied().unwrap_or_default();
-        match outcome {
-            TurnOutcome::Completed => {}
-            TurnOutcome::Interrupted => {
-                self.ends.insert(turn, TurnEnd::Interrupted);
-                self.push_notice(NoticeText::Stopped, None, at);
-            }
-            TurnOutcome::Failed { message } => {
-                let text = turn_failed_notice(&message);
-                let recorded = matches!(
-                    self.items.last(),
-                    Some(Item::Notice { text: NoticeText::Said(said), .. }) if *said == text
-                );
-                let notice = Some(self.items.len() - usize::from(recorded));
-                if !recorded {
-                    self.push_notice(NoticeText::Said(text), None, at);
-                }
-                self.ends.insert(
-                    turn,
-                    TurnEnd::Failed {
-                        reason: message,
-                        notice,
-                    },
-                );
-            }
-        }
-    }
-
+    /// Claude's finished message replaces what streamed in; a Subagent's
+    /// doesn't stream. The user's takes the place of its pending copy; a
+    /// Collaborator's never does, whatever it says. Questions already in the
+    /// history stand in for the call that asked them.
     fn add(&mut self, entry: Entry) {
         if !self.shown.insert(entry.id) {
             return;
@@ -572,12 +537,8 @@ impl Timeline {
                 sender,
             } => {
                 match author {
-                    // Claude's finished message replaces what streamed in;
-                    // a Subagent's doesn't stream.
                     Author::Claude if owner.is_none() => self.partial = None,
                     Author::Claude => {}
-                    // The user's takes the place of its pending copy; a
-                    // Collaborator's never does, whatever it says.
                     Author::User => {
                         self.asked += 1;
                         if sender.is_none() {
@@ -597,7 +558,6 @@ impl Timeline {
                     owner,
                 );
             }
-            // Questions already in the history stand in for their call.
             EntryKind::ToolCall { call, .. } | EntryKind::ToolResult { call, .. }
                 if self.asked_by.contains(&call) => {}
             EntryKind::ToolCall { call, tool, input } => {
@@ -612,12 +572,14 @@ impl Timeline {
                 output,
                 failed,
                 refused,
+                cause,
             } => self.finish_tool(
                 call,
                 ToolResult {
                     output,
                     failed,
                     refused,
+                    cause,
                 },
                 at,
                 owner,
@@ -637,7 +599,12 @@ impl Timeline {
             EntryKind::CommandOutput { command, text } => {
                 self.push(Item::CommandOutput { command, text }, at);
             }
-            EntryKind::Notice { text, remedy } => {
+            EntryKind::Notice {
+                text,
+                cause: Some(cause),
+                ..
+            } => self.push_failure(failed_turn_message(&text).unwrap_or(&text), cause, at),
+            EntryKind::Notice { text, remedy, .. } => {
                 self.push_notice(NoticeText::Said(text), remedy, at);
             }
             EntryKind::Questions {

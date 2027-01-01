@@ -35,7 +35,7 @@ impl Registry {
             .shared
             .store
             .stream_of(&concierge_store::Thing::Task(task));
-        let (page, accesses, roots, senders) = self
+        let (page, accesses, roots, senders, own) = self
             .shared
             .store
             .read(move |reader| {
@@ -46,18 +46,24 @@ impl Registry {
                 let changes = record::access::changes(&page.entries);
                 let accesses = record::access::accesses_before(reader, task, &changes)?;
                 let senders = record::Senders::of(reader.other_accounts_machines()?);
-                Ok(Some((page, accesses, roots, senders)))
+                let own = reader.own_streams()?;
+                Ok(Some((page, accesses, roots, senders, own)))
             })
             .await
             .map_err(|error| internal(&error))?
             .ok_or_else(|| unknown_task(task))?;
-        Ok(record::page(
-            &page,
-            &accesses,
-            record::PAGE_BUDGET,
-            &roots,
-            &senders,
-        ))
+        let shown = record::page(&page, &accesses, record::PAGE_BUDGET, &roots, &senders);
+        Ok(HistoryPage {
+            entries: shown
+                .entries
+                .into_iter()
+                .map(|entry| {
+                    let here = own.contains(&entry.id.machine);
+                    record::failed_here(entry, here)
+                })
+                .collect(),
+            older: shown.older,
+        })
     }
 
     /// The best matches for `query` across every Task's history. A query
@@ -186,6 +192,7 @@ mod tests {
             task: task(),
             text: "Pi couldn't start the turn: No API key found.".to_owned(),
             remedy: None,
+            cause: None,
         });
         let called = Event::Activity(TaskActivity::ToolCalled {
             task: task(),

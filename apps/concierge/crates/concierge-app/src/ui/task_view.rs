@@ -37,6 +37,7 @@ use crate::model::harness::missing_line;
 use crate::model::outputs::{OutputList, PanelRow};
 use crate::model::rows::{History, Row};
 use crate::model::sharing::{removed_line, typing_line};
+use crate::model::timeline::Item;
 use crate::state::connectors::{ConnectorsModel, Target};
 use crate::state::pictures;
 use crate::state::presence::{Flipped, Presence};
@@ -66,6 +67,7 @@ mod panel;
 mod permission;
 mod rail;
 pub(crate) mod reach;
+mod recover;
 #[cfg(test)]
 mod tests;
 mod transcript;
@@ -76,6 +78,7 @@ pub(crate) use self::menu::transcript_items;
 pub(crate) use self::controls::elsewhere_label;
 use self::controls::shortened;
 use self::permission::permission_card;
+pub(crate) use self::recover::follow_in_app;
 
 /// The longest tool input or output the Task view shows before cutting it.
 const SHOWN_TOOL_TEXT: usize = 4_000;
@@ -373,9 +376,11 @@ impl TaskView {
     /// composer and, under it, the Task's context line.
     fn footer(&self, prompts: &[PermissionPrompt], cx: &Context<'_, Self>) -> impl IntoElement {
         let model = self.model.read(cx);
-        // Why the agent stopped, then whatever request of the user's failed.
+        // Why the agent stopped, unless the turn it failed says so right above,
+        // then whatever request of the user's failed.
+        let said = matches!(model.timeline().items().last(), Some(Item::Failure(_)));
         let stopped = match model.info().map(|info| &info.status) {
-            Some(TaskStatus::Failed { message }) => Some(tr_with(
+            Some(TaskStatus::Failed { message }) if !said => Some(tr_with(
                 "timeline-agent-stopped",
                 &[
                     ("agent", model.harness().agent().into()),
@@ -428,6 +433,7 @@ impl TaskView {
             .children(error.map(|error| {
                 readable(
                     h_flex()
+                        .debug_selector(|| "task-error".to_owned())
                         .items_start()
                         .gap_2()
                         .text_body()
