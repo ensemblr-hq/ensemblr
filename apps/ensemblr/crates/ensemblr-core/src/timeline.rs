@@ -11,7 +11,7 @@
 
 use std::path::PathBuf;
 
-use ensemblr_base::harness_activity::{BackgroundKind, BackgroundOutcome};
+use ensemblr_base::harness_activity::{BackgroundKind, BackgroundOutcome, BackgroundOutput};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -256,9 +256,34 @@ pub enum BackgroundPhase {
     Ended {
         /// How it ended.
         outcome: BackgroundOutcome,
-        /// The task's final summary, when reported.
+        /// What the task reported beyond its name and its outcome; an end
+        /// recorded before ADR 0329 holds the Harness's whole sentence.
         summary: String,
+        /// What the daemon kept of the run; `None` for an end recorded before
+        /// it kept anything (ADR 0329).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kept: Option<Box<KeptRun>>,
     },
+}
+
+/// What the timeline keeps of a background task that ended, so its row still
+/// says it once the Harness forgot the task.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptRun {
+    /// The command it ran, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// The command's exit code, when the Harness reported one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    /// How long it ran, in milliseconds, when its start is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+    /// The end of what it printed, at most [`BACKGROUND_OUTPUT_MAX`] bytes of
+    /// plain text, empty when it printed nothing; `None` when it couldn't be
+    /// read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<BackgroundOutput>,
 }
 
 /// One Question the agent asks.
@@ -366,6 +391,10 @@ pub enum SessionNotice {
 /// character boundary.
 pub const TOOL_OUTPUT_MAX: usize = 16 * 1024;
 
+/// The most of a finished background task's output an entry keeps, in bytes
+/// (8 KiB): its end, cut on a character boundary.
+pub const BACKGROUND_OUTPUT_MAX: usize = 8 * 1024;
+
 impl EntryKind {
     /// The code the `timeline` table's `kind` column holds: the serde tag.
     #[must_use]
@@ -445,6 +474,24 @@ mod tests {
     use serde_json::json;
 
     use super::{EntryKind, TimelineEntry, TimelineSeq, TurnFailure};
+
+    /// The row of a background task that ended before the daemon kept anything
+    /// of it (ADR 0329) still reads, and is written back as it was.
+    #[test]
+    fn an_end_recorded_before_its_run_was_kept_still_reads() {
+        let old = json!({
+            "type": "background", "id": "b1", "kind": "shell", "description": "Run the suite",
+            "run": null,
+            "phase": {"type": "ended", "outcome": "completed", "summary": "All passed"},
+        });
+
+        let kind: EntryKind = serde_json::from_value(old.clone()).unwrap();
+
+        assert!(matches!(&kind, EntryKind::Background {
+            phase: super::BackgroundPhase::Ended { kept: None, summary, .. }, ..
+        } if summary == "All passed"));
+        assert_eq!(serde_json::to_value(&kind).unwrap(), old);
+    }
 
     #[test]
     fn an_entry_is_written_with_its_kind_tagged_by_type() {

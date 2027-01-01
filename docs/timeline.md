@@ -193,8 +193,10 @@ Drawing Concierge's history through it settled these points:
   words on either side; a step keeps that reach inside itself, so a nested
   line's hover ends at its head's right edge, never past the card or the
   work line it opened from.
-- Five entries join the sketch's. `Printed` is what a local command
-  printed, under its name. `SubAgentResult` is an opened card's end: its
+- Six entries join the sketch's. `Printed` is what a local command
+  printed, under its name. `BackgroundEnd` is how a background task ended
+  (ADR 0329): a line in a tool call's frame that opens to the command, the
+  report and the end of the output. Only Ensemblr uses it. `SubAgentResult` is an opened card's end: its
   report, its `Failure`, or why there is nothing. A card's lines are built
   with `as_card_step`, and `Line.in_card` says where each sits in the frame.
   `Work` is a settled turn's line and `Working` the working row, which also

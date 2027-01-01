@@ -518,6 +518,8 @@ A goal is something the Harness works toward across turns. Click the **Goal** bu
 
 The **Background work** button counts running tasks: sub-agents, shell commands, monitors, workflows and MCP tasks. Click it to open the list. Select a task to see its **Output**, which you can **Copy** or **Copy tail**. **Stop** ends one task and leaves the turn and the other tasks running, on a Harness that can stop single tasks. A sub-agent has no stop of its own; **Show in conversation** scrolls the timeline to the call that started it. In the list, `↑` and `↓` select, `↵` shows output, `⌫` stops and `Esc` closes.
 
+When a task ends, the timeline gets a line with the task's name, how it ended and how long it ran. The line of a failed task is red and shows the exit code or the reason. Click the line, or move to it with `⇥` and press `↵`, to open it. It then shows the command, the exit code and the last 8 KB of output. Ensemblr keeps these with the Session, so they are still there after a restart. When it has no output to show, the line says **No output was kept.** or **It printed nothing.** Claude Code gives the output of shell commands and monitors only, from version 2.1.332 on.
+
 ![The Background work list with a shell task selected and its output under it](images/sessions-background.png)
 
 A shell command that holds the turn can join this list. On Claude Code 2.1.358 or later its line in the chat gets a **Move to background** button once it has run for a few seconds. The command keeps running, and the agent goes on with its turn and reads what you sent meanwhile.

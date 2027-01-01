@@ -363,7 +363,7 @@ impl Actor {
                 () = wait_until(self.activity.stop_deadline()) => self.settle_background_stops(),
                 () = wait_until(self.gate.next_deadline()) => self.refuse_unanswered().await,
                 Some(finished) = self.activity.output.jobs.join_next_with_id() => {
-                    self.output_finished(finished);
+                    self.output_finished(finished).await;
                 }
             }
             self.sync_silence();
@@ -599,7 +599,9 @@ impl Actor {
                 let ends_turn = matches!(event, Event::Result(_));
                 let mut changes = std::mem::take(&mut self.out.changes);
                 match event {
-                    Event::Background(Background::Ended(_)) => changes.extend(ended),
+                    Event::Background(Background::Ended(_)) => {
+                        changes.extend(ended.and_then(|ended| self.hold_end(ended)));
+                    }
                     event => self.out.normalizer.normalize(event, &mut changes),
                 }
                 for change in changes.drain(..) {

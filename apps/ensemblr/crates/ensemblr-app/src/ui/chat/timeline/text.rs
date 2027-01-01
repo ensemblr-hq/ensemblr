@@ -250,15 +250,13 @@ pub(super) fn slot(timeline: WeakEntity<SessionTimeline>) -> DrawSlot {
                 EntryKind::Background {
                     id,
                     kind,
-                    phase,
                     description,
                     run,
-                } => Some(row::background::draw(
-                    id,
+                    ..
+                } => Some(row::background::started(
+                    (id, run.as_deref()),
                     kind,
-                    phase,
                     description,
-                    run.as_deref(),
                     &timeline,
                     cx,
                 )),

@@ -222,6 +222,12 @@ chat-timeline-outcome-failed = fehlgeschlagen
 chat-timeline-outcome-replaced = ersetzt
 # The line of background work that ended. $kind is its kind and $outcome how it ended, as words.
 chat-timeline-background-ended = { $kind }: { $outcome }
+# What an ended task's line says of its command's exit code. $code is a number.
+chat-timeline-exit-code = Exit-Code { $code }
+# What an ended task's open line says when its output couldn't be read.
+chat-timeline-no-output-kept = Es wurde keine Ausgabe aufbewahrt.
+# What an ended task's open line says when the task printed nothing.
+chat-timeline-printed-nothing = Es wurde nichts ausgegeben.
 # The second line of a rate-limit row whose reset has passed. $time is a clock time.
 chat-timeline-reset-passed = Zurückgesetzt um { $time }.
 # A tool call the daemon refused without asking, and why. $tool is the tool.

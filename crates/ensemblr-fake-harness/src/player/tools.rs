@@ -320,6 +320,9 @@ impl Player {
             call: Some(agent.call),
             outcome: outcome(subagent.outcome),
             summary: subagent.summary.clone(),
+            exit_code: None,
+            duration_ms: None,
+            output: None,
             extra: Map::new(),
         })));
         self.agent = None;

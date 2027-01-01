@@ -101,7 +101,9 @@ fn system(mut object: Map<String, Value>) -> Incoming {
         }
         Some("local_command_output") => local_command_output(object),
         Some("task_started") => background(object, Background::Started),
-        Some("task_notification") => background(object, Background::Ended),
+        Some("task_notification") => {
+            background(object, |end| Background::Ended(activity::ended(end)))
+        }
         Some("task_progress") => activity::progress(object),
         Some("task_updated") => activity::updated(object),
         Some("background_tasks_changed") => activity::snapshot(object),

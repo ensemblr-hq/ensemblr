@@ -36,7 +36,6 @@ use gpui_component::{h_flex, v_flex};
 use crate::strings::chat::activity as words;
 
 use self::editor::GoalEditor;
-pub(crate) use self::format::kind_icon;
 use crate::model::chat::activity::{Activity, ActivityUi};
 use crate::state::chat::activity::ActivityPopover;
 use crate::state::chat::timeline::SessionTimeline;

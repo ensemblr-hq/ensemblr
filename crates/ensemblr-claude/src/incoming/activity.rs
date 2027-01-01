@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 
 use ensemblr_harness::{
-    Background, BackgroundKind, BackgroundStatus, BackgroundTask, Event, Goal, GoalStatus,
-    TaskUsage, background_kind,
+    Background, BackgroundEnded, BackgroundKind, BackgroundStatus, BackgroundTask, Event, Goal,
+    GoalStatus, TaskUsage, background_kind,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -178,6 +178,80 @@ pub(super) fn snapshot(object: Map<String, Value>) -> Incoming {
                 .collect(),
         )
     })
+}
+
+/// How Claude Code opens the sentence that says a command or a Monitor ended,
+/// up to the task's quoted name.
+const END_OPENINGS: [&str; 2] = ["Background command \"", "Monitor \""];
+
+/// What follows the quoted name in those sentences. The name may hold quotes
+/// of its own, so its end is the last one that one of these comes after.
+const END_VERBS: [&str; 6] = [
+    "completed",
+    "failed",
+    "was stopped",
+    "stream ended",
+    "script failed",
+    "ended",
+];
+
+/// The forms of an exit code in those sentences: what comes before the
+/// number and after it.
+const EXIT_CODES: [(&str, &str); 3] = [
+    (" (exit code ", ")"),
+    (" with exit code ", ""),
+    (" (exit ", ")"),
+];
+
+/// Reduces the sentence of `end` to what it adds to the outcome and the
+/// task's name: its exit code goes in a field of its own, and the words that
+/// only repeat the outcome go. A summary in any other form stays as it came,
+/// a Subagent's answer included.
+pub(super) fn ended(end: BackgroundEnded) -> BackgroundEnded {
+    let Some(said) = after_name(&end.summary) else {
+        return end;
+    };
+    let (said, exit_code) = without_exit_code(said);
+    let summary = match said.trim() {
+        "completed" | "failed" | "was stopped" => String::new(),
+        adds => adds.to_owned(),
+    };
+    BackgroundEnded {
+        exit_code,
+        summary,
+        ..end
+    }
+}
+
+/// What the end sentence `summary` says after the task's quoted name, or
+/// `None` when it is no such sentence.
+fn after_name(summary: &str) -> Option<&str> {
+    let named = END_OPENINGS
+        .iter()
+        .find_map(|opening| summary.trim().strip_prefix(opening))?;
+    named.rmatch_indices("\" ").find_map(|(at, quote)| {
+        let said = named.get(at + quote.len()..)?;
+        END_VERBS
+            .iter()
+            .any(|verb| said.starts_with(verb))
+            .then_some(said)
+    })
+}
+
+/// `said` without its exit code, and the code, when it names one.
+fn without_exit_code(said: &str) -> (String, Option<i32>) {
+    EXIT_CODES
+        .iter()
+        .find_map(|(before, after)| {
+            let (head, rest) = said.split_once(before)?;
+            let digits = rest
+                .find(|ch: char| !ch.is_ascii_digit() && ch != '-')
+                .unwrap_or(rest.len());
+            let (code, rest) = rest.split_at(digits);
+            let rest = rest.strip_prefix(after)?;
+            Some((format!("{head}{rest}"), Some(code.parse().ok()?)))
+        })
+        .unwrap_or_else(|| (said.to_owned(), None))
 }
 
 #[derive(Deserialize)]

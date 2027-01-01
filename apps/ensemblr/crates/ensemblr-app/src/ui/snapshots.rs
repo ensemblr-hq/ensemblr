@@ -134,6 +134,7 @@ fn all() -> Vec<surface::Surface> {
         .chain(agent::surfaces())
         .chain(chat::code::surfaces())
         .chain(chat::move_command::surfaces())
+        .chain(chat::activity_rows::surfaces())
         .chain(dictation::surfaces())
         .chain(guide_orchestration::surfaces())
         .chain(guide_review::surfaces())

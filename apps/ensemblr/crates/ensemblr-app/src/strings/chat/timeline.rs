@@ -259,6 +259,20 @@ pub(crate) fn background_ended(kind: &BackgroundKind, outcome: &BackgroundOutcom
     )
 }
 
+/// What an ended command's line says of its exit `code`.
+pub(crate) fn exit_code(code: i32) -> String {
+    tr_with(
+        "chat-timeline-exit-code",
+        &[("code", code.to_string().into())],
+    )
+}
+
+/// What an ended task's open line says when its output couldn't be read.
+pub(crate) const NO_OUTPUT_KEPT: Msg = msg("chat-timeline-no-output-kept");
+
+/// What an ended task's open line says when the task printed nothing.
+pub(crate) const PRINTED_NOTHING: Msg = msg("chat-timeline-printed-nothing");
+
 /// What a command's output is headed when the Harness names no command.
 pub(crate) const COMMAND_OUTPUT: Msg = msg("chat-timeline-command-output");
 

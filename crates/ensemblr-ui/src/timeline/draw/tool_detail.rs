@@ -110,7 +110,7 @@ pub(super) fn detail(column: &Column, id: &Id, call: &ToolCall, cx: &App) -> Any
 }
 
 /// A block's label, with its Copy at the end when it has text to copy.
-fn heading(label: impl IntoElement, copy: Option<Clipboard>, cx: &App) -> Div {
+pub(super) fn heading(label: impl IntoElement, copy: Option<Clipboard>, cx: &App) -> Div {
     h_flex()
         .justify_between()
         .child(frame::label(label, cx))
@@ -118,12 +118,12 @@ fn heading(label: impl IntoElement, copy: Option<Clipboard>, cx: &App) -> Div {
 }
 
 /// Copy for `text` on the line `id`, as `name`.
-fn copy(id: &Id, name: &'static str, text: Option<SharedString>) -> Option<Clipboard> {
+pub(super) fn copy(id: &Id, name: &'static str, text: Option<SharedString>) -> Option<Clipboard> {
     text.map(|text| Clipboard::new(frame::element_id(name, id)).value(text))
 }
 
 /// A call's input as it opens, or `None` when it has none.
-fn input(id: &Id, input: &CallInput, cx: &App) -> Option<AnyElement> {
+pub(super) fn input(id: &Id, input: &CallInput, cx: &App) -> Option<AnyElement> {
     match input {
         CallInput::Command(text) => Some(input_block(id, text, language("bash", cx), cx)),
         CallInput::Json(text) => Some(input_block(id, text, language("json", cx), cx)),

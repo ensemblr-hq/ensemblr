@@ -3,6 +3,7 @@
 
 mod answer;
 mod approval;
+mod background;
 mod changes;
 mod frame;
 mod grid;
@@ -20,12 +21,13 @@ mod work;
 
 pub(super) use self::frame::PRESSED_OPACITY;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Div, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
-    div, px,
+    AnyElement, App, Div, InteractiveElement as _, IntoElement, ParentElement as _, ScrollHandle,
+    SharedString, Styled as _, div, px,
 };
 use gpui_component::{ActiveTheme as _, h_flex};
 
@@ -68,6 +70,9 @@ pub struct Column {
     /// How wide the column drew last, once something measured it: what a
     /// turn's file grid fits its first row to. Clones share it.
     width: Rc<Cell<Option<f32>>>,
+    /// Where each opened output box is scrolled to, by its line's key.
+    /// Clones share it.
+    scrolls: Rc<RefCell<HashMap<SharedString, ScrollHandle>>>,
 }
 
 impl Column {
@@ -78,7 +83,26 @@ impl Column {
             preset,
             actions: Rc::new(actions),
             width: Rc::default(),
+            scrolls: Rc::default(),
         }
+    }
+
+    /// The scroll position of the output box the line `key` opened. A box
+    /// that just opened shows its end, where a program says how it went.
+    fn scroll_at_end(&self, key: &SharedString) -> ScrollHandle {
+        let mut scrolls = self.scrolls.borrow_mut();
+        let scroll = scrolls.entry(key.clone()).or_insert_with(|| {
+            let scroll = ScrollHandle::new();
+            scroll.scroll_to_bottom();
+            scroll
+        });
+        scroll.clone()
+    }
+
+    /// Forgets where the output box of the line `key` was scrolled to, since
+    /// the line is closed.
+    fn forget_scroll(&self, key: &SharedString) {
+        self.scrolls.borrow_mut().remove(key);
     }
 
     /// How wide the column is, as it last drew; the widest it gets before
@@ -170,6 +194,7 @@ impl Column {
             Entry::Prompt(prompt) => prompt::prompt(self, id, prompt, cx),
             Entry::Answer(answer) => answer::answer(self, id, answer, cx),
             Entry::Printed(printed) => answer::printed(self, id, printed, cx),
+            Entry::BackgroundEnd(end) => background::end(self, id, end, cx),
             Entry::Thinking(thinking) => notes::thinking(self, id, thinking, cx),
             Entry::Tool(call) => tool::call(self, id, call, cx),
             Entry::SubAgent(card) => sub_agent::card(self, id, card, false, cx),

@@ -11,7 +11,8 @@ use ensemblr_core::failure::FailureDetail;
 use ensemblr_core::message::{Message, Token};
 use ensemblr_core::permission::{ApprovalAnswer, RefuseReason};
 use ensemblr_core::timeline::{
-    EntryKind, SessionNotice, SubagentOutcome, TaskStatus, TimelineEntry, TimelineSeq, TurnFailure,
+    BackgroundPhase, EntryKind, SessionNotice, SubagentOutcome, TaskStatus, TimelineEntry,
+    TimelineSeq, TurnFailure,
 };
 use ensemblr_ui::file_icon::Glyph;
 use ensemblr_ui::timeline::{
@@ -211,6 +212,29 @@ fn activity_lines(entry: &TimelineEntry, facts: &Facts<'_>, sent: Option<&str>) 
     let seq = entry.seq;
     let key = seq.0.to_string();
     match &entry.kind {
+        EntryKind::Background {
+            id,
+            kind,
+            description,
+            phase:
+                BackgroundPhase::Ended {
+                    outcome,
+                    summary,
+                    kept,
+                },
+            ..
+        } => vec![
+            Line::new(
+                Source::Entry(seq).id(key),
+                Entry::BackgroundEnd(super::background::end(
+                    (id, kind, description),
+                    (outcome, summary),
+                    kept.as_deref(),
+                    facts.open(seq, false),
+                )),
+            )
+            .as_compact(),
+        ],
         EntryKind::Background { .. } => vec![
             Line::new(
                 Source::Entry(seq).id(format!("background-{key}")),

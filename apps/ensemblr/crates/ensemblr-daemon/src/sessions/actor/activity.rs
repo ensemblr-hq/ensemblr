@@ -14,18 +14,21 @@ use ensemblr_protocol::{BackgroundTaskView, Failure, SessionActivity, StopProble
 use tokio::time::Instant;
 
 use super::{Actor, Reply};
+use crate::sessions::normalize;
 pub(crate) use ops::ActivityCommand;
 pub(super) use ops::ClearReply;
 use ops::OutputReads;
 pub(in crate::sessions) use ops::{bypasses_send_check, goal_args};
 
 mod foreground;
+mod kept;
 mod ops;
 
 /// How long an uncertain stop suppresses a deliberate retry without a snapshot.
 const STOP_SETTLE: Duration = Duration::from_secs(10);
 
-/// How many snapshot removals to remember for a late lifecycle notification.
+/// How many snapshot removals to remember for a late lifecycle notification,
+/// and how many calls' commands for the tasks they may launch.
 const RECENT_TASKS: usize = 64;
 
 pub(super) struct Activity {
@@ -34,6 +37,9 @@ pub(super) struct Activity {
     pub(super) deadline: Option<Instant>,
     foreground: VecDeque<BackgroundTaskView>,
     removed: VecDeque<RemovedTask>,
+    /// The latest calls' commands, by call id, oldest first. Claude Code and
+    /// Muse Code name the call that launched a task, never its command.
+    commands: VecDeque<(String, String)>,
     uncertain_stops: HashMap<String, (Instant, BackgroundStatus)>,
     clear_pending: Vec<ClearReply>,
     pub(super) clear_deadline: Option<Instant>,
@@ -69,6 +75,7 @@ impl Activity {
             deadline: None,
             foreground: VecDeque::new(),
             removed: VecDeque::new(),
+            commands: VecDeque::new(),
             uncertain_stops: HashMap::new(),
             clear_pending: Vec::new(),
             clear_deadline: None,
@@ -100,6 +107,9 @@ impl Activity {
 
     /// Folds `event` at `now` and returns its publication policy.
     fn fold(&mut self, event: &Event, now: Instant) -> Update {
+        if let Event::Assistant(message) = event {
+            self.remember_commands(message);
+        }
         let update = match event {
             Event::Background(event) => self.background(event),
             Event::Assistant(message) if message.error == Some(AssistantError::Disconnected) => {
@@ -656,8 +666,10 @@ impl Actor {
     pub(super) fn background_end(&self, end: BackgroundEnded) -> Option<super::Change> {
         let task = self.activity.ending_task(&end);
         let subagent = end.call.is_some() && self.gate.subagents.contains_key(&end.id);
-        (task.is_some() || subagent)
-            .then(|| crate::sessions::normalize::background_end(end, task, subagent))
+        (task.is_some() || subagent).then(|| {
+            let kept = self.kept_run(&end, task);
+            normalize::background_end(end, task, subagent, kept)
+        })
     }
 
     /// Returns the tokens already recorded in background history before a membership change.

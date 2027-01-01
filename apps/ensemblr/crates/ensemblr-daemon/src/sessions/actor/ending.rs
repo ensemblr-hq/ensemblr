@@ -79,6 +79,7 @@ impl Actor {
 
     /// Completes `ending` and releases the process and actor's ownership.
     pub(super) async fn finish(mut self, ending: Ending) {
+        self.record_held_ends().await;
         self.fail_pending_clear();
         self.clear_status();
         match ending {

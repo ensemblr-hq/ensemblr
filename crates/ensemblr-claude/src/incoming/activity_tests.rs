@@ -144,3 +144,55 @@ fn a_delayed_frame_does_not_end_the_new_run() {
             .is_some()
     );
 }
+
+/// An end sentence is reduced to what it adds to the outcome and the name, and
+/// its exit code is kept apart. Anything else stays as Claude Code wrote it.
+#[test]
+fn an_end_sentence_keeps_only_what_it_adds() {
+    for (summary, exit_code, adds) in [
+        (
+            r#"Background command "Run the suite" completed (exit code 0)"#,
+            Some(0),
+            "",
+        ),
+        (
+            r#"Background command "Run the suite" failed with exit code 101"#,
+            Some(101),
+            "",
+        ),
+        (r#"Background command "Watch" was stopped"#, None, ""),
+        (
+            r#"Background command "grep "a b" failed.log" completed (exit code 1)"#,
+            Some(1),
+            "",
+        ),
+        (
+            r#"Background command "Serve" ended (exit code unknown: check its output)"#,
+            None,
+            "ended (exit code unknown: check its output)",
+        ),
+        (r#"Monitor "Build log" stream ended"#, None, "stream ended"),
+        (
+            r#"Monitor "Build log" script failed (exit 2)"#,
+            Some(2),
+            "script failed",
+        ),
+        ("Sleep 30 seconds", None, "Sleep 30 seconds"),
+        ("The callers are in a.rs.", None, "The callers are in a.rs."),
+    ] {
+        let frame = json!({
+            "type": "system",
+            "subtype": "task_notification",
+            "task_id": "a",
+            "status": "completed",
+            "summary": summary,
+        });
+        let Incoming::Event(event) = parse_line(&frame.to_string()).unwrap() else {
+            panic!("{summary}: not an event");
+        };
+        let Event::Background(Background::Ended(end)) = *event else {
+            panic!("{summary}: not an end");
+        };
+        assert_eq!((end.exit_code, end.summary.as_str()), (exit_code, adds));
+    }
+}

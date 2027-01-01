@@ -284,7 +284,10 @@ fn a_backgrounded_command_starts_once_and_ends_once_as_stopped() {
     assert_eq!(ended.len(), 1);
     assert_eq!(ended[0].id, started[0].id);
     assert_eq!(ended[0].outcome, BackgroundOutcome::Stopped);
-    assert_eq!(ended[0].summary, "line 1\nline 2\nline 3");
+    assert_eq!(ended[0].summary, "cancelled by runtime client");
+    let printed = ended[0].output.as_ref().unwrap();
+    assert_eq!(printed.text, "line 1\nline 2\nline 3");
+    assert!(!printed.truncated);
     assert_eq!(run.tools(), ["Bash", "Bash"]);
 }
 

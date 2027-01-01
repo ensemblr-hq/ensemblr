@@ -31,13 +31,14 @@ mod usage;
 use ensemblr_core::failure::DetailSource;
 use ensemblr_core::terminal::Redactor;
 use ensemblr_core::timeline::{
-    BackgroundPhase, EntryKind, SessionNotice, SubagentOutcome, TOOL_OUTPUT_MAX, TaskItem,
-    TaskStatus, TurnFailure,
+    BACKGROUND_OUTPUT_MAX, BackgroundPhase, EntryKind, KeptRun, SessionNotice, SubagentOutcome,
+    TOOL_OUTPUT_MAX, TaskItem, TaskStatus, TurnFailure,
 };
 use ensemblr_harness::{
     AssistantMessage, Background, BackgroundEnded, BackgroundKind, BackgroundOutcome,
-    BackgroundTask, CompactionPhase, ContentBlock, Delta, Event, Init, StreamEvent, SystemMessage,
-    TurnResult, UserMessage, background_kind, starts_subagent,
+    BackgroundOutput, BackgroundTask, CompactionPhase, ContentBlock, Delta, Event, Init,
+    StreamEvent, SystemMessage, TurnResult, UserMessage, background_kind, plain_text,
+    starts_subagent,
 };
 use ensemblr_protocol::{ContextUsage, LiveKind, McpServerInfo, SessionState};
 use serde::Deserialize;
@@ -52,6 +53,9 @@ use self::usage::Usage;
 const TODO_WRITE: &str = "TodoWrite";
 /// The most of one string a stored tool call's input keeps, in bytes.
 const TOOL_INPUT_STRING_MAX: usize = 64 * 1024;
+/// The most of a finished background task's command an entry keeps, in bytes:
+/// its tool call, where it has one, keeps more.
+const KEPT_COMMAND_MAX: usize = 4 * 1024;
 
 /// What one event makes. The actor applies each in order (phase 6 adds
 /// the last three; the actor takes permission requests, Questions and
@@ -158,7 +162,7 @@ impl Normalizer {
             Event::Assistant(message) => self.assistant(message, out),
             Event::User(message) => user(message, out),
             Event::Background(Background::Ended(ended)) => {
-                out.push(background_end(ended, None, false));
+                out.push(background_end(ended, None, false, KeptRun::default()));
             }
             Event::CommandOutput(output) => {
                 out.push(entry(command_output(output.command, output.text), None));
@@ -557,11 +561,14 @@ fn tasks(input: &Value) -> Option<Vec<TaskItem>> {
     Some(items.collect())
 }
 
-/// Creates the lifecycle entry for `ended`, using the known task and Subagent correlation.
+/// Creates the lifecycle entry for `ended`, using the known task and Subagent
+/// correlation, with what is `kept` of a task that is no Subagent. A report
+/// that only repeats the task's name or its command is dropped.
 pub(super) fn background_end(
     ended: BackgroundEnded,
     row: Option<&ensemblr_protocol::BackgroundTaskView>,
     subagent: bool,
+    kept: KeptRun,
 ) -> Change {
     let task = row.map(|row| &row.task);
     let kind = task
@@ -583,21 +590,62 @@ pub(super) fn background_end(
             outcome: outcome(&ended.outcome),
             summary: ended.summary,
         },
-        (kind, _) => EntryKind::Background {
-            id: ended.id,
-            description: task
-                .and_then(BackgroundTask::title)
-                .unwrap_or_default()
-                .to_owned(),
-            kind: kind.unwrap_or_else(|| BackgroundKind::Other("unknown".to_owned())),
-            run: row.map(|row| row.run.clone()),
-            phase: BackgroundPhase::Ended {
-                outcome: ended.outcome,
-                summary: ended.summary,
-            },
-        },
+        (kind, _) => {
+            let description = task.and_then(BackgroundTask::title).unwrap_or_default();
+            let said = ended.summary.trim();
+            let repeats = said == description
+                || kept
+                    .command
+                    .as_deref()
+                    .is_some_and(|command| command.trim() == said);
+            let mut summary = if repeats {
+                String::new()
+            } else {
+                said.to_owned()
+            };
+            cut_text(&mut summary, BACKGROUND_OUTPUT_MAX);
+            EntryKind::Background {
+                id: ended.id,
+                description: description.to_owned(),
+                kind: kind.unwrap_or_else(|| BackgroundKind::Other("unknown".to_owned())),
+                run: row.map(|row| row.run.clone()),
+                phase: BackgroundPhase::Ended {
+                    outcome: ended.outcome,
+                    summary,
+                    kept: Some(Box::new(kept)),
+                },
+            }
+        }
     };
     entry(entry_kind, None)
+}
+
+/// What an entry keeps of a finished task's `output`: the last
+/// [`BACKGROUND_OUTPUT_MAX`] bytes of its plain text, each secret `redactor`
+/// knows masked. `None` when it printed something and none of it was left to
+/// keep.
+pub(super) fn kept_output(
+    output: &BackgroundOutput,
+    redactor: &Redactor,
+) -> Option<BackgroundOutput> {
+    let (text, _) = crate::integrations::redact_with(redactor, &plain_text(&output.text));
+    let start = text.ceil_char_boundary(text.len().saturating_sub(BACKGROUND_OUTPUT_MAX));
+    let text = text.get(start..).unwrap_or_default().to_owned();
+    (!text.is_empty() || output.total_bytes == 0).then_some(BackgroundOutput {
+        text,
+        total_bytes: output.total_bytes,
+        truncated: output.truncated || start > 0,
+    })
+}
+
+/// `command` as the entry of a finished background task keeps it: its start,
+/// marked with `…` when it was cut.
+pub(super) fn kept_command(command: &str) -> String {
+    let mut kept = command.trim().to_owned();
+    if cut_text(&mut kept, KEPT_COMMAND_MAX) {
+        kept.push('…');
+    }
+    kept
 }
 
 /// Makes an entry for `command` and its Markdown, with the same byte cap as tool output.

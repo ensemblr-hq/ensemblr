@@ -6,19 +6,22 @@ mod drivers;
 mod failures;
 mod notices;
 
+use ensemblr_core::terminal::Redactor;
 use ensemblr_core::timeline::{
-    EntryKind, SubagentOutcome, TOOL_OUTPUT_MAX, TaskItem, TaskStatus, TurnFailure,
+    BACKGROUND_OUTPUT_MAX, BackgroundPhase, EntryKind, KeptRun, SubagentOutcome, TOOL_OUTPUT_MAX,
+    TaskItem, TaskStatus, TurnFailure,
 };
 use ensemblr_harness::build::{self, Ending};
 use ensemblr_harness::{
-    AssistantError, AssistantMessage, Background, BackgroundEnded, BackgroundOutcome,
-    BackgroundStarted, ContentBlock, Delta, Event, Init, Message, PermissionRequest,
-    PermissionRequestId, RateLimit, StreamEvent, UserContent, UserMessage,
+    AssistantError, AssistantMessage, Background, BackgroundEnded, BackgroundKind,
+    BackgroundOutcome, BackgroundOutput, BackgroundStarted, ContentBlock, Delta, Event, Init,
+    Message, PermissionRequest, PermissionRequestId, RateLimit, StreamEvent, UserContent,
+    UserMessage,
 };
 use ensemblr_protocol::{LiveKind, SessionState};
 use serde_json::{Map, Value, json};
 
-use super::{Change, Normalizer};
+use super::{Change, Normalizer, background_end, kept_output};
 
 const SESSION: &str = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70";
 
@@ -471,6 +474,9 @@ fn a_subagent_starts_works_under_its_call_and_ends() {
                 call: Some("call-3".to_owned()),
                 outcome: BackgroundOutcome::Completed,
                 summary: "One caller.".to_owned(),
+                exit_code: None,
+                duration_ms: None,
+                output: None,
                 extra: [("task_type".to_owned(), json!("local_agent"))]
                     .into_iter()
                     .collect(),
@@ -708,4 +714,95 @@ fn a_late_limit_does_not_hide_a_terminal_refusal() {
             failure: TurnFailure::Refusal,
         }))
     );
+}
+
+/// The entry of a shell `task`'s end that reported `summary`.
+fn shell_end(task: &ensemblr_harness::BackgroundTask, summary: &str, kept: KeptRun) -> EntryKind {
+    let ended = BackgroundEnded {
+        id: task.id.clone(),
+        run_id: None,
+        call: None,
+        outcome: BackgroundOutcome::Completed,
+        summary: summary.to_owned(),
+        exit_code: None,
+        duration_ms: None,
+        output: None,
+        extra: Map::new(),
+    };
+    let row = ensemblr_protocol::BackgroundTaskView {
+        task: task.clone(),
+        run: "run".to_owned(),
+        stop_problem: None,
+    };
+    let Change::Entry { kind, .. } = background_end(ended, Some(&row), false, kept) else {
+        unreachable!("an end is an entry")
+    };
+    kind
+}
+
+#[test]
+fn an_end_drops_a_report_that_repeats_the_name_or_the_command() {
+    let task = ensemblr_harness::BackgroundTask {
+        run_id: None,
+        id: "b1".to_owned(),
+        call: None,
+        kind: BackgroundKind::Shell,
+        description: "Run the suite".to_owned(),
+        command: None,
+        started_at: None,
+        status: ensemblr_harness::BackgroundStatus::Running,
+        usage: None,
+        last_tool: None,
+        summary: None,
+        can_stop: true,
+        has_output: true,
+    };
+    let kept = KeptRun {
+        command: Some("just test".to_owned()),
+        ..KeptRun::default()
+    };
+    for (said, expected) in [
+        ("Run the suite", ""),
+        ("just test\n", ""),
+        ("stream ended", "stream ended"),
+    ] {
+        let kind = shell_end(&task, said, kept.clone());
+        assert!(
+            matches!(&kind, EntryKind::Background {
+                description,
+                phase: BackgroundPhase::Ended { summary, kept: Some(run), .. },
+                ..
+            } if description == "Run the suite" && summary == expected && **run == kept),
+            "{kind:?}"
+        );
+    }
+}
+
+#[test]
+fn a_kept_output_is_the_end_of_the_plain_text_without_secrets() {
+    let redactor = Redactor::with(vec![("TOKEN".to_owned(), b"hunter2hunter2".to_vec())]);
+    let printed = |text: &str, total_bytes| BackgroundOutput {
+        text: text.to_owned(),
+        total_bytes,
+        truncated: false,
+    };
+
+    let kept = kept_output(
+        &printed("\u{1b}[31mred\u{1b}[0m hunter2hunter2\n", 30),
+        &redactor,
+    );
+    assert_eq!(kept, Some(printed("red [redacted:TOKEN]\n", 30)));
+
+    let long = format!("start {}é end", "x".repeat(BACKGROUND_OUTPUT_MAX));
+    let kept = kept_output(&printed(&long, long.len() as u64), &redactor).unwrap();
+    assert!(kept.truncated);
+    assert!(kept.text.len() <= BACKGROUND_OUTPUT_MAX);
+    assert!(kept.text.ends_with("é end") && !kept.text.contains("start"));
+
+    assert_eq!(
+        kept_output(&printed("", 0), &redactor),
+        Some(printed("", 0))
+    );
+    assert_eq!(kept_output(&printed("", 512), &redactor), None);
+    assert_eq!(kept_output(&printed("\u{1b}[2J", 4), &redactor), None);
 }

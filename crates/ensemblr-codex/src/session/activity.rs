@@ -88,14 +88,37 @@ impl Terminal {
         }))
     }
 
-    /// Creates the lifecycle event for a terminal's observed `outcome`.
-    fn ended(&self, outcome: BackgroundOutcome) -> Event {
+    /// What the terminal printed so far, from its tail in `tails`, counting
+    /// the bytes the memory cap dropped.
+    fn printed(&self, tails: &Tails) -> BackgroundOutput {
+        let output = tails.output(&self.process).unwrap_or_default();
+        BackgroundOutput {
+            total_bytes: output.total_bytes.saturating_add(self.discarded_bytes),
+            truncated: output.truncated || self.discarded_bytes > 0,
+            ..output
+        }
+    }
+
+    /// Creates the lifecycle event for a terminal's observed `outcome` with
+    /// its last `output`, and the exit code and the run time of the command
+    /// `item` Codex completed, when it reported one. Codex says nothing else
+    /// about an end.
+    fn ended(
+        &self,
+        outcome: BackgroundOutcome,
+        item: Option<&Value>,
+        output: Option<BackgroundOutput>,
+    ) -> Event {
+        let number = |key| item.and_then(|item| item.get(key)).and_then(Value::as_i64);
         Event::Background(Background::Ended(BackgroundEnded {
             id: self.process.clone(),
             run_id: Some(self.process.clone()),
             call: None,
             outcome,
-            summary: self.command.clone(),
+            summary: String::new(),
+            exit_code: number("exitCode").and_then(|code| i32::try_from(code).ok()),
+            duration_ms: number("durationMs").and_then(|ms| u64::try_from(ms).ok()),
+            output,
             extra: serde_json::Map::new(),
         }))
     }
@@ -212,24 +235,10 @@ impl Activity {
                 .values()
                 .find_map(|(terminal, _)| (terminal.process == id).then_some(terminal))
         });
-        let discarded = terminal.map_or(0, |terminal| terminal.discarded_bytes);
-        if let Some(output) = self.tails.output(id) {
-            return Ok(BackgroundOutput {
-                total_bytes: output.total_bytes.saturating_add(discarded),
-                truncated: output.truncated || discarded > 0,
-                ..output
-            });
-        }
-        if terminal.is_some() {
-            return Ok(BackgroundOutput {
-                text: String::new(),
-                total_bytes: discarded,
-                truncated: discarded > 0,
-            });
-        }
-        Err(SessionError::Refused(
-            "Codex has no terminal with that id".to_owned(),
-        ))
+        terminal
+            .map(|terminal| terminal.printed(&self.tails))
+            .or_else(|| self.tails.output(id))
+            .ok_or_else(|| SessionError::Refused("Codex has no terminal with that id".to_owned()))
     }
 
     /// Stores `delta` for command `id`, counting bytes lost to the memory cap on listed terminals.
@@ -281,7 +290,11 @@ impl Activity {
         let terminal = process
             .and_then(|process| self.terminals.remove(&process))
             .or_else(|| self.missing.remove(id).map(|(terminal, _)| terminal))?;
-        Some(terminal.ended(outcome))
+        let output = self
+            .capabilities
+            .read_output
+            .then(|| terminal.printed(&self.tails));
+        Some(terminal.ended(outcome, Some(item), output))
     }
 
     /// Ends terminals whose completed notification did not follow the list reply in time.
@@ -291,7 +304,12 @@ impl Activity {
                 return true;
             }
             self.tails.finish(&terminal.item);
-            events.push_back(terminal.ended(BackgroundOutcome::Other("ended".to_owned())));
+            let output = self
+                .capabilities
+                .read_output
+                .then(|| terminal.printed(&self.tails));
+            let outcome = BackgroundOutcome::Other("ended".to_owned());
+            events.push_back(terminal.ended(outcome, None, output));
             false
         });
     }

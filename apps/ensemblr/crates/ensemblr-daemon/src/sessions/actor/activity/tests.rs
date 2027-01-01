@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use ensemblr_core::HarnessId;
 use ensemblr_harness::{
-    Background, BackgroundEnded, BackgroundOutcome, BackgroundStarted, BackgroundStatus, Event,
-    TaskUsage,
+    AssistantMessage, Background, BackgroundEnded, BackgroundOutcome, BackgroundStarted,
+    BackgroundStatus, ContentBlock, Event, Message, TaskUsage,
 };
 use ensemblr_protocol::{BackgroundTaskView, GoalCapability, SessionCapabilities, StopProblem};
 use serde_json::Map;
@@ -31,6 +31,9 @@ fn ended(id: &str, outcome: BackgroundOutcome) -> Background {
         call: None,
         outcome,
         summary: String::new(),
+        exit_code: None,
+        duration_ms: None,
+        output: None,
         extra: Map::new(),
     })
 }
@@ -249,7 +252,7 @@ fn foreground_start_waits_for_background_membership() {
 #[test]
 fn a_late_end_after_snapshot_removal_keeps_its_shell_kind() {
     use crate::sessions::normalize::{Change, background_end};
-    use ensemblr_core::timeline::{BackgroundPhase, EntryKind};
+    use ensemblr_core::timeline::{BackgroundPhase, EntryKind, KeptRun};
     use ensemblr_harness::BackgroundKind;
 
     let mut activity = Activity::new(HarnessId::ClaudeCode, SessionCapabilities::default());
@@ -261,7 +264,12 @@ fn a_late_end_after_snapshot_removal_keeps_its_shell_kind() {
         unreachable!()
     };
     assert!(matches!(
-        background_end(end.clone(), activity.ending_task(&end), false),
+        background_end(
+            end.clone(),
+            activity.ending_task(&end),
+            false,
+            KeptRun::default()
+        ),
         Change::Entry {
             kind: EntryKind::Background {
                 kind: BackgroundKind::Shell,
@@ -358,4 +366,57 @@ fn replacement_progress_invalidates_the_previous_run() {
     assert_eq!(activity.observe(&progress, now), Update::Immediate);
     assert!(activity.live_run("test", &token).is_none());
     assert!(activity.readable_run("test", &token).is_none());
+}
+
+/// A call named `id` that runs `command`.
+fn call(id: &str, command: &str) -> Event {
+    Event::Assistant(AssistantMessage {
+        message: Message {
+            id: format!("message-{id}"),
+            model: "fake".to_owned(),
+            content: vec![ContentBlock::ToolUse {
+                id: id.to_owned(),
+                name: "Bash".to_owned(),
+                input: serde_json::json!({ "command": command }),
+                extra: Map::new(),
+            }],
+            stop_reason: None,
+            extra: Map::new(),
+        },
+        parent_tool_use_id: None,
+        session_id: String::new(),
+        error: None,
+        extra: Map::new(),
+    })
+}
+
+/// A running task's command is the one its launching call ran, however many
+/// calls came after it. A task nothing named a command for has none.
+#[test]
+fn a_task_keeps_the_command_of_the_call_that_launched_it() {
+    let mut activity = Activity::new(HarnessId::ClaudeCode, SessionCapabilities::default());
+    let now = Instant::now();
+    activity.observe(&call("launch", "just serve"), now);
+    let Background::Started(start) = started("test") else {
+        unreachable!()
+    };
+    activity.observe(
+        &Event::Background(Background::Started(BackgroundStarted {
+            call: Some("launch".to_owned()),
+            ..start
+        })),
+        now,
+    );
+    for n in 0..super::RECENT_TASKS * 2 {
+        activity.observe(&call(&format!("later-{n}"), "true"), now);
+    }
+
+    assert_eq!(activity.commands.len(), super::RECENT_TASKS);
+    let task = activity.view.background[0].task.clone();
+    assert_eq!(activity.command_of(&task).as_deref(), Some("just serve"));
+    let unknown = ensemblr_harness::BackgroundTask {
+        call: Some("later-0".to_owned()),
+        ..task
+    };
+    assert_eq!(activity.command_of(&unknown), None);
 }
