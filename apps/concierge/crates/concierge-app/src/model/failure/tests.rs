@@ -302,3 +302,22 @@ fn every_way_on_has_an_id_of_its_own() {
         assert_eq!(Way::of_id(way.id()), Some(way));
     }
 }
+
+#[test]
+fn a_status_without_words_is_behind_details_too() {
+    let _serial = ensemblr_lang::serial();
+    let overloaded = FailedTurn {
+        message: "Claude stopped with an error.".to_owned(),
+        cause: EntryCause {
+            cause: FailureCause::bare(TurnFailure::ProviderUnavailable).with_status(Some(529)),
+            here: true,
+        },
+    };
+
+    let detail = turn(&overloaded, around(Harness::ClaudeCode))
+        .detail
+        .unwrap();
+
+    assert_eq!(detail.text, Vec::<String>::new());
+    assert_eq!(detail.status.as_deref(), Some("HTTP 529"));
+}

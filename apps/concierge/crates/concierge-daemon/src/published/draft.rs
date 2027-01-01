@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path};
 
 use concierge_core::OutputChange;
-use concierge_protocol::{Author, Entry, EntryKind};
+use concierge_protocol::{Author, Entry, EntryKind, failed_turn_message};
 use ensemblr_sync::wire::{
     MAX_PUBLISHED_TEXT, PublishedEntry, PublishedEntryKind, PublishedFile, PublishedQuestion,
 };
@@ -217,8 +217,8 @@ fn kept(kind: &EntryKind) -> Option<PublishedEntryKind> {
     })
 }
 
-/// Whether `entry` is a failed turn's notice whose words `last`, the message
-/// right before it, has already: an older Concierge kept both.
+/// Whether `entry` is a failed turn's notice that says just what `last`, Claude's
+/// message right before it, does: an older Concierge kept both.
 fn is_repeat(last: Option<&PublishedEntry>, entry: &Entry) -> bool {
     let EntryKind::Notice {
         text: notice,
@@ -229,9 +229,12 @@ fn is_repeat(last: Option<&PublishedEntry>, entry: &Entry) -> bool {
         return false;
     };
     matches!(
-        last.map(|last| &last.kind),
-        Some(PublishedEntryKind::ClaudeMessage { text })
-            if !text.trim().is_empty() && notice.trim().ends_with(text.trim())
+        last,
+        Some(PublishedEntry {
+            kind: PublishedEntryKind::ClaudeMessage { text },
+            subagent: None,
+            ..
+        }) if failed_turn_message(notice).map(str::trim) == Some(text.trim())
     )
 }
 
@@ -374,6 +377,23 @@ mod tests {
                 text: "Login expired".to_owned(),
             }]
         );
+    }
+
+    #[test]
+    fn a_failure_whose_last_word_was_the_answer_is_still_said() {
+        let history = [
+            message(1, Author::Claude, "expired"),
+            entry(
+                2,
+                EntryKind::Notice {
+                    text: "The turn failed: Login expired".to_owned(),
+                    remedy: None,
+                    cause: Some(signed_out("Login expired")),
+                },
+            ),
+        ];
+
+        assert_eq!(kinds(&draft(&history, Path::new(SCRATCH))).len(), 2);
     }
 
     #[test]

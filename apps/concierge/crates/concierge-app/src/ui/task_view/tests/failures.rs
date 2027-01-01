@@ -193,6 +193,33 @@ fn an_agent_that_stops_later_says_so_under_the_failed_turn(cx: &mut TestAppConte
     assert!(cx.debug_bounds("task-error").is_some());
 }
 
+/// A note of what the user changed since doesn't bring the reason back.
+#[gpui::test]
+fn a_notice_after_a_failed_turn_leaves_it_said_once(cx: &mut TestAppContext) {
+    let (_view, model, cx, _kept) = task_view(cx);
+    let raw = "Codex stopped before it was ready.";
+    let mut history = failed_turn(TurnFailure::Other, raw);
+    history.push(entry(
+        3,
+        EntryKind::Notice {
+            text: "The model is GPT-6.3 Astra now.".to_owned(),
+            remedy: None,
+            cause: None,
+        },
+    ));
+    attach(
+        &model,
+        history,
+        TaskStatus::Failed {
+            message: raw.to_owned(),
+        },
+        cx,
+    );
+    draw(cx);
+
+    assert_eq!(cx.debug_bounds("task-error"), None);
+}
+
 #[gpui::test]
 fn continue_on_a_failed_turn_sends_it_and_then_goes(cx: &mut TestAppContext) {
     let fake = FakeDaemon::start(|request| match request["type"].as_str() {

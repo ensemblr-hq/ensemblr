@@ -5,7 +5,7 @@
 use concierge_core::{FailureCause, TurnFailure};
 use concierge_event::TaskActivity;
 use ensemblr_harness::{
-    AssistantMessage, FailureKind, HarnessFailure, ResultSubtype, TurnResult, plain_text,
+    AssistantMessage, FailureKind, HarnessFailure, LimitKind, ResultSubtype, TurnResult, plain_text,
 };
 
 /// A failure as it goes into the history.
@@ -119,21 +119,45 @@ impl Heard {
         agent: &str,
     ) -> Result<Vec<TaskActivity>, Failed> {
         let is_error = result.is_error || result.subtype.is_error();
-        let message = match &mut self.failure {
-            None if !is_error => return Ok(self.recovered()),
-            Some(failure) if !is_error || came_after_an_answer(failure, result) => {
-                if came_after_an_answer(failure, result) && failure.text == result.result {
-                    failure.text = None;
-                }
-                failure
-                    .text
-                    .clone()
-                    .unwrap_or_else(|| format!("{agent} ended the turn early."))
-            }
-            _ => describe_result(result, agent),
+        if self.failure.is_none() && !is_error {
+            return Ok(self.recovered());
+        }
+        let is_answered = self.came_after_an_answer(result);
+        if is_answered
+            && let Some(failure) = &mut self.failure
+            && failure.text == result.result
+        {
+            failure.text = None;
+        }
+        let words = self
+            .failure
+            .as_ref()
+            .and_then(|failure| failure.text.as_deref());
+        let message = match words {
+            Some(words) if is_answered || !is_error || !says_why(result) => plain_text(words),
+            _ if is_error && !is_answered => describe_result(result, agent),
+            _ => format!("{agent} ended the turn early."),
         };
         let otherwise = FailureCause::said(TurnFailure::Other, &message);
         Err(self.settle(message, otherwise))
+    }
+
+    /// Whether the turn was cut short after the answer in `result`, which the
+    /// history has: that text then isn't why it failed. An answer cut off at the
+    /// output limit has the error in its place, as does one whose error message
+    /// waits here.
+    fn came_after_an_answer(&self, result: &TurnResult) -> bool {
+        let is_cut_short = self.failure.as_ref().is_some_and(|failure| {
+            matches!(
+                failure.kind,
+                FailureKind::Cancelled { .. }
+                    | FailureKind::Limit(LimitKind::Turns | LimitKind::Spend | LimitKind::Attempts)
+            )
+        });
+        is_cut_short
+            && self.instead_of_answers.is_empty()
+            && result.errors.is_empty()
+            && says_why(result)
     }
 
     /// The turn didn't fail after all. Returns what its messages said, for the
@@ -176,17 +200,13 @@ const fn is_account_limit(kind: FailureKind) -> bool {
     matches!(kind, FailureKind::RateLimit | FailureKind::Billing)
 }
 
-/// Whether `failure` cut the turn short after the answer in `result`, which the
-/// history has: that text then isn't why the turn failed.
-fn came_after_an_answer(failure: &HarnessFailure, result: &TurnResult) -> bool {
-    matches!(
-        failure.kind,
-        FailureKind::Cancelled { .. } | FailureKind::Limit(_)
-    ) && result.errors.is_empty()
-        && result
+/// Whether `result` has words of its own, an error's or an answer's.
+fn says_why(result: &TurnResult) -> bool {
+    !result.errors.is_empty()
+        || result
             .result
             .as_deref()
-            .is_some_and(|answer| !answer.trim().is_empty())
+            .is_some_and(|text| !text.trim().is_empty())
 }
 
 /// The answer in `result` that the message of `failed` doesn't give: a turn cut
@@ -203,7 +223,7 @@ pub(crate) fn answer_beside(failed: &Failed, result: &TurnResult) -> Option<Stri
 mod tests {
     use concierge_core::{FailureCause, TaskId, TurnFailure};
     use concierge_event::TaskActivity;
-    use ensemblr_harness::{AssistantMessage, FailureKind, HarnessFailure, TurnResult};
+    use ensemblr_harness::{AssistantMessage, FailureKind, HarnessFailure, LimitKind, TurnResult};
     use serde_json::{Value, json};
     use uuid::Uuid;
 
@@ -348,6 +368,45 @@ mod tests {
         assert_eq!(
             answer_beside(&failed, &result).as_deref(),
             Some("Half of it.")
+        );
+    }
+
+    #[test]
+    fn an_answer_cut_off_at_the_output_limit_keeps_the_error_in_its_place() {
+        let words = "API Error: the response exceeded the output token maximum.";
+        let mut heard = Heard::default();
+        heard.failure(failure(FailureKind::Limit(LimitKind::Output), words, None));
+        heard.wrote(
+            &message(words, &json!({"error": "max_output_tokens"})),
+            said(words),
+        );
+        let result = TurnResult {
+            is_error: true,
+            ..went_well(words)
+        };
+
+        let failed = heard.finish(&result, "Claude Code").unwrap_err();
+
+        assert_eq!(failed.message, words);
+        assert_eq!(failed.cause.detail.as_deref(), Some(words));
+        assert_eq!(answer_beside(&failed, &result), None);
+    }
+
+    #[test]
+    fn a_result_without_words_leaves_them_to_what_came_before() {
+        let mut heard = Heard::default();
+        heard.failure(failure(FailureKind::NotSignedIn, "Login expired", None));
+        let result = TurnResult {
+            is_error: true,
+            ..went_well("")
+        };
+
+        let failed = heard.finish(&result, "Claude Code").unwrap_err();
+
+        assert_eq!(failed.message, "Login expired");
+        assert_eq!(
+            failed.cause,
+            FailureCause::said(TurnFailure::NotSignedIn, "Login expired")
         );
     }
 

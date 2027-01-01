@@ -245,10 +245,12 @@ fn command(cause: &EntryCause, around: Around) -> Option<gpui::SharedString> {
         .filter(|_| cause.here && around.sign_in != SignIn::Unavailable)
 }
 
-/// What the Harness said of `cause`, behind Details, `open` or not.
+/// What the Harness said of `cause` and its HTTP status, behind Details, `open`
+/// or not. `None` when there is neither.
 fn detail(cause: &EntryCause, open: bool) -> Option<Detail> {
-    let said = cause.cause.detail.as_deref()?;
-    Some(failures::detail(said, cause.cause.http_status, open))
+    let (said, status) = (cause.cause.detail.as_deref(), cause.cause.http_status);
+    (said.is_some() || status.is_some())
+        .then(|| failures::detail(said.unwrap_or_default(), status, open))
 }
 
 /// What to do about a turn that ended in `failure`, as `around` has it: nothing

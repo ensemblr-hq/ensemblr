@@ -46,7 +46,8 @@ fn write_claude(program: &Path, version: &str, login: &str) {
          'auth status')\n\
            [ -f \"$dir/unsure\" ] && exit 2\n\
            if [ -f \"$dir/late\" ]; then\n\
-             rm \"$dir/late\"; echo '{SIGNED_OUT}'; touch \"$dir/signed-in\"; sleep 1; exit 1\n\
+             rm \"$dir/late\"; echo '{SIGNED_OUT}'; touch \"$dir/signed-in\"\n\
+             while kill -0 \"$(cat \"$dir/pid\")\" 2>/dev/null; do sleep 0.02; done; exit 1\n\
            fi\n\
            if [ -f \"$dir/signed-in\" ]; then echo '{SIGNED_IN}'; else echo '{SIGNED_OUT}'; exit 1; fi ;;\n\
          'auth login')\n\
@@ -57,6 +58,11 @@ fn write_claude(program: &Path, version: &str, login: &str) {
     fs::write(program, script).unwrap();
     fs::set_permissions(program, fs::Permissions::from_mode(0o755)).unwrap();
 }
+
+/// An `auth login` that records its process id in `pid` and ends once `claude` is
+/// signed in.
+const UNTIL_SIGNED_IN: &str = r#"echo $$ > "$dir/pid.tmp"; mv "$dir/pid.tmp" "$dir/pid"
+while [ ! -f "$dir/signed-in" ]; do sleep 0.02; done"#;
 
 /// An `auth login` that records its process id in `pid` and then waits far
 /// longer than [`PATIENCE`], so only being stopped can end it in time.
@@ -411,12 +417,13 @@ async fn a_sign_in_that_renews_a_login_outlives_the_old_ones_word() {
 }
 
 /// The sign-in ends after Claude Code said that it is signed out, and before the
-/// check asks how the sign-in goes.
+/// check asks how the sign-in goes: the fake holds its answer until the sign-in's
+/// process is gone.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sign_in_that_ends_while_claude_code_is_asked_shows_signed_in() {
-    let login = r#"while [ ! -f "$dir/signed-in" ]; do sleep 0.05; done"#;
-    let setup = Setup::with_claude("2.1.296", login).await;
+    let setup = Setup::with_claude("2.1.296", UNTIL_SIGNED_IN).await;
     setup.sign_in(SignInMethod::Subscription).await.unwrap();
+    setup.login_pid().await;
     fs::write(setup.path("late"), "").unwrap();
 
     let check = setup.check().await;

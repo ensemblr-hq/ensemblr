@@ -63,7 +63,9 @@ login)
   if [ "$2" = status ]; then
     [ -f "$dir/unsure" ] && exit 2
     if [ -f "$dir/late" ]; then
-      rm "$dir/late"; touch "$dir/signed-in"; sleep 1
+      rm "$dir/late"; touch "$dir/signed-in"
+      while [ ! -f "$dir/pid" ]; do sleep 0.02; done
+      while kill -0 "$(cat "$dir/pid")" 2>/dev/null; do sleep 0.02; done
       echo 'Not logged in' >&2; exit 1
     fi
     [ -f "$dir/signed-in" ] && exit 0
@@ -693,10 +695,12 @@ async fn a_codex_sign_in_that_renews_a_login_outlives_the_old_ones_word() {
 }
 
 /// The sign-in ends after Codex said that it is signed out, and before the check
-/// asks how the sign-in goes.
+/// asks how the sign-in goes: the fake holds its answer until the sign-in's process
+/// is gone.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_codex_sign_in_that_ends_while_codex_is_asked_shows_signed_in() {
-    let login = r#"while [ ! -f "$dir/signed-in" ]; do sleep 0.05; done"#;
+    let login = r#"echo $$ > "$dir/pid.tmp"; mv "$dir/pid.tmp" "$dir/pid"
+while [ ! -f "$dir/signed-in" ]; do sleep 0.02; done"#;
     let rig = Rig::start("exit 0", false, Some(login)).await;
     rig.fix(
         Harness::Codex,

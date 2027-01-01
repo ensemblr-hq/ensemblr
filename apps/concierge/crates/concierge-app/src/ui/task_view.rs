@@ -372,17 +372,20 @@ impl TaskView {
         &self.connectors
     }
 
-    /// Why the Task's agent stopped, unless the failed turn right above says the
-    /// same. An agent that stopped on its own later says something new.
+    /// Why the Task's agent stopped, unless the failed turn above says the same,
+    /// with nothing but notices after it, such as of a model the user picked since.
+    /// An agent that stopped on its own later says something new.
     fn stopped(&self, cx: &Context<'_, Self>) -> Option<String> {
         let model = self.model.read(cx);
         let Some(TaskStatus::Failed { message }) = model.info().map(|info| &info.status) else {
             return None;
         };
-        let is_said = matches!(
-            model.timeline().items().last(),
-            Some(Item::Failure(failed)) if failed.message == *message
-        );
+        let latest = model
+            .timeline()
+            .items()
+            .iter()
+            .rfind(|item| !matches!(item, Item::Notice { .. }));
+        let is_said = matches!(latest, Some(Item::Failure(failed)) if failed.message == *message);
         (!is_said).then(|| {
             tr_with(
                 "timeline-agent-stopped",
