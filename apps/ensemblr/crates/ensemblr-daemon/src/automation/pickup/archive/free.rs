@@ -1,15 +1,16 @@
 //! Whether a Workspace its pickup is done with is free to go: nothing in it
 //! works or waits, the user hasn't taken it over and archiving it would lose
 //! nothing. What can't be read counts against it. The checks in memory come
-//! first and git last.
+//! first and git last, and each check answers the guard that stopped it.
 
 use std::sync::Arc;
 
 use ensemblr_core::plan::PlanState;
 use ensemblr_core::{BranchName, Lifecycle, MoveId, SessionId, WorkspaceId};
 use ensemblr_protocol::{GoalStatus, SessionState, SessionSummary, WorkState};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension as _, params};
 
+use super::guard::Guard;
 use super::left::{self, Left};
 use crate::control::ops::conversation::turn_open;
 use crate::git::{WorkspaceGit, read};
@@ -18,25 +19,30 @@ use crate::shared::Shared;
 use crate::store::StoreError;
 use crate::{review, sessions, stats, terminals, workspaces};
 
-/// The prompts of a Session's own thread that something other than the daemon's
-/// Continue at reset sent. A record doesn't say who sent one.
+/// The prompts of a Session's own thread that started a turn and that something
+/// other than the daemon's Continue at reset sent. A record doesn't say who sent
+/// one. A Steer joined the turn that ran, so it isn't one of them (ADR 0330).
 const PROMPTS: &str = "SELECT COUNT(*) FROM timeline WHERE session = ?1 AND kind = 'user_prompt'
-     AND parent_call IS NULL AND json_extract(body, '$.kind.continued_by') IS NULL";
+     AND parent_call IS NULL AND json_extract(body, '$.kind.continued_by') IS NULL
+     AND json_extract(body, '$.kind.steered') IS NOT 1";
 
-/// Whether the last step of a Session's own thread was text: the newest of what
-/// it wrote, thought or ran, what it was told and a turn that failed. A failure
-/// the user's Stop writes is one. No row says that a turn ended well, so one a
-/// restart, or closing its chat, cut off right after a text passes.
-const ANSWERED: &str = "SELECT EXISTS (SELECT 1 FROM (SELECT kind FROM timeline
-     WHERE session = ?1 AND parent_call IS NULL AND kind IN
+/// The kind of the last step of a Session's own thread, or `steer`: the newest
+/// of what it wrote, thought or ran, what it was told and a turn that failed. A
+/// failure the user's Stop writes is one. No row says that a turn ended well, so
+/// one a restart, or closing its chat, cut off right after a text passes for an
+/// answer.
+const LAST_STEP: &str = "SELECT CASE WHEN kind = 'user_prompt'
+         AND json_extract(body, '$.kind.steered') IS 1 THEN 'steer' ELSE kind END
+     FROM timeline WHERE session = ?1 AND parent_call IS NULL AND kind IN
          ('text', 'thinking', 'tool_call', 'tool_result', 'user_prompt', 'failure')
-     ORDER BY seq DESC LIMIT 1) WHERE kind = 'text')";
+     ORDER BY seq DESC LIMIT 1";
 
 /// Whether any message waits in a Session's queue, a parked one included.
 const QUEUED: &str = "SELECT EXISTS (SELECT 1 FROM queued_messages WHERE session = ?1)";
 
 /// Whether a later check could still archive `workspace`: no pull or merge
-/// request is on record for it and none of its Sessions holds a second prompt.
+/// request is on record for it and no message started a second turn in any of
+/// its Sessions.
 /// Neither clears, unlike a pin, an open window or changed files.
 pub(in crate::automation::pickup) fn could_be_free(
     shared: &Shared,
@@ -68,7 +74,8 @@ fn unrequested(shared: &Shared, workspace: WorkspaceId) -> bool {
     })
 }
 
-/// Whether `session` holds a prompt beyond the one it was started with.
+/// Whether `session` holds a prompt that started a turn beyond the one it was
+/// started with.
 ///
 /// # Errors
 ///
@@ -81,99 +88,135 @@ fn prompted_again(sql: &Connection, session: SessionId) -> Result<bool, StoreErr
 /// What the checks that read only memory say of `left`, and whether its last
 /// known change totals show nothing to lose: whether it is worth an archive
 /// task at this tick.
-pub(super) fn looks_free(shared: &Shared, left: &Left) -> bool {
-    let holds_work = shared
-        .live
-        .hub
-        .changes(left.workspace)
-        .is_some_and(|changes| changes.files > 0 || changes.ahead > 0);
-    !holds_work
-        && !shared.automations.has_failed_to_archive(left.workspace)
-        && untaken_and_at_rest(shared, left, None)
+///
+/// # Errors
+///
+/// The guard that keeps it.
+pub(super) fn looks_free(shared: &Shared, left: &Left) -> Result<(), Guard> {
+    if let Some(changes) = shared.live.hub.changes(left.workspace) {
+        Guard::Commits.keeps_if(changes.ahead > 0)?;
+        Guard::Changes.keeps_if(changes.files > 0)?;
+    }
+    Guard::ArchiveFailed.keeps_if(shared.automations.has_failed_to_archive(left.workspace))?;
+    untaken_and_at_rest(shared, left, None)
 }
 
 /// Whether the Workspace of `left` may be archived now. `own` is the hold the
 /// caller has on it.
-pub(super) async fn is_free(shared: &Arc<Shared>, left: &Left, own: Option<MoveId>) -> bool {
-    untaken_and_at_rest(shared, left, own)
-        && busy::of(shared, left.workspace).await.is_empty()
-        && unwritten_and_merged(shared, left).await
+///
+/// # Errors
+///
+/// The guard that keeps it.
+pub(super) async fn is_free(
+    shared: &Arc<Shared>,
+    left: &Left,
+    own: Option<MoveId>,
+) -> Result<(), Guard> {
+    untaken_and_at_rest(shared, left, own)?;
+    Guard::ScriptOrJob.keeps_if(!busy::of(shared, left.workspace).await.is_empty())?;
+    unwritten_and_merged(shared, left).await
 }
 
 /// Whether no other hold than `own` is on the Workspace of `left`, its record
 /// shows the user left it alone, no app shows it, no pull request was recorded
 /// for it, its terminals are idle and each of its Sessions is at rest. All of
 /// it is read from memory, at once.
-pub(super) fn untaken_and_at_rest(shared: &Shared, left: &Left, own: Option<MoveId>) -> bool {
-    record_untaken(shared, left)
-        && hold::holding(shared, left.workspace).is_none_or(|held| Some(held) == own)
-        && !review::open_in_an_app(shared, left.workspace)
-        && !terminals::has_work(shared, left.workspace)
-        && unrequested(shared, left.workspace)
-        && left::sessions_of(shared, left.workspace)
-            .into_iter()
-            .all(|session| at_rest(shared, session))
+///
+/// # Errors
+///
+/// The guard that keeps it.
+pub(super) fn untaken_and_at_rest(
+    shared: &Shared,
+    left: &Left,
+    own: Option<MoveId>,
+) -> Result<(), Guard> {
+    let workspace = left.workspace;
+    record_untaken(shared, left)?;
+    let held = hold::holding(shared, workspace);
+    Guard::Moving.keeps_if(held.is_some() && held != own)?;
+    Guard::OpenInAnApp.keeps_if(review::open_in_an_app(shared, workspace))?;
+    Guard::Terminal.keeps_if(terminals::has_work(shared, workspace))?;
+    Guard::ReviewRequest.keeps_if(!unrequested(shared, workspace))?;
+    left::sessions_of(shared, workspace)
+        .into_iter()
+        .try_for_each(|session| at_rest(shared, session))
 }
 
 /// Whether the record of the Workspace of `left` is live and ready, not
 /// pinned, never archived, with no live Child worktree, no chat outside the
 /// pickup's own tree and no plan still open.
-fn record_untaken(shared: &Shared, left: &Left) -> bool {
+///
+/// # Errors
+///
+/// The guard that keeps it.
+fn record_untaken(shared: &Shared, left: &Left) -> Result<(), Guard> {
     let records = shared.state.records();
-    records
+    let entry = records
         .workspaces
         .get(&left.workspace)
-        .is_some_and(|entry| {
-            let workspace = &entry.workspace;
-            entry.work == WorkState::Ready
-                && entry.archive.is_none()
-                && workspace.lifecycle == Lifecycle::Live
-                && !workspace.pinned
-                && workspace.live_children().next().is_none()
-                && workspace.sessions.iter().all(|(id, record)| {
-                    (*id == left.root || record.lineage.root == Some(left.root))
-                        && !record.plan.as_ref().is_some_and(|plan| {
-                            matches!(plan.state, PlanState::Pending | PlanState::Refining)
-                        })
-                })
-        })
+        .ok_or(Guard::Unreadable)?;
+    let workspace = &entry.workspace;
+    Guard::NotReady
+        .keeps_if(entry.work != WorkState::Ready || workspace.lifecycle != Lifecycle::Live)?;
+    Guard::ArchivedBefore.keeps_if(entry.archive.is_some())?;
+    Guard::Pinned.keeps_if(workspace.pinned)?;
+    Guard::ChildWorktree.keeps_if(workspace.live_children().next().is_some())?;
+    workspace.sessions.iter().try_for_each(|(id, record)| {
+        let own = *id == left.root || record.lineage.root == Some(left.root);
+        Guard::OtherChat.keeps_if(!own)?;
+        Guard::OpenPlan.keeps_if(
+            record
+                .plan
+                .as_ref()
+                .is_some_and(|plan| matches!(plan.state, PlanState::Pending | PlanState::Refining)),
+        )
+    })
 }
 
-/// Whether `session` neither works nor waits: no turn, reserved turn or plan
-/// being handed off, and [`rests`].
-fn at_rest(shared: &Shared, session: SessionId) -> bool {
-    shared
-        .live
-        .hub
-        .session(session)
-        .is_some_and(|feed| rests(&feed.summary()))
-        && !turn_open(shared, session)
-        && !shared
-            .agent
-            .modes
-            .facts(session)
-            .is_some_and(|facts| facts.running)
-        && !shared.agent.plans.handing_off(session)
+/// Whether `session` neither works nor waits: [`settled`], with no turn,
+/// reserved turn or plan being handed off.
+///
+/// # Errors
+///
+/// The guard that keeps its Workspace.
+fn at_rest(shared: &Shared, session: SessionId) -> Result<(), Guard> {
+    let feed = shared.live.hub.session(session);
+    settled(&feed.ok_or(Guard::SessionUnknown)?.summary())?;
+    let reserved = shared.agent.modes.facts(session);
+    Guard::Turn.keeps_if(
+        turn_open(shared, session)
+            || reserved.is_some_and(|facts| facts.running)
+            || shared.agent.plans.handing_off(session),
+    )
 }
 
 /// Whether `summary` shows a Session with nothing under way or to come: no turn
 /// or review, no armed Continue at reset, no queued message, no background work
 /// it has or may have, and no unfinished goal.
-fn rests(summary: &SessionSummary) -> bool {
-    matches!(
+///
+/// # Errors
+///
+/// The guard that keeps its Workspace.
+fn settled(summary: &SessionSummary) -> Result<(), Guard> {
+    let activity = &summary.activity;
+    Guard::Turn.keeps_if(!matches!(
         summary.state,
         SessionState::Idle | SessionState::Failed { .. } | SessionState::Closed
-    ) && summary.continue_at.is_none()
-        && summary.queued == 0
-        && summary.activity.background == 0
-        && !summary.activity.stale
-        && matches!(summary.activity.goal, None | Some(GoalStatus::Complete))
+    ))?;
+    Guard::ContinueAtReset.keeps_if(summary.continue_at.is_some())?;
+    Guard::Queued.keeps_if(summary.queued > 0)?;
+    Guard::Background.keeps_if(activity.background > 0 || activity.stale)?;
+    Guard::Goal.keeps_if(!matches!(activity.goal, None | Some(GoalStatus::Complete)))
 }
 
 /// Whether the pickup's Session of `left` finished with an answer, only the
-/// pickup wrote to its Workspace and its worktree holds nothing its Base branch
-/// doesn't, read off the async threads.
-async fn unwritten_and_merged(shared: &Arc<Shared>, left: &Left) -> bool {
+/// pickup started turns in its Workspace and its worktree holds nothing its Base
+/// branch doesn't, read off the async threads.
+///
+/// # Errors
+///
+/// The guard that keeps it.
+async fn unwritten_and_merged(shared: &Arc<Shared>, left: &Left) -> Result<(), Guard> {
     let branch = {
         let records = shared.state.records();
         records
@@ -182,53 +225,86 @@ async fn unwritten_and_merged(shared: &Arc<Shared>, left: &Left) -> bool {
             .map(|entry| entry.workspace.branch.clone())
     };
     let (Some(branch), Ok(git)) = (branch, workspaces::git(shared, left.workspace)) else {
-        return false;
+        return Err(Guard::Unreadable);
     };
     let shared = Arc::clone(shared);
     let left = *left;
-    tokio::task::spawn_blocking(move || unwritten(&shared, &left) && nothing_to_lose(&git, &branch))
-        .await
-        .unwrap_or(false)
+    tokio::task::spawn_blocking(move || {
+        unwritten(&shared, &left)?;
+        nothing_to_lose(&git, &branch)
+    })
+    .await
+    .unwrap_or(Err(Guard::Unreadable))
 }
 
 /// Whether the root Session of `left` got as far as an answer, no message waits
-/// for any Session of its Workspace and none holds a prompt but the one it was
-/// started with, a sub-agent's brief included.
-fn unwritten(shared: &Shared, left: &Left) -> bool {
+/// for any Session of its Workspace, none was left at a Steer and none holds a
+/// prompt that started a turn but the one it was started with, a sub-agent's
+/// brief included.
+///
+/// # Errors
+///
+/// The guard that keeps it.
+fn unwritten(shared: &Shared, left: &Left) -> Result<(), Guard> {
     let sessions = left::sessions_of(shared, left.workspace);
     sessions::flush_timeline(shared);
-    let read = |sql: &Connection| -> Result<bool, StoreError> {
-        let root = params![left.root.to_string()];
-        if !sql.query_row(ANSWERED, root, |row| row.get::<_, bool>(0))? {
-            return Ok(false);
+    let read = |sql: &Connection| -> Result<Result<(), Guard>, StoreError> {
+        if last_step(sql, left.root)?.as_deref() != Some("text") {
+            return Ok(Err(Guard::Unanswered));
         }
         for session in &sessions {
             let queued: bool =
                 sql.query_row(QUEUED, params![session.to_string()], |row| row.get(0))?;
-            if queued || prompted_again(sql, *session)? {
-                return Ok(false);
-            }
+            let kept = if queued {
+                Guard::Queued
+            } else if prompted_again(sql, *session)? {
+                Guard::PromptedAgain
+            } else if last_step(sql, *session)?.as_deref() == Some("steer") {
+                Guard::SteerUnanswered
+            } else {
+                continue;
+            };
+            return Ok(Err(kept));
         }
-        Ok(true)
+        Ok(Ok(()))
     };
     shared.state.store().read(read).unwrap_or_else(|error| {
         tracing::warn!(%error, "couldn't read what was written to a pickup's Workspace");
-        false
+        Err(Guard::Unreadable)
     })
+}
+
+/// What [`LAST_STEP`] says of `session`; `None` when it has done nothing yet.
+///
+/// # Errors
+///
+/// [`StoreError`] when the timeline can't be read.
+fn last_step(sql: &Connection, session: SessionId) -> Result<Option<String>, StoreError> {
+    let session = params![session.to_string()];
+    Ok(sql
+        .query_row(LAST_STEP, session, |row| row.get(0))
+        .optional()?)
 }
 
 /// Whether the worktree of `git` is on `branch` with nothing uncommitted or
 /// untracked and no commit its Base branch hasn't.
-fn nothing_to_lose(git: &WorkspaceGit, branch: &BranchName) -> bool {
-    let clean = || {
+///
+/// # Errors
+///
+/// The guard that keeps it.
+fn nothing_to_lose(git: &WorkspaceGit, branch: &BranchName) -> Result<(), Guard> {
+    let look = || {
         let repo = read::open(&git.worktree).ok()?;
         let (head, on) = read::head(&repo).ok()?;
         let base = stats::base_tip(&repo, git.base.as_ref()?, &git.remote)?;
         let ahead = read::ahead_behind(&repo, head, base).ok()?.0;
         let changed = read::status_paths(&repo).ok()?;
-        Some(on.as_deref() == Some(branch.as_str()) && ahead == 0 && changed.is_empty())
+        Some((on, ahead, changed))
     };
-    clean() == Some(true)
+    let (on, ahead, changed) = look().ok_or(Guard::Unreadable)?;
+    Guard::OtherBranch.keeps_if(on.as_deref() != Some(branch.as_str()))?;
+    Guard::Commits.keeps_if(ahead > 0)?;
+    Guard::Changes.keeps_if(!changed.is_empty())
 }
 
 #[cfg(test)]
@@ -240,7 +316,12 @@ mod tests {
     use ensemblr_core::{SessionId, WorkspaceId};
     use ensemblr_protocol::{ActivityBrief, ContinueAt, GoalStatus, SessionState, SessionSummary};
 
-    use super::rests;
+    use super::settled;
+
+    /// Whether nothing `summary` shows keeps its Workspace.
+    fn rests(summary: &SessionSummary) -> bool {
+        settled(summary).is_ok()
+    }
 
     /// A Session that answered and is idle.
     fn idle() -> SessionSummary {

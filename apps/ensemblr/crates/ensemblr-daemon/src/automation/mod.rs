@@ -122,6 +122,8 @@ pub(crate) struct Automations {
     started: Instant,
     recoveries: Mutex<BTreeMap<ProjectId, Duration>>,
     failed_archives: Mutex<BTreeSet<WorkspaceId>>,
+    /// What was logged as keeping a finished pickup's Workspace.
+    kept_archives: Mutex<BTreeSet<(WorkspaceId, pickup::Guard)>>,
     #[cfg(test)]
     skew: Mutex<Duration>,
     #[cfg(test)]
@@ -171,6 +173,7 @@ impl Default for Automations {
             started: Instant::now(),
             recoveries: Mutex::default(),
             failed_archives: Mutex::default(),
+            kept_archives: Mutex::default(),
             #[cfg(test)]
             skew: Mutex::default(),
             #[cfg(test)]
@@ -305,6 +308,12 @@ impl Automations {
     /// started.
     pub(crate) fn has_failed_to_archive(&self, workspace: WorkspaceId) -> bool {
         lock(&self.failed_archives).contains(&workspace)
+    }
+
+    /// Notes that `guard` keeps `workspace` from its automatic archive, and
+    /// answers whether it is the first time since the daemon started.
+    fn first_kept(&self, workspace: WorkspaceId, guard: pickup::Guard) -> bool {
+        lock(&self.kept_archives).insert((workspace, guard))
     }
 
     /// Keeps `task` so the daemon's stop ends it.

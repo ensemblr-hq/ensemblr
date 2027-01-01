@@ -2,13 +2,14 @@
 //! issues it still finds marked is archived when nothing in it works, nothing
 //! would be lost and the user hasn't taken it over. All of that is looked at
 //! again with the Workspace held, so a message, a Move, a later run or a change
-//! of the selected Machine that comes first wins.
+//! of the selected Machine that comes first wins. What keeps one is logged once
+//! (ADR 0330).
 
 mod free;
+mod guard;
 mod left;
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use ensemblr_core::{MoveId, ProjectId, WorkspaceId};
 use ensemblr_protocol::WorkState;
@@ -17,6 +18,7 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 pub(super) use self::free::could_be_free;
+pub(in crate::automation) use self::guard::Guard;
 use self::left::Left;
 pub(super) use self::left::sessions_of;
 use crate::automation::permit::permit;
@@ -51,9 +53,31 @@ pub(in crate::automation) fn archive_unmarked(
     }
     left::unmarked(shared, project)
         .into_iter()
-        .filter(|left| free::looks_free(shared, left))
-        .map(|left| tokio::spawn(archive(Arc::clone(shared), left)))
+        .filter_map(|(left, allowed)| {
+            allowed
+                .and_then(|()| free::looks_free(shared, &left))
+                .map(|()| tokio::spawn(archive(Arc::clone(shared), left)))
+                .inspect_err(|guard| log_kept(shared, &left, *guard))
+                .ok()
+        })
         .collect()
+}
+
+/// Logs that `guard` keeps the Workspace of `left`, the first time it does since
+/// the daemon started. One an archive holds already is on its way out: a Move
+/// never goes to the Environment it leaves, so a hold that does is an archive's.
+fn log_kept(shared: &Shared, left: &Left, guard: Guard) {
+    let (project, workspace, block) = (left.by.project, left.workspace, left.by.automation);
+    let held_for = shared.state.holds().get(&workspace).map(|held| held.to);
+    let leaving = held_for.is_some_and(|to| to == environment::facts(shared).environment);
+    if !leaving && shared.automations.first_kept(workspace, guard) {
+        tracing::info!(
+            %project,
+            %workspace,
+            %block,
+            "kept a pickup's Workspace its block is done with: {guard}"
+        );
+    }
 }
 
 /// A Workspace held as a Move holds it (ADR 0194), so nothing can start in it
@@ -99,37 +123,42 @@ type Kept = (Reserved, OwnedMutexGuard<()>, runner::Turn);
 /// as it is, then while it is held, and a last time under its lock. An update
 /// waits for it, and one that fails once begun isn't tried again.
 async fn archive(shared: Arc<Shared>, left: Left) {
-    if !free::is_free(&shared, &left, None).await {
-        return;
+    if let Err(guard) = free::is_free(&shared, &left, None).await {
+        return log_kept(&shared, &left, guard);
     }
     #[cfg(test)]
     workspaces::pause::pause_for_test(&shared, workspaces::pause::PauseAt::BeforeArchive).await;
     let Some(_admitted) = shared.updates.admit() else {
-        return;
+        return log_kept(&shared, &left, Guard::Stopping);
     };
-    let Some((reserved, gate, turn)) = reserve(&shared, &left).await else {
-        return;
+    let (reserved, gate, turn) = match reserve(&shared, &left).await {
+        Ok(kept) => kept,
+        Err(Some(guard)) => return log_kept(&shared, &left, guard),
+        Err(None) => return,
     };
     let (project, workspace, block) = (left.by.project, left.workspace, left.by.automation);
-    let (hold, began) = (reserved.hold, AtomicBool::new(false));
+    let (hold, looked) = (reserved.hold, OnceLock::new());
     let last_look = || {
         let _held = (gate, turn);
-        let go = may_go(&shared, &left, hold);
-        began.store(go, Ordering::Relaxed);
-        go
+        looked.get_or_init(|| may_go(&shared, &left, hold)).is_ok()
     };
-    match workspaces::archive_if(&shared, workspace, last_look).await {
-        Ok(_) => tracing::info!(
+    let archived = workspaces::archive_if(&shared, workspace, last_look).await;
+    match (archived, looked.get()) {
+        (Ok(_), _) => tracing::info!(
             %project,
             %workspace,
             %block,
             "archived a pickup's Workspace: none of its issues is marked any more"
         ),
-        Err(failure) if began.load(Ordering::Relaxed) => {
+        (Err(failure), Some(Ok(()))) => {
             shared.automations.archive_failed(workspace);
             tracing::warn!(%project, %workspace, %failure, "couldn't archive a pickup's Workspace");
         }
-        Err(failure) => {
+        (Err(_), Some(Err(guard))) => {
+            drop(reserved);
+            log_kept(&shared, &left, *guard);
+        }
+        (Err(failure), None) => {
             tracing::debug!(%project, %workspace, %failure, "left a pickup's Workspace for later");
         }
     }
@@ -138,21 +167,27 @@ async fn archive(shared: Arc<Shared>, left: Left) {
 /// Holds the Workspace of `left` and, only if it is still free to go, held,
 /// answers the hold with the Project's gate and the Fleet's turn, taken in that
 /// order.
-async fn reserve(shared: &Arc<Shared>, left: &Left) -> Option<Kept> {
+///
+/// # Errors
+///
+/// The guard that keeps the Workspace, or `None` when its block is no longer
+/// done with it. The hold is let go first.
+async fn reserve(shared: &Arc<Shared>, left: &Left) -> Result<Kept, Option<Guard>> {
     let gate = shared.automations.gate(left.by.project).lock_owned().await;
-    let reserved = Reserved::take(shared, left.workspace)?;
+    let reserved = Reserved::take(shared, left.workspace).ok_or(Guard::Moving)?;
     for session in sessions_of(shared, left.workspace) {
         sessions::settled(shared, session).await;
     }
-    if !left::still_unmarked(shared, left)
-        || !free::is_free(shared, left, Some(reserved.hold)).await
-    {
-        return None;
+    if !left::still_unmarked(shared, left) {
+        return Err(None);
     }
+    free::is_free(shared, left, Some(reserved.hold)).await?;
     #[cfg(test)]
     workspaces::pause::pause_for_test(shared, workspaces::pause::PauseAt::BeforeLastLook).await;
-    let turn = runner::turn(shared, Some(left.by.project)).await.ok()?;
-    Some((reserved, gate, turn))
+    let turn = runner::turn(shared, Some(left.by.project))
+        .await
+        .map_err(|_held| Guard::BlockOff)?;
+    Ok((reserved, gate, turn))
 }
 
 /// Whether the Workspace of `left`, held as `hold` and locked, may go this
@@ -160,10 +195,15 @@ async fn reserve(shared: &Arc<Shared>, left: &Left) -> Option<Kept> {
 /// say of it, asked again. What the user did since the slow checks wins, so
 /// the in-memory look comes last: the block's check reads the checkout and the
 /// store, and an app may open the Workspace while it waits on them.
-fn may_go(shared: &Shared, left: &Left, hold: MoveId) -> bool {
+///
+/// # Errors
+///
+/// The guard that keeps it.
+fn may_go(shared: &Shared, left: &Left, hold: MoveId) -> Result<(), Guard> {
     let (project, block) = (left.by.project, left.by.automation);
-    left::declared(shared, left.by)
-        .is_some_and(|approved| permit(shared, project, block, Some(approved)).is_ok())
-        && !shared.automations.has_failed_to_archive(left.workspace)
-        && free::untaken_and_at_rest(shared, left, Some(hold))
+    let permitted = left::declared(shared, left.by)
+        .is_some_and(|approved| permit(shared, project, block, Some(approved)).is_ok());
+    Guard::BlockOff.keeps_if(!permitted)?;
+    Guard::ArchiveFailed.keeps_if(shared.automations.has_failed_to_archive(left.workspace))?;
+    free::untaken_and_at_rest(shared, left, Some(hold))
 }

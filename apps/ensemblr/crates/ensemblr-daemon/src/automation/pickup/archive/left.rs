@@ -1,8 +1,7 @@
 //! Which pickup Workspaces are done with: the block that made one has run
 //! since its Sessions last stopped working, read everything, and found none of
-//! its issues marked. A Workspace made for an issue after another block's isn't
-//! looked at. Workspace ids are made in time order, so they say which came
-//! first.
+//! its issues marked. A Workspace made for an issue after another block's stays.
+//! Workspace ids are made in time order, so they say which came first.
 
 use std::collections::BTreeMap;
 
@@ -15,6 +14,7 @@ use ensemblr_protocol::{AutomationRunView, LeftOutReason, PickupNotice, PickupRe
 
 use super::super::report::{self, Kept};
 use super::super::{PickedSession, hold, issues_of, pass, sessions_picked};
+use super::guard::Guard;
 use crate::automation::store;
 use crate::control::ops::conversation;
 use crate::integrations::links;
@@ -40,9 +40,11 @@ pub(super) fn declared(shared: &Shared, by: AutomationRef) -> Option<Fingerprint
     Some(declared.get(&by.automation)?.action.fingerprint(&picked))
 }
 
-/// The live Workspaces of `project` whose block is done with them, and which
-/// the user has on and approved as it is declared now.
-pub(super) fn unmarked(shared: &Shared, project: ProjectId) -> Vec<Left> {
+/// The live Workspaces of `project` whose block is done with them, each with
+/// what the Project's blocks say of its archive: a guard when another block made
+/// an earlier one for an issue of it, or the user doesn't have its own block on
+/// and approved as it is declared now.
+pub(super) fn unmarked(shared: &Shared, project: ProjectId) -> Vec<(Left, Result<(), Guard>)> {
     let (enabled, kept, latest) = {
         let store = shared.state.store();
         (
@@ -60,32 +62,37 @@ pub(super) fn unmarked(shared: &Shared, project: ProjectId) -> Vec<Left> {
         .filter(|picked| picked.by.project == project)
         .collect();
     let made = made(shared, &picked, &kept);
+    let allowed = |picked: &PickedSession, own: &Made| {
+        Guard::EarlierWorkspace.keeps_if(made_earlier(&made, picked, own))?;
+        let approved = enabled.get(&picked.by.automation).is_some_and(|approved| {
+            declared(shared, picked.by).is_some_and(|now| approved.approves(now))
+        });
+        Guard::BlockOff.keeps_if(!approved)
+    };
     picked
         .iter()
-        .filter(|picked| first_block(&made, picked))
-        .filter(|picked| {
-            let run = latest.get(&picked.by.automation);
-            run.is_some_and(|run| says_unmarked(shared, picked, run, &kept))
-        })
-        .filter(|picked| {
-            enabled.get(&picked.by.automation).is_some_and(|approved| {
-                declared(shared, picked.by).is_some_and(|now| approved.approves(now))
+        .filter_map(|picked| {
+            let own = made.get(&picked.workspace).filter(|own| own.live)?;
+            let run = latest.get(&picked.by.automation)?;
+            says_unmarked(shared, picked, run, &kept).then(|| {
+                let left = Left {
+                    workspace: picked.workspace,
+                    by: picked.by,
+                    root: picked.session,
+                };
+                (left, allowed(picked, own))
             })
-        })
-        .map(|picked| Left {
-            workspace: picked.workspace,
-            by: picked.by,
-            root: picked.session,
         })
         .collect()
 }
 
-/// Whether the Workspace of `left` is still one of [`unmarked`]'s: a later run
-/// of its block may have found an issue of it marked again, or one of its
-/// Sessions may have worked since.
+/// Whether the Workspace of `left` is still one of [`unmarked`]'s that may go: a
+/// later run of its block may have found an issue of it marked again, or one of
+/// its Sessions may have worked since.
 pub(super) fn still_unmarked(shared: &Shared, left: &Left) -> bool {
     let now = unmarked(shared, left.by.project);
-    now.iter().any(|other| other.workspace == left.workspace)
+    now.iter()
+        .any(|(other, allowed)| other.workspace == left.workspace && allowed.is_ok())
 }
 
 /// A Workspace a pickup made.
@@ -123,19 +130,15 @@ fn made(shared: &Shared, picked: &[PickedSession], kept: &[Kept]) -> BTreeMap<Wo
         .collect()
 }
 
-/// Whether the Workspace of `picked` is a live one of `made`, and no other
-/// block made an earlier one for any of its issues: the brake on two blocks
-/// that send an issue back and forth.
-fn first_block(made: &BTreeMap<WorkspaceId, Made>, picked: &PickedSession) -> bool {
-    let Some(own) = made.get(&picked.workspace).filter(|own| own.live) else {
-        return false;
-    };
+/// Whether another block than the one that started `picked` made an earlier
+/// Workspace of `made` for any issue of `own`, the one of `picked`: the brake on
+/// two blocks that send an issue back and forth.
+fn made_earlier(made: &BTreeMap<WorkspaceId, Made>, picked: &PickedSession, own: &Made) -> bool {
     let shares = |other: &Made| {
         let mut theirs = other.issues.iter();
         theirs.any(|theirs| own.issues.iter().any(|mine| same_issue(mine, theirs)))
     };
-    !made
-        .range(..picked.workspace)
+    made.range(..picked.workspace)
         .any(|(_, other)| other.block != picked.by.automation && shares(other))
 }
 
