@@ -9,13 +9,11 @@ review-panel-uncommitted = Modifiche senza commit
 # The source menu's group of commits.
 review-panel-commits = Commit
 
-# The uncommitted changes, on the strip's chip that leaves them.
+# The uncommitted changes, as the source picker names them.
 review-panel-uncommitted-short = Senza commit
 
 # The source menu's button.
 review-panel-choose-source = Scegli le modifiche da mostrare
-
-# The chip that goes back to All changes.
 
 # The grouping toggle, while the list is flat.
 review-panel-group-by-folder = Raggruppa per cartella

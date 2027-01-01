@@ -55,8 +55,8 @@ pub(super) fn scenes() -> Vec<Surface> {
             d.click("changes-source");
         }),
         surface("surface-review-source-chip", on("review-changes"), |d| {
-            // Uncommitted changes, the menu's second row: the ⋮ turns into
-            // a chip that goes back to All changes.
+            // Uncommitted changes, the menu's second row, which the
+            // picker in the island then names.
             d.click("changes-source");
             d.click_below("changes-source", 49.);
             d.find("changes-source-uncommitted");
@@ -91,7 +91,7 @@ pub(super) fn scenes() -> Vec<Surface> {
                 d.click("changes-source");
                 // All changes, Uncommitted | Commits, two commits |
                 // Discard All Uncommitted Changes…, opening under the
-                // strip's ⋮.
+                // island's picker.
                 d.click_below("changes-source", 177.);
             });
             d.find("dialog-ok");

@@ -776,7 +776,7 @@ fn the_selected_row_is_the_shown_workspaces_file_in_the_preview_tab_in_front(
     assert_eq!(front_path(Some(external), cx), None);
 }
 
-/// What draws the All files tab's tool, as the tab strip's end does.
+/// What draws the All files tab's tool, as the island does.
 struct FilesTools(Entity<super::files::FilesTab>);
 
 impl gpui::Render for FilesTools {

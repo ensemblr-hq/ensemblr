@@ -327,8 +327,8 @@ impl Render for ChangesTab {
     /// only when the feed moved (so a view drawn before its observer ran
     /// still shows the latest), keeping the bar's strip clear so a file's
     /// counts never run under it, and taking ↑ and ↓ while the keyboard is
-    /// in the list. While the tools float, the rows start below them and
-    /// scroll under them; a note, or a line in the list's place, stays below.
+    /// in the list. The rows start below the island and scroll under it; a
+    /// note, or a line in the list's place, stays below the island.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.relayout(cx);
         self.keys.watch(window, cx);
@@ -353,12 +353,11 @@ impl Render for ChangesTab {
                     .update(cx, |review, _| review.clear_list_focus());
             }
         }
+        let notes = list.as_ref().and_then(|list| self.notes(list, cx));
         let room = list
             .as_ref()
-            .is_some_and(|list| !list.files.is_empty())
+            .is_some_and(|list| !list.files.is_empty() && notes.is_none())
             .then_some(parts::TOOLS_ROOM);
-        let notes = list.as_ref().and_then(|list| self.notes(list, cx));
-        let room = room.filter(|_| notes.is_none());
         let body: AnyElement = match &list {
             None => parts::quiet(words::LOADING, cx).pt_3().into_any_element(),
             Some(list) if list.files.is_empty() => empty(

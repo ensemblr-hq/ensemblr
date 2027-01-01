@@ -419,8 +419,8 @@ impl FilesTab {
 impl Render for FilesTab {
     /// The tab: its rows, laid out again only when the tree moved, keeping
     /// the bar's strip clear so a long name or "large" never runs under
-    /// it, and taking ↑ and ↓ while the keyboard is in the list. While the
-    /// tools float, the rows start below them and scroll under them.
+    /// it, and taking ↑ and ↓ while the keyboard is in the list. The rows
+    /// start below the island and scroll under it.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.relayout(cx);
         self.keys.watch(window, cx);

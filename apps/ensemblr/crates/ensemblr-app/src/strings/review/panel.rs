@@ -27,7 +27,7 @@ pub(crate) const UNCOMMITTED: Msg = msg("review-panel-uncommitted");
 /// The source menu's group of commits.
 pub(crate) const COMMITS: Msg = msg("review-panel-commits");
 
-/// A commit's short id, on its chip and as its badge in the source menu.
+/// A commit's short id, in the source picker and as its badge in the menu.
 pub(crate) fn commit_id(commit: CommitId) -> String {
     commit.to_string().chars().take(7).collect()
 }
@@ -44,7 +44,7 @@ pub(crate) fn commit_subject(commit: &CommitInfo) -> String {
     format!("{subject}{cut}")
 }
 
-/// The uncommitted changes, on the strip's chip that leaves them.
+/// The uncommitted changes, as the source picker names them.
 pub(crate) const UNCOMMITTED_SHORT: Msg = msg("review-panel-uncommitted-short");
 /// The source menu's button.
 pub(crate) const CHOOSE_SOURCE: Msg = msg("review-panel-choose-source");

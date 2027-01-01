@@ -9,13 +9,11 @@ review-panel-uncommitted = Изменения без коммита
 # The source menu's group of commits.
 review-panel-commits = Коммиты
 
-# The uncommitted changes, on the strip's chip that leaves them.
+# The uncommitted changes, as the source picker names them.
 review-panel-uncommitted-short = Без коммита
 
 # The source menu's button.
 review-panel-choose-source = Выбрать, какие изменения показывать
-
-# The chip that goes back to All changes.
 
 # The grouping toggle, while the list is flat.
 review-panel-group-by-folder = Группировать по папкам

@@ -19,7 +19,7 @@ use super::RightPanel;
 use crate::model::layout::RIGHT_MAX;
 use crate::model::review::PanelTab;
 use crate::model::review::changes::{Grouping, testing};
-use crate::model::workspaces::testing::{child_worktree, workspace, workspace_id};
+use crate::model::workspaces::testing::{child_worktree, project, workspace, workspace_id};
 use crate::state::app::Feed;
 use crate::state::review::ReviewState;
 use crate::ui::chat::view::ChatTabsView;
@@ -332,6 +332,22 @@ fn a_workspace_with_no_agent_has_no_island_until_the_first(cx: &mut TestAppConte
     redraw(cx);
     assert!(probe::bounds(TOOLS).is_some());
     assert!(probe::bounds("agents-closed").is_none(), "none closed");
+
+    let app = review.read_with(cx, |review, _| review.app().clone());
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(WorkspacesEvent::Resubscribed {
+                projects: vec![project(1, "ensemblr")],
+                workspaces: vec![workspace(1, 1, "Review the diff")],
+                sessions: Vec::new(),
+                harnesses: Vec::new(),
+            }),
+            cx,
+        );
+    });
+    redraw(cx);
+    assert!(probe::bounds(TOOLS).is_none());
+    assert_eq!(row("agents-empty").top(), line, "back at the top");
 }
 
 #[gpui::test]

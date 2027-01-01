@@ -351,7 +351,7 @@ fn next_stop<'a, T>(
 /// rows sit inside the padding the list's bounds and its viewport differ by,
 /// `parts::ROW` tall, shifted by the scroll. At the right it is the bar's
 /// strip, at the left and the foot the same, and the head has what is left:
-/// more while the tools float there. `None` before the first frame, and for a
+/// more where the list keeps the island's room. `None` before the first frame, and for a
 /// row outside the viewport.
 fn row_bounds(scroll: &UniformListScrollHandle, index: usize) -> Option<Bounds<Pixels>> {
     let state = scroll.0.borrow();
