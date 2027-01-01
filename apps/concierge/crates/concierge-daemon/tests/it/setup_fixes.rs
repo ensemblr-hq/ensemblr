@@ -484,12 +484,12 @@ async fn an_old_codex_from_homebrew_is_too_old_until_the_cask_updated_it() {
     let rig = Rig::start("exit 0", true, Some("exit 0")).await;
     let program = from_cask(&rig);
     let current = fs::read_to_string(&program).unwrap();
-    fs::write(rig.path("codex-new"), &current).unwrap();
+    fs::copy(&program, rig.path("codex-new")).unwrap();
     fs::write(&program, current.replace("0.166.0", "0.165.0")).unwrap();
     executable(
         &rig.path("brew-bin/brew"),
         &format!(
-            "echo \"$@\" > '{0}/brew-arguments'\ncat '{0}/codex-new' > '{1}'",
+            "echo \"$@\" > '{0}/brew-arguments'\nmv '{0}/codex-new' '{1}'",
             rig.directory.path().display(),
             program.display()
         ),
@@ -506,9 +506,11 @@ async fn an_old_codex_from_homebrew_is_too_old_until_the_cask_updated_it() {
         },
     )
     .await;
-    let updated = rig.check_until(|check| !codex_of(check).outdated).await;
+    let updated = rig
+        .check_until(|check| codex_of(check).version.as_deref() == Some("0.166.0"))
+        .await;
 
-    assert_eq!(codex_of(&updated).version.as_deref(), Some("0.166.0"));
+    assert!(!codex_of(&updated).outdated);
     assert_eq!(
         fs::read_to_string(rig.path("brew-arguments"))
             .unwrap()
