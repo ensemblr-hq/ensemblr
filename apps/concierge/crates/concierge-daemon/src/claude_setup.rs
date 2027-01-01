@@ -249,6 +249,11 @@ impl ClaudeSetup {
             .is_ok_and(|found| found.contains(&harness))
     }
 
+    /// Whether a sign-in was waiting when it was last looked at.
+    async fn is_signing_in(&self) -> bool {
+        matches!(&*self.sign_in.lock().await, SignInState::Waiting { .. })
+    }
+
     /// Where the sign-in stands, taking in how it ended if it has. Once
     /// Claude Code is `logged_in`, by this sign-in or from a terminal, one
     /// still waiting is stopped, since finishing it later would sign in over
@@ -353,10 +358,26 @@ impl Registry {
     /// Whether the user's `claude` is installed, recent enough and signed
     /// in, and how a sign-in the daemon started goes. It never fails: a
     /// `claude` that won't say is [`ClaudeStatus::Unknown`].
+    ///
+    /// A sign-in that ends while `claude` is asked may do so just after it said
+    /// that it is signed out, so `claude` is asked again.
     pub(crate) async fn check_claude(&self) -> ClaudeCheck {
+        let was_waiting = self.shared.claude_setup.is_signing_in().await;
+        let check = Box::pin(self.look_at_claude()).await;
+        if was_waiting && check.sign_in.is_none() && check.status == ClaudeStatus::LoggedOut {
+            Box::pin(self.look_at_claude()).await
+        } else {
+            check
+        }
+    }
+
+    /// What [`Registry::check_claude`] finds at one look. Diagnostics and the
+    /// setup screen check from time to time, so a Codex or Pi installed since the
+    /// daemon started is found too. The probe after the daemon started skips a
+    /// Claude Code that isn't signed in, and the first look that finds it ready
+    /// runs it (ADR 0056).
+    async fn look_at_claude(&self) -> ClaudeCheck {
         let setup = &self.shared.claude_setup;
-        // Diagnostics and the setup screen check from time to time, so a
-        // Codex or Pi installed since the daemon started is found too.
         self.shared.look_for_missing();
         let (cli, restarting) = match &self.shared.backend {
             Some(backend) => (Some(backend.cli().clone()), false),
@@ -400,8 +421,6 @@ impl Registry {
             ),
         };
         let outdated = version.is_some_and(is_outdated);
-        // The probe after the daemon started skips a Claude Code that isn't
-        // signed in; the first check that finds it ready runs it (ADR 0056).
         if status == ClaudeStatus::Ready && !outdated && !restarting {
             connectors::probe_after_sign_in(&self.shared);
         }

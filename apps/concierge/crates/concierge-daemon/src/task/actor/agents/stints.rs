@@ -20,7 +20,7 @@ use crate::connectors::{self, Undecided};
 use crate::task::actor::events::{keep_read_pictures, text_in};
 use crate::task::actor::session::send_with_memory;
 use crate::task::actor::{Actor, Signal, Slot, Started, Starting, describe};
-use crate::task::failed::{Failed, Heard};
+use crate::task::failed::{Failed, Heard, answer_beside};
 use crate::task::launch::Seat;
 use crate::task::outputs::Outputs;
 use crate::task::record;
@@ -437,16 +437,4 @@ impl Actor {
         let failed = stint.heard.settle(reason, crash);
         self.agent_ended(id, End::Failed(failed)).await;
     }
-}
-
-/// The answer in `result` that the message of `failed` doesn't give: a turn
-/// stopped after its answer still has one for whoever started the agent.
-fn answer_beside(failed: &Failed, result: &TurnResult) -> Option<String> {
-    result
-        .result
-        .clone()
-        .filter(|answer| {
-            !result.is_error && !result.subtype.is_error() && *answer != failed.message
-        })
-        .filter(|answer| !answer.trim().is_empty())
 }

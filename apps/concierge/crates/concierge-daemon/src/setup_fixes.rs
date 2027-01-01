@@ -295,6 +295,14 @@ impl SetupFixes {
             .contains(&harness)
     }
 
+    /// Whether a sign-in to `harness` was waiting when it was last looked at.
+    pub(crate) async fn is_signing_in(&self, harness: Harness) -> bool {
+        matches!(
+            self.sign_ins.lock().await.get(&harness),
+            Some(HarnessSignIn::Waiting(..))
+        )
+    }
+
     /// Where the sign-in to `harness` stands, taking in how it ended if it
     /// has. Once the Harness is `logged_in`, one still waiting is stopped,
     /// since finishing it later would sign in over that, and one that failed

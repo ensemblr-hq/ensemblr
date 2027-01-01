@@ -23,6 +23,9 @@ const WIDTHS: [(f32, &str); 3] = [(960., "-960"), (1440., "-1440"), (2560., "-25
 /// How tall the windows are.
 const HEIGHT: f32 = 900.;
 
+/// The room around a button that its keyboard ring takes, in pixels.
+const RING_ROOM: f32 = 4.;
+
 /// What Codex says of a login that ran out: long, with nothing to break it at.
 const EXPIRED: &str = "Your access token could not be refreshed because your refresh token was \
 revoked. Please log out and sign in again. {\"error\":\"invalid_grant\",\"error_description\":\
@@ -203,7 +206,7 @@ fn render((scene, size): (Scene, (f32, f32)), mode: ThemeMode, path: &Path) {
     window.attach_state(state_with(status), history(kinds));
     open_folds(&mut window, scene);
     if let Scene::Focused(button) = scene {
-        focus_by_keyboard(&mut window, button);
+        focus_by_keyboard(&mut window, button, RING_ROOM);
     }
     window.shoot(path);
 }

@@ -32,10 +32,11 @@ const CONTEXT_FULL: &str = r#"<
 > {"type":"result","subtype":"success","is_error":false,"terminal_reason":"prompt_too_long","result":"Prompt is too long","session_id":"{{session_id}}"}
 "#;
 
-/// Claude Code says it hit a limit, and answers all the same.
+/// Claude Code says it failed, in words the `error` in it stands for, and answers
+/// all the same.
 const GOES_ON: &str = r#"<
 > {"type":"system","subtype":"init","session_id":"{{session_id}}"}
-> {"type":"assistant","message":{"id":"m1","model":"<synthetic>","content":[{"type":"text","text":"Rate limited"}]},"error":"rate_limit","session_id":"{{session_id}}","parent_tool_use_id":null}
+> {"type":"assistant","message":{"id":"m1","model":"<synthetic>","content":[{"type":"text","text":"It failed"}]},"error":"{{error}}","session_id":"{{session_id}}","parent_tool_use_id":null}
 > {"type":"assistant","message":{"id":"m2","model":"opus","content":[{"type":"text","text":"Here it is."}]},"session_id":"{{session_id}}","parent_tool_use_id":null}
 > {"type":"result","subtype":"success","is_error":false,"result":"Here it is.","session_id":"{{session_id}}"}
 "#;
@@ -118,7 +119,16 @@ async fn a_turn_that_only_its_driver_knows_failed_is_kept_as_failed() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn what_went_wrong_before_an_answer_is_said_in_its_place_and_fails_nothing() {
-    let harness = Harness::start(&format!("{HANDSHAKE}{GOES_ON}"));
+    for error in ["rate_limit", "invalid_request"] {
+        goes_on_after(error).await;
+    }
+}
+
+/// Checks that Claude Code saying `error` and then answering is an answered turn,
+/// with what it said first.
+async fn goes_on_after(error: &str) {
+    let goes_on = GOES_ON.replace("{{error}}", error);
+    let harness = Harness::start(&format!("{HANDSHAKE}{goes_on}"));
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
     let mut subscription = client.subscribe_task(task).await.unwrap();
@@ -145,7 +155,7 @@ async fn what_went_wrong_before_an_answer_is_said_in_its_place_and_fails_nothing
             other => format!("{other:?}"),
         })
         .collect();
-    assert_eq!(said, ["Rate limited", "Here it is."]);
+    assert_eq!(said, ["It failed", "Here it is."], "{error}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

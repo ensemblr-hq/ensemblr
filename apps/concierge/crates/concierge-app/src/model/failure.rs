@@ -122,13 +122,11 @@ pub(crate) fn turn(failed: &FailedTurn, around: Around) -> Failure {
         .collect();
     Failure {
         title: failures::sentence(cause.cause.failure, &around.harness.to_string()).into(),
-        next: Some(
-            elsewhere(cause, around.harness)
-                .or_else(|| unsorted(cause, &failed.message))
-                .unwrap_or_else(|| turn_next(cause.cause.failure, around).to_owned())
-                .into(),
-        ),
-        command: command(cause, around.harness),
+        next: elsewhere(cause, around.harness)
+            .or_else(|| unsorted(cause, &failed.message))
+            .or_else(|| turn_next(cause.cause.failure, around).map(str::to_owned))
+            .map(Into::into),
+        command: command(cause, around),
         detail: detail(cause, around.details),
         recoveries,
         ..Failure::default()
@@ -152,14 +150,17 @@ pub(crate) fn agent(result: &ToolResult, around: Around) -> Failure {
         Some(around.harness),
         detail(cause, around.details),
     );
-    let signed_in = failure == TurnFailure::NotSignedIn && around.sign_in == SignIn::Done;
+    let next = match around.sign_in {
+        SignIn::Done if failure == TurnFailure::NotSignedIn => Some(failures::ask_again().into()),
+        SignIn::Unavailable if failure == TurnFailure::NotSignedIn => None,
+        _ => row.next,
+    };
     Failure {
         next: elsewhere(cause, around.harness)
             .or_else(|| unsorted(cause, &result.output))
             .map(Into::into)
-            .or_else(|| signed_in.then(|| failures::ask_again().into()))
-            .or(row.next),
-        command: command(cause, around.harness),
+            .or(next),
+        command: command(cause, around),
         recoveries: ways(cause, around)
             .into_iter()
             .filter(|way| matches!(way, Way::SignIn | Way::StatusPage | Way::Diagnostics))
@@ -237,10 +238,11 @@ fn unsorted(cause: &EntryCause, message: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The command that signs in to `harness`, when `cause` is about that and no
-/// button here can.
-fn command(cause: &EntryCause, harness: Harness) -> Option<gpui::SharedString> {
-    failures::sign_in_command(cause.cause.failure, Some(harness)).filter(|_| cause.here)
+/// The command that signs in to the Harness of `around`, when `cause` is about
+/// that, this Machine has it and no button here can.
+fn command(cause: &EntryCause, around: Around) -> Option<gpui::SharedString> {
+    failures::sign_in_command(cause.cause.failure, Some(around.harness))
+        .filter(|_| cause.here && around.sign_in != SignIn::Unavailable)
 }
 
 /// What the Harness said of `cause`, behind Details, `open` or not.
@@ -249,13 +251,21 @@ fn detail(cause: &EntryCause, open: bool) -> Option<Detail> {
     Some(failures::detail(said, cause.cause.http_status, open))
 }
 
-/// What to do about a turn that ended in `failure`, as `around` has it.
-fn turn_next(failure: TurnFailure, around: Around) -> &'static str {
-    match failure {
+/// What to do about a turn that ended in `failure`, as `around` has it: nothing
+/// for who can't write to the Task. The line names no button that is gone.
+fn turn_next(failure: TurnFailure, around: Around) -> Option<&'static str> {
+    around.writes.then(|| match failure {
         TurnFailure::NotSignedIn if around.sign_in == SignIn::Done => {
             tr("timeline-failure-next-again")
         }
         TurnFailure::NotSignedIn if around.harness == Harness::Pi => tr("timeline-failure-next-pi"),
+        TurnFailure::NotSignedIn
+        | TurnFailure::LimitReached { .. }
+        | TurnFailure::Cancelled { .. }
+            if around.picked_up =>
+        {
+            tr("timeline-failure-next-again")
+        }
         TurnFailure::NotSignedIn => tr("timeline-failure-next-sign-in"),
         TurnFailure::RateLimit { .. } | TurnFailure::Billing => tr("timeline-failure-next-plan"),
         TurnFailure::Refusal | TurnFailure::InvalidRequest => tr("timeline-failure-next-change"),
@@ -270,7 +280,7 @@ fn turn_next(failure: TurnFailure, around: Around) -> &'static str {
         | TurnFailure::Disconnected
         | TurnFailure::Interrupted
         | TurnFailure::Other => tr("timeline-failure-next-again"),
-    }
+    })
 }
 
 #[cfg(test)]

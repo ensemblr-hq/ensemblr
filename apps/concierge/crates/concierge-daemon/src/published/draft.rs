@@ -76,7 +76,7 @@ pub(super) fn draft(history: &[Entry], scratch: &Path) -> Draft {
             let created = created.get(&path).copied().unwrap_or(false);
             wanted.push(path);
             PublishedEntryKind::Output { file, created }
-        } else if let Some(kind) = kept(&entry.kind) {
+        } else if let Some(kind) = kept(&entry.kind).filter(|_| !is_repeat(entries.last(), entry)) {
             kind
         } else {
             continue;
@@ -217,6 +217,24 @@ fn kept(kind: &EntryKind) -> Option<PublishedEntryKind> {
     })
 }
 
+/// Whether `entry` is a failed turn's notice whose words `last`, the message
+/// right before it, has already: an older Concierge kept both.
+fn is_repeat(last: Option<&PublishedEntry>, entry: &Entry) -> bool {
+    let EntryKind::Notice {
+        text: notice,
+        cause: Some(_),
+        ..
+    } = &entry.kind
+    else {
+        return false;
+    };
+    matches!(
+        last.map(|last| &last.kind),
+        Some(PublishedEntryKind::ClaudeMessage { text })
+            if !text.trim().is_empty() && notice.trim().ends_with(text.trim())
+    )
+}
+
 /// `text`, or the start of it with a line that says how much was cut when
 /// it is longer than a copy keeps. The cut falls on a character boundary,
 /// and the whole stays within [`MAX_PUBLISHED_TEXT`].
@@ -330,6 +348,31 @@ mod tests {
                     text: "The turn failed: Login expired".to_owned(),
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn a_failure_an_older_concierge_kept_twice_is_said_once() {
+        let history = [
+            message(1, Author::User, "hello"),
+            message(2, Author::Claude, "Login expired"),
+            entry(
+                3,
+                EntryKind::Notice {
+                    text: "The turn failed: Login expired".to_owned(),
+                    remedy: None,
+                    cause: Some(signed_out("Login expired")),
+                },
+            ),
+        ];
+
+        let copy = draft(&history, Path::new(SCRATCH));
+
+        assert_eq!(
+            kinds(&copy)[1..],
+            [&PublishedEntryKind::ClaudeMessage {
+                text: "Login expired".to_owned(),
+            }]
         );
     }
 

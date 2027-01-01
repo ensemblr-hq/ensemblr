@@ -34,7 +34,8 @@ const SIGNED_OUT: &str =
     r#"{"loggedIn": false, "authMethod": "none", "apiProvider": "firstParty"}"#;
 
 /// A `claude` at `program` that says it is `version`, is signed in while a
-/// file `signed-in` is beside it, can't say while a file `unsure` is, writes the arguments of `auth login` to
+/// file `signed-in` is beside it, can't say while a file `unsure` is, is signed in
+/// right after it said otherwise when a file `late` is, writes the arguments of `auth login` to
 /// `login-arguments` there and then runs `login`.
 fn write_claude(program: &Path, version: &str, login: &str) {
     let script = format!(
@@ -44,6 +45,9 @@ fn write_claude(program: &Path, version: &str, login: &str) {
          '--version '*) echo '{version} (Claude Code)' ;;\n\
          'auth status')\n\
            [ -f \"$dir/unsure\" ] && exit 2\n\
+           if [ -f \"$dir/late\" ]; then\n\
+             rm \"$dir/late\"; echo '{SIGNED_OUT}'; touch \"$dir/signed-in\"; sleep 1; exit 1\n\
+           fi\n\
            if [ -f \"$dir/signed-in\" ]; then echo '{SIGNED_IN}'; else echo '{SIGNED_OUT}'; exit 1; fi ;;\n\
          'auth login')\n\
            echo \"$@\" > \"$dir/login-arguments\"\n\
@@ -404,6 +408,21 @@ async fn a_sign_in_that_renews_a_login_outlives_the_old_ones_word() {
         "{check:?}"
     );
     assert_eq!(setup.check().await.sign_in, None);
+}
+
+/// The sign-in ends after Claude Code said that it is signed out, and before the
+/// check asks how the sign-in goes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_that_ends_while_claude_code_is_asked_shows_signed_in() {
+    let login = r#"while [ ! -f "$dir/signed-in" ]; do sleep 0.05; done"#;
+    let setup = Setup::with_claude("2.1.296", login).await;
+    setup.sign_in(SignInMethod::Subscription).await.unwrap();
+    fs::write(setup.path("late"), "").unwrap();
+
+    let check = setup.check().await;
+
+    assert_eq!(check.status, ClaudeStatus::Ready);
+    assert_eq!(check.sign_in, None);
 }
 
 /// A Claude Code that couldn't be asked may claim its old login a moment later.

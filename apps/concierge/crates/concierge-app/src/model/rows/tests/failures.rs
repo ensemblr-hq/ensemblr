@@ -2,7 +2,8 @@
 //! ended in an error, or Claude's last tool call failed and it said nothing
 //! after. A call Claude got past, or one that was refused, isn't one.
 
-use concierge_client::{Author, EntryKind, TurnOutcome, Update};
+use concierge_client::{Author, EntryCause, EntryKind, TurnOutcome, Update};
+use concierge_core::{FailureCause, TurnFailure};
 
 use super::{answer, calls, finish, item, returns, says, shown, timeline};
 use crate::model::rows::Row;
@@ -193,4 +194,31 @@ fn only_the_turn_that_failed_has_the_row() {
         .collect();
     assert_eq!(failed, [5]);
     assert_eq!(shown(&timeline, false).last(), Some(&item(5)));
+}
+
+/// A turn whose answer says `text`, and the notice that it failed as `failure`,
+/// saying the same.
+fn said_twice(failure: TurnFailure, text: &str) -> Timeline {
+    timeline(vec![
+        says(Author::User, "Sort my invoices"),
+        says(Author::Claude, text),
+        EntryKind::Notice {
+            text: format!("The turn failed: {text}"),
+            remedy: None,
+            cause: Some(EntryCause {
+                cause: FailureCause::said(failure, text),
+                here: true,
+            }),
+        },
+    ])
+}
+
+#[test]
+fn an_error_an_older_concierge_kept_as_an_answer_too_is_said_once() {
+    let old = said_twice(TurnFailure::Other, "Login expired");
+    let refused = said_twice(TurnFailure::Refusal, "I can't help with that.");
+
+    assert_eq!(old.items().len(), 2);
+    assert!(matches!(old.items().last(), Some(Item::Failure(_))));
+    assert_eq!(refused.items().len(), 3);
 }

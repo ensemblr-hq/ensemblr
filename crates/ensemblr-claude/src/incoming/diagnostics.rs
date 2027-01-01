@@ -19,9 +19,13 @@ impl Diagnostics {
     ///
     /// Claude Code can describe a full context window as an invalid request on its
     /// assistant frame and only name the context limit in the final result. A
-    /// generic result after an account limit can supply its HTTP status.
+    /// generic result after an account limit can supply its HTTP status. Once the
+    /// main thread writes on, it got past either, and neither explains the result.
     pub(crate) fn before(&mut self, event: &Event) -> impl Iterator<Item = Event> + use<> {
         let mut current = diagnostic(event);
+        if current.is_none() && is_main_thread(event) {
+            *self = Self::default();
+        }
         if matches!(event, Event::Result(_)) {
             if let Some(kind) = self.account_limit.take()
                 && let Some(Event::Failure(failure)) = &mut current
@@ -69,10 +73,15 @@ impl Diagnostics {
     }
 }
 
+/// Returns whether `event` is a message of the main thread, not a subagent's.
+fn is_main_thread(event: &Event) -> bool {
+    matches!(event, Event::Assistant(message) if message.parent_tool_use_id.is_none())
+}
+
 /// Classifies an event from Claude Code, returning its companion diagnostic.
 fn diagnostic(event: &Event) -> Option<Event> {
     match event {
-        Event::Assistant(message) if message.parent_tool_use_id.is_none() => assistant(message),
+        Event::Assistant(message) if is_main_thread(event) => assistant(message),
         Event::Result(result) => result_failure(result),
         Event::System(message) => system(message),
         _ => None,

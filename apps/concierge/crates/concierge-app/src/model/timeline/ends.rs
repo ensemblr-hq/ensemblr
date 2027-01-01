@@ -1,6 +1,6 @@
 //! How the timeline's turns ended: failed, or stopped by the user.
 
-use concierge_client::{EntryCause, TurnOutcome};
+use concierge_client::{Author, EntryCause, TurnOutcome};
 use concierge_core::{FailureCause, TurnFailure};
 
 use crate::model::rows::is_users;
@@ -63,7 +63,21 @@ impl Timeline {
 
     /// Adds the failure of a turn that ended saying `message`, as of `at`,
     /// with its `cause`.
+    ///
+    /// An older Concierge kept the same words as Claude's answer right before it,
+    /// which then goes, so the failure is said once. A model's refusal stays: it
+    /// is what Claude answered.
     pub(super) fn push_failure(&mut self, message: &str, cause: EntryCause, at: u64) {
+        let is_said = matches!(
+            self.items.last(),
+            Some(Item::Message { author: Author::Claude, text, .. })
+                if text.trim() == message.trim()
+        ) && self.owners.last() == Some(&None);
+        if is_said && cause.cause.failure != TurnFailure::Refusal {
+            self.items.pop();
+            self.stamps.pop();
+            self.owners.pop();
+        }
         let message = message.to_owned();
         self.push(Item::Failure(FailedTurn { message, cause }), at);
     }

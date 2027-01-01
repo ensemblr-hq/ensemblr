@@ -240,6 +240,7 @@ fn a_turn_the_user_picked_up_offers_no_sign_in_but_an_agent_still_does() {
     let of_agent = agent(&returned(EXPIRED, Some(lost)), later);
 
     assert_eq!(offers(&of_turn), Vec::<&str>::new());
+    assert_eq!(next(&of_turn), "Send your message again.");
     assert_eq!(offers(&of_agent), ["sign-in"]);
 }
 
@@ -258,6 +259,17 @@ fn nothing_is_offered_that_this_machine_cannot_do() {
     ] {
         let row = turn(&failed(failure, "it said", true), gone);
         assert_eq!(offers(&row), Vec::<&str>::new(), "{failure:?}");
+        assert_eq!(row.next, None, "{failure:?}");
+    }
+
+    let lost = cause(TurnFailure::NotSignedIn, EXPIRED, true);
+    for harness in [Harness::Codex, Harness::Pi] {
+        let row = agent(
+            &returned(EXPIRED, Some(lost.clone())),
+            Around { harness, ..gone },
+        );
+        assert_eq!(offers(&row), Vec::<&str>::new());
+        assert_eq!((row.next, row.command), (None, None));
     }
 }
 

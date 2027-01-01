@@ -57,7 +57,7 @@ pub(crate) struct Heard {
 
 impl Heard {
     /// Takes in `failure`. The first one holds, and a later one can only add
-    /// the HTTP status the first came without. An account limit that came after
+    /// the words and the HTTP status the first came without. An account limit that came after
     /// work is the exception: a later failure that says more takes its place, as
     /// a full context window does, which continuing wouldn't get past.
     pub(crate) fn failure(&mut self, failure: HarnessFailure) {
@@ -70,7 +70,10 @@ impl Heard {
             {
                 *first = failure;
             }
-            Some(first) => first.http_status = first.http_status.or(failure.http_status),
+            Some(first) => {
+                first.http_status = first.http_status.or(failure.http_status);
+                first.text = first.text.take().or(failure.text);
+            }
             None => self.failure = Some(failure),
         }
     }
@@ -115,19 +118,19 @@ impl Heard {
         result: &TurnResult,
         agent: &str,
     ) -> Result<Vec<TaskActivity>, Failed> {
-        let message = if result.is_error || result.subtype.is_error() {
-            describe_result(result, agent)
-        } else {
-            let Some(failure) = &mut self.failure else {
-                return Ok(self.recovered());
-            };
-            if says_its_answer(failure, result) {
-                failure.text = None;
+        let is_error = result.is_error || result.subtype.is_error();
+        let message = match &mut self.failure {
+            None if !is_error => return Ok(self.recovered()),
+            Some(failure) if !is_error || came_after_an_answer(failure, result) => {
+                if came_after_an_answer(failure, result) && failure.text == result.result {
+                    failure.text = None;
+                }
+                failure
+                    .text
+                    .clone()
+                    .unwrap_or_else(|| format!("{agent} ended the turn early."))
             }
-            failure
-                .text
-                .clone()
-                .unwrap_or_else(|| format!("{agent} ended the turn early."))
+            _ => describe_result(result, agent),
         };
         let otherwise = FailureCause::said(TurnFailure::Other, &message);
         Err(self.settle(message, otherwise))
@@ -173,13 +176,27 @@ const fn is_account_limit(kind: FailureKind) -> bool {
     matches!(kind, FailureKind::RateLimit | FailureKind::Billing)
 }
 
-/// Whether all that `failure` says is the answer in `result`, which the history
-/// has: a turn stopped after its answer says nothing else.
-fn says_its_answer(failure: &HarnessFailure, result: &TurnResult) -> bool {
+/// Whether `failure` cut the turn short after the answer in `result`, which the
+/// history has: that text then isn't why the turn failed.
+fn came_after_an_answer(failure: &HarnessFailure, result: &TurnResult) -> bool {
     matches!(
         failure.kind,
         FailureKind::Cancelled { .. } | FailureKind::Limit(_)
-    ) && failure.text.as_deref().map(str::trim) == result.result.as_deref().map(str::trim)
+    ) && result.errors.is_empty()
+        && result
+            .result
+            .as_deref()
+            .is_some_and(|answer| !answer.trim().is_empty())
+}
+
+/// The answer in `result` that the message of `failed` doesn't give: a turn cut
+/// short after its answer still has one for whoever started the agent.
+pub(crate) fn answer_beside(failed: &Failed, result: &TurnResult) -> Option<String> {
+    result
+        .result
+        .clone()
+        .filter(|answer| result.errors.is_empty() && !answer.trim().is_empty())
+        .filter(|answer| plain_text(answer) != plain_text(&failed.message))
 }
 
 #[cfg(test)]
@@ -190,7 +207,7 @@ mod tests {
     use serde_json::{Value, json};
     use uuid::Uuid;
 
-    use super::{Failed, Heard};
+    use super::{Failed, Heard, answer_beside};
 
     /// A failure of `kind` that said `text`, with the HTTP status `status`.
     fn failure(kind: FailureKind, text: &str, status: Option<u16>) -> HarnessFailure {
@@ -310,6 +327,49 @@ mod tests {
 
         assert_eq!(failed.message, "Claude Code ended the turn early.");
         assert_eq!(failed.cause, FailureCause::bare(stopped.into()));
+    }
+
+    #[test]
+    fn a_harness_that_cancels_after_its_answer_still_gives_the_answer() {
+        let mut heard = Heard::default();
+        heard.failure(HarnessFailure {
+            kind: FailureKind::Cancelled { by_hook: false },
+            text: None,
+            http_status: None,
+        });
+        let result = TurnResult {
+            is_error: true,
+            ..went_well("Half of it.")
+        };
+
+        let failed = heard.finish(&result, "Codex").unwrap_err();
+
+        assert_eq!(failed.message, "Codex ended the turn early.");
+        assert_eq!(
+            answer_beside(&failed, &result).as_deref(),
+            Some("Half of it.")
+        );
+    }
+
+    #[test]
+    fn a_later_failure_says_what_the_first_one_left_out() {
+        let mut heard = Heard::default();
+        heard.failure(HarnessFailure {
+            kind: FailureKind::NotSignedIn,
+            text: None,
+            http_status: None,
+        });
+        heard.failure(failure(FailureKind::Other, "token expired", Some(401)));
+
+        let failed = heard.settle(
+            "token expired".to_owned(),
+            FailureCause::bare(TurnFailure::Other),
+        );
+
+        assert_eq!(
+            failed.cause,
+            FailureCause::said(TurnFailure::NotSignedIn, "token expired").with_status(Some(401))
+        );
     }
 
     #[test]

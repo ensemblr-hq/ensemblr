@@ -43,6 +43,32 @@ fn an_invalid_request_keeps_precedence_over_an_unrelated_failure() {
     assert_eq!(diagnostics.before(&result).next(), None);
 }
 
+/// An answer after an invalid request or an account limit shows that Claude Code got past it.
+#[test]
+fn an_answer_ends_what_an_earlier_error_explains() {
+    let answer = event(&json!({"type":"assistant","message":{"content":[
+        {"type":"text","text":"Here it is."}
+    ]}}));
+    let done = event(&json!({"type":"result","subtype":"success"}));
+    let failed = event(&json!({"type":"result","subtype":"error_during_execution",
+        "is_error":true,"errors":["it broke"],"api_error_status":500}));
+    for error in ["invalid_request", "rate_limit"] {
+        let error = event(&json!({"type":"assistant","error":error,"message":{}}));
+        let mut diagnostics = super::Diagnostics::default();
+
+        diagnostics.before(&error).for_each(drop);
+        assert_eq!(diagnostics.before(&answer).next(), None);
+        assert_eq!(diagnostics.before(&done).next(), None);
+
+        diagnostics.before(&error).for_each(drop);
+        diagnostics.before(&answer).for_each(drop);
+        assert!(matches!(
+            diagnostics.before(&failed).collect::<Vec<_>>().as_slice(),
+            [Event::Failure(failure)] if failure.kind == FailureKind::Other
+        ));
+    }
+}
+
 /// Checks the classification and detail of assistant error names independently of stop reasons.
 #[test]
 fn assistant_errors_report_their_recovery_and_text() {
