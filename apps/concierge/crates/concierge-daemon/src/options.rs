@@ -126,31 +126,41 @@ impl Offered {
     /// an older list, so it changes nothing. Watchers hear only of a change.
     /// Returns whether the models changed.
     pub(crate) fn report(&self, session: &SessionOptions, started: Instant) -> bool {
-        let listed = self.last_listed();
-        if listed.is_some_and(|listed| started < listed) {
-            return false;
-        }
-        self.take(session, false)
+        self.take_unless_older(session, started, false)
     }
 
     /// Records what a listing that started at `started` read, as
     /// [`Offered::report`] does. Watchers hear of it even when it changed
-    /// nothing, since a Task may show the older list of its own process.
-    /// Returns whether the models changed.
+    /// nothing, since a Task may show the older list of its own process. Of two
+    /// listings that overlap, the one that started last stands. Returns whether
+    /// the models changed.
     pub(crate) fn list(&self, session: &SessionOptions, started: Instant) -> bool {
+        self.take_unless_older(session, started, true)
+    }
+
+    /// Takes in `session`, which a process that started at `started` reported
+    /// or, with `listing`, a listing read, unless a newer listing was taken in
+    /// before. None is taken in between the two steps. Returns whether the
+    /// models changed.
+    fn take_unless_older(&self, session: &SessionOptions, started: Instant, listing: bool) -> bool {
         let mut listed = self.last_listed();
-        *listed = Some(started);
-        self.take(session, true)
+        if is_older(started, *listed) {
+            return false;
+        }
+        if listing {
+            *listed = Some(started);
+        }
+        self.take(session, listing)
     }
 
     /// What a process that started at `started` and reported `session` offers
     /// now: its own commands, and the models of the last listing when that is
-    /// newer than the process (ADR 0327). One pinned to a model or level
-    /// doesn't say the Harness's defaults; what others said fills them in
-    /// (ADR 0094).
+    /// newer than the process (ADR 0327) or the process couldn't list any. One
+    /// pinned to a model or level doesn't say the Harness's defaults; what
+    /// others said fills them in (ADR 0094).
     pub(crate) fn current(&self, session: &SessionOptions, started: Instant) -> ClaudeOptions {
         let own = from_session(session);
-        if self.listed_after(started) {
+        if session.models.is_empty() || self.listed_after(started) {
             ClaudeOptions {
                 models: self.models(),
                 ..own
@@ -169,7 +179,7 @@ impl Offered {
     /// Whether the models were listed after a process that started at
     /// `started`, which then knows an older list.
     pub(crate) fn listed_after(&self, started: Instant) -> bool {
-        self.last_listed().is_some_and(|listed| started < listed)
+        is_older(started, *self.last_listed())
     }
 
     /// Locks and returns when the last listing started.
@@ -178,9 +188,19 @@ impl Offered {
     }
 
     /// Takes `session`'s options as the latest, and tells watchers when they
-    /// differ or `tell` says so. Returns whether the models changed.
+    /// differ or `tell` says so. One that couldn't list its models changes only
+    /// the commands. Returns whether the models changed.
     fn take(&self, session: &SessionOptions, tell: bool) -> bool {
-        let options = with_defaults(from_session(session), &self.models());
+        let reported = from_session(session);
+        if session.models.is_empty() {
+            self.latest.send_if_modified(|latest| {
+                let changed = latest.commands != reported.commands;
+                latest.commands = reported.commands;
+                changed || tell
+            });
+            return false;
+        }
+        let options = with_defaults(reported, &self.models());
         let values: Vec<String> = session
             .models
             .iter()
@@ -291,6 +311,12 @@ pub(crate) fn chosen_model(model: Option<String>) -> Result<Option<Model>, Failu
                 .map_err(|invalid| Failure::new(FailureKind::InvalidRequest, invalid.to_string()))
         })
         .transpose()
+}
+
+/// Whether a process or listing that started at `started` knows an older list
+/// than the listing that started at `listed`, if there was one.
+fn is_older(started: Instant, listed: Option<Instant>) -> bool {
+    listed.is_some_and(|listed| started < listed)
 }
 
 /// What a session offers, as clients see it: Claude Code's own pick and
@@ -497,7 +523,10 @@ mod tests {
         let before = Instant::now();
         let listing = before + Duration::from_secs(1);
 
+        assert!(!offered.listed_within(Duration::from_secs(60)));
         assert!(offered.list(&offering("new"), listing));
+        assert!(offered.listed_within(Duration::from_secs(60)));
+        assert!(!offered.list(&offering("old"), before));
         let older = offered.report(&offering("old"), before);
         let models = offered.models();
         let newer = offered.report(&offering("newest"), listing + Duration::from_secs(1));
@@ -508,6 +537,26 @@ mod tests {
             "{models:?}"
         );
         assert!(newer);
+    }
+
+    #[test]
+    fn a_process_that_lists_no_models_leaves_the_last_list() {
+        let offered = Offered::default();
+        offered.report(
+            &SessionOptions {
+                models: vec![listed("gpt", "GPT")],
+                commands: Vec::new(),
+            },
+            Instant::now(),
+        );
+        let before = offered.models();
+        let none = SessionOptions::default();
+
+        let changed = offered.report(&none, Instant::now());
+
+        assert!(!changed);
+        assert_eq!(offered.models(), before);
+        assert_eq!(offered.current(&none, Instant::now()).models, before);
     }
 
     #[test]

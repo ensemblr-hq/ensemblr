@@ -168,9 +168,8 @@ pub(crate) struct Warm {
     /// opened and abandoned would otherwise hold a process until the
     /// daemon stops.
     pub(crate) unused_after: Duration,
-    /// When it was ready, which is after it listed its models and before the
-    /// next spare starts (ADR 0327).
-    pub(crate) since: Instant,
+    /// When it was started, and with that listed its models (ADR 0327).
+    pub(crate) started: Instant,
 }
 
 /// Starts the actor for a Task.
@@ -205,7 +204,7 @@ fn prepare_actor(
     let started_at = initial
         .warm
         .as_ref()
-        .map_or_else(Instant::now, |warm| warm.since);
+        .map_or_else(Instant::now, |warm| warm.started);
     let own_options = initial
         .warm
         .as_ref()

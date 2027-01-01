@@ -11,9 +11,10 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use concierge_client::{
-    Client, HarnessStatus, TaskListEvent, TaskListSubscription, TurnOutcome, Update,
+    Client, ConnectorChangeSpec, ConnectorScope, HarnessStatus, TaskListEvent,
+    TaskListSubscription, TurnOutcome, Update,
 };
-use concierge_core::{ApprovalMode, Harness as TaskHarness};
+use concierge_core::{ApprovalMode, ConnectorSetting, Harness as TaskHarness};
 use concierge_daemon::WarmSpareSetup;
 use tokio::time::{sleep, timeout};
 
@@ -316,4 +317,37 @@ async fn claude_codes_models_are_listed_now_and_then_without_a_warm_spare() {
 
     let all = ["opus", "brandnew"];
     until_offered(&client, &mut list, TaskHarness::ClaudeCode, &all).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connector_that_is_off_stays_off_while_claude_codes_models_are_listed() {
+    let harness = Harness::with(&Fake {
+        scenario: &offering(&["opus"]),
+        model_probe: true,
+        relist_every: Some(Duration::from_millis(200)),
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+    client
+        .set_connectors(
+            ConnectorScope::Defaults,
+            false,
+            vec![ConnectorChangeSpec {
+                connector: Some("linear".to_owned()),
+                setting: Some(ConnectorSetting::Off),
+            }],
+        )
+        .await
+        .unwrap();
+    let under_way = harness.started().len() + 1;
+
+    eventually(|| harness.started().len() > under_way + 1).await;
+
+    let listings = harness.invocations().split_off(under_way);
+    assert!(
+        listings
+            .iter()
+            .all(|listing| listing.contains(r#""deniedMcpServers":[{"serverName":"linear"}]"#)),
+        "{listings:#?}"
+    );
 }

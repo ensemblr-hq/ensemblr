@@ -1,12 +1,11 @@
-//! The model probe: a short-lived `codex`, `pi` and `muse` that only list their
-//! models, so the composer offers them before a Task on either has sent
-//! its first message.
+//! The model probe: a short-lived `codex`, `pi`, `muse` and, without a warm
+//! spare, `claude` that only list their models, so the composer offers them
+//! before a Task on any has sent its first message.
 //!
 //! Claude Code's list comes early from the warm spare, and again from each
-//! spare that replaces it. Codex's and Pi's
-//! come from a Task's own session otherwise, and the store keeps the
-//! latest for the next start, so on a fresh install neither lists
-//! anything until a Task runs. Once the daemon starts, it starts each it
+//! spare that replaces it. Codex's and Pi's come from a Task's own session
+//! otherwise, and the store keeps the latest for the next start, so on a fresh
+//! install neither lists anything until a Task runs. Once the daemon starts, it starts each it
 //! has in the home directory at Full access, with no sandbox, reads its
 //! models, the one a session that names none runs on and the thinking
 //! level it runs each at, reports them as that Harness's offer and stops
@@ -17,7 +16,9 @@
 //! While the daemon runs, Pi's models are listed again after each change to
 //! its sign-ins, and Codex's and Muse Code's every few hours (ADR 0327). So are
 //! Claude Code's when no warm spare listed them in that time: none starts while
-//! Ensemblr is installed, or with the spare turned off.
+//! Ensemblr is installed, or with the spare turned off. That `claude` starts
+//! with the Connectors of a new Chat, so a server that is off stays off
+//! (ADR 0056).
 
 use std::future::Future;
 use std::path::PathBuf;
@@ -30,6 +31,7 @@ use ensemblr_pi::HomeWatch;
 use tokio::sync::watch;
 use tokio::time::{Instant, sleep};
 
+use crate::connectors;
 use crate::registry::Shared;
 use ensemblr_base::describe;
 
@@ -140,7 +142,8 @@ async fn run(shared: &Shared, harness: Harness) {
 }
 
 /// What `harness` offers in the home directory; `None` when this Machine
-/// doesn't have it.
+/// doesn't have it, or what Claude Code's new Chats may connect to can't be
+/// read.
 async fn probe(shared: &Shared, harness: Harness) -> Result<Option<SessionOptions>, StartError> {
     let home = shared.layout.home();
     match harness {
@@ -156,12 +159,13 @@ async fn probe(shared: &Shared, harness: Harness) -> Result<Option<SessionOption
             Some(muse) => muse.offered_with(&SpawnSettings::new(home)).await.map(Some),
             None => Ok(None),
         },
-        Harness::ClaudeCode => match &shared.backend {
-            Some(claude) => claude
-                .offered_with(&SpawnSettings::new(home))
-                .await
-                .map(Some),
-            None => Ok(None),
-        },
+        Harness::ClaudeCode => {
+            let connectors = connectors::for_plain_chat(shared).await;
+            let (Some(claude), Some(connectors)) = (&shared.backend, connectors) else {
+                return Ok(None);
+            };
+            let settings = connectors::listing_settings(home, &connectors.denied);
+            claude.offered_with(&settings).await.map(Some)
+        }
     }
 }

@@ -111,7 +111,10 @@ struct Reservation {
     /// How many times the Concierge Skills had been written when it
     /// started: it loaded them as they were then (ADR 0090).
     skills: u64,
-    /// When its `claude` was started, by the monotonic clock.
+    /// When its `claude` was started, and with that listed its models
+    /// (ADR 0327).
+    started: Instant,
+    /// When its `claude` was ready, by the monotonic clock.
     since: Instant,
     /// The same moment by the wall clock, which keeps counting while the
     /// machine sleeps.
@@ -297,7 +300,7 @@ impl Inner {
                 model: reservation.settings.model,
                 effort: reservation.settings.effort,
                 unused_after: self.setup.unused_after,
-                since: reservation.since,
+                started: reservation.started,
             },
         })
     }
@@ -499,6 +502,7 @@ impl Inner {
             self.remove_scratch(&scratch).await;
             return Err(PrepareError::NotPlain);
         };
+        let started = Instant::now();
         *lock(&self.reservation) = Some(Reservation {
             task,
             scratch: scratch.clone(),
@@ -508,10 +512,10 @@ impl Inner {
             settings: settings.clone(),
             build,
             skills: generation,
+            started,
             since: Instant::now(),
             since_wall: self.shared.clock.now(),
         });
-        let started = Instant::now();
         if let Err(error) = self.spare.prepare(settings).await {
             self.forget().await;
             return Err(PrepareError::Start(error));
