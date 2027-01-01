@@ -241,9 +241,8 @@ impl Harnesses {
             Ok(Ok(options)) if !options.models.is_empty() => {
                 let models = catalogue::entries(harness, &options);
                 catalogue::save(shared, harness, &models, &options);
-                lock(&self.listed).insert(harness, started);
                 lock(&self.commands).insert((None, harness), commands(&options));
-                if self.keep_models(harness, models) {
+                if self.list(harness, models, started) {
                     shared.live.hub.models_changed();
                 }
                 ready

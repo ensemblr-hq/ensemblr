@@ -19,9 +19,7 @@ use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
 use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq, TurnFailure};
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
-use ensemblr_harness::{
-    Background, Event, QuestionRequest, Session, SessionError, StopHold, wait_until,
-};
+use ensemblr_harness::{Background, Event, QuestionRequest, Session, StopHold, wait_until};
 use ensemblr_protocol::{Failure, QuestionAnswer, Response, SessionSetting, SessionState};
 use tokio::sync::{mpsc, oneshot};
 
@@ -229,8 +227,6 @@ pub(crate) fn spawn(
         out,
         gate,
         retiring: false,
-        outdated: false,
-        handing_over: None,
         stop_hold: StopHold::default(),
         after_stop: VecDeque::new(),
         drain_on_update: false,
@@ -262,11 +258,6 @@ pub(super) struct Actor {
     pub(super) gate: Gate,
     /// It lets its Harness go once no turn runs (`Command::Retire`).
     retiring: bool,
-    /// Its process doesn't know the model the Session was moved to (ADR 0327):
-    /// the next message goes to a new one.
-    outdated: bool,
-    /// The queued message a new process starts with, once this one has ended.
-    handing_over: Option<PromptId>,
     /// What the user's last Stop still refuses (ADR 0247).
     pub(super) stop_hold: StopHold,
     /// The queued prompts sent while a run the Stop ends was under way,
@@ -334,8 +325,6 @@ enum Ending {
     Restarted(Reply<()>),
     /// The daemon let go of it.
     Dropped,
-    /// A newer process takes the next message ([`Actor::outdated`]).
-    Outdated,
     /// Its tab was closed (phase 12's `close_tab`): at once, answered
     /// through `done`, or once its turn ended.
     Finished(Option<oneshot::Sender<bool>>),
@@ -345,13 +334,8 @@ impl Actor {
     /// Runs the Session until its commands or Harness end, then reaps the process.
     /// The select can cancel a read safely: the Harness only yields an event when it is ready.
     /// A grace-settled Codex Result ends the stream before another command can start a turn.
-    /// A message an outdated process turns away is let go of only after the
-    /// actor has: its sender then starts the new process and sends it again
-    /// (`open::deliver`).
     async fn run(mut self, mut commands: mpsc::Receiver<Command>) {
-        let (shared, id) = (Arc::clone(&self.out.shared), self.out.id);
         let mut updates = self.out.shared.updates.subscribe();
-        let mut turned_away = None;
         let ending = loop {
             let mut grace_result = false;
             tokio::select! {
@@ -360,12 +344,6 @@ impl Actor {
                     Some(Command::Restart { done }) => break Ending::Restarted(done),
                     Some(Command::CloseWhenIdle { done }) if !self.out.turn_open => {
                         break Ending::Finished(Some(done));
-                    }
-                    Some(message @ (Command::Send { .. } | Command::SendQueued { .. }))
-                        if self.outdated && !self.turn_running() =>
-                    {
-                        turned_away = Some(message);
-                        break Ending::Outdated;
                     }
                     Some(command) => self.command(command).await,
                     None => break Ending::Dropped,
@@ -398,37 +376,9 @@ impl Actor {
             if grace_result {
                 break Ending::Exited { after_grace: true };
             }
-            if self.handing_over.is_some() {
-                break Ending::Outdated;
-            }
         };
-        let next = self.handing_over;
         self.finish(ending).await;
-        drop(commands);
-        drop(turned_away);
-        if let Some(next) = next {
-            hand_over(&shared, id, next);
-        }
     }
-}
-
-/// Sends the message queued as `next` in `session` to a new process, now that
-/// the outdated one has ended. One that can't be sent holds the queue, as a
-/// failed message does.
-fn hand_over(shared: &Arc<Shared>, session: SessionId, next: PromptId) {
-    let shared = Arc::clone(shared);
-    shared.tasks.clone().spawn(async move {
-        let Err(failure) = followup::send_now(&shared, session, next).await else {
-            return;
-        };
-        tracing::warn!(%session, ?failure, "couldn't send a queued message to a new process");
-        if let Err(failure) = followup::set_parked(&shared, Some(session), true) {
-            tracing::warn!(%session, ?failure, "couldn't hold a Session's queue");
-        }
-        if let Some(feed) = shared.live.hub.session(session) {
-            followup::publish(&shared, &feed);
-        }
-    });
 }
 
 impl Actor {
@@ -496,16 +446,10 @@ impl Actor {
         match command {
             Command::Model { model, done } => {
                 let set = self.session.set_model(model.as_deref()).await;
-                self.outdated = self.refused_as_unknown(model.as_deref(), &set);
-                let set = if self.outdated { Ok(()) } else { set };
                 let _gone = done.send(self.out.changed(SessionSetting::Model, set));
             }
             Command::Thinking { level, done } => {
-                let set = if self.outdated {
-                    Ok(())
-                } else {
-                    self.session.set_thinking_level(level).await
-                };
+                let set = self.session.set_thinking_level(level).await;
                 let _gone = done.send(self.out.changed(SessionSetting::ThinkingLevel, set));
             }
             Command::MarkRead { done } => {
@@ -708,19 +652,6 @@ impl Actor {
                 mcp_servers,
             } => self.offered(tools, mcp_servers),
         }
-    }
-
-    /// Whether the Harness refused `model` in `set` only because its process is
-    /// older than the model: the process never listed it, and the Harness
-    /// offers it now.
-    fn refused_as_unknown(&self, model: Option<&str>, set: &Result<(), SessionError>) -> bool {
-        let Some(model) = model.filter(|_| matches!(set, Err(SessionError::Refused(_)))) else {
-            return false;
-        };
-        let known = &self.session.options().models;
-        let offered = self.out.shared.sessions.harnesses.models(self.out.harness);
-        known.iter().all(|known| known.value != model)
-            && offered.iter().any(|offered| offered.id == model)
     }
 
     /// What the Harness says it runs and loaded: its catalogue entry, the

@@ -438,14 +438,21 @@ impl Inner {
 
     /// Makes a Scratch and starts a `claude` for the next plain Chat, which
     /// starts with `start`.
+    ///
+    /// None starts while Ensemblr is connected: its token would belong to no
+    /// Task (ADR 0124), and a spare runs unsandboxed, where Ensemblr's root
+    /// would be writable. The skills are read once they are written, since a
+    /// later write makes the spare stale. The reservation is recorded before
+    /// `claude` starts, so a stop that interrupts the start still finds the
+    /// Scratch to remove. The handshake says what the next Chat's composer can
+    /// offer, and is the listing of Claude Code's models that open Tasks follow
+    /// (ADR 0327).
     async fn prepare(&self, start: ChatStart) -> Result<(), PrepareError> {
         let backend = self.shared.backend.as_ref().ok_or(PrepareError::NoClaude)?;
         let build = backend.cli().build().await;
         let connectors = connectors::for_plain_chat(&self.shared)
             .await
             .ok_or(PrepareError::Connectors)?;
-        // Its token would belong to no Task (ADR 0124), and a spare runs
-        // unsandboxed, where Ensemblr's root would be writable.
         if connectors.ensemblr
             || crate::ensemblr::read_only_root(&self.shared, None)
                 .await
@@ -468,7 +475,6 @@ impl Inner {
         )
         .with_model(start.model.clone())
         .with_thinking_level(start.thinking_level);
-        // Read once they are written: a later write makes the spare stale.
         let skills = crate::skills::prepared(&self.shared).await;
         let generation = self.shared.skills.generation();
         let agents = agents::Launched {
@@ -492,8 +498,6 @@ impl Inner {
             self.remove_scratch(&scratch).await;
             return Err(PrepareError::NotPlain);
         };
-        // Recorded before `claude` starts, so a stop that interrupts the
-        // start still finds the Scratch to remove.
         *lock(&self.reservation) = Some(Reservation {
             task,
             scratch: scratch.clone(),
@@ -511,9 +515,8 @@ impl Inner {
             self.forget().await;
             return Err(PrepareError::Start(error));
         }
-        // Its handshake says what the next Chat's composer can offer.
         if let Some(options) = self.spare.options()
-            && self.shared.offered.report(&options)
+            && self.shared.offered.list(&options, started)
         {
             self.shared.publish_models();
         }

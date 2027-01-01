@@ -90,12 +90,7 @@ impl Actor {
     /// Sends what waited for the stopped run to end, oldest first, until one
     /// starts a turn; the rest wait for that one. If one fails, the queue is
     /// held in its order and nothing more is sent until the user resumes it.
-    /// An outdated process sends none: the oldest starts the new one.
     pub(super) async fn send_deferred(&mut self) {
-        if self.outdated {
-            self.handing_over = self.after_stop.pop_front().map(|(id, _)| id);
-            return;
-        }
         while let Some((id, continued_by)) = self.after_stop.pop_front() {
             let admitted = self.out.shared.updates.admit();
             let result = match &admitted {

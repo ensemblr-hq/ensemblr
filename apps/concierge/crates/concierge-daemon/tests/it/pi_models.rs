@@ -13,12 +13,18 @@ use std::time::{Duration, Instant};
 use concierge_client::{
     Client, HarnessStatus, TaskListEvent, TaskListSubscription, TurnOutcome, Update,
 };
-use concierge_core::Harness as TaskHarness;
-use tokio::time::timeout;
+use concierge_core::{ApprovalMode, Harness as TaskHarness};
+use concierge_daemon::WarmSpareSetup;
+use tokio::time::{sleep, timeout};
 
+use crate::spare::spare;
 use crate::support::{
-    Fake, HANDSHAKE, Harness, PATIENCE, eventually, pi_task, replies, turn, updates_until,
+    Fake, HANDSHAKE, Harness, PATIENCE, REPLY, eventually, pi_task, replies, turn, updates_until,
 };
+
+/// Longer than the watch waits before it lists. That nothing more is listed
+/// shows only by waiting.
+const QUIET: Duration = Duration::from_secs(3);
 
 /// What Pi writes for a sign-in to mistral.
 const SIGN_IN: &str = r#"{"mistral":{"type":"api_key","key":"made-up"}}"#;
@@ -116,10 +122,10 @@ async fn a_sign_in_in_pi_reaches_new_tasks_and_the_chat_whose_pi_runs() {
     );
     assert_eq!(replies(&client, task.id).await, ["hi", "hi"]);
     let starts = harness.pi_starts();
-    let newest = starts.last().unwrap();
-    assert!(
-        newest.contains("--model mistral/large") && newest.contains("--session "),
-        "the Chat didn't go on with the new model: {starts:#?}"
+    assert_eq!(
+        starts.len() - listings(&harness),
+        1,
+        "the Chat lost its process: {starts:#?}"
     );
     let shown = client.subscribe_task(task.id).await.unwrap();
     assert!(
@@ -138,6 +144,8 @@ async fn each_change_in_pis_home_is_listed_once_and_a_listing_sets_off_no_other(
     let client = harness.client().await;
     let mut list = client.subscribe_task_list().await.unwrap();
     until_offered(&client, &mut list, TaskHarness::Pi, &["fake/pi-fake"]).await;
+    sleep(QUIET).await;
+    assert_eq!(listings(&harness), 1, "the first listing set off another");
 
     fs::write(in_pi_home(&harness, "auth.json"), SIGN_IN).unwrap();
     let signed_in = ["fake/pi-fake", "mistral/large"];
@@ -149,6 +157,7 @@ async fn each_change_in_pis_home_is_listed_once_and_a_listing_sets_off_no_other(
     .unwrap();
     let all = ["fake/pi-fake", "mistral/large", "local/tiny"];
     until_offered(&client, &mut list, TaskHarness::Pi, &all).await;
+    sleep(QUIET).await;
 
     assert_eq!(listings(&harness), 3);
 }
@@ -207,6 +216,7 @@ async fn a_listing_that_fails_leaves_the_last_list() {
     fs::write(&broken, "").unwrap();
     fs::write(in_pi_home(&harness, "auth.json"), SIGN_IN).unwrap();
     eventually(|| listings(&harness) == 2).await;
+    sleep(QUIET).await;
     assert_eq!(offered(&client, TaskHarness::Pi).await, ["fake/pi-fake"]);
 
     fs::remove_file(&broken).unwrap();
@@ -245,4 +255,47 @@ async fn codexs_models_are_listed_again_now_and_then() {
     .unwrap();
 
     until_offered(&client, &mut list, TaskHarness::Codex, &["gpt-sol"]).await;
+}
+
+/// What a `claude` answers the handshake with when it offers `models`, then
+/// its reply to a message.
+fn offering(models: &[&str]) -> String {
+    let models: Vec<String> = models
+        .iter()
+        .map(|model| format!(r#"{{"value":"{model}","displayName":"{model}","description":""}}"#))
+        .collect();
+    let answer = format!(
+        r#"{{"type":"control_response","response":{{"subtype":"success","request_id":"{{{{request_id}}}}","response":{{"models":[{}]}}}}}}"#,
+        models.join(",")
+    );
+    format!("<\n> {answer}\n{REPLY}")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_open_claude_code_chat_follows_what_a_newer_warm_spare_lists() {
+    let harness = Harness::with(&Fake {
+        scenario: &offering(&["opus"]),
+        warm_spare: Some(WarmSpareSetup {
+            max_age: Duration::from_secs(1),
+            ..spare()
+        }),
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+    let mut list = client.subscribe_task_list().await.unwrap();
+    until_offered(&client, &mut list, TaskHarness::ClaudeCode, &["opus"]).await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+    assert_eq!(
+        turn(&client, task.id, "hello").await,
+        TurnOutcome::Completed
+    );
+    let mut open = client.subscribe_task(task.id).await.unwrap();
+
+    harness.play(&offering(&["opus", "brandnew"]));
+
+    updates_until(&mut open, |update| {
+        matches!(update, Update::OptionsChanged { options }
+            if options.models.iter().any(|model| model.value == "brandnew"))
+    })
+    .await;
 }

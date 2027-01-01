@@ -103,11 +103,17 @@ impl Pi {
     /// [`HomeWatch`]: crate::HomeWatch
     #[must_use]
     pub fn sign_in_directory(&self, user_home: &Path) -> PathBuf {
+        self.sign_ins_under(user_home, std::env::var_os(HOME_VARIABLE))
+    }
+
+    /// [`Pi::sign_in_directory`] for `user_home`, where this process's own
+    /// `PI_CODING_AGENT_DIR` is `inherited`.
+    fn sign_ins_under(&self, user_home: &Path, inherited: Option<OsString>) -> PathBuf {
         let named = self
             .environment
             .iter()
             .any(|(name, _)| name == HOME_VARIABLE);
-        std::env::var_os(HOME_VARIABLE)
+        inherited
             .filter(|_| !named)
             .and_then(|value| expand_home(Path::new(&value), user_home))
             .filter(|home| home.is_absolute())
@@ -185,7 +191,7 @@ mod tests {
 
     use ensemblr_harness::CliVersion;
 
-    use super::{Pi, TESTED_VERSIONS, parse_version};
+    use super::{HOME_VARIABLE, Pi, TESTED_VERSIONS, parse_version};
 
     /// Checks that Pi gets neither AppImage variables nor a synthetic bundle path.
     #[test]
@@ -260,5 +266,23 @@ mod tests {
             with("").home_directory(user),
             Path::new("/home/user/.pi/agent")
         );
+    }
+
+    #[test]
+    fn sign_ins_are_where_the_login_shell_says_else_where_this_process_says() {
+        let user = Path::new("/home/user");
+        let mine = || Some(OsString::from("/srv/mine"));
+        let plain = Pi::at("/bin/pi");
+        let named = Pi {
+            environment: vec![(HOME_VARIABLE.into(), "/srv/shell".into())],
+            ..plain.clone()
+        };
+
+        assert_eq!(
+            plain.sign_ins_under(user, None),
+            Path::new("/home/user/.pi/agent")
+        );
+        assert_eq!(plain.sign_ins_under(user, mine()), Path::new("/srv/mine"));
+        assert_eq!(named.sign_ins_under(user, mine()), Path::new("/srv/shell"));
     }
 }

@@ -18,11 +18,11 @@ Both daemons listed each Harness's models as they started and kept that list. A 
 
 **A Harness stays usable while it is listed.** Ensemblr's probe used to drop Pi until its list was back. Now a Harness that runs keeps its readiness and its models until the new list arrives. If the listing fails or takes too long, the daemon logs it and the last list stays. An answer that the Harness is signed out, gone or has no model still counts.
 
-**The newest listing wins over an older process.** A Harness process knows the models it started with, and reports them again with every turn. Both daemons now ignore such a report when the process is older than the last listing.
+**The newest listing wins over an older process.** A Harness process knows the models it started with, and reports them again with every turn. Both daemons now ignore such a report when the process is older than the last listing. Each new warm spare in Concierge counts as a listing of Claude Code's models.
 
 **Open screens follow.** Ensemblr's daemon sends `HarnessesChanged` again when a list changed, even if no readiness did, and the app asks for the models again. Concierge's has a new update, `ModelsChanged`, and an open chat's options take the new models. Concierge's protocol version goes to 60. Ensemblr's wire is unchanged.
 
-**A chat can move to a model its process doesn't know.** Pi answers "Model not found" for a model added since it started. Concierge already started such a process again before the next message. Ensemblr now does too: the change is accepted, the turn at work finishes, and the next message, queued ones included, goes to a new process that resumes the conversation. A model the Harness doesn't offer is still refused.
+**A running Pi takes a model added since it started.** Pi answers "Model not found" for one. Our Pi extension now has a command, `concierge-reload-models`, that has Pi read its sign-ins and models again. After a refusal the driver sends it and asks for the model once more. That takes milliseconds, starts no turn, works while one runs, and keeps the process and its queue. The command is left out of the slash commands a user sees. A model Pi still doesn't find is refused as before.
 
 ## Considered options
 
@@ -30,9 +30,12 @@ Both daemons listed each Harness's models as they started and kept that list. A 
 - **Read `auth.json` to see whether a provider was added.** It would skip the listing that follows a renewed token, a few times a day. Neither app reads credentials.
 - **List again when the app's window comes to the front.** It needs no timer, but each return to the window would start processes, and the command line would still see the old list.
 - **Restart a running Pi as soon as the list changes.** Most chats never move to a new model, and the restart costs each of them its warm process.
+- **Send the next message to a new process after such a refusal.** Built first, and dropped in review: between the old process and the new one, a Stop could be missed and two messages could swap places.
 
 ## Consequences
 
+- A home moved away whole, or a linked directory on the way to it that is pointed elsewhere, is noticed only with the next change inside the watched directories. Watching every ancestor would follow all that happens in the user's home.
+- A model menu that is open while the list changes keeps its rows until it is opened again.
 - Pi renews its sign-in tokens in `auth.json`, so a chat on such a provider causes a listing now and then that finds nothing new.
 - A provider key that Pi takes from an environment variable changes no file. It shows up when a daemon starts.
 - Signing out of one provider removes its models with the next listing. After the last one, Ensemblr shows Pi as "No models", and Concierge keeps its last list, as before.

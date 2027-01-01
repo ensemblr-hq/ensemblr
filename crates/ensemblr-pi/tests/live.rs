@@ -263,3 +263,56 @@ async fn a_live_sign_in_is_listed_once_and_a_listing_sets_off_no_other() {
     assert!(added.iter().any(|model| model == "local/tiny"), "{added:?}");
     assert!(listings.try_recv().is_err());
 }
+
+/// Pi refuses a model it didn't find as it started, and finds it once it reads
+/// its models again (ADR 0327). The keys are made up and no message is sent, so
+/// this uses no account.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_live_session_moves_to_a_provider_added_since_it_started() {
+    if !enabled() {
+        eprintln!("skipped: set CONCIERGE_LIVE_PI=1 to run against the installed pi");
+        return;
+    }
+    let pi = Pi::locate().await.expect("pi is installed");
+    let home = tempfile::tempdir().unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let extension = directory.path().join(EXTENSION_FILE);
+    std::fs::write(&extension, EXTENSION).unwrap();
+    std::fs::write(
+        home.path().join("auth.json"),
+        r#"{"mistral":{"type":"api_key","key":"made-up"}}"#,
+    )
+    .unwrap();
+    let settings = SpawnSettings {
+        environment: vec![(
+            "PI_CODING_AGENT_DIR".into(),
+            Some(home.path().as_os_str().to_owned()),
+        )],
+        ..SpawnSettings::new(directory.path())
+    };
+    let id: SessionId = "28a5b85d-1e6e-45f4-a642-61ac2d4563c8".parse().unwrap();
+    let mut session = PiBackend::new(pi, extension, home.path().to_owned())
+        .start(&settings, SessionStart::New(id))
+        .await
+        .unwrap();
+    std::fs::write(
+        home.path().join("models.json"),
+        r#"{"providers":{"local":{"baseUrl":"http://127.0.0.1:9/v1","api":"openai-completions","apiKey":"made-up","models":[{"id":"tiny"}]}}}"#,
+    )
+    .unwrap();
+
+    let moved = session.set_model(Some("local/tiny")).await;
+    let never = session.set_model(Some("local/none")).await;
+
+    assert!(moved.is_ok(), "{moved:?}");
+    assert!(never.is_err());
+    assert!(
+        session
+            .options()
+            .commands
+            .iter()
+            .all(|command| !command.name.starts_with("concierge")),
+        "the user is shown Concierge's own command"
+    );
+    session.stop().await.unwrap();
+}

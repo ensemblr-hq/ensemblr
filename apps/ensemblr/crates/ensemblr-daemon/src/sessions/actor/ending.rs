@@ -85,7 +85,7 @@ impl Actor {
             Ending::Exited { .. } => self.lost_activity(),
             Ending::Restarted(_) => self.interrupted_by_restart().await,
             Ending::Finished(_) => self.out.disarm_reset(),
-            Ending::Closed(_) | Ending::Dropped | Ending::Outdated => {}
+            Ending::Closed(_) | Ending::Dropped => {}
         }
         let Self {
             mut session,
@@ -161,7 +161,7 @@ impl Publisher {
                 });
                 let _gone = done.send(result);
             }
-            Ending::Dropped | Ending::Outdated => self.ended(TurnEnd::Silent),
+            Ending::Dropped => self.ended(TurnEnd::Silent),
             Ending::Finished(done) => {
                 self.ended(TurnEnd::Stopped);
                 crate::compute_queue::session_ended(&self.shared, self.id);

@@ -9,7 +9,7 @@ use std::fs;
 use std::future::{Future, pending};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher as _};
 use tokio::sync::mpsc;
@@ -33,6 +33,11 @@ const SETTLE: Duration = Duration::from_secs(1);
 /// it lists its models; one that did would be listed at this pace instead of
 /// without end.
 const LONGEST_SETTLE: Duration = Duration::from_mins(10);
+
+/// Which directory a path leads to: its device, its inode, and when it was
+/// made where the file system says, since a directory made again can get the
+/// inode of the one before.
+type Place = (u64, u64, Option<SystemTime>);
 
 /// Which version of a file is there, as far as its metadata says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,14 +66,17 @@ impl Stamp {
 ///
 /// It watches the directories they are in, and the ones their links lead to,
 /// not recursively. A directory that isn't there yet is waited for in its
-/// nearest ancestor that is.
+/// nearest ancestor that is. What changes only above those, such as a home
+/// moved away whole, or a linked directory on the way that is pointed
+/// elsewhere, is noticed with the next change inside them: watching every
+/// ancestor would follow all that happens in the user's home.
 #[derive(Debug)]
 pub struct HomeWatch {
     files: Vec<PathBuf>,
     watcher: RecommendedWatcher,
-    /// The directories watched, each with its device and inode: one made
-    /// again at the same path needs a new watch.
-    watched: BTreeMap<PathBuf, (u64, u64)>,
+    /// The directories watched. One made again at the same path needs a new
+    /// watch.
+    watched: BTreeMap<PathBuf, Place>,
     changes: mpsc::Receiver<()>,
     /// The files as the last listing found them.
     seen: Vec<Option<Stamp>>,
@@ -174,11 +182,11 @@ impl HomeWatch {
     }
 }
 
-/// The directories to watch for `files`, each with its device and inode: the
-/// one every file is in and the one its link leads to, or the nearest
-/// ancestor that is there. They are canonical, which macOS needs to report
+/// The directories to watch for `files`, each with its place: the one every
+/// file is in and the one its link leads to, or the nearest ancestor that is
+/// there. They are canonical, which macOS needs to report
 /// what happens in them.
-fn directories(files: &[PathBuf]) -> BTreeMap<PathBuf, (u64, u64)> {
+fn directories(files: &[PathBuf]) -> BTreeMap<PathBuf, Place> {
     files
         .iter()
         .flat_map(|file| [Some(file.clone()), target(file)])
@@ -191,7 +199,8 @@ fn directories(files: &[PathBuf]) -> BTreeMap<PathBuf, (u64, u64)> {
                 .canonicalize()
                 .ok()?;
             let metadata = fs::metadata(&directory).ok()?;
-            Some((directory, (metadata.dev(), metadata.ino())))
+            let place = (metadata.dev(), metadata.ino(), metadata.created().ok());
+            Some((directory, place))
         })
         .collect()
 }
@@ -215,7 +224,7 @@ mod tests {
     use tokio::sync::mpsc;
     use tokio::time::timeout;
 
-    use super::HomeWatch;
+    use super::{HomeWatch, SETTLE};
 
     /// The longest a test waits for a listing before it counts as hung.
     const PATIENCE: Duration = Duration::from_secs(60);
@@ -302,28 +311,30 @@ mod tests {
         listing(&mut listings).await;
     }
 
+    /// The watch is asked once, after it was told that something happened in
+    /// the home, so an answer would be the listing that set off itself.
     #[tokio::test]
-    async fn a_listing_that_leaves_what_pi_writes_as_it_starts_sets_off_no_other() {
+    async fn what_pi_writes_as_it_starts_sets_off_no_listing() {
         let directory = tempfile::tempdir().unwrap();
-        let home = directory.path().to_owned();
-        let starting = home.clone();
-        let mut listings = follow(&home, move || {
-            fs::create_dir(starting.join("auth.json.lock")).unwrap();
-            fs::remove_dir(starting.join("auth.json.lock")).unwrap();
-            for name in ["auth.json", "models-store.json"] {
-                let file = starting.join(name);
-                if !file.exists() {
-                    fs::write(file, "{}").unwrap();
-                }
+        let home = directory.path();
+        let mut watch = HomeWatch::start(home).unwrap();
+
+        fs::create_dir(home.join("auth.json.lock")).unwrap();
+        fs::remove_dir(home.join("auth.json.lock")).unwrap();
+        for name in ["auth.json", "models-store.json"] {
+            fs::write(home.join(name), "{}").unwrap();
+        }
+        timeout(PATIENCE, async {
+            while watch.changes.is_empty() {
+                tokio::task::yield_now().await;
             }
-        });
+        })
+        .await
+        .unwrap();
 
-        fs::write(home.join("models.json"), r#"{"providers":{"a":{}}}"#).unwrap();
-        listing(&mut listings).await;
-        fs::write(home.join("auth.json"), SIGN_IN).unwrap();
-        listing(&mut listings).await;
-
-        assert!(listings.try_recv().is_err());
+        assert_eq!(watch.stamps(), watch.seen);
+        let noticed = timeout(Duration::ZERO, watch.changed(SETTLE)).await;
+        assert!(noticed.is_err());
     }
 
     #[tokio::test]

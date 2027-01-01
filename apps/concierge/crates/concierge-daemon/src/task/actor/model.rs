@@ -171,7 +171,7 @@ impl Actor {
             return;
         }
         let seen = self.current_options();
-        if !outdated && offered.report(session.options()) {
+        if offered.report(session.options(), self.started_at) {
             self.shared.publish_models();
         }
         self.options = Some(now.clone());

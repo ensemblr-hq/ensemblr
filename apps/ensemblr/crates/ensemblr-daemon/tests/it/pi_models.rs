@@ -17,11 +17,15 @@ use ensemblr_core::modes::SessionModes;
 use ensemblr_core::{HarnessId, SessionId};
 use ensemblr_daemon::{Config, Daemon};
 use ensemblr_protocol::{NewSession, Readiness};
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 
 use crate::support::sessions::{Follow, eventually, prompts};
 use crate::support::setup::{name_harness_programs, scripted_muse, scripted_pi};
 use crate::support::{Fixture, PATIENCE, live};
+
+/// Longer than the watch waits before it lists. That nothing more is listed
+/// shows only by waiting.
+const QUIET: Duration = Duration::from_secs(3);
 
 /// What Pi writes for a sign-in to mistral.
 const SIGN_IN: &str = r#"{"mistral":{"type":"api_key","key":"made-up"}}"#;
@@ -181,18 +185,9 @@ impl World {
             .id
     }
 
-    /// The last `pi` that held a conversation went on with an earlier one on
-    /// `mistral/large`.
-    fn assert_resumed_on_the_new_model(&self) {
-        let starts = self.starts();
-        let last = starts
-            .iter()
-            .rfind(|start| !start.contains("--no-session"))
-            .unwrap();
-        assert!(
-            last.contains("--model mistral/large") && last.contains("--session "),
-            "the chat didn't go on with the new model: {starts:#?}"
-        );
+    /// How many `pi` were started to hold a conversation.
+    fn chats(&self) -> usize {
+        self.starts().len() - self.listings()
     }
 }
 
@@ -219,13 +214,13 @@ async fn a_sign_in_in_pi_reaches_the_pickers_and_the_chat_whose_pi_runs() {
     let again = live::exchange(&world.client, session, "the new model", "again").await;
 
     assert_eq!(live::said(&again), "hi\nhi", "{again:#?}");
-    world.assert_resumed_on_the_new_model();
+    assert_eq!(world.chats(), 1, "the chat lost its process");
     assert_eq!(world.offered().await, all, "a chat put its older list back");
     world.daemon.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_message_queued_behind_a_turn_goes_to_the_new_model_once_it_ends() {
+async fn a_chat_moves_to_a_new_model_while_its_turn_runs() {
     let mut world = World::listed().await;
     let session = world.open("first").await;
     live::settle(&world.client, session).await;
@@ -260,13 +255,15 @@ async fn a_message_queued_behind_a_turn_goes_to_the_new_model_once_it_ends() {
         })
         .await;
     follow.until_idle().await;
-    world.assert_resumed_on_the_new_model();
+    assert_eq!(world.chats(), 1, "the chat lost its process");
     world.daemon.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn each_change_in_pis_home_is_listed_once_and_a_listing_sets_off_no_other() {
     let mut world = World::listed().await;
+    sleep(QUIET).await;
+    assert_eq!(world.listings(), 1, "the first listing set off another");
 
     fs::write(world.in_pi_home("auth.json"), SIGN_IN).unwrap();
     world
@@ -276,6 +273,7 @@ async fn each_change_in_pis_home_is_listed_once_and_a_listing_sets_off_no_other(
     world
         .until_offered(&["fake/pi-fake", "mistral/large", "local/tiny"])
         .await;
+    sleep(QUIET).await;
 
     assert_eq!(world.listings(), 3);
     world.daemon.shutdown().await;
@@ -321,6 +319,8 @@ async fn a_listing_that_fails_leaves_pi_and_its_last_list() {
     fs::write(world.pi_file("broken"), "").unwrap();
     fs::write(world.in_pi_home("auth.json"), SIGN_IN).unwrap();
     eventually(|| async { (world.listings() == 2).then_some(()) }).await;
+    sleep(QUIET).await;
+    assert_eq!(world.offered().await, ["fake/pi-fake"]);
     fs::remove_file(world.pi_file("broken")).unwrap();
     fs::write(world.in_pi_home("models.json"), OWN_PROVIDER).unwrap();
     let said = world

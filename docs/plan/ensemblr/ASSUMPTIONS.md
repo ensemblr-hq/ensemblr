@@ -5256,7 +5256,8 @@ The user asked for "software factories": a Workspace whose agents each work in a
   - Every four hours, the age at which Concierge replaces its warm spare. In Concierge that spare covers Claude Code, so its timer lists Codex and Muse Code.
   - Pi isn't on the timer. Its files say when to list.
   - `models-store.json` is watched besides `auth.json` and `models.json`, because Pi fetches some providers' models after the sign-in and keeps them there.
-  - Ensemblr takes a model its running Pi doesn't know and starts Pi again at the next message, as Concierge does. The pick isn't refused, and the turn at work isn't cut short.
+  - Picking a model a running Pi doesn't know has that Pi read its models again, in both apps. The pick isn't refused, and the chat keeps its process.
+  - A model menu that is open while the list changes keeps its rows until it is opened again, so nothing moves under the pointer.
   - A listing that finds a Harness signed out or gone updates its state. One that fails or takes too long leaves it as it was.
 - **Why:** a new provider in Pi needed a daemon restart in both apps, and so did a new model of any other Harness.
 - **How to undo:** revert the change; nothing is stored.

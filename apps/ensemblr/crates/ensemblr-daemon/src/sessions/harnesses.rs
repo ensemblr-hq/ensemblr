@@ -87,7 +87,8 @@ pub(crate) struct Harnesses {
     /// Each Harness's models, as last probed or reported.
     models: Mutex<BTreeMap<HarnessId, Vec<ModelEntry>>>,
     /// When each Harness's last successful listing started. A process older
-    /// than that knows an older list ([`Harnesses::offered`]).
+    /// than that knows an older list ([`Harnesses::offered`]). Held while
+    /// `models` takes in a listing or a report, and always locked first.
     listed: Mutex<BTreeMap<HarnessId, Instant>>,
     /// The Pi home that is watched for sign-ins, and the task that follows it,
     /// which ends when it is dropped.
@@ -432,16 +433,16 @@ impl Harnesses {
     /// reported `options`: they replace its catalogue entry, keeping the
     /// defaults an earlier report named (Concierge ADR 0094). A process keeps
     /// the list it started with, so one older than the last listing changes
-    /// nothing. Returns whether the models changed.
+    /// nothing; no listing comes in while that is settled. Returns whether the
+    /// models changed.
     pub(crate) fn offered(
         &self,
         harness: HarnessId,
         options: &SessionOptions,
         started: Instant,
     ) -> bool {
-        let outdated = lock(&self.listed)
-            .get(&harness)
-            .is_some_and(|listed| started < *listed);
+        let listed = lock(&self.listed);
+        let outdated = listed.get(&harness).is_some_and(|listed| started < *listed);
         if options.models.is_empty() || outdated {
             return false;
         }
@@ -450,6 +451,14 @@ impl Harnesses {
             harness,
             catalogue::keeping_defaults(&earlier, harness, options),
         )
+    }
+
+    /// Keeps `models`, which a listing that started at `started` read, as what
+    /// `harness` offers. Returns whether they differ from the ones it had.
+    fn list(&self, harness: HarnessId, models: Vec<ModelEntry>, started: Instant) -> bool {
+        let mut listed = lock(&self.listed);
+        listed.insert(harness, started);
+        self.keep_models(harness, models)
     }
 
     /// Keeps `models` as what `harness` offers. Returns whether they differ

@@ -9,12 +9,16 @@
 # to FAKE_PI_STDIN, and answers them as Pi does:
 #
 #   get_state             the session on model `fake/pi-fake`
-#   get_available_models  the models it found as it started: that one, with a
-#                         1000-token window, unless the file FAKE_PI_NO_MODELS
-#                         names was there, and those of its home, below
+#   get_available_models  the models it found when it last looked, as it
+#                         started or on `/concierge-reload-models`: that one,
+#                         with a 1000-token window, unless the file
+#                         FAKE_PI_NO_MODELS names was there, and those of its
+#                         home, below
 #   set_model             refused, as Pi does, for a model it didn't find
-#   get_commands          no commands
-#   prompt                the turn: the session's file is written in
+#   get_commands          `concierge-reload-models`, which Concierge's
+#                         extension adds
+#   prompt                that command, or the turn: the session's file is
+#                         written in
 #                         `--session-dir` once it takes the message, as
 #                         Pi's is; then the reply and `agent_settled`.
 #                         While the file FAKE_PI_ASK names exists, the
@@ -82,24 +86,32 @@ fi
 
 reply=${FAKE_PI_REPLY:-hi}
 model='{"provider":"fake","id":"pi-fake","name":"Fake","contextWindow":1000,"reasoning":false}'
-models=$model
-if [ -n "$FAKE_PI_NO_MODELS" ] && [ -e "$FAKE_PI_NO_MODELS" ]; then
-	models=
-fi
+models=
 # Adds a model of provider $1 with the id $2 to the ones it found.
 found() {
 	models="${models:+$models,}{\"provider\":\"$1\",\"id\":\"$2\",\"name\":\"$2\",\"contextWindow\":1000,\"reasoning\":false}"
 }
+# Looks for its models: its own, and with FAKE_PI_HOME, `mistral/large` for a
+# sign-in to mistral in that home and `local/tiny` for a provider in its
+# `models.json`.
+look() {
+	models=$model
+	if [ -n "$FAKE_PI_NO_MODELS" ] && [ -e "$FAKE_PI_NO_MODELS" ]; then
+		models=
+	fi
+	if [ -n "$FAKE_PI_HOME" ]; then
+		grep -qs '"mistral"' "$FAKE_PI_HOME/auth.json" && found mistral large
+		grep -qs '"local"' "$FAKE_PI_HOME/models.json" && found local tiny
+	fi
+}
 # With FAKE_PI_HOME, it does with its home what Pi does as it starts: it makes
-# the home and an empty `auth.json`, locks that, and finds `mistral/large` for
-# a sign-in to mistral there and `local/tiny` for a provider in `models.json`.
+# the home and an empty `auth.json`, and locks that.
 if [ -n "$FAKE_PI_HOME" ]; then
 	mkdir -p "$FAKE_PI_HOME"
 	[ -e "$FAKE_PI_HOME/auth.json" ] || printf '{}' >"$FAKE_PI_HOME/auth.json"
 	mkdir "$FAKE_PI_HOME/auth.json.lock" 2>/dev/null && rmdir "$FAKE_PI_HOME/auth.json.lock"
-	grep -q '"mistral"' "$FAKE_PI_HOME/auth.json" && found mistral large
-	grep -qs '"local"' "$FAKE_PI_HOME/models.json" && found local tiny
 fi
+look
 # While the file FAKE_PI_BROKEN names exists, it starts and dies. While the
 # one FAKE_PI_HOLD names does, a turn that started doesn't end, and the
 # commands that come meanwhile are answered.
@@ -168,9 +180,16 @@ while IFS= read -r line; do
 		esac
 		;;
 	get_commands)
-		answer "$id" "$kind" '{"commands":[]}'
+		answer "$id" "$kind" '{"commands":[{"name":"concierge-reload-models","source":"extension"}]}'
 		;;
 	prompt)
+		case "$line" in
+		*'"message":"/concierge-reload-models"'*)
+			look
+			answer "$id" "$kind" '{"disposition":"handled"}'
+			continue
+			;;
+		esac
 		if [ -n "$FAKE_PI_ASK" ] && [ -e "${FAKE_PI_ASK%/*}/pi-refuse" ]; then
 			printf '{"id":"%s","type":"response","command":"prompt","success":false,"error":"No API key found for fake."}\n' "$id"
 			continue
