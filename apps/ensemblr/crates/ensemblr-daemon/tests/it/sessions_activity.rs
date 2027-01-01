@@ -809,17 +809,19 @@ async fn stop_retires_the_old_run_after_an_undecodable_replacement() {
             _ => None,
         })
         .collect();
-    assert_eq!(
-        phases,
-        [
-            &BackgroundPhase::Started,
-            &BackgroundPhase::Ended {
-                outcome: BackgroundOutcome::Other("replaced".to_owned()),
-                summary: String::new(),
-                kept: Some(Box::default()),
-            },
-        ]
-    );
+    let [
+        BackgroundPhase::Started,
+        BackgroundPhase::Ended {
+            outcome: BackgroundOutcome::Other(outcome),
+            kept: Some(kept),
+            ..
+        },
+    ] = phases[..]
+    else {
+        panic!("not one start and one end: {phases:?}");
+    };
+    assert_eq!(outcome, "replaced");
+    assert!(kept.duration_ms.is_some() && kept.output.is_none());
     daemon.close();
 }
 
@@ -963,6 +965,24 @@ async fn an_end_is_recorded_when_the_harness_goes_before_its_output_came() {
         .await
         .unwrap();
 
+    let (outcome, _, kept) = ended(&daemon, session, "shell").await;
+    assert_eq!(outcome, BackgroundOutcome::Failed);
+    assert_eq!((kept.exit_code, kept.output), (Some(2), None));
+    daemon.close();
+}
+
+/// An end whose output is still being read is recorded without it when the
+/// daemon stops first.
+#[tokio::test]
+async fn an_end_is_recorded_when_the_daemon_stops_before_its_output_came() {
+    let (fixture, daemon, bin, session) = running(CLAUDE, &["activity-test"]).await;
+    shell_run(&daemon, session, "Shell").await;
+    send_frames(&bin, SHELL_FAILED);
+    marked(&bin.join("reads")).await;
+
+    daemon.stop().await;
+
+    let daemon = InProcess::open(fixture.config()).unwrap();
     let (outcome, _, kept) = ended(&daemon, session, "shell").await;
     assert_eq!(outcome, BackgroundOutcome::Failed);
     assert_eq!((kept.exit_code, kept.output), (Some(2), None));

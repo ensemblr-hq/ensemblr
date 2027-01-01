@@ -735,6 +735,33 @@ pub(crate) fn timeline_waiting(shared: &Shared) -> usize {
     shared.sessions.writer.waiting()
 }
 
+/// How long a stopping daemon waits for its Sessions to record the ends they
+/// hold.
+const HELD_ENDS_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Runs before [`stopping`]: has every Session of `shared` with work under way
+/// record the ends of background tasks that still wait for their output
+/// (ADR 0329). They would go with the Session's actor.
+pub(crate) async fn record_held_ends(shared: &Shared) {
+    let modes = &shared.agent.modes;
+    let sessions: Vec<(SessionId, mpsc::Sender<Command>)> = lock(&shared.sessions.running)
+        .iter()
+        .map(|(session, running)| (*session, running.commands.clone()))
+        .collect();
+    let recorded = sessions
+        .iter()
+        .filter(|(session, _)| modes.facts(*session).is_some_and(|facts| facts.running))
+        .map(|(session, commands)| {
+            command(*session, commands, |done| {
+                Command::Activity(actor::activity::ActivityCommand::RecordEnds { done })
+            })
+        });
+    let all = futures_util::future::join_all(recorded);
+    if tokio::time::timeout(HELD_ENDS_WAIT, all).await.is_err() {
+        tracing::warn!("a Session didn't record its ended background work in time");
+    }
+}
+
 /// Runs as the daemon stops: ends every Session's actor. The entries still
 /// waiting are written by [`flush_timeline`], which the daemon's shutdown
 /// runs next: writing them here would hold the close behind a locked store,

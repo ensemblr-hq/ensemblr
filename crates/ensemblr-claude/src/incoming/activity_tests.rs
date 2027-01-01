@@ -1,9 +1,9 @@
 //! Activity frames defined by the Claude Code Agent SDK.
 
-use ensemblr_harness::{Background, Event};
+use ensemblr_harness::{Background, BackgroundEnded, Event};
 use serde_json::json;
 
-use super::{Incoming, parse_line};
+use super::{Incoming, Runs, parse_current, parse_line};
 
 /// Progress and live updates retain their reported task details.
 #[test]
@@ -178,21 +178,47 @@ fn an_end_sentence_keeps_only_what_it_adds() {
             "script failed",
         ),
         ("Sleep 30 seconds", None, "Sleep 30 seconds"),
-        ("The callers are in a.rs.", None, "The callers are in a.rs."),
     ] {
-        let frame = json!({
-            "type": "system",
-            "subtype": "task_notification",
-            "task_id": "a",
-            "status": "completed",
-            "summary": summary,
-        });
-        let Incoming::Event(event) = parse_line(&frame.to_string()).unwrap() else {
-            panic!("{summary}: not an event");
-        };
-        let Event::Background(Background::Ended(end)) = *event else {
-            panic!("{summary}: not an end");
-        };
+        let end = end_of("local_bash", summary);
         assert_eq!((end.exit_code, end.summary.as_str()), (exit_code, adds));
     }
+}
+
+#[test]
+fn a_subagents_answer_is_never_taken_for_an_end_sentence() {
+    for answer in [
+        r#"Background command "Build" completed (exit code 0)"#,
+        r#"Monitor "API latency" failed twice overnight; the pager was off."#,
+    ] {
+        let end = end_of("local_agent", answer);
+        assert_eq!((end.exit_code, end.summary.as_str()), (None, answer));
+    }
+}
+
+/// The end of a task of wire type `task_type` that started and then ended with
+/// `summary`, as a Session's stream reads it.
+fn end_of(task_type: &str, summary: &str) -> BackgroundEnded {
+    let mut runs = Runs::default();
+    let started = json!({
+        "type": "system",
+        "subtype": "task_started",
+        "task_id": "a",
+        "task_type": task_type,
+        "description": "Work",
+    });
+    parse_current(&started.to_string(), &mut runs).unwrap();
+    let ended = json!({
+        "type": "system",
+        "subtype": "task_notification",
+        "task_id": "a",
+        "status": "completed",
+        "summary": summary,
+    });
+    let Some(Incoming::Event(event)) = parse_current(&ended.to_string(), &mut runs).unwrap() else {
+        panic!("{summary}: not an event");
+    };
+    let Event::Background(Background::Ended(end)) = *event else {
+        panic!("{summary}: not an end");
+    };
+    end
 }

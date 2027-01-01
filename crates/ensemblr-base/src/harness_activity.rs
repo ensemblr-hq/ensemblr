@@ -146,7 +146,9 @@ impl From<BackgroundOutcome> for String {
 pub struct BackgroundOutput {
     /// The retained text after stripping control sequences.
     pub text: String,
-    /// The total output size in bytes as reported or observed before truncation.
+    /// The total output size in bytes as reported or observed before
+    /// truncation. No more than `text` holds when `truncated` and the Harness
+    /// doesn't say how much there was.
     pub total_bytes: u64,
     /// Earlier output was dropped from the tail.
     pub truncated: bool,

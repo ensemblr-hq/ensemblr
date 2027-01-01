@@ -313,6 +313,8 @@ chat-activity-kind-mcp-task = Attività MCP
 chat-activity-last-tool = Ultimo strumento: { $tool }
 # The note that a task's output tail was cut. $shown and $total are sizes such as 8 KB.
 chat-activity-cut = Ultimi { $shown } di { $total }.
+# The same note when the harness didn't say how much output there was.
+chat-activity-cut-unknown = Solo la fine dell’output.
 # A size in bytes.
 # Same as English.
 chat-activity-bytes = { $count } B

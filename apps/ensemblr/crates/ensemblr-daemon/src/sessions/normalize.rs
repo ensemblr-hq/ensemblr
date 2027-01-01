@@ -52,7 +52,7 @@ use self::usage::Usage;
 /// The tool that writes the agent's task list.
 const TODO_WRITE: &str = "TodoWrite";
 /// The most of one string a stored tool call's input keeps, in bytes.
-const TOOL_INPUT_STRING_MAX: usize = 64 * 1024;
+pub(super) const TOOL_INPUT_STRING_MAX: usize = 64 * 1024;
 /// The most of a finished background task's command an entry keeps, in bytes:
 /// its tool call, where it has one, keeps more.
 const KEPT_COMMAND_MAX: usize = 4 * 1024;
@@ -162,7 +162,8 @@ impl Normalizer {
             Event::Assistant(message) => self.assistant(message, out),
             Event::User(message) => user(message, out),
             Event::Background(Background::Ended(ended)) => {
-                out.push(background_end(ended, None, false, KeptRun::default()));
+                let kept = KeptRun::default();
+                out.push(background_end(ended, None, false, kept, &self.redactor));
             }
             Event::CommandOutput(output) => {
                 out.push(entry(command_output(output.command, output.text), None));
@@ -535,7 +536,7 @@ fn cut_input(input: &mut Value) {
 
 /// Cuts `text` to at most `max` bytes on a character boundary. Returns
 /// whether it cut anything.
-fn cut_text(text: &mut String, max: usize) -> bool {
+pub(super) fn cut_text(text: &mut String, max: usize) -> bool {
     if text.len() <= max {
         return false;
     }
@@ -562,13 +563,15 @@ fn tasks(input: &Value) -> Option<Vec<TaskItem>> {
 }
 
 /// Creates the lifecycle entry for `ended`, using the known task and Subagent
-/// correlation, with what is `kept` of a task that is no Subagent. A report
-/// that only repeats the task's name or its command is dropped.
+/// correlation, with what is `kept` of a task that is no Subagent, whose name
+/// and report have each secret `redactor` knows masked. A report that only
+/// repeats the task's name or its command is dropped.
 pub(super) fn background_end(
     ended: BackgroundEnded,
     row: Option<&ensemblr_protocol::BackgroundTaskView>,
     subagent: bool,
     kept: KeptRun,
+    redactor: &Redactor,
 ) -> Change {
     let task = row.map(|row| &row.task);
     let kind = task
@@ -591,22 +594,19 @@ pub(super) fn background_end(
             summary: ended.summary,
         },
         (kind, _) => {
-            let description = task.and_then(BackgroundTask::title).unwrap_or_default();
-            let said = ended.summary.trim();
+            let name = task.and_then(BackgroundTask::title).unwrap_or_default();
+            let description = masked(name, redactor);
+            let said = masked(ended.summary.trim(), redactor);
             let repeats = said == description
                 || kept
                     .command
                     .as_deref()
                     .is_some_and(|command| command.trim() == said);
-            let mut summary = if repeats {
-                String::new()
-            } else {
-                said.to_owned()
-            };
+            let mut summary = if repeats { String::new() } else { said };
             cut_text(&mut summary, BACKGROUND_OUTPUT_MAX);
             EntryKind::Background {
                 id: ended.id,
-                description: description.to_owned(),
+                description,
                 kind: kind.unwrap_or_else(|| BackgroundKind::Other("unknown".to_owned())),
                 run: row.map(|row| row.run.clone()),
                 phase: BackgroundPhase::Ended {
@@ -624,11 +624,18 @@ pub(super) fn background_end(
 /// [`BACKGROUND_OUTPUT_MAX`] bytes of its plain text, each secret `redactor`
 /// knows masked. `None` when it printed something and none of it was left to
 /// keep.
+///
+/// The first line of an output its Harness cut goes too, when another follows:
+/// it may start in the middle of a secret, which nothing would mask.
 pub(super) fn kept_output(
     output: &BackgroundOutput,
     redactor: &Redactor,
 ) -> Option<BackgroundOutput> {
-    let (text, _) = crate::integrations::redact_with(redactor, &plain_text(&output.text));
+    let text = masked(&plain_text(&output.text), redactor);
+    let text = text
+        .split_once('\n')
+        .filter(|(_, rest)| output.truncated && !rest.trim().is_empty())
+        .map_or(text.as_str(), |(_, rest)| rest);
     let start = text.ceil_char_boundary(text.len().saturating_sub(BACKGROUND_OUTPUT_MAX));
     let text = text.get(start..).unwrap_or_default().to_owned();
     (!text.is_empty() || output.total_bytes == 0).then_some(BackgroundOutput {
@@ -638,10 +645,15 @@ pub(super) fn kept_output(
     })
 }
 
+/// `text` with each secret `redactor` knows masked.
+pub(super) fn masked(text: &str, redactor: &Redactor) -> String {
+    crate::integrations::redact_with(redactor, text).0
+}
+
 /// `command` as the entry of a finished background task keeps it: its start,
-/// marked with `…` when it was cut.
-pub(super) fn kept_command(command: &str) -> String {
-    let mut kept = command.trim().to_owned();
+/// marked with `…` when it was cut, with each secret `redactor` knows masked.
+pub(super) fn kept_command(command: &str, redactor: &Redactor) -> String {
+    let mut kept = masked(command.trim(), redactor);
     if cut_text(&mut kept, KEPT_COMMAND_MAX) {
         kept.push('…');
     }

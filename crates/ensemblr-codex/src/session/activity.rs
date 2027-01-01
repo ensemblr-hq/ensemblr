@@ -124,6 +124,22 @@ impl Terminal {
     }
 }
 
+/// What the finished command `item` printed: the tail that `streamed`, or the
+/// output Codex sends with the item when nothing did, as for a terminal that
+/// printed before the Session was resumed.
+fn last_output(streamed: Option<BackgroundOutput>, item: &Value) -> Option<BackgroundOutput> {
+    let whole = item.get("aggregatedOutput").and_then(Value::as_str);
+    match (streamed, whole.filter(|text| !text.is_empty())) {
+        (Some(streamed), _) if streamed.total_bytes > 0 => Some(streamed),
+        (_, Some(whole)) => Some(BackgroundOutput {
+            text: whole.to_owned(),
+            total_bytes: whole.len() as u64,
+            truncated: false,
+        }),
+        (streamed, None) => streamed,
+    }
+}
+
 /// Per-Session activity kept across cancellation of `next_event` by the daemon.
 #[derive(Debug)]
 pub(super) struct Activity {
@@ -290,10 +306,11 @@ impl Activity {
         let terminal = process
             .and_then(|process| self.terminals.remove(&process))
             .or_else(|| self.missing.remove(id).map(|(terminal, _)| terminal))?;
-        let output = self
+        let streamed = self
             .capabilities
             .read_output
             .then(|| terminal.printed(&self.tails));
+        let output = last_output(streamed, item);
         Some(terminal.ended(outcome, Some(item), output))
     }
 
@@ -562,5 +579,31 @@ pub(super) async fn gate_event(gate: &mut Option<Relay>) -> Event {
     match gate {
         Some(gate) => gate.next_event().await,
         None => pending().await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_command_whose_tail_never_streamed_keeps_the_output_sent_with_its_end() {
+        let tail = |text: &str| BackgroundOutput {
+            text: text.to_owned(),
+            total_bytes: text.len() as u64,
+            truncated: false,
+        };
+        let whole = json!({"aggregatedOutput": "listen on 80\n"});
+        let silent = json!({"aggregatedOutput": null});
+
+        for (streamed, item, kept) in [
+            (Some(tail("")), &whole, Some(tail("listen on 80\n"))),
+            (None, &whole, Some(tail("listen on 80\n"))),
+            (Some(tail("80\n")), &whole, Some(tail("80\n"))),
+            (Some(tail("")), &silent, Some(tail(""))),
+            (None, &silent, None),
+        ] {
+            assert_eq!(last_output(streamed, item), kept);
+        }
     }
 }

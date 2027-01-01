@@ -300,6 +300,8 @@ chat-activity-kind-mcp-task = MCP 任務
 chat-activity-last-tool = 上次使用的工具：{ $tool }
 # The note that a task's output tail was cut. $shown and $total are sizes such as 8 KB.
 chat-activity-cut = 共 { $total }，顯示最後 { $shown }。
+# The same note when the harness didn't say how much output there was.
+chat-activity-cut-unknown = 僅顯示輸出的結尾。
 # A size in bytes.
 # Same as English.
 chat-activity-bytes = { $count } B

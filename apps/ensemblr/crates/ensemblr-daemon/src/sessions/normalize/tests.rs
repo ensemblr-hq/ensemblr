@@ -460,7 +460,6 @@ fn a_subagent_starts_works_under_its_call_and_ends() {
                 description: "Find the callers".to_owned(),
                 extra: Map::new(),
             })),
-            // A Subagent's stream, if a Harness forwards one, isn't shown.
             subagent_partial(StreamEvent::ContentBlockStart {
                 index: 0,
                 content_block: ContentBlock::text(""),
@@ -716,6 +715,11 @@ fn a_late_limit_does_not_hide_a_terminal_refusal() {
     );
 }
 
+/// A redactor that knows one secret, `TOKEN`.
+fn secrets() -> Redactor {
+    Redactor::with(vec![("TOKEN".to_owned(), b"hunter2hunter2".to_vec())])
+}
+
 /// The entry of a shell `task`'s end that reported `summary`.
 fn shell_end(task: &ensemblr_harness::BackgroundTask, summary: &str, kept: KeptRun) -> EntryKind {
     let ended = BackgroundEnded {
@@ -734,7 +738,8 @@ fn shell_end(task: &ensemblr_harness::BackgroundTask, summary: &str, kept: KeptR
         run: "run".to_owned(),
         stop_problem: None,
     };
-    let Change::Entry { kind, .. } = background_end(ended, Some(&row), false, kept) else {
+    let Change::Entry { kind, .. } = background_end(ended, Some(&row), false, kept, &secrets())
+    else {
         unreachable!("an end is an entry")
     };
     kind
@@ -765,6 +770,7 @@ fn an_end_drops_a_report_that_repeats_the_name_or_the_command() {
         ("Run the suite", ""),
         ("just test\n", ""),
         ("stream ended", "stream ended"),
+        ("hunter2hunter2 was refused", "[redacted:TOKEN] was refused"),
     ] {
         let kind = shell_end(&task, said, kept.clone());
         assert!(
@@ -780,7 +786,7 @@ fn an_end_drops_a_report_that_repeats_the_name_or_the_command() {
 
 #[test]
 fn a_kept_output_is_the_end_of_the_plain_text_without_secrets() {
-    let redactor = Redactor::with(vec![("TOKEN".to_owned(), b"hunter2hunter2".to_vec())]);
+    let redactor = secrets();
     let printed = |text: &str, total_bytes| BackgroundOutput {
         text: text.to_owned(),
         total_bytes,
@@ -804,5 +810,15 @@ fn a_kept_output_is_the_end_of_the_plain_text_without_secrets() {
         Some(printed("", 0))
     );
     assert_eq!(kept_output(&printed("", 512), &redactor), None);
+    for (text, kept) in [
+        ("hunter2\nlisten on 80\n", "listen on 80\n"),
+        ("one long line\n", "one long line\n"),
+    ] {
+        let cut = BackgroundOutput {
+            truncated: true,
+            ..printed(text, 512)
+        };
+        assert_eq!(kept_output(&cut, &redactor).unwrap().text, kept);
+    }
     assert_eq!(kept_output(&printed("\u{1b}[2J", 4), &redactor), None);
 }

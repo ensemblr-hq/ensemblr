@@ -85,12 +85,14 @@ impl Activity {
         }
     }
 
-    /// Whether background work should hold the same power policy as a turn.
+    /// Whether background work, or an end whose output is still to come,
+    /// should hold the same power policy as a turn.
     pub(in crate::sessions) fn keeps_awake(&self) -> bool {
         self.view
             .background
             .iter()
             .any(|row| row.task.status != BackgroundStatus::Paused)
+            || self.output.holds_end()
     }
 
     /// Folds `event` at `now`, then lists the calls that hold the turn again.
@@ -668,7 +670,7 @@ impl Actor {
         let subagent = end.call.is_some() && self.gate.subagents.contains_key(&end.id);
         (task.is_some() || subagent).then(|| {
             let kept = self.kept_run(&end, task);
-            normalize::background_end(end, task, subagent, kept)
+            normalize::background_end(end, task, subagent, kept, &self.redactor())
         })
     }
 

@@ -43,6 +43,10 @@ pub(crate) enum ActivityCommand {
         change: GoalChange,
         done: Reply<()>,
     },
+    /// Records the ends that still wait for their output, as the daemon stops.
+    RecordEnds {
+        done: Reply<()>,
+    },
 }
 
 /// A Clear waiting for the interrupted turn to end and the command to be sent.
@@ -153,6 +157,10 @@ impl Actor {
             ActivityCommand::Goal { change, done } => {
                 let _gone = done.send(self.change_goal(change, None, None).await.map(|_| ()));
             }
+            ActivityCommand::RecordEnds { done } => {
+                self.record_held_ends().await;
+                let _gone = done.send(Ok(()));
+            }
         }
     }
 
@@ -211,16 +219,18 @@ impl Actor {
         };
         let row = self.activity.view.background.remove(index);
         self.activity.uncertain_stops.remove(id);
+        let redactor = self.redactor();
         let entry = EntryKind::Background {
             id: row.task.id.clone(),
             kind: row.task.kind.clone(),
-            description: row.task.title().unwrap_or_default().to_owned(),
+            description: normalize::masked(row.task.title().unwrap_or_default(), &redactor),
             run: Some(row.run.clone()),
             phase: BackgroundPhase::Ended {
                 outcome: BackgroundOutcome::Other("replaced".to_owned()),
                 summary: String::new(),
                 kept: Some(Box::new(KeptRun {
-                    command: self.activity.command_of(&row.task),
+                    command: self.activity.command_of(&row.task, &redactor),
+                    duration_ms: self.ran_for(&row.task),
                     ..KeptRun::default()
                 })),
             },

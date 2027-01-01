@@ -57,10 +57,16 @@ pub(crate) fn parse_line(line: &str) -> Result<Incoming, NotJson> {
     read_object(line).map(message)
 }
 
-/// Parses a stdout line with the Session's run ids, dropping stale task frames.
+/// Parses a stdout line with what the Session's `runs` know of its tasks,
+/// dropping stale task frames.
 pub(crate) fn parse_current(line: &str, runs: &mut Runs) -> Result<Option<Incoming>, NotJson> {
     let object = read_object(line)?;
-    Ok(runs.observe(&object).then(|| message(object)))
+    if !runs.observe(&object) {
+        return Ok(None);
+    }
+    let mut incoming = message(object);
+    runs.reduce(&mut incoming);
+    Ok(Some(incoming))
 }
 
 /// Reads the JSON object that represents a single stdout frame.
@@ -101,9 +107,7 @@ fn system(mut object: Map<String, Value>) -> Incoming {
         }
         Some("local_command_output") => local_command_output(object),
         Some("task_started") => background(object, Background::Started),
-        Some("task_notification") => {
-            background(object, |end| Background::Ended(activity::ended(end)))
-        }
+        Some("task_notification") => background(object, Background::Ended),
         Some("task_progress") => activity::progress(object),
         Some("task_updated") => activity::updated(object),
         Some("background_tasks_changed") => activity::snapshot(object),

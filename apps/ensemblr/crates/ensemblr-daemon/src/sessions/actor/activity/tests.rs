@@ -268,7 +268,8 @@ fn a_late_end_after_snapshot_removal_keeps_its_shell_kind() {
             end.clone(),
             activity.ending_task(&end),
             false,
-            KeptRun::default()
+            KeptRun::default(),
+            &ensemblr_core::terminal::Redactor::default(),
         ),
         Change::Entry {
             kind: EntryKind::Background {
@@ -390,6 +391,26 @@ fn call(id: &str, command: &str) -> Event {
     })
 }
 
+/// A finished run stops owning its task's output once another run takes the
+/// id, also when the Harness names no runs.
+#[test]
+fn a_finished_run_gives_up_its_output_to_the_next_one() {
+    let mut activity = Activity::new(HarnessId::ClaudeCode, SessionCapabilities::default());
+    let now = Instant::now();
+    activity.observe(&Event::Background(started("test")), now);
+    let first = activity.view.background[0].run.clone();
+    let end = ended("test", BackgroundOutcome::Completed);
+    activity.observe(&Event::Background(end), now);
+    assert!(activity.readable_run("test", &first).is_some());
+
+    activity.observe(&Event::Background(started("test")), now);
+
+    let second = activity.view.background[0].run.clone();
+    assert_ne!(first, second);
+    assert!(activity.readable_run("test", &first).is_none());
+    assert!(activity.readable_run("test", &second).is_some());
+}
+
 /// A running task's command is the one its launching call ran, however many
 /// calls came after it. A task nothing named a command for has none.
 #[test]
@@ -412,11 +433,15 @@ fn a_task_keeps_the_command_of_the_call_that_launched_it() {
     }
 
     assert_eq!(activity.commands.len(), super::RECENT_TASKS);
+    let redactor = ensemblr_core::terminal::Redactor::default();
     let task = activity.view.background[0].task.clone();
-    assert_eq!(activity.command_of(&task).as_deref(), Some("just serve"));
+    assert_eq!(
+        activity.command_of(&task, &redactor).as_deref(),
+        Some("just serve")
+    );
     let unknown = ensemblr_harness::BackgroundTask {
         call: Some("later-0".to_owned()),
         ..task
     };
-    assert_eq!(activity.command_of(&unknown), None);
+    assert_eq!(activity.command_of(&unknown, &redactor), None);
 }

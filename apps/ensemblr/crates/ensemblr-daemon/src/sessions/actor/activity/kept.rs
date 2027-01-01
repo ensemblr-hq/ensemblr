@@ -1,6 +1,7 @@
 //! What the timeline keeps of a background task that ended (ADR 0329).
 
 use ensemblr_core::HarnessId;
+use ensemblr_core::terminal::Redactor;
 use ensemblr_core::timeline::KeptRun;
 use ensemblr_harness::{AssistantMessage, BackgroundEnded, BackgroundTask, ContentBlock};
 use ensemblr_protocol::BackgroundTaskView;
@@ -19,13 +20,14 @@ impl Activity {
             let Some(command) = input.get("command").and_then(serde_json::Value::as_str) else {
                 continue;
             };
-            if self.commands.len() >= RECENT_TASKS
+            while self.commands.len() >= RECENT_TASKS
                 && let Some(oldest) = self.commands.iter().position(|(call, _)| !self.runs(call))
             {
                 self.commands.remove(oldest);
             }
-            self.commands
-                .push_back((id.clone(), normalize::kept_command(command)));
+            let mut command = command.to_owned();
+            normalize::cut_text(&mut command, normalize::TOOL_INPUT_STRING_MAX);
+            self.commands.push_back((id.clone(), command));
         }
     }
 
@@ -39,40 +41,46 @@ impl Activity {
     }
 
     /// The command `task` runs, when its Harness or the call that launched it
-    /// said.
-    pub(super) fn command_of(&self, task: &BackgroundTask) -> Option<String> {
-        task.command
-            .as_deref()
-            .map(normalize::kept_command)
-            .or_else(|| {
-                let call = task.call.as_deref()?;
-                let (_, command) = self.commands.iter().rev().find(|(id, _)| id == call)?;
-                Some(command.clone())
-            })
+    /// said, as an entry keeps it, with the secrets of `redactor` masked.
+    pub(super) fn command_of(&self, task: &BackgroundTask, redactor: &Redactor) -> Option<String> {
+        let launched = || {
+            let call = task.call.as_deref()?;
+            let (_, command) = self.commands.iter().rev().find(|(id, _)| id == call)?;
+            Some(command.as_str())
+        };
+        let command = task.command.as_deref().or_else(launched)?;
+        Some(normalize::kept_command(command, redactor))
     }
 }
 
 impl Actor {
-    /// What the timeline keeps of `end`, the end of `task`: its command, exit
-    /// code and run time, and its output when the Harness sent that along.
+    /// What masks the Workspace's secrets in text the timeline keeps.
+    pub(super) fn redactor(&self) -> Redactor {
+        crate::integrations::workspace_redactor(&self.out.shared, self.out.workspace)
+    }
+
+    /// How long `task` has run, in milliseconds, when its start is known.
     ///
     /// Codex lists a terminal only once the turn that started it is over, so
-    /// the time since its start here would be short. Its own figure is used
-    /// or none.
+    /// the time since its start here would be short, and there is none.
+    pub(super) fn ran_for(&self, task: &BackgroundTask) -> Option<u64> {
+        let started = task.started_at?;
+        let timed = self.out.harness != HarnessId::Codex;
+        timed.then(|| u64::try_from(chrono::Utc::now().timestamp_millis() - started).ok())?
+    }
+
+    /// What the timeline keeps of `end`, the end of `task`: its command, exit
+    /// code and run time, which is the Harness's own figure when it gives
+    /// one, and its output when the Harness sent that along.
     pub(super) fn kept_run(
         &self,
         end: &BackgroundEnded,
         task: Option<&BackgroundTaskView>,
     ) -> KeptRun {
-        let since_start = || {
-            let started = task?.task.started_at?;
-            let timed = self.out.harness != HarnessId::Codex;
-            timed.then(|| u64::try_from(chrono::Utc::now().timestamp_millis() - started).ok())?
-        };
         KeptRun {
-            command: task.and_then(|row| self.activity.command_of(&row.task)),
+            command: task.and_then(|row| self.activity.command_of(&row.task, &self.redactor())),
             exit_code: end.exit_code,
-            duration_ms: end.duration_ms.or_else(since_start),
+            duration_ms: end.duration_ms.or_else(|| self.ran_for(&task?.task)),
             output: end
                 .output
                 .as_ref()

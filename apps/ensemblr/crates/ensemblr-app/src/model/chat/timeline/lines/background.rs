@@ -170,6 +170,13 @@ mod tests {
             )
         );
         assert_eq!(
+            shown(&printed("two\n", 4, true)),
+            (
+                Some("two".into()),
+                Some("Showing only the end of the output.".into())
+            )
+        );
+        assert_eq!(
             shown(&printed("", 0, false)),
             (None, Some("It printed nothing.".into()))
         );

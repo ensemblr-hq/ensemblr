@@ -1,6 +1,6 @@
 //! Wire payloads for Claude Code's background work and goal.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use ensemblr_harness::{
     Background, BackgroundEnded, BackgroundKind, BackgroundStatus, BackgroundTask, Event, Goal,
@@ -11,17 +11,22 @@ use serde_json::{Map, Value};
 
 use super::{Incoming, background, typed_event};
 
-/// Latest observed run id per task. Claude can reuse a task id on resume.
+/// What the stream has said about each task so far.
 #[derive(Debug, Default)]
-pub(crate) struct Runs(HashMap<String, String>);
+pub(crate) struct Runs {
+    /// Latest observed run id per task. Claude can reuse a task id on resume.
+    latest: HashMap<String, String>,
+    /// The tasks that are a command or a Monitor.
+    commands: HashSet<String>,
+}
 
 impl Runs {
     /// Returns the latest run reported for task `id`, if one was reported.
     pub(crate) fn get(&self, id: &str) -> Option<&str> {
-        self.0.get(id).map(String::as_str)
+        self.latest.get(id).map(String::as_str)
     }
 
-    /// Records the run ids in a frame and rejects any frame from an older run.
+    /// Records the run ids and kinds in a frame and rejects any frame from an older run.
     /// A snapshot with a stale entry is discarded as a whole to keep membership intact.
     pub(super) fn observe(&mut self, object: &Map<String, Value>) -> bool {
         if object.get("type").and_then(Value::as_str) != Some("system") {
@@ -45,7 +50,7 @@ impl Runs {
             }
             _ => return true,
         };
-        let known_runs = entries.into_iter().filter_map(|entry| {
+        let known_runs = entries.iter().filter_map(|entry| {
             Some((
                 entry.get("task_id")?.as_str()?,
                 entry.get("run_id")?.as_str()?,
@@ -53,14 +58,37 @@ impl Runs {
         });
         if known_runs
             .clone()
-            .any(|(id, run)| self.0.get(id).is_some_and(|last| run < last.as_str()))
+            .any(|(id, run)| self.latest.get(id).is_some_and(|last| run < last.as_str()))
         {
             return false;
         }
-        self.0
+        self.latest
             .extend(known_runs.map(|(id, run)| (id.to_owned(), run.to_owned())));
+        let commands = entries.iter().filter_map(|entry| {
+            let kind = background_kind(entry.get("task_type")?.as_str()?);
+            is_command(&kind).then_some(entry.get("task_id")?.as_str()?)
+        });
+        self.commands.extend(commands.map(str::to_owned));
         true
     }
+
+    /// Reduces the sentence of the end in `incoming` ([`reduce_end`]) when its
+    /// task is known to be a command or a Monitor. Any other task's summary is
+    /// its own words, a Subagent's answer for one, and stays as it came.
+    pub(super) fn reduce(&self, incoming: &mut Incoming) {
+        if let Incoming::Event(event) = incoming
+            && let Event::Background(Background::Ended(end)) = &mut **event
+            && self.commands.contains(&end.id)
+        {
+            reduce_end(end);
+        }
+    }
+}
+
+/// Whether a task of `kind` runs a command, whose output can be read and whose
+/// end Claude Code words itself.
+const fn is_command(kind: &BackgroundKind) -> bool {
+    matches!(kind, BackgroundKind::Shell | BackgroundKind::Monitor)
 }
 
 #[derive(Deserialize)]
@@ -109,14 +137,14 @@ struct SnapshotEntry {
     ambient: bool,
 }
 
-/// Maps a live wire task to its row. Only shell and Monitor tasks have output.
+/// Maps a live wire task to its row.
 fn task(wire: SnapshotEntry) -> BackgroundTask {
     let kind = background_kind(&wire.task_type);
     BackgroundTask {
         id: wire.task_id,
         run_id: wire.run_id,
         call: wire.tool_use_id,
-        has_output: matches!(kind, BackgroundKind::Shell | BackgroundKind::Monitor),
+        has_output: is_command(&kind),
         kind,
         description: wire.description,
         command: None,
@@ -205,22 +233,17 @@ const EXIT_CODES: [(&str, &str); 3] = [
 
 /// Reduces the sentence of `end` to what it adds to the outcome and the
 /// task's name: its exit code goes in a field of its own, and the words that
-/// only repeat the outcome go. A summary in any other form stays as it came,
-/// a Subagent's answer included.
-pub(super) fn ended(end: BackgroundEnded) -> BackgroundEnded {
+/// only repeat the outcome go. A summary in any other form stays as it came.
+fn reduce_end(end: &mut BackgroundEnded) {
     let Some(said) = after_name(&end.summary) else {
-        return end;
+        return;
     };
     let (said, exit_code) = without_exit_code(said);
-    let summary = match said.trim() {
+    end.summary = match said.trim() {
         "completed" | "failed" | "was stopped" => String::new(),
         adds => adds.to_owned(),
     };
-    BackgroundEnded {
-        exit_code,
-        summary,
-        ..end
-    }
+    end.exit_code = exit_code;
 }
 
 /// What the end sentence `summary` says after the task's quoted name, or

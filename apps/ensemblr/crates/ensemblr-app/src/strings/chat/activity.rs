@@ -374,8 +374,13 @@ pub(crate) const SELECT_A_TASK: Msg = msg("chat-activity-select-a-task");
 /// Opens a task's output tail.
 pub(crate) const SHOW_OUTPUT: Msg = msg("chat-activity-show-output");
 
-/// The tail was cut: how much shows of how much was written.
+/// The tail was cut: how much shows of how much was written, or only that
+/// there was more when `total` isn't past `shown`, since then the Harness
+/// didn't say how much.
 pub(crate) fn cut(shown: u64, total: u64) -> String {
+    if total <= shown {
+        return tr("chat-activity-cut-unknown").to_owned();
+    }
     tr_with(
         "chat-activity-cut",
         &[

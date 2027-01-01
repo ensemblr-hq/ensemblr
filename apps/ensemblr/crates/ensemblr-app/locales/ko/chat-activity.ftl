@@ -299,6 +299,8 @@ chat-activity-kind-mcp-task = MCP 작업
 chat-activity-last-tool = 마지막 도구: { $tool }
 # The note that a task's output tail was cut. $shown and $total are sizes such as 8 KB.
 chat-activity-cut = 전체 { $total }개 중 마지막 { $shown }개를 표시해요.
+# The same note when the harness didn't say how much output there was.
+chat-activity-cut-unknown = 출력의 끝부분만 표시해요.
 # A size in bytes.
 # Same as English.
 chat-activity-bytes = { $count } B

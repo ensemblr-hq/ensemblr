@@ -2,7 +2,6 @@
 //! one of a task that ended, which its timeline entry waits for (ADR 0329).
 //! Neither holds the Session actor.
 
-use std::collections::HashMap;
 use std::time::Duration;
 
 use ensemblr_core::timeline::{BackgroundPhase, EntryKind};
@@ -16,11 +15,13 @@ use crate::sessions::normalize::{self, Change};
 /// Maximum wait for a read, and so for an end that waits for its last one.
 const OUTPUT_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Outstanding reads keyed by job id. Readers of the same task share one reply.
+/// Outstanding reads with their job ids, oldest first, so that ends held
+/// together are recorded in the order they came. Readers of the same task
+/// share one reply.
 #[derive(Default)]
 pub(in crate::sessions::actor) struct OutputReads {
     pub(in crate::sessions::actor) jobs: JoinSet<Result<BackgroundOutput, SessionError>>,
-    reads: HashMap<Id, Read>,
+    reads: Vec<(Id, Read)>,
 }
 
 struct Read {
@@ -39,7 +40,12 @@ impl OutputReads {
                 .await
                 .unwrap_or(Err(SessionError::Timeout(OUTPUT_TIMEOUT)))
         });
-        self.reads.insert(job.id(), read);
+        self.reads.push((job.id(), read));
+    }
+
+    /// Whether the end of a task still waits for its output.
+    pub(in crate::sessions::actor) fn holds_end(&self) -> bool {
+        self.reads.iter().any(|(_, read)| read.ended.is_some())
     }
 }
 
@@ -62,7 +68,7 @@ impl Actor {
         }
         let harness_run = row.task.run_id.clone();
         let output = &mut self.activity.output;
-        if let Some(read) = output.reads.values_mut().find(|read| read.run == run) {
+        if let Some((_, read)) = output.reads.iter_mut().find(|(_, read)| read.run == run) {
             read.replies.push(done);
             return;
         }
@@ -126,6 +132,7 @@ impl Actor {
                 ended: Some(ended),
             },
         );
+        self.update_power();
         None
     }
 
@@ -151,9 +158,7 @@ impl Actor {
         &self,
         output: &BackgroundOutput,
     ) -> Option<BackgroundOutput> {
-        let redactor =
-            crate::integrations::workspace_redactor(&self.out.shared, self.out.workspace);
-        normalize::kept_output(output, &redactor)
+        normalize::kept_output(output, &self.redactor())
     }
 
     /// Records the held entry `ended` with the `output` its read returned, or
@@ -182,15 +187,17 @@ impl Actor {
         while let Some(finished) = self.activity.output.jobs.try_join_next_with_id() {
             self.output_finished(finished).await;
         }
-        let reads = self.activity.output.reads.values_mut();
-        let held: Vec<_> = reads.filter_map(|read| read.ended.take()).collect();
+        let reads = self.activity.output.reads.iter_mut();
+        let held: Vec<_> = reads.filter_map(|(_, read)| read.ended.take()).collect();
         for ended in held {
             self.record_end(ended, None).await;
         }
+        self.update_power();
     }
 
     /// Settles a detached read: records the end that waited for it and answers
-    /// everyone waiting for that task.
+    /// everyone waiting for that task. What came back for a run that another
+    /// one has replaced since may be the other's, so it is kept for neither.
     pub(in crate::sessions::actor) async fn output_finished(
         &mut self,
         finished: Result<(Id, Result<BackgroundOutput, SessionError>), JoinError>,
@@ -211,15 +218,18 @@ impl Actor {
         if self.activity.view.stale {
             self.publish_activity();
         }
-        if let Some(read) = self.activity.output.reads.remove(&id) {
-            if let Some(ended) = read.ended {
-                self.record_end(ended, result.as_ref().ok()).await;
-            }
+        let reads = &mut self.activity.output.reads;
+        if let Some(at) = reads.iter().position(|(job, _)| *job == id) {
+            let (_, read) = reads.remove(at);
             let result = if self.activity.readable_run(&read.task, &read.run).is_some() {
                 result
             } else {
                 Err(Failure::BackgroundRunGone)
             };
+            if let Some(ended) = read.ended {
+                self.record_end(ended, result.as_ref().ok()).await;
+                self.update_power();
+            }
             for done in read.replies {
                 let _gone = done.send(result.clone());
             }
