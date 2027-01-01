@@ -50,6 +50,9 @@ pub(super) struct Agents {
     known: Vec<Agent>,
     /// The number in the newest one's id.
     started: u32,
+    /// How often an agent was set to work in the Task, as far as this actor
+    /// knows: in the history it started from, by another Machine since, or here.
+    set_to_work: u32,
     /// The calls in the history that may start a stint and started none yet,
     /// oldest first.
     calls: Vec<Called>,
@@ -198,13 +201,23 @@ impl Agents {
     pub(super) fn after(started: u32) -> Self {
         Self {
             started,
+            set_to_work: started,
             ..Self::default()
         }
     }
 
-    /// The history now has agents set to work `started` times, some of them on
-    /// another Machine: see [`Agents::after`].
+    /// The history now has agents set to work `started` times, some of them
+    /// perhaps on another Machine: see [`Agents::after`]. Once another Machine
+    /// started any, an id may be one of its agents' too, as both number on from
+    /// the same history while they are apart. So those here that are done and
+    /// told of are forgotten, and no message meant for the other's reaches them.
     pub(super) fn number_on_from(&mut self, started: u32) {
+        if started > self.set_to_work {
+            self.known.retain(|agent| {
+                agent.stint.is_some() || agent.endings.iter().any(Ended::is_untold)
+            });
+            self.set_to_work = started;
+        }
         self.started = self.started.max(started);
     }
 

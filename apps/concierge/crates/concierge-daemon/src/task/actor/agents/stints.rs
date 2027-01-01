@@ -116,6 +116,7 @@ impl Actor {
             outputs: Outputs::new(self.shared.layout.scratch(self.task.id())),
         });
         self.agents.launching.insert(call);
+        self.agents.set_to_work += 1;
         self.record_activities(vec![activity]).await;
         self.subagents_changed();
     }

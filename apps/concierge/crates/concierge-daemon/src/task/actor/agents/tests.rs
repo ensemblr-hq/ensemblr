@@ -6,7 +6,8 @@ use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use concierge_core::{ConnectorChange, ConnectorSetting, Harness, SessionId};
+use concierge_core::{ConnectorChange, ConnectorSetting, Harness, MachineId, SessionId};
+use concierge_event::{EventId, Hlc, Recorded, TaskEvent};
 use concierge_protocol::{ModelOption, TaskStatus};
 use ensemblr_harness::{
     AssistantMessage, ContentBlock, Event, PermissionRequest, PermissionRequestId, UserMessage,
@@ -300,12 +301,44 @@ async fn a_kept_ending_outlives_a_change_that_narrows_the_task_while_nothing_run
 #[tokio::test]
 async fn agents_of_another_machine_keep_their_ids() {
     let (_folder, mut actor, _listener) = actor_with_token().await;
-    for (theirs, next) in [(3, 3), (1, 3)] {
+    let mut done = ended("agent-1", End::Done("42".to_owned()));
+    done.mark_known();
+    actor.agents = Agents::after(1);
+    actor.agents.known = vec![done, ended("agent-2", End::Done("43".to_owned()))];
+    actor.agents.keep_endings();
+    for (theirs, next, known) in [(1, 1, true), (3, 3, false), (2, 3, false)] {
         let mut fresh = read_task(&actor.shared, actor.task.id()).await.unwrap();
         fresh.agents_started = theirs;
         actor.take_fresh(fresh, Reload::default()).await;
         assert_eq!(actor.agents.started, next);
+        assert_eq!(actor.agents.has("agent-1"), known, "after {theirs}");
+        assert!(actor.agents.has("agent-2"), "its answer was dropped");
     }
+}
+
+#[tokio::test]
+async fn an_archive_on_another_machine_ends_the_agents_here() {
+    let (_folder, mut actor, _listener) = actor_with_token().await;
+    let working = at_work(ended("agent-2", End::Stopped), "toolu_s");
+    actor.agents.known = vec![ended("agent-1", End::Done("42".to_owned())), working];
+    let task = actor.task.id();
+    let recorded = |sequence, event| Recorded {
+        id: EventId {
+            machine: MachineId::from_uuid(Uuid::from_u128(9)),
+            sequence,
+        },
+        at: Hlc::new(1_700_000_000_000 + sequence, 0),
+        event: concierge_event::Event::Task(event),
+    };
+    let archived = recorded(1, TaskEvent::Archived { task });
+    let back = recorded(2, TaskEvent::Unarchived { task });
+
+    let _goes_on = actor.remote(vec![archived.clone(), back], false).await;
+    assert!(actor.agents.is_running(), "it was archived no more");
+
+    let _goes_on = actor.remote(vec![archived], false).await;
+    assert!(!actor.agents.is_running() && !actor.agents.has_to_hand_over());
+    assert!(!actor.is_working());
 }
 
 #[tokio::test]
