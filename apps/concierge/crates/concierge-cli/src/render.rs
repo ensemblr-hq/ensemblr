@@ -5,10 +5,10 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use concierge_client::{
-    GrantAvailability, GrantStatus, PermissionAnswer, PermissionPrompt, Resolution, TaskInfo,
-    TaskStatus,
+    GrantAvailability, GrantStatus, PermissionAnswer, PermissionPrompt, PromptAgent, Resolution,
+    TaskInfo, TaskStatus,
 };
-use concierge_core::{ApprovalMode, AskReason, Grant};
+use concierge_core::{ApprovalMode, AskReason, Grant, Harness};
 use serde_json::Value;
 
 /// The most characters of a tool's input or output shown on one line.
@@ -188,11 +188,33 @@ pub(crate) fn tool_result(output: &str, failed: bool, refused: bool) -> String {
     format!("  {mark} {}", one_line(first))
 }
 
+/// An agent that a tool call started, in a line: what it runs on, `model` of
+/// `harness`, and its work, `description`.
+pub(crate) fn agent_started(harness: Harness, model: Option<&str>, description: &str) -> String {
+    let model = model.map_or_else(String::new, |model| format!(", {}", visible(model)));
+    format!("{harness}{model}: {}", one_line(description))
+}
+
+/// Who asks the user something in a Task whose own agent is `agent`: a line
+/// naming `subagent` when it does, and the name of the agent that asks.
+pub(crate) fn who_asks<'a>(subagent: Option<&PromptAgent>, agent: &'a str) -> (String, &'a str) {
+    let Some(subagent) = subagent else {
+        return (String::new(), agent);
+    };
+    let harness = subagent.harness;
+    let line = match &subagent.description {
+        Some(work) => format!("Subagent on {harness}: {}\n", one_line(work)),
+        None => format!("Subagent on {harness}\n"),
+    };
+    (line, harness.agent())
+}
+
 /// A permission request in full: the tool, what `agent` says it does and
 /// why, and its whole input, never cut, so nothing it would do is out of
 /// sight when the user answers.
 pub(crate) fn prompt(prompt: &PermissionPrompt, agent: &str) -> String {
-    let mut text = prompt.why.to_string();
+    let (asker, agent) = who_asks(prompt.agent.as_ref(), agent);
+    let mut text = format!("{asker}{}", prompt.why);
     if let Some(trigger) = prompt
         .trigger
         .as_deref()
@@ -326,14 +348,14 @@ pub(crate) fn one_line(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use concierge_client::{
-        GrantAvailability, GrantStatus, PermissionAnswer, PermissionPrompt, Resolution, TaskInfo,
-        TaskStatus,
+        GrantAvailability, GrantStatus, PermissionAnswer, PermissionPrompt, PromptAgent,
+        Resolution, TaskInfo, TaskStatus,
     };
-    use concierge_core::{AccessLevel, ApprovalMode, AskReason, Grant};
+    use concierge_core::{AccessLevel, ApprovalMode, AskReason, Grant, Harness};
 
     use super::{
-        ago, grant_table, grants_held, permission_answer, permission_asked, prompt, question,
-        status_word, task_table, tool_call, tool_result, user_message, visible,
+        agent_started, ago, grant_table, grants_held, permission_answer, permission_asked, prompt,
+        question, status_word, task_table, tool_call, tool_result, user_message, visible,
     };
 
     #[test]
@@ -399,6 +421,38 @@ mod tests {
         assert!(shown.contains("\\u{202e}"), "{shown}");
     }
 
+    #[test]
+    fn a_subagents_prompt_names_its_harness_and_its_work() {
+        let theirs = PermissionPrompt {
+            agent: Some(PromptAgent {
+                call: "a1".to_owned(),
+                description: Some("Check the totals".to_owned()),
+                harness: Harness::Codex,
+            }),
+            ..bash_prompt("{}")
+        };
+
+        let shown = prompt(&theirs, "Claude");
+
+        assert!(
+            shown.starts_with("Subagent on Codex: Check the totals\n"),
+            "{shown}"
+        );
+        assert!(shown.contains("\nCodex wants to use Bash"), "{shown}");
+        assert!(!prompt(&bash_prompt("{}"), "Claude").contains("Subagent"));
+    }
+
+    #[test]
+    fn an_agent_that_started_reads_as_what_it_runs_on_and_its_work() {
+        let on = |model| agent_started(Harness::Codex, model, "Check\nthe totals");
+        assert_eq!(on(None), "Codex: Check the totals");
+        assert_eq!(
+            on(Some("gpt-6.3-astra")),
+            "Codex, gpt-6.3-astra: Check the totals"
+        );
+    }
+
+    /// A prompt to run a shell command with `input`.
     fn bash_prompt(input: &str) -> PermissionPrompt {
         PermissionPrompt {
             request: "r1".to_owned(),
@@ -618,7 +672,7 @@ mod tests {
             approval_mode: ApprovalMode::Auto,
             model: None,
             thinking_level: None,
-            harness: concierge_core::Harness::ClaudeCode,
+            harness: Harness::ClaudeCode,
             harness_missing: false,
             can_change_harness: false,
             status: TaskStatus::AwaitingApproval,

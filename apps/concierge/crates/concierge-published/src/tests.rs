@@ -179,6 +179,31 @@ fn subagent_card_stays_outside_fold_and_contains_its_steps_once() {
 }
 
 #[test]
+fn an_agent_concierge_started_is_a_card_that_names_its_harness() {
+    let start = "mcp__concierge-agents__start_agent";
+    let input = "{\"description\":\"Totals\",\"harness\":\"codex\",\"model\":\"gpt-6.3-astra\"}";
+    let mut step = call(2000, "b1", "Bash", "{}");
+    step.subagent = Some("a1".into());
+    let doc = copy(vec![
+        user(0, "hi"),
+        call(1000, "a1", start, input),
+        call(1000, "a2", start, "{\"description\":\"Letter\"}"),
+        step,
+        result(5000, "a1", "4812", false, false),
+    ]);
+
+    let html = page(&doc, &[]);
+
+    assert!(
+        html.contains(
+            "Totals · Codex · gpt-6.3-astra · <span class=quiet>done</span> · 4s · 1 tool<"
+        ),
+        "{html}"
+    );
+    assert!(html.contains("Letter · Agent · "), "{html}");
+}
+
+#[test]
 fn nested_and_stopped_subagents_keep_their_steps() {
     let mut nested = call(2000, "inner", "Agent", "{\"description\":\"Nested\"}");
     nested.subagent = Some("outer".into());

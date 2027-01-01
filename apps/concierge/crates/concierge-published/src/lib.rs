@@ -15,6 +15,7 @@ use std::{
 };
 
 use chrono::{DateTime, Utc};
+use ensemblr_base::Harness;
 use ensemblr_sync::wire::{PublishedCopy, PublishedEntry, PublishedEntryKind};
 
 mod files;
@@ -344,11 +345,20 @@ impl<'a> Context<'a> {
         context
     }
 
+    /// Whether `entry` is a call that started a Subagent: with its Harness's
+    /// own tool, or through Concierge on any Harness (ADR 0325), which Pi
+    /// spells with underscores.
     fn is_agent(&self, entry: &PublishedEntry) -> bool {
         let PublishedEntryKind::ToolCall { call, tool, .. } = &entry.kind else {
             return false;
         };
-        tool == "Agent" || tool == "Task" || self.children.contains_key(call.as_str())
+        matches!(
+            tool.as_str(),
+            "Agent"
+                | "Task"
+                | "mcp__concierge-agents__start_agent"
+                | "mcp__concierge_agents__start_agent"
+        ) || self.children.contains_key(call.as_str())
     }
 
     fn result(&self, call: &str) -> Option<&PublishedEntry> {
@@ -473,9 +483,8 @@ impl<'a> Context<'a> {
             .unwrap_or("Subagent");
         let kind = parsed
             .as_ref()
-            .and_then(|value| value.get("subagent_type"))
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("Agent");
+            .and_then(agent_kind)
+            .unwrap_or_else(|| "Agent".to_owned());
         let result = self.result(call);
         let children: &[&PublishedEntry] =
             self.children.get(call.as_str()).map_or(&[], Vec::as_slice);
@@ -512,7 +521,7 @@ impl<'a> Context<'a> {
             html,
             "<details class=agent><summary>{} · {} · <span class={}>{status}</span> · {} · {tools} tool{}</summary><div class=agent-steps>",
             escape(description),
-            escape(kind),
+            escape(&kind),
             if status == "failed" {
                 "failure"
             } else {
@@ -576,6 +585,21 @@ fn render_message(entry: &PublishedEntry, html: &mut String) {
         }
         let _ = write!(html, "<div class=user>{}</div>", escape(text));
     }
+}
+
+/// What kind of Subagent the call with `input` asked for: the kind its own
+/// Harness knows, or the Harness, and the model, that Concierge started it on.
+/// `None` when the input names neither.
+fn agent_kind(input: &serde_json::Value) -> Option<String> {
+    let named = |field: &str| input.get(field).and_then(serde_json::Value::as_str);
+    if let Some(kind) = named("subagent_type") {
+        return Some(kind.to_owned());
+    }
+    let harness = Harness::from_word(named("harness")?)?;
+    Some(match named("model") {
+        Some(model) => format!("{harness} · {model}"),
+        None => harness.to_string(),
+    })
 }
 
 fn short(text: &str, limit: usize) -> String {

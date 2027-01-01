@@ -412,6 +412,16 @@ impl<'a> Follow<'a> {
                 eprintln!("{}", render::tool_call(tool, input));
             }
             kind @ EntryKind::ToolResult { .. } => show_tool_result("", kind),
+            EntryKind::AgentStarted {
+                harness,
+                model,
+                description,
+                ..
+            } => {
+                self.end_line();
+                let line = render::agent_started(*harness, model.as_deref(), description);
+                eprintln!("  ↳ {line}");
+            }
             kind => self.show_change(kind),
         }
     }
