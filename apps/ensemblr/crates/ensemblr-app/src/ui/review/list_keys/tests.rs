@@ -32,8 +32,9 @@ use crate::ui::review::tests::{offline, opened};
 /// The previews a tab opened, in order.
 pub(in crate::ui::review) type Seen = Rc<RefCell<Vec<Preview>>>;
 
-/// How tall the short list's window is: about seven rows.
-const SHORT: f32 = 200.;
+/// How tall the short list's window is: the island's room and about seven
+/// rows.
+const SHORT: f32 = 240.;
 
 /// A tab in a box `SHORT` tall, so most of a long list isn't drawn, beside
 /// another place the keyboard can go.

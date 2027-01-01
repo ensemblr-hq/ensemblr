@@ -4,6 +4,8 @@ Amended by ADR 0155: the PR band leaves the Checks tab for the title band, its a
 
 Amended by ADR 0291: a tab's tools float over the top of its content, and sit at the end of the tab strip only on a panel wide enough for them.
 
+Amended by ADR 0333: a tab's tools no longer sit in the tab strip at any width.
+
 ADR 0103 made Ensemblr 0.2's layouts no source for the new app, and ADR 0116 designed its UI from scratch. The right panel's Changes and Checks tabs came out denser in places and looser in others than 0.2's: a toolbar row over the files, a status letter and a checkbox on every file row, large section headings, and comments that wrap to three lines. The owner asked for both tabs to look like they did in 0.2, and allowed reading 0.2's React source to get there.
 
 ## Decision

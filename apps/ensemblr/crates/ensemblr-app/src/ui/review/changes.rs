@@ -5,7 +5,7 @@
 //! A click opens its diff, a right click its menu; the click gives the list
 //! the keyboard, and ↑ ↓ step it through the files, opening each diff they
 //! land on (`list_keys`). Its tools (`tools`), the grouping and the source,
-//! float over its top or sit at the tab strip's end (ADR 0291). Its one
+//! float over its top (ADR 0333). Its one
 //! question: what did this Workspace change, and what is left to look at?
 
 mod row;
@@ -25,9 +25,9 @@ use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::scrollbars;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, Entity, FocusHandle, FontWeight, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, Pixels, Point, Render, Styled as _,
-    Subscription, UniformListScrollHandle, Window, div, px, uniform_list,
+    AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ParentElement as _, Pixels, Point, Render, Styled as _, Subscription,
+    UniformListScrollHandle, Window, div, px, uniform_list,
 };
 use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
@@ -50,9 +50,6 @@ pub(crate) struct ChangesTab {
     scroll: UniformListScrollHandle,
     /// Where the keyboard is in the list, for ↑ and ↓.
     keys: ListKeys,
-    /// The source's button, which is a picker, ⋮ or a chip as the panel's width
-    /// and the source go.
-    source_focus: FocusHandle,
     menu: Option<OpenMenu>,
     _subscriptions: Vec<Subscription>,
 }
@@ -61,14 +58,12 @@ impl ChangesTab {
     /// The tab for `review`.
     pub(crate) fn new(review: Entity<ReviewState>, cx: &mut Context<'_, Self>) -> Self {
         let keys = ListKeys::new(cx);
-        let source_focus = cx.focus_handle();
         parts::tab(review, Self::relayout, cx, |review, subscriptions| Self {
             review,
             rows: Vec::new(),
             laid: None,
             scroll: UniformListScrollHandle::new(),
             keys,
-            source_focus,
             menu: None,
             _subscriptions: subscriptions,
         })
@@ -332,8 +327,8 @@ impl Render for ChangesTab {
     /// only when the feed moved (so a view drawn before its observer ran
     /// still shows the latest), keeping the bar's strip clear so a file's
     /// counts never run under it, and taking ↑ and ↓ while the keyboard is
-    /// in the list. While the tools float, the rows start below them and
-    /// scroll under them; a note, or a line in the list's place, stays below.
+    /// in the list. The rows start below the island and scroll under it; a
+    /// note, or a line in the list's place, stays below the island.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.relayout(cx);
         self.keys.watch(window, cx);
@@ -358,9 +353,11 @@ impl Render for ChangesTab {
                     .update(cx, |review, _| review.clear_list_focus());
             }
         }
-        let room = parts::tools_room(self.review.read(cx));
         let notes = list.as_ref().and_then(|list| self.notes(list, cx));
-        let scrolls = notes.is_none() && list.as_ref().is_some_and(|list| !list.files.is_empty());
+        let room = list
+            .as_ref()
+            .is_some_and(|list| !list.files.is_empty() && notes.is_none())
+            .then_some(parts::TOOLS_ROOM);
         let body: AnyElement = match &list {
             None => parts::quiet(words::LOADING, cx).pt_3().into_any_element(),
             Some(list) if list.files.is_empty() => empty(
@@ -386,23 +383,20 @@ impl Render for ChangesTab {
                     .track_scroll(&self.scroll)
                     .size_full()
                     .p_1()
-                    .when_some(room.filter(|_| scrolls), gpui::Styled::pt)
+                    .when_some(room, gpui::Styled::pt)
                     .pr(px(scrollbars::GUTTER)),
                 )
                 .children(parts::island_shade(
                     self.scroll.0.borrow().base_handle.offset().y,
-                    room.filter(|_| scrolls),
+                    room,
                     cx,
                 ))
-                .child(parts::pane_bar(&self.scroll, room.filter(|_| scrolls)))
+                .child(parts::pane_bar(&self.scroll, room))
                 .into_any_element(),
         };
         v_flex()
             .size_full()
-            .when_some(
-                parts::padded_tools_room(self.review.read(cx)).filter(|_| !scrolls),
-                gpui::Styled::pt,
-            )
+            .when(room.is_none(), |tab| tab.pt(parts::PADDED_TOOLS_ROOM))
             .track_focus(self.keys.list())
             .on_key_down(cx.listener(Self::arrow))
             .children(notes)

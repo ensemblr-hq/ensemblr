@@ -9,14 +9,11 @@ review-panel-uncommitted = 커밋하지 않은 변경 사항
 # The source menu's group of commits.
 review-panel-commits = 커밋
 
-# The uncommitted changes, on the strip's chip that leaves them.
+# The uncommitted changes, as the source picker names them.
 review-panel-uncommitted-short = 커밋되지 않음
 
 # The source menu's button.
 review-panel-choose-source = 표시할 변경 사항 선택
-
-# The chip that goes back to All changes.
-review-panel-show-all = 모든 변경 사항 표시
 
 # The grouping toggle, while the list is flat.
 review-panel-group-by-folder = 폴더별로 묶기

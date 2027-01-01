@@ -2,6 +2,8 @@
 
 Applies to Ensemblr. Amends ADR 0291, whose floating surface was as wide as the shown tab's tools.
 
+Amended by ADR 0333: the island is on wide panels too, at most 544 px wide and centred, and Agents has none while the Workspace has no agent.
+
 One tab had one button, another two, so the surface was 36 px wide on Checks and 66 px on Changes, with an empty strip beside it. Each tab's content also added its own padding under the same room, so the first line started at a different height on every tab.
 
 ## Decision

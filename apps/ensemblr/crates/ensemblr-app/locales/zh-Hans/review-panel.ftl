@@ -9,14 +9,11 @@ review-panel-uncommitted = 未提交的变更
 # The source menu's group of commits.
 review-panel-commits = 提交
 
-# The uncommitted changes, on the strip's chip that leaves them.
+# The uncommitted changes, as the source picker names them.
 review-panel-uncommitted-short = 未提交
 
 # The source menu's button.
 review-panel-choose-source = 选择要显示的变更
-
-# The chip that goes back to All changes.
-review-panel-show-all = 显示所有变更
 
 # The grouping toggle, while the list is flat.
 review-panel-group-by-folder = 按文件夹分组

@@ -6,7 +6,7 @@ The right panel has four tabs: **Agents**, **All files**, **Changes** and **Chec
 
 ![On Linux, the File menu open on its Pull or Merge Request submenu, with Push Branch, Merge, Review Changes and the rest](images/review-file-menu-pull-request.png)
 
-Each tab has controls of its own. In a narrow panel the tabs fill the width, and the controls are in one bar across the top of the panel, with the list scrolling under it. In a wide panel they are buttons beside the tabs. When the labels don't all fit, the tabs behind the one in front keep only their icon and count.
+Each tab has controls of its own, in one bar across the top of the panel, with the list scrolling under it. In a wide panel the bar keeps its width and sits in the middle. When the labels don't all fit, the tabs behind the one in front keep only their icon and count.
 
 ## Look at the changes
 
@@ -14,9 +14,9 @@ Each tab has controls of its own. In a narrow panel the tabs fill the width, and
 
 **All files** lists every file in the Workspace's worktree as a tree. Ignored files are shown dimmed. A large folder lists in pages of 500 entries: its last row, **N more**, loads the next page. An ignored folder, such as `node_modules` or `target`, lists only its first 200 entries, and paging doesn't reach the rest.
 
-While the Workspace has a Child worktree, the bar starts with a worktree picker. A wide panel has it beside the tabs. A child's files list, update and open from the child's own folder, read-only. **Go to File…** still searches the root's files.
+While the Workspace has a Child worktree, the bar starts with a worktree picker. A child's files list, update and open from the child's own folder, read-only. **Go to File…** still searches the root's files.
 
-Press `Ctrl+P` on Linux or `⌘P` on macOS (**Go to File…**) to search the files by name. The **Go to file** field in the bar opens the same box; in a wide panel it is a magnifier button. A match opens in the preview tab. The box also shows a second key that attaches the match to the Session instead. With no match the box says **No file matches.**, and while the worktree is still being indexed it adds that more may match soon.
+Press `Ctrl+P` on Linux or `⌘P` on macOS (**Go to File…**) to search the files by name. The **Go to file** field in the bar opens the same box. A match opens in the preview tab. The box also shows a second key that attaches the match to the Session instead. With no match the box says **No file matches.**, and while the worktree is still being indexed it adds that more may match soon.
 
 A file's row menu has **Open File**, **Keep Open**, **Attach to Chat** and **Copy Path**, and an **Open in** submenu of the editors and other apps found on this computer. A folder's menu has no open items.
 
@@ -47,7 +47,7 @@ An empty worktree shows **This worktree is empty.**, and a branch with no edits 
 
 Conflicted files sit under their own **Conflicts** heading, above **Changes**. While an operation is stopped, the tab says which one ("A rebase stopped on conflicts.") and how to continue.
 
-**Choose changes to show** picks what the list compares. In a narrow panel it is the picker in the bar, which names what is showing, such as **All changes**. In a wide one it is the three dots beside the tabs.
+**Choose changes to show**, the picker in the bar, picks what the list compares and names what is showing, such as **All changes**.
 
 | Source | What it shows |
 | --- | --- |
@@ -55,15 +55,15 @@ Conflicted files sit under their own **Conflicts** heading, above **Changes**. W
 | **Uncommitted changes** | The worktree against `HEAD`: staged, unstaged and untracked. |
 | **Commits** | One commit of the branch against its first parent. |
 
-In a wide panel, while a source other than **All changes** shows, a chip names it in place of the three dots; click the chip to go back. In both, the menu ends with **Discard All Uncommitted Changes…**.
+To go back, pick **All changes** in the menu, which ends with **Discard All Uncommitted Changes…**.
 
-The bar in a narrow panel also shows how many lines the list adds and removes. It leaves them out while the Workspace has a Child worktree.
+The bar also shows how many lines the list adds and removes. It leaves them out while the Workspace has a Child worktree.
 
 ![The source menu with All changes, Uncommitted changes and the branch's commits](images/review-source-menu.png)
 
 ![The Changes tab with the picker in its bar reading Uncommitted](images/review-source-chip.png)
 
-The list button, in the bar or beside the tabs, switches between a folder tree (**Group by folder**) and a flat list (**Show as a list**). When the Workspace has Child worktrees, a picker (**Choose the worktree whose files and changes to show**) names the worktree the panel shows, **Root** or a child, and switches it; see [Orchestration](orchestration.md). The picker is on **All files** and on **Changes**, and one choice serves both.
+The list button in the bar switches between a folder tree (**Group by folder**) and a flat list (**Show as a list**). When the Workspace has Child worktrees, a picker (**Choose the worktree whose files and changes to show**) names the worktree the panel shows, **Root** or a child, and switches it; see [Orchestration](orchestration.md). The picker is on **All files** and on **Changes**, and one choice serves both.
 
 ![The Changes tab showing a Child worktree, named in the picker](images/review-worktree-picker.png)
 
@@ -203,7 +203,7 @@ A repository can add its own steering text to the brief; see the **Code review**
 
 The **Checks** tab is the pull request's page. All of it comes from the `gh` or `glab` CLI, and Ensemblr stores no token of its own for either. If the repository has neither a GitHub nor a GitLab remote, the tab says **No GitHub or GitLab remote: nothing to follow**. If the CLI is missing or signed out, the tab says it can't ask GitHub or GitLab, shows the sign-in command to copy when that is the fix (`gh auth login`, or `glab auth login --hostname <host>`), and keeps showing the last list.
 
-In a narrow panel, the bar at the top says when the forge last answered, such as **Updated 1 min ago**, with **Refresh** at its end. While Ensemblr asks, it says **Updating…**. It says **No checks here** when the repository is on neither GitHub nor GitLab, or when neither has ever answered. A wide panel has just the **Refresh** button beside the tabs.
+The bar at the top says when the forge last answered, such as **Updated 1 min ago**, with **Refresh** at its end. While Ensemblr asks, it says **Updating…**. It says **No checks here** when the repository is on neither GitHub nor GitLab, or when neither has ever answered. On a repository with neither, the bar has no **Refresh**.
 
 ![The Checks tab saying gh isn't signed in, with the command to copy](images/review-checks-signed-out.png)
 

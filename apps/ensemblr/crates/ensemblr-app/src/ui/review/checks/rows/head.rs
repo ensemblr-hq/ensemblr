@@ -120,14 +120,14 @@ fn refresh_failed(checks: &ChecksView, cx: &App) -> Option<AnyElement> {
     Some(parts::failed_banner(body, cx).into_any_element())
 }
 
-/// The tool while Checks shows on a forge, or after a refresh that failed:
-/// Refresh. `floating`, it comes after when the forge last answered, or that
-/// there are no checks when it never could. The island stays without Refresh
-/// before the Checks view comes and on no forge, so the tab's content starts
-/// where every other's does. The band's chip opens the pull request on GitHub.
-pub(crate) fn tools(review: &Entity<ReviewState>, floating: bool, cx: &App) -> Option<AnyElement> {
+/// The tools while Checks shows: when the forge last answered, or that there
+/// are no checks when it never could, then Refresh on a forge or after a
+/// refresh that failed. The island stays without Refresh before the Checks
+/// view comes and on no forge, so the tab's content starts where every
+/// other's does. The band's chip opens the pull request on GitHub.
+pub(crate) fn tools(review: &Entity<ReviewState>, cx: &App) -> AnyElement {
     let note = |text: SharedString| {
-        floating.then(|| parts::island_row(parts::island_note(text, cx), vec![]).into_any_element())
+        parts::island_row(parts::island_note(text, cx), vec![]).into_any_element()
     };
     let Some(checks) = review.read(cx).shown().checks.clone() else {
         return note(words::UPDATING.into());
@@ -149,14 +149,11 @@ pub(crate) fn tools(review: &Entity<ReviewState>, floating: bool, cx: &App) -> O
             commands::run(ReviewCommand::RefreshChecks, &review, window, cx);
         })
         .into_any_element();
-    if !floating {
-        return Some(refresh);
-    }
     let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
     let updated: SharedString = match checks.fetched_at {
         Some(then) if !refreshing => words::updated(&review_words::ago(then, now)).into(),
         None if !refreshing && checks.failure.is_some() => words::NOTHING_TO_CHECK.into(),
         _ => words::UPDATING.into(),
     };
-    Some(parts::island_row(parts::island_note(updated, cx), vec![refresh]).into_any_element())
+    parts::island_row(parts::island_note(updated, cx), vec![refresh]).into_any_element()
 }

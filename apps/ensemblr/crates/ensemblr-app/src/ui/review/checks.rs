@@ -340,8 +340,8 @@ impl Render for ChecksTab {
     /// The head over the rows' list. Rows run on under the panel's foot, so
     /// the last one fades there rather than being cut; the wrapper carries a
     /// probe for the scenes to scroll it by, and its rows span the tab, as a
-    /// list lays a row out at its own width. While the tools float, the head
-    /// starts below them, or without one the first row does, so the rows
+    /// list lays a row out at its own width. The head
+    /// starts below the tools, or without one the first row does, so the rows
     /// scroll under them; a list's own padding would hide a row there.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.relayout(cx);
@@ -351,12 +351,11 @@ impl Render for ChecksTab {
         let below = more_below(&self.list);
         self.below.set(below);
         let head = head(&self.review, cx);
-        let room = parts::padded_tools_room(self.review.read(cx));
-        let top_room = room.filter(|_| head.is_none());
+        let top_room = head.is_none().then_some(parts::PADDED_TOOLS_ROOM);
         self.keep_top_room(top_room);
         v_flex()
             .size_full()
-            .when_some(room.filter(|_| head.is_some()), gpui::Styled::pt)
+            .when(head.is_some(), |tab| tab.pt(parts::PADDED_TOOLS_ROOM))
             .children(head)
             .child(
                 gpui::div()

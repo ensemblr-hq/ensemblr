@@ -131,8 +131,8 @@ pub(super) fn button(
 }
 
 /// The tools while Checks shows.
-pub(crate) fn tools(tab: &Entity<ChecksTab>, floating: bool, cx: &App) -> Option<AnyElement> {
-    head::tools(&tab.read(cx).review, floating, cx)
+pub(crate) fn tools(tab: &Entity<ChecksTab>, cx: &App) -> AnyElement {
+    head::tools(&tab.read(cx).review, cx)
 }
 
 /// The forge's mark before a check or a thread: on GitHub a filled disc in

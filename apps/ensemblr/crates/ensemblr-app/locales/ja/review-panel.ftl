@@ -9,14 +9,11 @@ review-panel-uncommitted = 未コミットの変更
 # The source menu's group of commits.
 review-panel-commits = コミット
 
-# The uncommitted changes, on the strip's chip that leaves them.
+# The uncommitted changes, as the source picker names them.
 review-panel-uncommitted-short = 未コミット
 
 # The source menu's button.
 review-panel-choose-source = 表示する変更を選択
-
-# The chip that goes back to All changes.
-review-panel-show-all = すべての変更を表示
 
 # The grouping toggle, while the list is flat.
 review-panel-group-by-folder = フォルダごとにグループ化

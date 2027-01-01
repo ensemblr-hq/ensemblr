@@ -4,6 +4,8 @@ Applies to Ensemblr. Amends ADR 0150 and ADR 0248, which put each tab's tools at
 
 Amended by ADR 0313: the floating tools share one island as wide as the panel, 8 px from its edges, and it stays on a tab with no tools to show.
 
+Amended by ADR 0333: the tools are on the island at every width and never go back to the strip, and Agents has none while the Workspace has no agent.
+
 The strip held four tabs and the shown tab's tools in one row. In a narrow panel the tools won: the tabs behind dropped their labels, and with a commit chip on Changes even the shown tab was cut to "C…". Most windows open the panel between 320 and 560 px wide, so this was the normal case.
 
 ## Decision

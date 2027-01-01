@@ -44,7 +44,7 @@ use gpui::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, IconName, Selectable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
 use super::parts;
 use crate::model::agents::worktrees;
@@ -88,44 +88,52 @@ const CLOSED_OPACITY: f32 = 0.55;
 /// What a tree's guide lines keep of its hue: quieter than its icons.
 const GUIDE_OPACITY: f32 = 0.5;
 
-/// The tools while Agents shows, `floating` or in the tab strip: the toggle
-/// that shows or hides the closed agents, its icon what a click turns it to.
-/// Floating, it says so in a word, after how many are closed, and isn't there
-/// without any. None before a Workspace shows.
-pub(crate) fn tools(tab: &Entity<AgentsTab>, floating: bool, cx: &App) -> Option<AnyElement> {
-    let closed = tab.read(cx).closed;
-    let review = tab.read(cx).review.clone();
+/// The tools while Agents shows: how many agents are closed and, while any
+/// are, the toggle that shows or hides them, its icon and its word what a
+/// click does. None before a Workspace shows, and none while it has no agent
+/// at all.
+pub(crate) fn tools(tab: &Entity<AgentsTab>, cx: &App) -> Option<AnyElement> {
+    let agents = tab.read(cx);
+    if agents.is_unused() {
+        return None;
+    }
+    let closed = agents.closed;
+    let review = agents.review.clone();
     let state = review.read(cx);
     let workspace = state.shown().workspace?;
     let showing = state.view().show_closed_agents;
-    let (icon, tip) = if showing {
-        (IconName::EyeOff, panel_words::HIDE_CLOSED_AGENTS)
+    let (icon, tip, word) = if showing {
+        (
+            IconName::EyeOff,
+            panel_words::HIDE_CLOSED_AGENTS,
+            panel_words::HIDE,
+        )
     } else {
-        (IconName::Eye, panel_words::SHOW_CLOSED_AGENTS)
+        (
+            IconName::Eye,
+            panel_words::SHOW_CLOSED_AGENTS,
+            panel_words::SHOW,
+        )
     };
-    let toggle = Button::new("agents-closed")
-        .probe("agents-closed")
-        .ghost()
-        .dense()
-        .icon(icon)
-        .accessibility_label(tip)
-        .tip(tip)
-        .on_click(move |_, _, cx| {
-            review.update(cx, |review, cx| {
-                review.update_view(workspace, |view| view.show_closed_agents = !showing, cx);
-            });
-        });
-    if !floating {
-        return Some(toggle.selected(showing).into_any_element());
-    }
-    let word = if showing {
-        panel_words::HIDE
-    } else {
-        panel_words::SHOW
-    };
-    let actions = (closed > 0).then(|| toggle.flex_none().label(word).into_any_element());
+    let toggle = (closed > 0).then(|| {
+        Button::new("agents-closed")
+            .probe("agents-closed")
+            .ghost()
+            .dense()
+            .flex_none()
+            .icon(icon)
+            .label(word)
+            .accessibility_label(tip)
+            .tip(tip)
+            .on_click(move |_, _, cx| {
+                review.update(cx, |review, cx| {
+                    review.update_view(workspace, |view| view.show_closed_agents = !showing, cx);
+                });
+            })
+            .into_any_element()
+    });
     let note = parts::island_note(panel_words::closed_agents(closed), cx);
-    Some(parts::island_row(note, actions.into_iter().collect()).into_any_element())
+    Some(parts::island_row(note, toggle.into_iter().collect()).into_any_element())
 }
 
 /// The Agents tab.
@@ -191,6 +199,12 @@ impl AgentsTab {
     /// How many of its Sessions are closed, shown or not: the island's count.
     pub(crate) const fn closed_count(&self) -> usize {
         self.closed
+    }
+
+    /// Whether the Workspace shown has no agent at all, open or closed, when
+    /// the tab has no tools to offer.
+    fn is_unused(&self) -> bool {
+        self.open_count() == 0 && self.closed == 0
     }
 
     /// Takes in what changed, and redraws only if it changed the rows.
@@ -500,11 +514,11 @@ impl AgentsTab {
 impl Render for AgentsTab {
     /// The tab: its rows, or why it has none, worked out again only if a
     /// change came since (so a view drawn before its observer ran still shows
-    /// the latest). While the tools float, the rows start below them and
-    /// scroll under them.
+    /// the latest). The rows start below the tools and scroll under them;
+    /// without any agent there are no tools and no room for them.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.relayout(cx);
-        let room = parts::tools_room(self.review.read(cx));
+        let room = (!self.is_unused()).then_some(parts::TOOLS_ROOM);
         let Some(workspace) = self.workspace.filter(|_| !self.rows.is_empty()) else {
             let empty = if self.all_hidden {
                 words::ALL_CLOSED_HIDDEN
@@ -512,11 +526,8 @@ impl Render for AgentsTab {
                 words::EMPTY
             };
             return div()
-                .when_some(
-                    parts::padded_tools_room(self.review.read(cx)),
-                    gpui::Styled::pt,
-                )
-                .child(parts::quiet(empty, cx).pt_3())
+                .when(room.is_some(), |empty| empty.pt(parts::PADDED_TOOLS_ROOM))
+                .child(parts::quiet(empty, cx).pt_3().probe("agents-empty"))
                 .into_any_element();
         };
         let mut models = self.model_lines(cx).into_iter();

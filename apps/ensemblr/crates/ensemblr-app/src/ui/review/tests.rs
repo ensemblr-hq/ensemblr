@@ -776,18 +776,18 @@ fn the_selected_row_is_the_shown_workspaces_file_in_the_preview_tab_in_front(
     assert_eq!(front_path(Some(external), cx), None);
 }
 
-/// What draws the All files tab's tool, as the tab strip's end does.
+/// What draws the All files tab's tool, as the island does.
 struct FilesTools(Entity<super::files::FilesTab>);
 
 impl gpui::Render for FilesTools {
-    /// All files' tools as the strip holds them.
+    /// All files' tools, as the island holds them.
     fn render(
         &mut self,
         _: &mut gpui::Window,
         cx: &mut gpui::Context<'_, Self>,
     ) -> impl gpui::IntoElement {
         use gpui::ParentElement as _;
-        gpui::div().child(super::files::tools(&self.0, false, cx))
+        gpui::div().child(super::files::tools(&self.0, cx))
     }
 }
 

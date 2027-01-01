@@ -10,14 +10,11 @@ review-panel-uncommitted = Αλλαγές χωρίς commit
 # Same as English.
 review-panel-commits = Commits
 
-# The uncommitted changes, on the strip's chip that leaves them.
+# The uncommitted changes, as the source picker names them.
 review-panel-uncommitted-short = Χωρίς commit
 
 # The source menu's button.
 review-panel-choose-source = Επιλογή αλλαγών προς εμφάνιση
-
-# The chip that goes back to All changes.
-review-panel-show-all = Εμφάνιση όλων των αλλαγών
 
 # The grouping toggle, while the list is flat.
 review-panel-group-by-folder = Ομαδοποίηση ανά φάκελο
