@@ -2,6 +2,8 @@
 
 Applies to Ensemblr. Amends [ADR 0275](0275-an-automation-can-pick-up-ready-issues-and-start-a-session-for-each.md) and [ADR 0281](0281-a-pickup-can-hand-all-its-ready-issues-to-one-session.md).
 
+Amended by [ADR 0331](0331-a-steer-lets-a-finished-pickups-workspace-go-and-the-log-names-what-keeps-one.md): a Steer that was answered doesn't keep the Workspace, and the daemon log names the guard that does.
+
 A pickup that triages or explores an issue writes no code. Its Workspace stayed on the Board until the user archived it, and the block that takes the issue next waited out its interval. An automation should leave as few Workspaces behind as it can.
 
 ## Decision

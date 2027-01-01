@@ -33,7 +33,7 @@ use ensemblr_protocol::{
     AutomationRunView, PickupNotice, PickupReport, PickupStatus, SessionState, SourceProblem,
 };
 
-pub(super) use archive::archive_unmarked;
+pub(super) use archive::{Guard, archive_unmarked};
 pub(crate) use hold::{holds_an_issue, working};
 pub(crate) use report::interrupted;
 pub(super) use taken::{stopped_elsewhere, stopped_here};

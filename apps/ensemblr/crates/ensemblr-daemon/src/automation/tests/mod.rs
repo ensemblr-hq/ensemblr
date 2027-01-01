@@ -12,6 +12,7 @@ mod pickup_batch;
 mod pickup_domains;
 mod pickup_handover;
 mod pickup_handover_kept;
+mod pickup_handover_steered;
 mod pickup_interrupted;
 mod pickup_links;
 mod pickup_machine;

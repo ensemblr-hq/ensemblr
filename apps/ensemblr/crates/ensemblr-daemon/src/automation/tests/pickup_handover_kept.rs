@@ -107,7 +107,7 @@ async fn a_session_that_ended_after_the_tick_brings_nothing_forward() {
 }
 
 /// Opens a chat in `workspace`, as the app does, under `id`.
-fn chat(workspace: WorkspaceId, id: SessionId, prompt: Option<Message>) -> Request {
+pub(super) fn chat(workspace: WorkspaceId, id: SessionId, prompt: Option<Message>) -> Request {
     Request::StartSession(NewSession {
         workspace,
         id: Some(id),
@@ -122,7 +122,7 @@ fn chat(workspace: WorkspaceId, id: SessionId, prompt: Option<Message>) -> Reque
 }
 
 /// A Session id of the test's own.
-fn own_session() -> SessionId {
+pub(super) fn own_session() -> SessionId {
     SessionId::from_uuid(uuid::Uuid::now_v7())
 }
 

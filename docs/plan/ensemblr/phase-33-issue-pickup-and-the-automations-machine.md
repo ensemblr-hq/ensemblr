@@ -37,7 +37,7 @@ Paths are under `apps/ensemblr/crates/` unless they say otherwise.
 - The answer to "does a pickup of this Environment still hold a ready issue?", which part 3 needs.
 - `batch = true`: one Workspace and one Session for all free ready issues (ADR 0281).
 - The repository a pickup reads, approved with it, and the notices for a marker or a link that names nothing (ADR 0280).
-- The hand-over and the archive: a pickup's Session that stops working without failing brings the Project's other blocks forward, and a pickup's Workspace is archived once a run of its block finds none of its issues marked and it holds nothing to keep (ADR 0283).
+- The hand-over and the archive: a pickup's Session that stops working without failing brings the Project's other blocks forward, and a pickup's Workspace is archived once a run of its block finds none of its issues marked and it holds nothing to keep (ADR 0283). A Steer that was answered doesn't keep it, and the daemon log names the guard that does (ADR 0331).
 
 ### Part 3: The automations Machine
 

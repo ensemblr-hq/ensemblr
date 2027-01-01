@@ -316,13 +316,15 @@ The Workspace stays if:
 
 - something in it is still running or waiting, including a queued message, an open plan, an unfinished goal or an armed **Continue at reset**
 - it holds uncommitted files, commits the Base branch lacks, or has had a pull or merge request
-- any Session in it was sent a second message
+- a message started another turn in any of its Sessions, a sub-agent's included: one you sent after the answer, a queued one that became its own turn, or a follow-up to a finished sub-agent. A message sent into a running turn keeps the Workspace only if that Session didn't end with an answer
 - you used it: pinned it, left it open, added a chat, restored it from the archive, or it has a live Child worktree
 - another pickup had already made a Workspace for one of its issues, as when a build block takes over from triage
 - its Session failed, was stopped or ended without an answer
 - the run failed or couldn't read everything, for example because a tracker isn't connected or none has the marker
 
 The block also has to be on and unchanged, on the Machine that runs automations.
+
+If a Workspace stays and you can't tell why, run `ensemblr daemon logs` on that Machine and look for **kept a pickup's Workspace**. The line names the Workspace and what kept it. Each reason is logged once, until the daemon restarts.
 
 ## Limits
 

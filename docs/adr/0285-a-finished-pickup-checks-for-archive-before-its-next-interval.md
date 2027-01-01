@@ -2,6 +2,8 @@
 
 Applies to Ensemblr. Amends [ADR 0283](0283-a-hand-over-starts-the-next-pickup-at-once-and-a-finished-pickups-workspace-is-archived.md).
 
+Amended by [ADR 0331](0331-a-steer-lets-a-finished-pickups-workspace-go-and-the-log-names-what-keeps-one.md): only a prompt that started another turn rules the check out.
+
 A triage Session can finish hours before its block next runs. Its Workspace should leave the Board shortly after it finishes, when the tracker and every archive guard allow it.
 
 ## Decision
