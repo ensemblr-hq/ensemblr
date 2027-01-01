@@ -252,7 +252,7 @@ pub(crate) fn account(check: &Check) -> Option<&str> {
 mod tests {
     use ensemblr_core::setup::{Role, RunState};
 
-    use super::testing::{muse_install, run, step};
+    use super::testing::{codex_update_by_cask, muse_install, run, step};
     use super::*;
     use crate::model::setup::testing::check;
 
@@ -385,6 +385,28 @@ mod tests {
 
         assert_eq!(choices[0].label, "Update");
         assert_eq!(choices[1].label, "Use Homebrew");
+    }
+
+    #[test]
+    fn a_codex_from_homebrew_offers_openais_installer_second() {
+        let old = check(
+            CheckId::Harness(HarnessId::Codex),
+            CheckState::Failed(CheckProblem::Harness {
+                problem: HarnessProblem::TooOld {
+                    needed: "0.166.0".to_owned(),
+                },
+            }),
+            Role::OneOf,
+            vec![codex_update_by_cask()],
+        );
+
+        let Plan::Offer { choices, .. } = plan(&old, &[], true) else {
+            panic!("an Install offers buttons");
+        };
+
+        assert_eq!(choices[0].label, "Update");
+        assert_eq!(choices[0].says, "Runs Homebrew's codex cask");
+        assert_eq!(choices[1].label, "Use OpenAI's installer");
     }
 
     #[test]

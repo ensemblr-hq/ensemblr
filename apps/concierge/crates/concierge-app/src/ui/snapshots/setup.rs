@@ -2,9 +2,10 @@
 //! with the setup guides on Linux, every one with Sign in, an Install running
 //! with "Show details" shut and open, an Install that failed, Claude Code
 //! signed out after a sign-in failed, Claude Code and Codex waiting for the
-//! browser, Muse Code getting its code, showing it and too old to run, and Claude Code or
-//! Codex found while the daemon restarts to use it, some also in the smallest
-//! window and in one as narrow; and the Quick panel's line pointing to it.
+//! browser, Muse Code getting its code and showing it, Codex and Muse Code too old
+//! to run, and Claude Code or Codex found while the daemon restarts to use it,
+//! some also in the smallest window and in one as narrow; and the Quick panel's
+//! line pointing to it.
 
 use super::open_root;
 use std::path::Path;
@@ -56,6 +57,16 @@ enum Scene {
     MuseUpdating,
     /// Too old on Linux, which updates nothing.
     MuseTooOldOnLinux,
+    /// Codex is older than Concierge can run; the others are signed out.
+    CodexTooOld,
+    /// The same, installed by Homebrew, whose cask updates it.
+    CodexTooOldFromHomebrew,
+    /// The cask updates it.
+    CodexUpdating,
+    /// The cask didn't update it.
+    CodexUpdateFailed,
+    /// Too old on Linux, which updates nothing.
+    CodexTooOldOnLinux,
     /// Found after the daemon started, which restarts to use it.
     Restarting,
     /// Claude Code isn't installed, and Codex is installed but signed out.
@@ -109,11 +120,52 @@ fn codex(status: HarnessStatus, restarting: bool) -> HarnessCheck {
     other(Harness::Codex, "0.163.0", status, restarting)
 }
 
+/// What updates a Harness too old to run that Homebrew installed, with the
+/// `install` that runs or failed, if any.
+fn cask_first(install: Option<InstallProgress>) -> Fixes {
+    Fixes {
+        install_ways: vec![InstallWay::Homebrew, InstallWay::Vendor],
+        install,
+    }
+}
+
+/// The cask that updates a Harness, running.
+fn cask_running() -> InstallProgress {
+    InstallProgress::Running {
+        way: InstallWay::Homebrew,
+        lines: Vec::new(),
+    }
+}
+
+/// The check of a Codex too old to run in `scene`, or `None` in a scene about
+/// something else.
+fn old_codex(scene: Scene) -> Option<HarnessCheck> {
+    let fixes = match scene {
+        Scene::CodexTooOld => mac_ways(true),
+        Scene::CodexTooOldFromHomebrew => cask_first(None),
+        Scene::CodexUpdating => cask_first(Some(cask_running())),
+        Scene::CodexUpdateFailed => cask_first(Some(InstallProgress::Failed {
+            way: InstallWay::Homebrew,
+            message: "The installer failed (exit code 1).".to_owned(),
+            lines: vec!["Error: Download failed on Cask 'codex'".to_owned()],
+            command: "brew install --cask codex".to_owned(),
+        })),
+        Scene::CodexTooOldOnLinux => Fixes::default(),
+        _ => return None,
+    };
+    Some(HarnessCheck {
+        version: Some("0.165.0".to_owned()),
+        outdated: true,
+        fixes,
+        ..other(Harness::Codex, "0.166.0", HarnessStatus::Ready, false)
+    })
+}
+
 /// What the daemon found of Muse Code in `scene`: signed out where every
 /// Harness is, with its sign-in under way in its own scenes, else missing.
 fn muse_check(scene: Scene) -> HarnessCheck {
     let signing_in = matches!(scene, Scene::MuseGettingCode | Scene::MuseSigningIn);
-    let status = if signing_in || scene == Scene::SignedOut {
+    let status = if signing_in || scene == Scene::SignedOut || old_codex(scene).is_some() {
         HarnessStatus::LoggedOut
     } else {
         HarnessStatus::Missing
@@ -131,13 +183,7 @@ fn muse_check(scene: Scene) -> HarnessCheck {
             fixes: match scene {
                 Scene::MuseTooOldOnLinux => Fixes::default(),
                 Scene::MuseTooOld => mac_ways(true),
-                _ => Fixes {
-                    install_ways: vec![InstallWay::Homebrew, InstallWay::Vendor],
-                    install: (scene == Scene::MuseUpdating).then(|| InstallProgress::Running {
-                        way: InstallWay::Homebrew,
-                        lines: Vec::new(),
-                    }),
-                },
+                _ => cask_first((scene == Scene::MuseUpdating).then(cask_running)),
             },
             ..other(Harness::Muse, "1.5.5", HarnessStatus::Ready, false)
         };
@@ -202,7 +248,7 @@ fn check(scene: Scene) -> SetupCheck {
     }
     SetupCheck {
         claude: claude_check(scene),
-        harnesses: vec![codex, muse_check(scene)],
+        harnesses: vec![old_codex(scene).unwrap_or(codex), muse_check(scene)],
     }
 }
 
@@ -253,7 +299,12 @@ fn claude_check(scene: Scene) -> ClaudeCheck {
         | Scene::MuseTooOld
         | Scene::MuseTooOldFromHomebrew
         | Scene::MuseUpdating
-        | Scene::MuseTooOldOnLinux => found,
+        | Scene::MuseTooOldOnLinux
+        | Scene::CodexTooOld
+        | Scene::CodexTooOldFromHomebrew
+        | Scene::CodexUpdating
+        | Scene::CodexUpdateFailed
+        | Scene::CodexTooOldOnLinux => found,
         Scene::SignInFailed => ClaudeCheck {
             sign_in: Some(SignInProgress::Failed {
                 method: SignInMethod::Subscription,
@@ -372,6 +423,10 @@ pub(super) fn render_the_setup_screen() {
             (Scene::MuseTooOld, "setup-muse-too-old"),
             (Scene::MuseUpdating, "setup-muse-updating"),
             (Scene::MuseTooOldOnLinux, "setup-muse-too-old-linux"),
+            (Scene::CodexTooOld, "setup-codex-too-old"),
+            (Scene::CodexUpdating, "setup-codex-updating"),
+            (Scene::CodexUpdateFailed, "setup-codex-update-failed"),
+            (Scene::CodexTooOldOnLinux, "setup-codex-too-old-linux"),
         ]
         .map(window),
         render,
@@ -392,6 +447,11 @@ pub(super) fn render_the_setup_screen() {
             (
                 Scene::MuseTooOldFromHomebrew,
                 "setup-muse-too-old-homebrew-narrow",
+            ),
+            (Scene::CodexTooOld, "setup-codex-too-old-narrow"),
+            (
+                Scene::CodexTooOldFromHomebrew,
+                "setup-codex-too-old-homebrew-narrow",
             ),
         ]
         .map(narrow),

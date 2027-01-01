@@ -267,6 +267,33 @@ async fn a_muse_too_old_to_run_isnt_what_a_new_task_starts_on() {
     assert_eq!(task.harness, TaskHarness::ClaudeCode);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_default_codex_too_old_to_run_gives_way_to_a_ready_claude() {
+    for (version, expected) in [
+        ("codex-cli 0.165.0", TaskHarness::ClaudeCode),
+        ("codex-cli 0.166.0", TaskHarness::Codex),
+        ("no version at all", TaskHarness::Codex),
+    ] {
+        let harness = with_codex();
+        fs::write(harness.directory.path().join("codex-version"), version).unwrap();
+        let client = harness.client().await;
+        client
+            .set_new_task_defaults(concierge_client::NewTaskDefaults {
+                harness: Some(TaskHarness::Codex),
+                ..client.new_task_defaults().await.unwrap().defaults
+            })
+            .await
+            .unwrap();
+
+        let task = client
+            .create_task_with_defaults(None, Vec::new())
+            .await
+            .unwrap();
+
+        assert_eq!(task.harness, expected, "{version}");
+    }
+}
+
 /// The frames of `method` the fake `muse` was told.
 fn muse_told(harness: &Harness, method: &str) -> Vec<serde_json::Value> {
     fs::read_to_string(harness.directory.path().join("muse-stdin"))

@@ -2,7 +2,8 @@
 //! config.json's override or on the login shell's `PATH`, its version read
 //! and its sign-in checked, each failure a [`Readiness`] code (ADR 0115).
 //! Pi has no sign-in; whether it offers a model is the catalogue's to say.
-//! A Muse Code older than its driver runs safely is `TooOld`, never `Ready`.
+//! A Codex or Muse Code older than its driver runs safely is `TooOld`, never
+//! `Ready`.
 
 use std::io::ErrorKind;
 use std::os::unix::fs::PermissionsExt;
@@ -95,10 +96,10 @@ pub(super) async fn probe(harness: HarnessId, at: Option<PathBuf>) -> Probed {
             return Probed::not(readiness, Some(program));
         }
     };
-    if let (Program::Muse(_), true) = (&program, version < ensemblr_muse::OLDEST_SUPPORTED) {
+    if let Some(needed) = oldest_that_starts(&program).filter(|oldest| version < *oldest) {
         let readiness = Readiness::TooOld {
             version: version.to_string(),
-            needed: ensemblr_muse::OLDEST_SUPPORTED.to_string(),
+            needed: needed.to_string(),
         };
         return Probed::not(readiness, Some(program));
     }
@@ -161,6 +162,17 @@ async fn version(program: &Program) -> Result<CliVersion, CliError> {
         Program::Codex(codex) => codex.check_version().await,
         Program::Pi(pi) => pi.check_version().await,
         Program::Muse(muse) => muse.version().await,
+    }
+}
+
+/// The oldest version of `program` a Session starts on, for the Harnesses
+/// whose tool gate an older one can't verify: Codex (ADR 0224) and Muse Code
+/// (ADR 0324). `None` for one that runs at any version.
+const fn oldest_that_starts(program: &Program) -> Option<CliVersion> {
+    match program {
+        Program::Codex(_) => Some(ensemblr_codex::OLDEST_SUPPORTED),
+        Program::Muse(_) => Some(ensemblr_muse::OLDEST_SUPPORTED),
+        Program::Claude(_) | Program::Pi(_) => None,
     }
 }
 
@@ -285,6 +297,35 @@ mod tests {
         for (harness, at, expected) in cases {
             let probed = probe(harness, Some(at.clone())).await;
             assert_eq!(probed.readiness, expected, "{at:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_codex_older_than_its_driver_runs_is_too_old_whether_signed_in_or_not() {
+        let directory = tempfile::tempdir().unwrap();
+        let too_old = Readiness::TooOld {
+            version: "0.165.0".to_owned(),
+            needed: "0.166.0".to_owned(),
+        };
+        let ready = Readiness::Ready {
+            version: "0.166.0".to_owned(),
+            fit: VersionFit::Tested,
+        };
+        for (version, login, expected) in [
+            ("0.165.0", 0, too_old.clone()),
+            ("0.165.0", 1, too_old),
+            ("0.166.0", 0, ready),
+            ("0.166.0", 1, Readiness::NotSignedIn),
+        ] {
+            let script = format!(
+                "case \"$1\" in --version) echo 'codex-cli {version}' ;; login) exit {login} ;; esac"
+            );
+            let at = program(directory.path(), "codex", &script, true);
+
+            let probed = probe(HarnessId::Codex, Some(at)).await;
+
+            assert_eq!(probed.readiness, expected, "{version}, login exits {login}");
+            assert!(probed.program.is_some());
         }
     }
 

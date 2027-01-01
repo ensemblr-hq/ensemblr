@@ -1,5 +1,7 @@
 # Concierge is ready when one Harness is
 
+Amended by ADR 0325: a Codex or Muse Code too old to start a Task isn't ready.
+
 Concierge needed Claude Code. Its Setup screen kept the Main window closed until `claude` was installed and signed in (ADR 0001, ADR 0050), and Codex and Pi were optional Harnesses that showed only in Settings → Diagnostics. Since ADR 0087 and ADR 0089 a Task runs on any of the three, and Ensemblr already asks for only one (ADR 0110). With ADR 0199 the Setup screen can install Codex and sign in to it, so someone with a ChatGPT plan and no Claude plan has no reason to be kept out.
 
 ## Decision

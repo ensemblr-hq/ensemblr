@@ -447,6 +447,78 @@ async fn a_muse_from_homebrew_is_updated_by_homebrew_first() {
     }
 }
 
+/// Moves `rig`'s `codex` to where Homebrew's cask puts one, with a link in its
+/// place, and returns where it went.
+fn from_cask(rig: &Rig) -> PathBuf {
+    let program = rig.path("Caskroom/codex/0.165.0/codex");
+    fs::create_dir_all(program.parent().unwrap()).unwrap();
+    fs::rename(rig.path("codex"), &program).unwrap();
+    symlink(&program, rig.path("codex")).unwrap();
+    program
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_from_homebrew_is_updated_by_homebrew_first() {
+    let rig = Rig::start("exit 0", true, Some("exit 0")).await;
+    assert_eq!(
+        codex_of(&rig.check().await).fixes.install_ways,
+        [InstallWay::Vendor, InstallWay::Homebrew]
+    );
+
+    from_cask(&rig);
+    let check = rig.check().await;
+
+    assert_eq!(
+        codex_of(&check).fixes.install_ways,
+        [InstallWay::Homebrew, InstallWay::Vendor]
+    );
+    assert_eq!(
+        check.claude.fixes.install_ways,
+        [InstallWay::Vendor, InstallWay::Homebrew]
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_old_codex_from_homebrew_is_too_old_until_the_cask_updated_it() {
+    let rig = Rig::start("exit 0", true, Some("exit 0")).await;
+    let program = from_cask(&rig);
+    let current = fs::read_to_string(&program).unwrap();
+    fs::copy(&program, rig.path("codex-new")).unwrap();
+    fs::write(&program, current.replace("0.166.0", "0.165.0")).unwrap();
+    executable(
+        &rig.path("brew-bin/brew"),
+        &format!(
+            "echo \"$@\" > '{0}/brew-arguments'\nmv '{0}/codex-new' '{1}'",
+            rig.directory.path().display(),
+            program.display()
+        ),
+    );
+    let old = rig.check().await;
+    assert!(codex_of(&old).outdated);
+    assert_eq!(codex_of(&old).version.as_deref(), Some("0.165.0"));
+    assert_eq!(codex_of(&old).oldest_supported, "0.166.0");
+
+    rig.fix(
+        Harness::Codex,
+        FixAction::Install {
+            way: InstallWay::Homebrew,
+        },
+    )
+    .await;
+    let updated = rig
+        .check_until(|check| codex_of(check).version.as_deref() == Some("0.166.0"))
+        .await;
+
+    assert!(!codex_of(&updated).outdated);
+    assert_eq!(
+        fs::read_to_string(rig.path("brew-arguments"))
+            .unwrap()
+            .trim(),
+        "install --cask codex"
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn homebrew_is_refused_when_it_isnt_found() {
     let rig = Rig::start("exit 0", false, None).await;

@@ -237,7 +237,7 @@ impl SetupFixes {
         settle(shared, harness).await;
         let ways = match self.context(shared.login_path()).await {
             Some(context) if context.brew.is_some() => {
-                if harness == Harness::Muse && from_homebrew(shared).await {
+                if from_homebrew(shared, harness).await {
                     vec![InstallWay::Homebrew, InstallWay::Vendor]
                 } else {
                     vec![InstallWay::Vendor, InstallWay::Homebrew]
@@ -376,16 +376,25 @@ const fn plan(harness: Harness) -> Option<&'static InstallPlan> {
     }
 }
 
-/// Whether the `muse` the daemon runs is Homebrew's. Meta's installer would
-/// leave that one as it is and put a second beside it, which the login shell's
-/// `PATH` may never reach.
-async fn from_homebrew(shared: &Shared) -> bool {
-    let Some(backend) = &shared.muse else {
+/// Whether the program the daemon runs for `harness` is one it updates, Codex
+/// or Muse Code, and is Homebrew's. The vendor's installer would leave that one
+/// as it is and put a second beside it, which the login shell's `PATH` may
+/// never reach.
+async fn from_homebrew(shared: &Shared, harness: Harness) -> bool {
+    let program = match harness {
+        Harness::Codex => shared
+            .codex
+            .as_ref()
+            .map(|backend| backend.codex().program()),
+        Harness::Muse => shared.muse.as_ref().map(|backend| backend.muse().program()),
+        Harness::ClaudeCode | Harness::Pi => None,
+    };
+    let (Some(program), Some(plan)) = (program, plan(harness)) else {
         return false;
     };
-    tokio::fs::canonicalize(backend.muse().program())
+    tokio::fs::canonicalize(program)
         .await
-        .is_ok_and(|program| ensemblr_muse::update_way(&program) == RunWay::Homebrew)
+        .is_ok_and(|program| plan.update_way(&program) == RunWay::Homebrew)
 }
 
 /// How the sign-in the daemon starts for `harness` works.
