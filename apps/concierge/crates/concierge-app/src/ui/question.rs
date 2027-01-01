@@ -74,7 +74,7 @@ fn asked(model: &TaskModel) -> Asked {
             .into(),
         asker: prompt
             .and_then(|prompt| prompt.agent.as_ref())
-            .map(|agent| permission::asker(agent).into()),
+            .map(permission::asker),
         questions: questions
             .iter()
             .map(|question| Question {

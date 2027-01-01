@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use crate::harness_mark::Mark;
 use crate::type_ramp::TypeRamp as _;
 use crate::words::msg;
 
@@ -125,10 +126,19 @@ pub fn attention_card(cx: &App) -> Div {
         .shadow_sm()
 }
 
+/// Which sub-agent asks, for [`asker`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asker {
+    /// What it is, in words.
+    pub text: SharedString,
+    /// The logo of the program it runs on, which the text names.
+    pub mark: Mark,
+}
+
 /// The line of an [`attention_card`] that says which sub-agent asks, as
-/// `text` puts it, drawn from the theme in `cx`. Returns the line, which
+/// `asker` puts it, drawn from the theme in `cx`. Returns the line, which
 /// wraps rather than cut what it names.
-pub fn asker(text: impl Into<SharedString>, cx: &App) -> Div {
+pub fn asker(asker: &Asker, cx: &App) -> Div {
     gpui_component::h_flex()
         .debug_selector(|| "asker".to_owned())
         .items_start()
@@ -136,12 +146,14 @@ pub fn asker(text: impl Into<SharedString>, cx: &App) -> Div {
         .text_small()
         .text_color(cx.theme().muted_foreground)
         .child(
-            Icon::new(IconName::Bot)
+            asker
+                .mark
+                .icon()
                 .small()
                 .mt(px(ASKER_ICON_DROP))
                 .flex_none(),
         )
-        .child(div().flex_1().min_w_0().child(text.into()))
+        .child(div().flex_1().min_w_0().child(asker.text.clone()))
 }
 
 /// How far [`asker`]'s icon sits under the top of its first line, in px, so

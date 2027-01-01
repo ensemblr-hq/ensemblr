@@ -12,6 +12,9 @@ use serde_json::json;
 
 use super::sending::connect;
 use super::{attach, attach_asking, draw, entry, said, shown, task_view};
+use ensemblr_ui::harness_mark::Mark;
+use ensemblr_ui::parts::Asker;
+
 use crate::model::rows::Row;
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
 use crate::state::task::{TaskFeed, TaskModel};
@@ -135,8 +138,11 @@ fn a_prompt_of_an_agent_names_its_harness_and_its_work() {
     let (_, theirs) = permission_card(&prompt(Some(asker())), "Claude", (false, false), false);
     assert_eq!(theirs.title, "Codex wants to run a command");
     assert_eq!(
-        theirs.asker.as_deref(),
-        Some("Subagent on Codex: Check the totals")
+        theirs.asker,
+        Some(Asker {
+            text: "Subagent on Codex: Check the totals".into(),
+            mark: Mark::Codex,
+        })
     );
 
     let (_, own) = permission_card(&prompt(None), "Claude", (false, false), false);

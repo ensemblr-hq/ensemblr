@@ -27,7 +27,7 @@ use gpui_component::{ActiveTheme as _, IconName, v_flex};
 
 use crate::focus::{FocusNext, FocusPrevious};
 use crate::language::FollowsLanguage as _;
-use crate::parts::{self, attention_card};
+use crate::parts::{self, Asker, attention_card};
 use crate::theme;
 use crate::timeline::NEEDS_YOU_EDGE;
 use crate::words::{tr, tr_with};
@@ -94,7 +94,7 @@ pub struct Asked {
     /// The Harness's name, as text (ADR 0131).
     pub agent: SharedString,
     /// Which sub-agent asks, in words, when it isn't the chat's own agent.
-    pub asker: Option<SharedString>,
+    pub asker: Option<Asker>,
     /// The Questions, in the agent's order.
     pub questions: Vec<Question>,
 }
@@ -192,7 +192,7 @@ pub struct QuestionCard {
     /// The Harness's name, for the words that say who asks.
     agent: SharedString,
     /// Which sub-agent asks, in words, when it isn't the chat's own agent.
-    asker: Option<SharedString>,
+    asker: Option<Asker>,
     /// The Questions on screen and the answers to them.
     form: Option<Form>,
     /// The answer on its way. It stays once one arrived, until another
@@ -573,7 +573,7 @@ impl Render for QuestionCard {
         };
         let asker = self
             .asker
-            .clone()
+            .as_ref()
             .map(|asker| parts::asker(asker, cx).flex_none());
         let header = frame::header(form, &self.agent, cx);
         let footer = footer::footer(form, &self.agent, look, cx);

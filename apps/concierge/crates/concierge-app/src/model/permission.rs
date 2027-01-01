@@ -5,8 +5,9 @@
 use concierge_client::{PermissionPrompt, PromptAgent, Resolution};
 use concierge_core::AskReason;
 use ensemblr_lang::Msg;
+use ensemblr_ui::parts::Asker;
 
-use crate::model::names;
+use crate::model::{names, picker};
 use crate::words::{msg, tr, tr_with};
 
 /// The third answer on a permanent-delete prompt in Auto.
@@ -36,10 +37,11 @@ pub(crate) fn asked(agent: &str, tool: &str, shown: &str) -> String {
 }
 
 /// Which of a Task's Subagents `agent` is, for a prompt or Questions of its
-/// own: its Harness, and its work when the call that started it gave any.
-pub(crate) fn asker(agent: &PromptAgent) -> String {
+/// own: its Harness with that one's logo, and its work when the call that
+/// started it gave any.
+pub(crate) fn asker(agent: &PromptAgent) -> Asker {
     let harness = agent.harness.to_string();
-    match &agent.description {
+    let text = match &agent.description {
         Some(description) => tr_with(
             "access-asker-at-work",
             &[
@@ -48,6 +50,10 @@ pub(crate) fn asker(agent: &PromptAgent) -> String {
             ],
         ),
         None => tr_with("access-asker", &[("harness", harness.into())]),
+    };
+    Asker {
+        text: text.into(),
+        mark: picker::mark(agent.harness),
     }
 }
 

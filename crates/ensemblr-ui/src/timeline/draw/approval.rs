@@ -62,7 +62,7 @@ pub fn approval_card(column: &Column, id: &Id, card: &ApprovalCard, cx: &App) ->
     attention_card(cx)
         .border_color(marks::tone_color(Tone::Needs, cx).opacity(NEEDS_YOU_EDGE))
         .debug_selector(move || format!("permission-{request}"))
-        .children(card.asker.clone().map(|asker| parts::asker(asker, cx)))
+        .children(card.asker.as_ref().map(|asker| parts::asker(asker, cx)))
         .child(heading(card, cx))
         // A routine reason waits under Details with the raw input; any
         // other says why in the open.

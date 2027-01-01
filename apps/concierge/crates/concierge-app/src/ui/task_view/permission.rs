@@ -62,10 +62,7 @@ pub(super) fn permission_card(
     .kind;
     let card = ApprovalCard {
         request: prompt.request.clone().into(),
-        asker: prompt
-            .agent
-            .as_ref()
-            .map(|asker| permission::asker(asker).into()),
+        asker: prompt.agent.as_ref().map(permission::asker),
         kind,
         title: title.into(),
         subtitle: subtitle.map(Into::into),

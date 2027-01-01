@@ -4,6 +4,7 @@
 use gpui::SharedString;
 
 use super::ToolKind;
+use crate::parts::Asker;
 
 /// A permission request.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,7 +47,7 @@ pub struct ApprovalCard {
     /// Handed back with the user's answer.
     pub request: SharedString,
     /// Which sub-agent asks, in words, when it isn't the chat's own agent.
-    pub asker: Option<SharedString>,
+    pub asker: Option<Asker>,
     /// The call's kind, for its icon.
     pub kind: ToolKind,
     /// The call in words: "Claude wants to run a command".
