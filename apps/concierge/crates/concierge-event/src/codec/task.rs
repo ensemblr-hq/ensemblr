@@ -425,6 +425,19 @@ impl StoredActivity {
                     .collect(),
                 declined: *declined,
             },
+            TaskActivity::AgentStarted {
+                call,
+                harness,
+                model,
+                description,
+                ..
+            } => Self::AgentStarted {
+                task,
+                call: call.clone(),
+                harness: harness.word().to_owned(),
+                model: model.clone(),
+                description: description.clone(),
+            },
             TaskActivity::PermissionAsked {
                 call,
                 tool,
@@ -532,6 +545,19 @@ impl StoredActivity {
                     .map(StoredAnsweredQuestion::to_question)
                     .collect(),
                 declined: *declined,
+            },
+            Self::AgentStarted {
+                task: id,
+                call,
+                harness,
+                model,
+                description,
+            } => TaskActivity::AgentStarted {
+                task: task(id),
+                call: call.clone(),
+                harness: to_harness(Some(harness))?,
+                model: model.clone(),
+                description: description.clone(),
             },
             Self::PermissionAsked { .. } => return Ok(self.to_permission_asked()),
             Self::Unknown => return Ok(None),

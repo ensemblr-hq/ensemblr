@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use concierge_client::{
     Author, ClaudeOptions, Entry, EntryId, EntryKind, NoticeRemedy, PermissionPrompt, Question,
-    QuestionPrompt, TaskState, TaskStatus, TurnOutcome, Update, WaitingChange,
+    QuestionPrompt, RunningSubagent, TaskState, TaskStatus, TurnOutcome, Update, WaitingChange,
 };
 use concierge_core::{AccessLevel, MachineId, OutputChange, TaskId};
 use gpui::{
@@ -608,7 +608,13 @@ fn a_subagent_card_opens_on_a_click_and_the_header_counts_those_running(cx: &mut
     ];
     attach(&model, history, TaskStatus::Working, cx);
     let running = |calls: &[&str]| Update::SubagentsChanged {
-        running: calls.iter().map(|&call| call.to_owned()).collect(),
+        running: calls
+            .iter()
+            .map(|&call| RunningSubagent {
+                call: call.to_owned(),
+                stoppable: true,
+            })
+            .collect(),
     };
     model.update(cx, |model, cx| {
         model.receive(TaskFeed::Update(running(&["a1", "a2"])), cx);
@@ -693,6 +699,7 @@ fn new_questions_leave_a_half_written_message_the_keyboard(cx: &mut TestAppConte
                         multi_select: false,
                         options: Vec::new(),
                     }],
+                    agent: None,
                 },
             }),
             cx,

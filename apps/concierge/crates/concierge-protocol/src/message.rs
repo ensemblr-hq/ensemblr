@@ -13,8 +13,8 @@ use crate::question::{QuestionPrompt, QuestionResolution};
 use crate::request::Request;
 use crate::response::Response;
 use crate::task::{
-    AnswerId, ContextWindowUsage, Entry, HeldMessage, PermissionPrompt, Resolution, Sharing,
-    TaskInfo, TaskStatus, TurnOutcome, WaitingChange,
+    AnswerId, ContextWindowUsage, Entry, HeldMessage, PermissionPrompt, Resolution,
+    RunningSubagent, Sharing, TaskInfo, TaskStatus, TurnOutcome, WaitingChange,
 };
 use crate::wire;
 
@@ -155,9 +155,8 @@ pub enum Update {
     /// A Subagent started or ended. The Task stays at work while any runs,
     /// even after Claude's turn ended.
     SubagentsChanged {
-        /// The Subagents running now, by the call that started each, in the
-        /// order they started.
-        running: Vec<String>,
+        /// The Subagents running now, in the order they started.
+        running: Vec<RunningSubagent>,
     },
     /// How full the Task's context window is changed: Claude answered, or
     /// Claude Code compacted the conversation.

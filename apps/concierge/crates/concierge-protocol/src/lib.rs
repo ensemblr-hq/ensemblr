@@ -70,7 +70,9 @@ pub use connector::{
     ConnectorChangeSpec, ConnectorChanges, ConnectorInfo, ConnectorScope, ConnectorStatus,
     ConnectorTool, ConnectorsReport, NamedConnectorSetting,
 };
-pub use defaults::{HarnessModels, MuseContributorMode, NewTaskDefaults, StarModel};
+pub use defaults::{
+    AgentSettings, HarnessModels, MuseContributorMode, NativeSubagents, NewTaskDefaults, StarModel,
+};
 pub use diagnostics::{
     Diagnostics, HarnessCheck, HarnessStatus, LogSink, SetupCheck, StorageKind, StorageUsage,
     Support,
@@ -109,8 +111,9 @@ pub use storage::{
 };
 pub use task::{
     Answer, AnswerId, Author, Collaborator, ContextWindowUsage, Entry, EntryId, EntryKind,
-    HeldMessage, HistoryCursor, HistoryPage, PermissionAnswer, PermissionPrompt, Resolution,
-    Sharing, TaskInfo, TaskState, TaskStatus, TurnOutcome, WaitingChange, turn_failed_notice,
+    HeldMessage, HistoryCursor, HistoryPage, PermissionAnswer, PermissionPrompt, PromptAgent,
+    Resolution, RunningSubagent, Sharing, TaskInfo, TaskState, TaskStatus, TurnOutcome,
+    WaitingChange, turn_failed_notice,
 };
 
 pub use ensemblr_base::{

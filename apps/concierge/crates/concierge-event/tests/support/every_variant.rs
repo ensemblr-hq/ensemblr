@@ -704,6 +704,28 @@ fn notices_and_prompts() -> Vec<(&'static str, Event)> {
             .into(),
         ),
         (
+            "activity-agent-started",
+            TaskActivity::AgentStarted {
+                task,
+                call: text("toolu_start"),
+                harness: Harness::Codex,
+                model: Some(text("gpt-6.3-astra")),
+                description: text("Check the totals"),
+            }
+            .into(),
+        ),
+        (
+            "activity-agent-started-default-model",
+            TaskActivity::AgentStarted {
+                task,
+                call: text("toolu_start"),
+                harness: Harness::ClaudeCode,
+                model: None,
+                description: text("Check the totals"),
+            }
+            .into(),
+        ),
+        (
             "activity-questions-answered",
             TaskActivity::QuestionsAnswered {
                 task,

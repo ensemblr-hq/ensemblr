@@ -10,8 +10,8 @@ use std::process::ExitCode;
 
 use concierge_client::{
     Author, Client, ClientError, Entry, EntryId, EntryKind, FailureKind, HeldMessage,
-    PermissionPrompt, QuestionAnswer, QuestionPrompt, TaskEvent, TaskState, TaskStatus,
-    TaskSubscription, TurnOutcome, Update, turn_failed_notice,
+    PermissionPrompt, QuestionAnswer, QuestionPrompt, RunningSubagent, TaskEvent, TaskState,
+    TaskStatus, TaskSubscription, TurnOutcome, Update, turn_failed_notice,
 };
 use concierge_core::Harness;
 use rustix::termios::QueueSelector;
@@ -101,7 +101,7 @@ pub(crate) struct Follow<'a> {
     /// The request the terminal is asking about now.
     asking: Option<String>,
     /// The Subagents running, by the call that started each.
-    subagents: Vec<String>,
+    subagents: Vec<RunningSubagent>,
     /// What following waits for before `chat` ends.
     awaiting: Awaiting,
     /// The lines typed on the terminal, while the user can answer requests

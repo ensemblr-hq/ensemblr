@@ -410,6 +410,7 @@ mod tests {
         QuestionPrompt {
             request: "q1".to_owned(),
             questions,
+            agent: None,
         }
     }
 

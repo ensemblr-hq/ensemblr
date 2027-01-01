@@ -76,7 +76,13 @@ pub(crate) fn state(timeline: &Timeline, card: usize) -> SubagentState {
         Some(result) if result.refused => SubagentState::Stopped,
         Some(result) if result.failed => SubagentState::Failed,
         Some(_) => SubagentState::Done,
-        None if timeline.running().contains(&tool.call) => SubagentState::Running,
+        None if timeline
+            .running()
+            .iter()
+            .any(|running| running.call == tool.call) =>
+        {
+            SubagentState::Running
+        }
         None => SubagentState::Stopped,
     }
 }

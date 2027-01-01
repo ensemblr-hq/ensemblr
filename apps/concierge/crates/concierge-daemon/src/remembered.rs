@@ -210,6 +210,7 @@ pub(crate) async fn read(shared: &Shared) -> Result<NewTaskDefaults, Failure> {
         harness: stored_harness(store).await?,
         account: Some(account::default_account(shared).await?),
         muse_contributor_mode: muse_contributor_mode(store).await?,
+        agents: agent_settings(store).await?,
     })
 }
 

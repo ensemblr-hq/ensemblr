@@ -3,7 +3,8 @@
 //! rest of the Task view leaving their work to them.
 
 use concierge_client::{
-    Author, Entry, EntryId, EntryKind, TaskInfo, TaskState, TaskStatus, TurnOutcome, Update,
+    Author, Entry, EntryId, EntryKind, RunningSubagent, TaskInfo, TaskState, TaskStatus,
+    TurnOutcome, Update,
 };
 use concierge_core::{Harness, MachineId};
 
@@ -71,7 +72,13 @@ fn task_state(status: TaskStatus, subagents: &[&str]) -> TaskState {
             status,
             ..base.task
         },
-        subagents: subagents.iter().map(|&call| call.to_owned()).collect(),
+        subagents: subagents
+            .iter()
+            .map(|&call| RunningSubagent {
+                call: call.to_owned(),
+                stoppable: true,
+            })
+            .collect(),
         ..base
     }
 }
@@ -155,7 +162,10 @@ fn two_subagents_started_together_stack_as_two_live_cards() {
         entry: entry(9, returns("a1", "Alpha is older.", false), None),
     });
     timeline.apply(Update::SubagentsChanged {
-        running: vec!["a2".to_owned()],
+        running: vec![RunningSubagent {
+            call: "a2".to_owned(),
+            stoppable: true,
+        }],
     });
     let rows = shown(&timeline, true, &[]);
     assert_eq!(rows[2], card(2, SubagentState::Done, 2, false, true));
@@ -211,7 +221,10 @@ fn a_turn_that_ended_while_subagents_run_keeps_them_running_and_claude_at_work()
     assert_eq!(activity(&timeline, true).label(), "2 Subagents running");
 
     timeline.apply(Update::SubagentsChanged {
-        running: vec!["a1".to_owned()],
+        running: vec![RunningSubagent {
+            call: "a1".to_owned(),
+            stoppable: true,
+        }],
     });
     assert_eq!(activity(&timeline, true).label(), "1 Subagent running");
 }
@@ -393,7 +406,10 @@ fn an_old_subagent_without_a_result_stays_stopped_while_a_later_turn_works() {
 
     // The daemon says a new one is running before its call arrives.
     timeline.apply(Update::SubagentsChanged {
-        running: vec!["a2".to_owned()],
+        running: vec![RunningSubagent {
+            call: "a2".to_owned(),
+            stoppable: true,
+        }],
     });
     timeline.apply(Update::Entry {
         entry: entry(4, starts("a2", "Look again"), None),

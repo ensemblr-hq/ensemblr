@@ -26,7 +26,7 @@ use std::path::PathBuf;
 
 use concierge_client::{
     AnsweredQuestion, Author, Entry, EntryId, EntryKind, HeldMessage, NoticeRemedy,
-    PermissionPrompt, QuestionPrompt, TaskState, TaskStatus, TurnOutcome, Update,
+    PermissionPrompt, QuestionPrompt, RunningSubagent, TaskState, TaskStatus, TurnOutcome, Update,
     turn_failed_notice,
 };
 use concierge_core::{Harness, OutputChange};
@@ -272,7 +272,7 @@ pub(crate) struct Timeline {
     /// when its result comes.
     called: HashMap<usize, u64>,
     /// The Subagents running, by their call, in the order they started.
-    running: Vec<String>,
+    running: Vec<RunningSubagent>,
     /// How the turns that didn't end the usual way ended, by the turn's
     /// first item. The history doesn't keep it, so only turns that ended
     /// since it was read are here.
@@ -400,7 +400,7 @@ impl Timeline {
     }
 
     /// The Subagents running, by their call, in the order they started.
-    pub(crate) fn running(&self) -> &[String] {
+    pub(crate) fn running(&self) -> &[RunningSubagent] {
         &self.running
     }
 

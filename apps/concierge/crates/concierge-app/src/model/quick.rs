@@ -257,6 +257,7 @@ mod tests {
             why: concierge_core::AskReason::ApprovalMode,
             trigger: None,
             allow_for_task: None,
+            agent: None,
         };
         let mut shown = Timeline::new(
             vec![message(1, Author::User, "Save it")],

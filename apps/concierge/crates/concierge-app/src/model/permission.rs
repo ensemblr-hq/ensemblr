@@ -207,6 +207,7 @@ mod tests {
             why,
             trigger: trigger.map(str::to_owned),
             allow_for_task: allow_for_task.map(str::to_owned),
+            agent: None,
         }
     }
 

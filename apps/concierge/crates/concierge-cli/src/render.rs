@@ -411,6 +411,7 @@ mod tests {
             why: AskReason::ApprovalMode,
             trigger: None,
             allow_for_task: None,
+            agent: None,
         }
     }
 

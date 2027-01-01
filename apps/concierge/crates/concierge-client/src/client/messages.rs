@@ -153,6 +153,22 @@ impl Client {
         self.done(Request::Interrupt { task }).await
     }
 
+    /// Stops the running Subagent the call `call` of `task` started, and
+    /// leaves the rest at work.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, as for a
+    /// Subagent that ended meanwhile or can't be stopped by itself.
+    pub async fn stop_subagent(
+        &self,
+        task: TaskId,
+        call: impl Into<String>,
+    ) -> Result<(), ClientError> {
+        let call = call.into();
+        self.done(Request::StopSubagent { task, call }).await
+    }
+
     /// Answers one of `task`'s permission requests.
     ///
     /// # Errors

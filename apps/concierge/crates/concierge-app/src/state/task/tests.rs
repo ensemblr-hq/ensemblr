@@ -87,6 +87,7 @@ fn prompt(request: &str) -> PermissionPrompt {
         why: concierge_core::AskReason::ApprovalMode,
         trigger: None,
         allow_for_task: None,
+        agent: None,
     }
 }
 

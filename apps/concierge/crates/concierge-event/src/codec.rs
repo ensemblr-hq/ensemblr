@@ -272,6 +272,16 @@ pub enum StoredActivity {
         questions: Vec<StoredAnsweredQuestion>,
         declined: bool,
     },
+    AgentStarted {
+        task: Uuid,
+        call: String,
+        /// The Harness's word, as a Task's own record has it.
+        harness: String,
+        /// Absent for the Harness's default model.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        description: String,
+    },
     PermissionAsked {
         task: Uuid,
         #[serde(default, skip_serializing_if = "Option::is_none")]

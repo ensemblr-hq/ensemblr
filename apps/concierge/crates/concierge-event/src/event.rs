@@ -375,6 +375,21 @@ pub enum TaskActivity {
         /// Whether the user declined to answer them all.
         declined: bool,
     },
+    /// A tool call started an agent on a Harness through Concierge, or set
+    /// one that had ended to work again (ADR 0325). The agent's messages and
+    /// calls name `call` as their Subagent, and its answer is that call's
+    /// result.
+    AgentStarted {
+        task: TaskId,
+        /// The call that started it.
+        call: String,
+        /// The Harness it runs on.
+        harness: Harness,
+        /// The model it was given, or `None` for the Harness's default.
+        model: Option<String>,
+        /// A few words on its work.
+        description: String,
+    },
     /// The Task stopped to ask the user before a tool call, and the prompt
     /// ended: the user answered it, or it was taken back (ADR 0084).
     PermissionAsked {
@@ -705,6 +720,7 @@ impl TaskActivity {
             | Self::Notice { task, .. }
             | Self::CommandOutput { task, .. }
             | Self::QuestionsAnswered { task, .. }
+            | Self::AgentStarted { task, .. }
             | Self::PermissionAsked { task, .. } => *task,
         }
     }

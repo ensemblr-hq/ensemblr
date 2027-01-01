@@ -28,6 +28,7 @@ pub(crate) fn prompt(
         why,
         trigger: None,
         allow_for_task: None,
+        agent: None,
     };
     ruled(prompt, why, trigger, allow_for_task)
 }

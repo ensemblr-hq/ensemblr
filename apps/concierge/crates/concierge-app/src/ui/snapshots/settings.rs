@@ -287,6 +287,7 @@ fn defaults() -> NewTaskDefaults {
         harness: None,
         account: None,
         muse_contributor_mode: concierge_client::MuseContributorMode::default(),
+        agents: concierge_client::AgentSettings::default(),
     }
 }
 

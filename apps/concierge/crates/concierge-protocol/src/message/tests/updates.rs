@@ -3,6 +3,7 @@
 
 use super::{ClientFrame, RequestId, ServerFrame, Update};
 use super::{MACHINE, TASK, project, round_trip, task};
+use crate::RunningSubagent;
 use crate::claude::{ClaudeCheck, ClaudeStatus, SignInMethod, SignInProgress};
 use crate::diagnostics::{HarnessCheck, HarnessStatus, SetupCheck};
 use crate::question::{
@@ -172,7 +173,16 @@ fn a_subagents_entries_and_which_subagents_run_survive_the_wire() {
     for update in [
         Update::Entry { entry: call },
         Update::SubagentsChanged {
-            running: vec!["toolu_agent".to_owned(), "toolu_other".to_owned()],
+            running: vec![
+                RunningSubagent {
+                    call: "toolu_agent".to_owned(),
+                    stoppable: true,
+                },
+                RunningSubagent {
+                    call: "toolu_other".to_owned(),
+                    stoppable: false,
+                },
+            ],
         },
         Update::SubagentsChanged {
             running: Vec::new(),
@@ -289,6 +299,7 @@ fn questions_their_answers_and_their_history_survive_the_wire() {
                 recommended: true,
             }],
         }],
+        agent: None,
     };
     for update in [
         Update::Entry { entry },

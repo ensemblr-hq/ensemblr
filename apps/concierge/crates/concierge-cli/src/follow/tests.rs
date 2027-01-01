@@ -473,6 +473,7 @@ fn a_permission_request_sent_again_takes_the_place_of_the_one_that_waits() {
         why: AskReason::PermanentDelete,
         trigger: None,
         allow_for_task: offered.map(str::to_owned),
+        agent: None,
     };
     let mut waiting = VecDeque::from([asked("r1", Some("rm")), asked("r2", None)]);
     let mut asking = None;
@@ -499,6 +500,7 @@ fn the_question_on_screen_is_asked_again_only_when_its_choices_change() {
         why,
         trigger: None,
         allow_for_task: offered.map(str::to_owned),
+        agent: None,
     };
     let delete = AskReason::PermanentDelete;
     let first = asked("r1", Some("rm"), delete);

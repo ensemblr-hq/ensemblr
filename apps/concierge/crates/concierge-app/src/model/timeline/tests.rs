@@ -95,6 +95,7 @@ fn prompt(request: &str) -> PermissionPrompt {
         why: AskReason::ApprovalMode,
         trigger: None,
         allow_for_task: None,
+        agent: None,
     }
 }
 
@@ -656,6 +657,7 @@ fn questions_wait_until_resolved() {
     let prompt = |request: &str| QuestionPrompt {
         request: request.to_owned(),
         questions: Vec::new(),
+        agent: None,
     };
     let mut timeline = Timeline::new(
         Vec::new(),

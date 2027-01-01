@@ -282,6 +282,7 @@ mod tests {
             harness: None,
             account: None,
             muse_contributor_mode: MuseContributorMode::default(),
+            agents: concierge_client::AgentSettings::default(),
         }
     }
 

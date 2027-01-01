@@ -140,6 +140,7 @@ fn activity_of(activity: &StoredActivity) -> Option<Uuid> {
         | StoredActivity::Notice { task, .. }
         | StoredActivity::CommandOutput { task, .. }
         | StoredActivity::QuestionsAnswered { task, .. }
+        | StoredActivity::AgentStarted { task, .. }
         | StoredActivity::PermissionAsked { task, .. } => Some(*task),
         StoredActivity::Unknown => None,
     }

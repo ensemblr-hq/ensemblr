@@ -13,7 +13,7 @@ use crate::event::{
 use crate::{EventId, Hlc};
 
 /// Every kind of event, as `group/kind`.
-const KINDS: [&str; 54] = [
+const KINDS: [&str; 55] = [
     "project/created",
     "project/renamed",
     "project/folder_attached",
@@ -54,6 +54,7 @@ const KINDS: [&str; 54] = [
     "activity/output_recorded",
     "activity/notice",
     "activity/command_output",
+    "activity/agent_started",
     "activity/questions_answered",
     "activity/permission_asked",
     "automation/saved",
@@ -152,6 +153,7 @@ const fn activity_kind(activity: &TaskActivity) -> &'static str {
         TaskActivity::OutputRecorded { .. } => "activity/output_recorded",
         TaskActivity::Notice { .. } => "activity/notice",
         TaskActivity::CommandOutput { .. } => "activity/command_output",
+        TaskActivity::AgentStarted { .. } => "activity/agent_started",
         TaskActivity::QuestionsAnswered { .. } => "activity/questions_answered",
         TaskActivity::PermissionAsked { .. } => "activity/permission_asked",
     }
