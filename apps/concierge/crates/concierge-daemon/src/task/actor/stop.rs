@@ -30,26 +30,32 @@ impl Actor {
     }
 
     /// Refuses and withdraws what the stopped turn waits on: its requests
-    /// and its Questions. A running Subagent's requests stay.
+    /// and its Questions. Those of a Subagent still at work stay.
     pub(super) async fn refuse_waiting(&mut self) {
-        let subagents = &self.subagents;
-        let calls: Vec<(PermissionRequestId, Option<String>)> = self
+        let calls: Vec<(PermissionRequestId, Option<String>, Option<String>)> = self
             .prompts
             .iter()
             .filter(|waiting| {
                 !waiting
                     .agent
                     .as_deref()
-                    .is_some_and(|agent| subagents.runs_as(agent))
+                    .is_some_and(|agent| self.is_at_work(agent))
             })
-            .map(|waiting| (waiting.id.clone(), waiting.call.clone()))
+            .map(|waiting| {
+                (
+                    waiting.id.clone(),
+                    waiting.call.clone(),
+                    waiting.agent.clone(),
+                )
+            })
             .collect();
-        for (id, call) in calls {
-            self.refuse_unasked(&id, call, STOPPED).await;
+        for (id, call, agent) in calls {
+            self.refuse_call(&id, call, agent.as_deref(), STOPPED).await;
         }
         let questions: Vec<(PermissionRequestId, PermissionDecision)> = self
             .questions
             .iter()
+            .filter(|asking| asking.agent.is_none())
             .map(|asking| (asking.request.id.clone(), asking.request.refuse(STOPPED)))
             .collect();
         for (id, decision) in questions {
@@ -75,8 +81,7 @@ impl Actor {
             ClaudeEvent::PermissionRequest(request) | ClaudeEvent::ToolGate(request)
                 if self.stop_hold.refuses(request.agent_id.as_deref()) =>
             {
-                self.refuse_unasked(&request.id, request.tool_use_id.clone(), STOPPED)
-                    .await;
+                self.refuse_unasked(request, STOPPED).await;
                 true
             }
             ClaudeEvent::Question(question) if self.stop_hold.refuses(None) => {

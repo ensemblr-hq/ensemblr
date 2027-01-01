@@ -11,13 +11,15 @@
 use std::mem;
 use std::time::Duration;
 
+use concierge_core::Harness;
 use concierge_event::TaskActivity;
-use concierge_protocol::Update;
+use concierge_protocol::{Failure, FailureKind, PromptAgent, RunningSubagent, Update};
 use ensemblr_harness::{
     AssistantMessage, BackgroundEnded, BackgroundOutcome, BackgroundStarted, ContentBlock, STOPPED,
     UserMessage, starts_subagent,
 };
-use tokio::time::{Instant, timeout_at};
+use serde_json::Value;
+use tokio::time::{Instant, timeout, timeout_at};
 
 use super::ending::WIND_DOWN;
 use super::{Actor, Slot, describe};
@@ -40,6 +42,8 @@ struct Running {
     /// Claude Code's id for it, once Claude Code said it started: what
     /// stopping it takes, and what its permission requests name.
     id: Option<String>,
+    /// A few words on its work, when the call or Claude Code gave any.
+    description: Option<String>,
 }
 
 /// The Subagents running in the Task's `claude`, in the order they
@@ -65,12 +69,27 @@ impl Subagents {
         !self.running.is_empty() || self.reports > 0
     }
 
-    /// The calls of those running, in the order they started.
-    pub(super) fn calls(&self) -> Vec<String> {
+    /// Those running, in the order they started. Each can be stopped by
+    /// itself once Claude Code gave its id, when `stops_one` says that the
+    /// Harness can do that.
+    pub(super) fn running(&self, stops_one: bool) -> impl Iterator<Item = RunningSubagent> {
+        self.running.iter().map(move |running| RunningSubagent {
+            call: running.call.clone(),
+            stoppable: stops_one && running.id.is_some(),
+        })
+    }
+
+    /// Who a prompt of the Subagent Claude Code knows as `id` says is asking,
+    /// on `harness`.
+    pub(super) fn asking(&self, id: &str, harness: Harness) -> Option<PromptAgent> {
         self.running
             .iter()
-            .map(|running| running.call.clone())
-            .collect()
+            .find(|running| running.id.as_deref() == Some(id))
+            .map(|running| PromptAgent {
+                call: running.call.clone(),
+                description: running.description.clone(),
+                harness,
+            })
     }
 
     /// Whether the Subagent Claude Code knows as `id` runs.
@@ -80,22 +99,14 @@ impl Subagents {
             .any(|running| running.id.as_deref() == Some(id))
     }
 
-    /// The call that started the Subagent Claude Code knows as `id`, as
-    /// its tool calls name it in history.
-    pub(super) fn call_of(&self, id: &str) -> Option<String> {
-        self.running
-            .iter()
-            .find(|running| running.id.as_deref() == Some(id))
-            .map(|running| running.call.clone())
-    }
-
     fn get(&self, call: &str) -> Option<&Running> {
         self.running.iter().find(|running| running.call == call)
     }
 
     /// `call` starts a Subagent, made by the Subagent `parent` or by Claude
-    /// when that is `None`. Whether that is news.
-    fn called(&mut self, call: &str, parent: Option<&str>) -> bool {
+    /// when that is `None`, for the work `description` says. Whether that is
+    /// news.
+    fn called(&mut self, call: &str, parent: Option<&str>, description: Option<&str>) -> bool {
         if self.get(call).is_some() {
             return false;
         }
@@ -103,12 +114,14 @@ impl Subagents {
             call: call.to_owned(),
             parent: parent.map(str::to_owned),
             id: None,
+            description: description.map(str::to_owned),
         });
         true
     }
 
     /// Claude Code started `started`, which is a Subagent's work if its
-    /// call is one, or it says so. Returns whether a correlated Subagent is new.
+    /// call is one, or it says so. Returns whether that is news: the
+    /// Subagent, or the id that it can be stopped by.
     fn started(&mut self, started: &BackgroundStarted) -> bool {
         let Some(call) = &started.call else {
             return false;
@@ -118,8 +131,9 @@ impl Subagents {
             .iter_mut()
             .find(|running| &running.call == call)
         {
+            let news = running.id.as_ref() != Some(&started.id);
             running.id = Some(started.id.clone());
-            return false;
+            return news;
         }
         if !started.is_subagent() {
             return false;
@@ -128,6 +142,7 @@ impl Subagents {
             call: call.clone(),
             parent: None,
             id: Some(started.id.clone()),
+            description: Some(started.description.clone()).filter(|text| !text.is_empty()),
         });
         true
     }
@@ -212,10 +227,13 @@ impl Actor {
         let parent = message.parent_tool_use_id.as_deref();
         let mut news = false;
         for block in &message.message.content {
-            if let ContentBlock::ToolUse { id, name, .. } = block
+            if let ContentBlock::ToolUse {
+                id, name, input, ..
+            } = block
                 && starts_subagent(name)
             {
-                news |= self.subagents.called(id, parent);
+                let description = input.get("description").and_then(Value::as_str);
+                news |= self.subagents.called(id, parent, description);
             }
         }
         if news {
@@ -425,20 +443,68 @@ impl Actor {
     }
 
     /// Tells clients which Subagents run, and settles the status.
-    fn subagents_changed(&mut self) {
+    pub(super) fn subagents_changed(&mut self) {
         self.broadcast_subagents();
         self.settle_status();
     }
 
+    /// Tells clients which Subagents run.
     fn broadcast_subagents(&mut self) {
         self.broadcast(&Update::SubagentsChanged {
-            running: self.subagents.calls(),
+            running: self.running_subagents(),
         });
+    }
+
+    /// Every Subagent at work in the Task: its Harness's own, then the agents
+    /// the Task's agent started on any Harness.
+    pub(super) fn running_subagents(&self) -> Vec<RunningSubagent> {
+        let stops_one = self.task.harness().stops_one_subagent();
+        self.subagents
+            .running(stops_one)
+            .chain(self.agents.running())
+            .collect()
+    }
+
+    /// Stops the Subagent of the Task's own Harness that the call `call`
+    /// started, and no other. Its end arrives as any other's does. One that
+    /// ended already is left as it is.
+    ///
+    /// # Errors
+    ///
+    /// When the Harness can't stop one by itself yet, or didn't take it.
+    pub(super) async fn stop_native_subagent(&mut self, call: &str) -> Result<(), Failure> {
+        let Some(running) = self.subagents.get(call) else {
+            return Ok(());
+        };
+        let agent = self.task.harness().agent();
+        let id = running
+            .id
+            .clone()
+            .filter(|_| self.task.harness().stops_one_subagent())
+            .ok_or_else(|| {
+                Failure::new(
+                    FailureKind::InvalidRequest,
+                    format!("{agent} can't stop this Subagent by itself. Stop the Task instead."),
+                )
+            })?;
+        let Slot::Running(session) = &mut self.session else {
+            return Ok(());
+        };
+        let problem = match timeout(WIND_DOWN, session.stop_background(&id)).await {
+            Ok(Ok(())) => return Ok(()),
+            Ok(Err(error)) => describe(&error),
+            Err(_) => "it didn't answer in time".to_owned(),
+        };
+        Err(Failure::new(
+            FailureKind::Internal,
+            format!("Couldn't stop the Subagent. ({problem})"),
+        ))
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use concierge_core::Harness;
     use ensemblr_harness::BackgroundStarted;
     use serde_json::json;
 
@@ -461,21 +527,52 @@ mod tests {
             .collect()
     }
 
+    /// The calls of the Subagents under way.
+    fn under_way(subagents: &Subagents) -> Vec<String> {
+        subagents
+            .running(true)
+            .map(|running| running.call)
+            .collect()
+    }
+
+    #[test]
+    fn a_subagent_can_be_stopped_by_itself_once_its_harness_gave_its_id() {
+        let mut subagents = Subagents::default();
+        subagents.called("toolu_a", None, Some("Read alpha"));
+        let stoppable = |subagents: &Subagents, stops_one| {
+            subagents
+                .running(stops_one)
+                .map(|running| running.stoppable)
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(stoppable(&subagents, true), [false]);
+        subagents.started(&started("a1", "toolu_a", "local_agent"));
+        assert_eq!(stoppable(&subagents, true), [true]);
+        assert_eq!(stoppable(&subagents, false), [false]);
+
+        let asking = subagents.asking("a1", Harness::ClaudeCode).unwrap();
+        assert_eq!(asking.call, "toolu_a");
+        assert_eq!(asking.description.as_deref(), Some("Read alpha"));
+        assert!(subagents.asking("a2", Harness::ClaudeCode).is_none());
+    }
+
     #[test]
     fn a_subagent_runs_from_its_call_until_it_ends_and_keeps_its_place() {
         let mut subagents = Subagents::default();
 
-        assert!(subagents.called("toolu_a", None));
-        assert!(subagents.called("toolu_b", None));
-        assert!(!subagents.called("toolu_a", None));
+        assert!(subagents.called("toolu_a", None, None));
+        assert!(subagents.called("toolu_b", None, None));
+        assert!(!subagents.called("toolu_a", None, None));
+        assert!(subagents.started(&started("a1", "toolu_a", "local_agent")));
         assert!(!subagents.started(&started("a1", "toolu_a", "local_agent")));
 
-        assert_eq!(subagents.calls(), ["toolu_a", "toolu_b"]);
+        assert_eq!(under_way(&subagents), ["toolu_a", "toolu_b"]);
         assert_eq!(subagents.ids(), ["a1"]);
         assert!(subagents.runs_as("a1") && !subagents.runs_as("a2"));
         assert_eq!(calls(&subagents.ended("toolu_a")), ["toolu_a"]);
         assert_eq!(calls(&subagents.ended("toolu_a")), Vec::<&str>::new());
-        assert_eq!(subagents.calls(), ["toolu_b"]);
+        assert_eq!(under_way(&subagents), ["toolu_b"]);
     }
 
     #[test]
@@ -485,16 +582,16 @@ mod tests {
         assert!(!subagents.started(&started("b1", "toolu_bash", "local_bash")));
         assert!(subagents.started(&started("a1", "toolu_a", "local_agent")));
 
-        assert_eq!(subagents.calls(), ["toolu_a"]);
+        assert_eq!(under_way(&subagents), ["toolu_a"]);
     }
 
     #[test]
     fn a_subagent_ends_with_the_subagents_it_started() {
         let mut subagents = Subagents::default();
-        subagents.called("toolu_outer", None);
-        subagents.called("toolu_inner", Some("toolu_outer"));
-        subagents.called("toolu_innermost", Some("toolu_inner"));
-        subagents.called("toolu_other", None);
+        subagents.called("toolu_outer", None, None);
+        subagents.called("toolu_inner", Some("toolu_outer"), None);
+        subagents.called("toolu_innermost", Some("toolu_inner"), None);
+        subagents.called("toolu_other", None, None);
 
         let ended = subagents.ended("toolu_outer");
 
@@ -502,13 +599,13 @@ mod tests {
             calls(&ended),
             ["toolu_outer", "toolu_inner", "toolu_innermost"]
         );
-        assert_eq!(subagents.calls(), ["toolu_other"]);
+        assert_eq!(under_way(&subagents), ["toolu_other"]);
     }
 
     #[test]
     fn reports_keep_it_busy_until_a_turn_hands_each_over() {
         let mut subagents = Subagents::default();
-        subagents.called("toolu_a", None);
+        subagents.called("toolu_a", None, None);
         subagents.ended("toolu_a");
 
         subagents.report_due(false);
@@ -556,7 +653,7 @@ mod tests {
 
         assert!(!subagents.clear());
         assert!(!subagents.is_busy());
-        assert!(subagents.called("toolu_a", Some("toolu_outer")));
+        assert!(subagents.called("toolu_a", Some("toolu_outer"), None));
         assert!(subagents.clear());
         assert!(subagents.stop_by.is_none() && subagents.reports_by.is_none());
     }

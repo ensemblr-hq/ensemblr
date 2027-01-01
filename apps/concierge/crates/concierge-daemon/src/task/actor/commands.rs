@@ -92,7 +92,9 @@ impl Actor {
     /// interrupt. Subagents go on after Claude's turn ends, so they are
     /// stopped one by one, whether a turn runs or not, is being prepared or
     /// waits for another Machine's, and only after the turn's own interrupt,
-    /// which a slow answer about one of them mustn't delay.
+    /// which a slow answer about one of them mustn't delay. The agents the
+    /// Task's agent started on any Harness are processes of their own, so
+    /// they go first, in the background.
     ///
     /// A `claude` that takes the interrupt and doesn't end its turn by the
     /// deadline is stopped: Claude Code takes an interrupt even when it runs
@@ -120,6 +122,7 @@ impl Actor {
             return Ok(());
         }
         self.shared.computer_use.interrupted(self.task.id());
+        self.stop_agents().await;
         if !self.has_turn() {
             self.stop_hold.arm(false);
             self.stop_subagents().await;
@@ -183,7 +186,7 @@ impl Actor {
             }
             PermissionAnswer::Deny { message } => (
                 PermissionDecision::deny(
-                    message.unwrap_or_else(|| default_refusal(self.task.harness().agent())),
+                    message.unwrap_or_else(|| default_refusal(self.asker_of(request))),
                 ),
                 Resolution::Denied,
             ),
@@ -194,6 +197,17 @@ impl Actor {
             self.decide_waiting_again().await;
         }
         Ok(())
+    }
+
+    /// What the agent that asks with the prompt `request` is called: the
+    /// Task's own, unless an agent it started on another Harness asks.
+    fn asker_of(&self, request: &str) -> &'static str {
+        let agent = self
+            .prompts
+            .iter()
+            .find(|waiting| waiting.prompt.request == request)
+            .and_then(|waiting| waiting.agent.as_deref());
+        self.caller(agent).harness.agent()
     }
 
     /// Fails unless the prompt `request` waits and offers "Allow for the
@@ -269,24 +283,20 @@ impl Actor {
                 QuestionResolution::Declined,
             ),
         };
-        let Slot::Running(session) = &mut self.session else {
+        let (id, agent) = (asking.request.id.clone(), asking.agent.clone());
+        let asks = self.caller(agent.as_deref()).harness.agent();
+        let Some(session) = self.session_of(agent.as_deref()) else {
             return Err(unknown());
         };
+        let answered = session.answer_permission(&id, decision).await;
         let asking = self.questions.remove(index);
-        if let Err(error) = session
-            .answer_permission(&asking.request.id, decision)
-            .await
-        {
+        if let Err(error) = answered {
             self.question_resolved(asking.prompt.request, QuestionResolution::Withdrawn);
             return Err(match error {
                 SessionError::UnknownPermissionRequest(_) => unknown(),
                 other => Failure::new(
                     FailureKind::Internal,
-                    format!(
-                        "Couldn't pass the answer to {}. ({})",
-                        self.task.harness().agent(),
-                        describe(&other)
-                    ),
+                    format!("Couldn't pass the answer to {asks}. ({})", describe(&other)),
                 ),
             });
         }

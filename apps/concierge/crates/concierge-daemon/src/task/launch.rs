@@ -9,12 +9,13 @@ use std::sync::Arc;
 
 use concierge_computer_use::SERVER_NAME;
 use concierge_core::{AccessLevel, ConnectorName, Folder, Harness, Project, Task};
-use concierge_protocol::{ModelOption, MuseContributorMode};
+use concierge_protocol::{AgentSettings, ModelOption, MuseContributorMode};
 use concierge_store::Reader;
 use ensemblr_harness::{ContributorMode, SpawnSettings};
 use ensemblr_sandbox::{HostedPrograms, Unavailable};
 use serde_json::{Map, Value};
 
+use crate::agents::Launched as AgentsLaunched;
 use crate::computer_use::launch::{self as computer_use, Attachment, Registration};
 use crate::connectors::{self, Launched, Plan};
 use crate::ensemblr::{Attached, Attachment as EnsemblrAttachment};
@@ -26,6 +27,61 @@ use crate::task::sandbox::{self, Sandboxed};
 
 pub(crate) use self::settings::Given;
 use self::settings::{Places, given, read_only_here, settings, working_directory};
+
+/// Who a Harness is started for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Seat {
+    /// The Task itself.
+    Task,
+    /// An agent the Task's agent started (ADR 0325), which gets at most what
+    /// the Task has: no tools to start agents, none of its Harness's own
+    /// Subagents, no Computer use and no Ensemblr server.
+    Agent {
+        /// The folder its Harness keeps its state in, no other's.
+        state: PathBuf,
+    },
+}
+
+impl Seat {
+    /// The folder a Harness in this seat keeps its state in: its own, or
+    /// `of_task`, the Task's.
+    fn state_or(&self, of_task: PathBuf) -> PathBuf {
+        match self {
+            Self::Task => of_task,
+            Self::Agent { state } => state.clone(),
+        }
+    }
+
+    /// What of `plan`, the Task's, a Harness in this seat gets.
+    fn holding(&self, plan: Plan) -> Plan {
+        let own = *self == Self::Task;
+        Plan {
+            ensemblr: plan.ensemblr && own,
+            agents: plan.agents && own,
+            ..plan
+        }
+    }
+}
+
+/// `settings` as `task`'s Harness in `seat` starts with them under `agents`:
+/// with its own Subagents or without, and an agent's Codex with a state
+/// folder at every Access level, so that no two share one.
+fn seated(
+    settings: SpawnSettings,
+    task: &Task,
+    seat: &Seat,
+    agents: AgentSettings,
+) -> SpawnSettings {
+    let state_directory = match seat {
+        Seat::Agent { state } if task.harness() == Harness::Codex => Some(state.clone()),
+        Seat::Agent { .. } | Seat::Task => settings.state_directory.clone(),
+    };
+    SpawnSettings {
+        native_subagents: keeps_subagents(task.harness(), seat, agents),
+        state_directory,
+        ..settings
+    }
+}
 
 /// What a Task's `claude` starts with.
 #[derive(Debug)]
@@ -51,12 +107,15 @@ pub(crate) struct Launch {
     /// and Ensemblr runs (ADR 0124). It has to live as long as the process
     /// it was given to: dropping it releases it.
     pub(crate) ensemblr: Option<Box<Attached>>,
+    /// What it can start agents with (ADR 0325), for as long as the process
+    /// it was given to lives.
+    pub(crate) agents: AgentsLaunched,
 }
 
 /// Reads what the Task needs from the store, makes its Scratch and its
 /// Project's directory if they aren't there, prepares its sandbox when it
-/// runs in one, and returns what its `claude` starts with. The error is a
-/// message for the user.
+/// runs in one, and returns what the `claude` in `seat` starts with. The
+/// error is a message for the user.
 ///
 /// Ensemblr's link is read once, before anything it changes: while Ensemblr is
 /// installed its root is read only (ADR 0093), so the sandbox and the prompt
@@ -64,7 +123,14 @@ pub(crate) struct Launch {
 /// refusals that don't depend on what Ensemblr reads come before its token is
 /// minted, so a refused launch mints none. Only Codex reads `codex_apps`, and
 /// only a Codex Task's plan has any (ADR 0096).
-pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, String> {
+///
+/// An agent's `task` is the Task as the agent runs it: on its own Harness,
+/// session and model, without Computer use.
+pub(crate) async fn launch(
+    shared: &Arc<Shared>,
+    task: &Task,
+    seat: &Seat,
+) -> Result<Launch, String> {
     let project = read_project(shared, task).await?;
     let folders = read_folders(shared, task).await?;
     let run = run_origin(shared, task).await;
@@ -75,8 +141,8 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         .map_err(|error| format!("Couldn't make the Task's Scratch. ({error})"))?;
     let (project_directory, memory) = prepare_project_places(shared, project.as_ref()).await?;
     let skills = crate::skills::prepared(shared).await;
-    let codex_state = shared.layout.codex_state(task.id());
-    let muse_state = shared.layout.muse_state(task.id());
+    let codex_state = seat.state_or(shared.layout.codex_state(task.id()));
+    let muse_state = seat.state_or(shared.layout.muse_state(task.id()));
     let places = Places {
         home: shared.layout.home(),
         scratch: &scratch,
@@ -86,7 +152,9 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         skills: skills.as_deref(),
     };
     let index = memory_index(task, memory.as_deref()).await;
-    let mut plan = connectors::for_launch(shared, task, working_directory(task, &places)?).await?;
+    let plan = connectors::for_launch(shared, task, working_directory(task, &places)?).await?;
+    let mut plan = seat.holding(plan);
+    let agents = agents_for(shared, seat, &plan);
     let link = crate::ensemblr::link_for(shared, &plan).await;
     let ensemblr_roots = crate::ensemblr::read_only_roots(shared, link.as_ref()).await;
     let remembered = memory_snapshot(shared).await;
@@ -116,6 +184,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         }),
         ensemblr_reached: &reached,
         ensemblr_unreached: unreached,
+        agents: told_of_agents(seat, &agents),
     };
     let mut settings = settings(task, project.as_ref(), &places, surroundings, &folders)?;
     let mandatory_read_only: Vec<PathBuf> = ensemblr_roots
@@ -134,15 +203,13 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     let sandboxed = runs_sandboxed(level, &read_only, shared.sandboxing.sandbox.as_ref().err())?;
     let mut settings = SpawnSettings {
         codex_apps: plan.codex_apps.clone(),
-        ..settings
+        ..seated(settings, task, seat, agents.settings)
     };
-    if let Some(attachment) = &ensemblr {
-        crate::ensemblr::attach(attachment, task, &mut plan, &mut settings);
-    }
+    attach_servers(&agents, ensemblr.as_ref(), task, &mut plan, &mut settings);
     prepare_harness(shared, task, &mut settings, sandboxed).await?;
     if !sandboxed {
         let launch = unsandboxed(shared, task, settings, &plan, memory.as_deref());
-        return with_ensemblr(launch, ensemblr, given, remembered);
+        return with_servers(launch, ensemblr, agents, given, remembered);
     }
     let reachable = ensemblr_sandbox::Places {
         mandatory_read_only,
@@ -161,7 +228,54 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     } else {
         contained(shared, task, settings, plan, reachable).await
     };
-    with_ensemblr(launch, ensemblr, given, remembered)
+    with_servers(launch, ensemblr, agents, given, remembered)
+}
+
+/// Gives the Harness that `settings` start for `task` the daemon's own
+/// servers, each with its token and the port `plan` lets through: the tools
+/// that start agents when `agents` has any, and Ensemblr's when `ensemblr`
+/// does.
+fn attach_servers(
+    agents: &AgentsLaunched,
+    ensemblr: Option<&EnsemblrAttachment>,
+    task: &Task,
+    plan: &mut Plan,
+    settings: &mut SpawnSettings,
+) {
+    if let Some(registration) = &agents.registration {
+        registration.attach(task, plan, settings);
+    }
+    if let Some(attachment) = ensemblr {
+        crate::ensemblr::attach(attachment, task, plan, settings);
+    }
+}
+
+/// What the Harness in `seat` starts agents with: the settings now, and a
+/// token when `plan` gives it the tools (ADR 0325).
+fn agents_for(shared: &Shared, seat: &Seat, plan: &Plan) -> AgentsLaunched {
+    AgentsLaunched {
+        settings: shared.agents.settings(),
+        registration: (*seat == Seat::Task && plan.agents)
+            .then(|| shared.agents.register())
+            .flatten()
+            .map(Arc::new),
+    }
+}
+
+/// What a Harness in `seat` that can start agents with `agents` is told about
+/// that.
+const fn told_of_agents(seat: &Seat, agents: &AgentsLaunched) -> prompt::Agents {
+    match seat {
+        Seat::Agent { .. } => prompt::Agents::Started,
+        Seat::Task if agents.registration.is_some() => prompt::Agents::Starts(agents.settings),
+        Seat::Task => prompt::Agents::None,
+    }
+}
+
+/// Whether `harness` in `seat` keeps its own Subagents under `settings`. An
+/// agent never does, so that everything that runs has a row in the Task.
+fn keeps_subagents(harness: Harness, seat: &Seat, settings: AgentSettings) -> bool {
+    *seat == Seat::Task && settings.native.of(harness).unwrap_or(true)
 }
 
 /// Mints `task` its token for Ensemblr's server when the Connector is on,
@@ -210,15 +324,20 @@ async fn memory_snapshot(shared: &Shared) -> Option<String> {
     Some(ensemblr_base::memory::current(block.as_deref()))
 }
 
-/// `launch` holding the `folders` it starts with, and what it got of the
-/// Ensemblr Connector, when it was on.
-fn with_ensemblr(
+/// `launch` holding the `folders` it starts with, what it starts `agents`
+/// with, and what it got of the Ensemblr Connector, when it was on.
+fn with_servers(
     launch: Result<Launch, String>,
     attachment: Option<EnsemblrAttachment>,
+    agents: AgentsLaunched,
     folders: Result<Vec<Given>, String>,
     shared_memory: Option<String>,
 ) -> Result<Launch, String> {
     let mut launch = launch?;
+    if agents.registration.is_some() {
+        launch.connectors = launch.connectors.with_agents();
+    }
+    launch.agents = agents;
     launch.folders = folders?;
     launch.shared_memory = shared_memory;
     if let Some(attachment) = attachment {
@@ -234,7 +353,6 @@ fn with_ensemblr(
 /// `reachable` holds, with its Programs on this computer run on the host
 /// as `plan` gives them. The error is a message for the user.
 ///
-/// Codex's state directory is made first: Bubblewrap shows only what exists.
 /// Where `plan` overrides a Connector's definition, the launch carries a
 /// probe, so that the catalog learns the Connector's own definition afresh
 /// in the background once this `claude` has started it: what `claude` itself
@@ -246,13 +364,6 @@ async fn contained(
     plan: Plan,
     mut reachable: ensemblr_sandbox::Places,
 ) -> Result<Launch, String> {
-    if task.harness() == Harness::Codex && settings.state_directory.is_some() {
-        shared
-            .layout
-            .prepare_codex_state(task.id())
-            .await
-            .map_err(|error| format!("Couldn't make the directory for Codex's state. ({error})"))?;
-    }
     let probed = probed(shared, &settings, &reachable.scratch);
     reachable.earlier = other_projects(shared, task).await?;
     let Hosting {
@@ -284,11 +395,13 @@ async fn contained(
         connectors,
         ensemblr: None,
         folders: Vec::new(),
+        agents: AgentsLaunched::default(),
     })
 }
 
 /// Puts on disk what the Task's Harness needs before it starts: Pi's extension
-/// and session directory, or Muse Code's data folder and Contributor mode.
+/// and session directory, Codex's state folder, or Muse Code's data folder and
+/// Contributor mode.
 async fn prepare_harness(
     shared: &Shared,
     task: &Task,
@@ -297,23 +410,35 @@ async fn prepare_harness(
 ) -> Result<(), String> {
     match task.harness() {
         Harness::Pi => prepare_pi(shared, task, sandboxed).await,
-        Harness::Muse => prepare_muse(shared, task, settings).await,
-        Harness::ClaudeCode | Harness::Codex => Ok(()),
+        Harness::Muse => prepare_muse(shared, settings).await,
+        Harness::Codex => prepare_state(shared, Harness::Codex, settings).await,
+        Harness::ClaudeCode => Ok(()),
     }
+}
+
+/// Makes the state folder the `settings` of a Harness on `harness` name, if
+/// they name one: Bubblewrap shows only what exists. The error is a message
+/// for the user.
+async fn prepare_state(
+    shared: &Shared,
+    harness: Harness,
+    settings: &SpawnSettings,
+) -> Result<(), String> {
+    let Some(directory) = settings.state_directory.clone() else {
+        return Ok(());
+    };
+    shared
+        .layout
+        .prepare_state(directory)
+        .await
+        .map(drop)
+        .map_err(|error| format!("Couldn't make the directory for {harness}'s data. ({error})"))
 }
 
 /// Makes the Muse Code Task's data folder, which every level needs, and
 /// settles its Contributor mode as the defaults have it now.
-async fn prepare_muse(
-    shared: &Shared,
-    task: &Task,
-    settings: &mut SpawnSettings,
-) -> Result<(), String> {
-    shared
-        .layout
-        .prepare_muse_state(task.id())
-        .await
-        .map_err(|error| format!("Couldn't make the directory for Muse Code's data. ({error})"))?;
+async fn prepare_muse(shared: &Shared, settings: &mut SpawnSettings) -> Result<(), String> {
+    prepare_state(shared, Harness::Muse, settings).await?;
     let mode = crate::remembered::muse_contributor_mode(&shared.store)
         .await
         .map_err(|failure| format!("Couldn't read the Contributor mode setting. ({failure})"))?;
@@ -521,6 +646,7 @@ fn unsandboxed(
         connectors,
         ensemblr: None,
         folders: Vec::new(),
+        agents: AgentsLaunched::default(),
     })
 }
 
@@ -580,6 +706,7 @@ async fn guarded(
         connectors,
         ensemblr: None,
         folders: Vec::new(),
+        agents: AgentsLaunched::default(),
     })
 }
 
@@ -741,7 +868,10 @@ fn reachable(
             .clone()
             .filter(|_| task.harness() == Harness::Codex),
         muse_config: muse_folder(shared, "XDG_CONFIG_HOME"),
-        muse_data: (task.harness() == Harness::Muse).then(|| shared.layout.muse_state(task.id())),
+        muse_data: settings
+            .state_directory
+            .clone()
+            .filter(|_| task.harness() == Harness::Muse),
         muse_user_data: muse_folder(shared, "XDG_DATA_HOME"),
         pi_home: shared
             .pi
@@ -950,8 +1080,9 @@ pub(crate) fn is_plain_chat(task: &Task) -> bool {
 }
 
 /// What a plain Chat's `claude` starts with when its Scratch is `scratch`,
-/// the terminal client runs as `terminal_client` and its Connectors are as
-/// `connectors` plans them, as [`launch`] would build it, or `None` when
+/// the terminal client runs as `terminal_client`, its Connectors are as
+/// `connectors` plans them and it starts agents with `agents`, as [`launch`]
+/// would build it, or `None` when
 /// `task` isn't a plain Chat. It has no Run: only `Registry::create` takes
 /// a spare (ADR 0023). It has no Folders to map either.
 pub(crate) fn plain_chat_settings(
@@ -961,6 +1092,7 @@ pub(crate) fn plain_chat_settings(
     terminal_client: Option<&Path>,
     skills: Option<&Path>,
     connectors: &Plan,
+    agents: &AgentsLaunched,
 ) -> Option<SpawnSettings> {
     if !is_plain_chat(task) {
         return None;
@@ -975,11 +1107,18 @@ pub(crate) fn plain_chat_settings(
     };
     let surroundings = Surroundings {
         terminal_client,
+        agents: told_of_agents(&Seat::Task, agents),
         ..Surroundings::default()
     };
-    settings(task, None, &places, surroundings, &FolderMap::default())
-        .ok()
-        .map(|settings| with_connectors(settings, connectors, None))
+    let settings = settings(task, None, &places, surroundings, &FolderMap::default()).ok()?;
+    let mut settings = SpawnSettings {
+        native_subagents: keeps_subagents(task.harness(), &Seat::Task, agents.settings),
+        ..with_connectors(settings, connectors, None)
+    };
+    if let Some(registration) = &agents.registration {
+        registration.configure(task.harness(), &mut settings);
+    }
+    Some(settings)
 }
 
 mod settings;

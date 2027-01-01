@@ -90,12 +90,31 @@ impl Actor {
             return;
         }
         tracing::info!(task = %self.task.id(), ensemblr = self.stale.ensemblr, model = self.stale.model, widened = self.stale.widened.len(), "the turn ended; claude starts again with the Task's model and what it can do now");
+        self.replace_session().await;
+    }
+
+    /// Stops the running `claude` between turns and starts another, leaving
+    /// the agents the Task's agent started at work.
+    async fn replace_session(&mut self) {
         self.stop_running().await;
-        self.working_directory = None;
-        self.sandbox = None;
-        self.computer_use = None;
-        self.ensemblr = None;
+        self.release_places();
         self.start_session().await;
+    }
+
+    /// Lets go of an out-of-date `claude` before the next message starts
+    /// another: the whole session once the Task has nothing to do, and the
+    /// process alone while agents it started work. One with a turn or with
+    /// Subagents of its own, which would stop with it, is left.
+    pub(super) async fn drop_stale(&mut self) {
+        if !self.stale.any() || self.has_turn() || self.subagents.is_busy() {
+            return;
+        }
+        if self.agents.is_busy() {
+            self.stop_running().await;
+            self.release_places();
+        } else {
+            self.stop_session().await;
+        }
     }
 
     /// What the composer is offered now: what the Task's own `claude`

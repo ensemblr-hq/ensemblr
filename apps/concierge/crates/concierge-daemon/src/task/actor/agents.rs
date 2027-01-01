@@ -1,0 +1,513 @@
+//! The agents the Task's agent starts on any Harness (ADR 0325).
+//!
+//! An agent is a Harness process of its own, at most at the Task's Access,
+//! that the actor owns beside the Task's `claude`. It works in stints: the call
+//! that starts it begins one, and so does a follow-up once it ended. A stint is
+//! a Subagent of its call in the history, and its answer is that call's
+//! result. Its process ends with the stint; a follow-up resumes its session.
+//!
+//! `asks` answers the tools, `stints` starts agents, follows them and ends
+//! them, `relabel` makes what an agent's Harness says the Task's, and `told`
+//! is what the Task's agent reads about them. How a stint ended goes to a call
+//! that waits for it, or to the Task's agent in a message once it has no turn.
+//! The Task stays at work until then.
+
+mod asks;
+mod relabel;
+mod stints;
+mod told;
+
+use std::collections::HashSet;
+use std::future::poll_fn;
+use std::mem;
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::task::Poll;
+
+use concierge_core::{AccessLevel, Harness, Model, SessionId};
+use concierge_protocol::{PromptAgent, RunningSubagent};
+use ensemblr_harness::{AssistantMessage, ContentBlock, Session, UserMessage};
+use serde_json::Value;
+use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
+
+use super::{Actor, Signal, Slot, next_signal};
+use crate::agents::{Answer, SEND_TOOL, SERVER_NAME, START_TOOL};
+use crate::connectors::{self, Launched};
+use crate::task::launch::Given;
+use crate::task::outputs::Outputs;
+use crate::task::{AgentLine, Sandboxed};
+
+/// How many agents run at once in one Task.
+const AT_ONCE: usize = 4;
+
+/// The agents of the Task that this daemon started, in the order they
+/// started.
+#[derive(Debug, Default)]
+pub(super) struct Agents {
+    known: Vec<Agent>,
+    /// How many were started, which the next one's id comes from.
+    started: u32,
+    /// The calls in the history that may start a stint and started none yet,
+    /// oldest first.
+    calls: Vec<Called>,
+    /// The calls that started a stint and haven't had their own result, which
+    /// only says so.
+    launching: HashSet<String>,
+    /// The calls that wait for agents to end.
+    waiting: Vec<Waiter>,
+}
+
+/// An agent, at work or not.
+#[derive(Debug)]
+struct Agent {
+    /// What the Task's agent calls it.
+    id: String,
+    harness: Harness,
+    /// The model it was started on, `None` for its Harness's default.
+    model: Option<Model>,
+    /// A few words on its work.
+    description: String,
+    /// Its Harness's session.
+    session: SessionId,
+    /// The folder its Harness keeps its state in.
+    state: PathBuf,
+    /// Whether its Harness took a message, so its session can be resumed.
+    resumable: bool,
+    /// What it works on now.
+    stint: Option<Stint>,
+    /// How its last stint ended.
+    ended: Option<Ended>,
+    /// The process of its last stint, on its way out. Its session is free again
+    /// once this ends.
+    ending: Option<JoinHandle<()>>,
+}
+
+/// How a stint ended, and whether the Task's agent knows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Ended {
+    how: End,
+    told: bool,
+}
+
+/// How a stint ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum End {
+    /// With this answer.
+    Done(String),
+    /// With a failure, for this reason.
+    Failed(String),
+    /// Stopped by the user or the Task's agent.
+    Stopped,
+}
+
+/// A piece of work an agent is on.
+#[derive(Debug)]
+struct Stint {
+    /// The call it runs under.
+    call: String,
+    /// Its Harness.
+    slot: Slot,
+    /// What it still has to be told, oldest first.
+    messages: Vec<String>,
+    /// Where the call that began the stint hears that it started.
+    started: Option<oneshot::Sender<Answer>>,
+    /// The last thing it said.
+    said: Option<String>,
+    /// What its Harness runs with, once it runs.
+    place: Place,
+    /// The file tools it called and has no result of.
+    outputs: Outputs,
+}
+
+/// What a Harness runs with.
+#[derive(Debug, Default)]
+struct Place {
+    connectors: Launched,
+    working_directory: Option<PathBuf>,
+    level: Option<AccessLevel>,
+    /// The Folders it was started with, as this Machine has them.
+    folders: Vec<Given>,
+    /// Dropped once the process has stopped.
+    sandbox: Option<Sandboxed>,
+}
+
+/// A call to one of the tools that start work, as the history has it.
+#[derive(Debug)]
+struct Called {
+    call: String,
+    tool: &'static str,
+    input: Value,
+}
+
+/// A call that waits until one of these agents ends.
+#[derive(Debug)]
+struct Waiter {
+    agents: Vec<String>,
+    answer: oneshot::Sender<Answer>,
+}
+
+/// What decides about a call: what the Harness that makes it runs with.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Caller<'a> {
+    pub(super) harness: Harness,
+    pub(super) connectors: &'a Launched,
+    pub(super) working_directory: Option<&'a PathBuf>,
+    pub(super) level: Option<AccessLevel>,
+}
+
+impl Agents {
+    /// Whether one works, or how one ended still has to reach the Task's
+    /// agent. One that was stopped reaches it only along with another.
+    pub(super) fn is_busy(&self) -> bool {
+        self.is_running() || self.owes_answers()
+    }
+
+    /// Whether one works.
+    pub(super) fn is_running(&self) -> bool {
+        self.known.iter().any(|agent| agent.stint.is_some())
+    }
+
+    /// The stints under way, each by its call, in the order of their agents.
+    pub(super) fn running(&self) -> impl Iterator<Item = RunningSubagent> {
+        self.stints().map(|(_, stint)| RunningSubagent {
+            call: stint.call.clone(),
+            stoppable: true,
+        })
+    }
+
+    /// The Folders the agents at work were started with.
+    pub(super) fn folders(&self) -> impl Iterator<Item = &Given> {
+        self.stints().flat_map(|(_, stint)| &stint.place.folders)
+    }
+
+    /// Whether the Harness of one is still starting, so what it starts with
+    /// isn't known yet.
+    pub(super) fn is_starting(&self) -> bool {
+        self.stints()
+            .any(|(_, stint)| matches!(stint.slot, Slot::Starting(_)))
+    }
+
+    /// The agent that works under the call `call`.
+    pub(super) fn working_under(&self, call: &str) -> Option<String> {
+        self.stints()
+            .find(|(_, stint)| stint.call == call)
+            .map(|(agent, _)| agent.id.clone())
+    }
+
+    /// Whether `id` is one of these agents, at work or not.
+    pub(super) fn has(&self, id: &str) -> bool {
+        self.known.iter().any(|agent| agent.id == id)
+    }
+
+    /// Whether the agent `id` works.
+    pub(super) fn runs_as(&self, id: &str) -> bool {
+        self.stints().any(|(agent, _)| agent.id == id)
+    }
+
+    /// The call the agent `id` works under.
+    pub(super) fn call_of(&self, id: &str) -> Option<String> {
+        self.stints()
+            .find(|(agent, _)| agent.id == id)
+            .map(|(_, stint)| stint.call.clone())
+    }
+
+    /// Who a prompt of the agent `id` says is asking.
+    pub(super) fn asking(&self, id: &str) -> Option<PromptAgent> {
+        self.stints()
+            .find(|(agent, _)| agent.id == id)
+            .map(|(agent, stint)| PromptAgent {
+                call: stint.call.clone(),
+                description: Some(agent.description.clone()),
+                harness: agent.harness,
+            })
+    }
+
+    /// Every agent at work, with what it works on.
+    fn stints(&self) -> impl Iterator<Item = (&Agent, &Stint)> {
+        self.known
+            .iter()
+            .filter_map(|agent| agent.stint.as_ref().map(|stint| (agent, stint)))
+    }
+
+    /// The agent `id`.
+    fn get(&self, id: &str) -> Option<&Agent> {
+        self.known.iter().find(|agent| agent.id == id)
+    }
+
+    /// The agent `id`, to change.
+    fn get_mut(&mut self, id: &str) -> Option<&mut Agent> {
+        self.known.iter_mut().find(|agent| agent.id == id)
+    }
+
+    /// What the agent `id` works on, to change.
+    fn stint_mut(&mut self, id: &str) -> Option<&mut Stint> {
+        self.get_mut(id)?.stint.as_mut()
+    }
+
+    /// The running session of the agent `id`.
+    fn session_mut(&mut self, id: &str) -> Option<&mut Box<dyn Session>> {
+        match &mut self.stint_mut(id)?.slot {
+            Slot::Running(session) => Some(session),
+            Slot::Starting(_) | Slot::Stopped => None,
+        }
+    }
+
+    /// Notes the calls in `message` that may start a stint.
+    fn called(&mut self, message: &AssistantMessage) {
+        for block in &message.message.content {
+            if let ContentBlock::ToolUse {
+                id, name, input, ..
+            } = block
+                && let Some(tool) = starting_tool(name)
+            {
+                self.calls.push(Called {
+                    call: id.clone(),
+                    tool,
+                    input: input.clone(),
+                });
+            }
+        }
+    }
+
+    /// Takes the oldest noted call of `tool` with these very `arguments`, or
+    /// unless it has to be `exact` the oldest of `tool`. Returns its id.
+    fn claim(&mut self, tool: &str, arguments: &Value, exact: bool) -> Option<String> {
+        let same = |called: &Called| called.tool == tool && called.input == *arguments;
+        let index = self.calls.iter().position(same).or_else(|| {
+            self.calls
+                .iter()
+                .position(|called| !exact && called.tool == tool)
+        })?;
+        Some(self.calls.remove(index).call)
+    }
+
+    /// The results in `message` came. Returns those that only say that a stint
+    /// started, which the history leaves out: the stint's end is the call's
+    /// result. A call that started nothing never will.
+    fn launches_in(&mut self, message: &UserMessage) -> Vec<String> {
+        let answered = message
+            .message
+            .content
+            .iter()
+            .filter_map(|block| match block {
+                ContentBlock::ToolResult { tool_use_id, .. } => Some(tool_use_id.as_str()),
+                _ => None,
+            });
+        let mut launches = Vec::new();
+        for call in answered {
+            self.calls.retain(|called| called.call != call);
+            launches.extend(self.launching.take(call));
+        }
+        launches
+    }
+
+    /// The calls of the Task's own Harness are over, as its turn or its
+    /// process is, so none waits for an answer.
+    pub(super) fn calls_over(&mut self) {
+        self.calls.clear();
+        self.launching.clear();
+        self.waiting.clear();
+    }
+
+    /// Whether the Task's agent still has to hear how one ended.
+    fn owes_answers(&self) -> bool {
+        self.known.iter().any(Agent::owes_answer)
+    }
+
+    /// Nobody is told any more how those that ended did, unless the Task's
+    /// agent asks.
+    fn forget_endings(&mut self) {
+        self.waiting.clear();
+        for ended in self
+            .known
+            .iter_mut()
+            .filter_map(|agent| agent.ended.as_mut())
+        {
+            ended.told = true;
+        }
+    }
+
+    /// Says how those of `ids` ended that the Task's agent doesn't know of,
+    /// which it then does. Returns the text, or `None` without one.
+    fn tell(&mut self, ids: &[String]) -> Option<String> {
+        let mut endings = Vec::new();
+        for agent in &mut self.known {
+            if !ids.contains(&agent.id) {
+                continue;
+            }
+            let Some(how) = agent.untold() else {
+                continue;
+            };
+            endings.push(told::ended(agent, how));
+            if let Some(ended) = &mut agent.ended {
+                ended.told = true;
+            }
+        }
+        (!endings.is_empty()).then(|| endings.join("\n\n"))
+    }
+
+    /// [`Agents::tell`] of them all.
+    fn tell_all(&mut self) -> Option<String> {
+        let ids: Vec<String> = self.known.iter().map(|agent| agent.id.clone()).collect();
+        self.tell(&ids)
+    }
+
+    /// Answers the calls that wait for an agent that ended. One whose caller
+    /// hung up is dropped, and takes no ending with it.
+    fn answer_waiting(&mut self) {
+        for waiter in mem::take(&mut self.waiting) {
+            if waiter.answer.is_closed() {
+                continue;
+            }
+            match self.tell(&waiter.agents) {
+                Some(endings) => {
+                    let _gone = waiter.answer.send(Answer::Said(endings));
+                }
+                None => self.waiting.push(waiter),
+            }
+        }
+    }
+}
+
+impl Agent {
+    /// Whether the Task's agent still has to hear how its last stint ended.
+    fn owes_answer(&self) -> bool {
+        self.ended
+            .as_ref()
+            .is_some_and(|ended| !ended.told && ended.how != End::Stopped)
+    }
+
+    /// How it ended, when it has and the Task's agent doesn't know.
+    fn untold(&self) -> Option<&End> {
+        self.ended
+            .as_ref()
+            .filter(|ended| self.stint.is_none() && !ended.told)
+            .map(|ended| &ended.how)
+    }
+}
+
+/// The tool of Concierge's server that `name` is, if it is one that can start
+/// a stint.
+fn starting_tool(name: &str) -> Option<&'static str> {
+    let tool = connectors::tool_of(SERVER_NAME, name)?;
+    [START_TOOL, SEND_TOOL]
+        .into_iter()
+        .find(|starting| *starting == tool)
+}
+
+/// The wait for what one agent's Harness says next, with the agent's id.
+type NextSignal<'a> = Pin<Box<dyn Future<Output = (String, Signal)> + Send + 'a>>;
+
+/// What an agent's Harness says next, and the agent's id. Cancel safe, like
+/// [`next_signal`]: it never ends while none works.
+pub(super) async fn next_agent_signal(agents: &mut Agents) -> (String, Signal) {
+    let mut signals: Vec<NextSignal<'_>> = agents
+        .known
+        .iter_mut()
+        .filter_map(|agent| {
+            let id = agent.id.clone();
+            let stint = agent.stint.as_mut()?;
+            Some(Box::pin(async move { (id, next_signal(&mut stint.slot).await) }) as _)
+        })
+        .collect();
+    poll_fn(|context| {
+        signals
+            .iter_mut()
+            .find_map(|signal| match signal.as_mut().poll(context) {
+                Poll::Ready(said) => Some(Poll::Ready(said)),
+                Poll::Pending => None,
+            })
+            .unwrap_or(Poll::Pending)
+    })
+    .await
+}
+
+impl Actor {
+    /// How the tools that start agents reach this actor.
+    pub(super) fn agent_line(&self) -> AgentLine {
+        AgentLine(self.me.clone())
+    }
+
+    /// The running session a request or answer of `agent` goes to: one of
+    /// the Task's agents' by its id, or the Task's own `claude`'s for a
+    /// Subagent it runs itself and for `None`.
+    pub(super) fn session_of(&mut self, agent: Option<&str>) -> Option<&mut Box<dyn Session>> {
+        if let Some(agent) = agent.filter(|agent| self.agents.has(agent)) {
+            return self.agents.session_mut(agent);
+        }
+        match &mut self.session {
+            Slot::Running(session) => Some(session),
+            Slot::Starting(_) | Slot::Stopped => None,
+        }
+    }
+
+    /// What the Harness behind `agent` runs with, as in
+    /// [`Actor::session_of`].
+    pub(super) fn caller(&self, agent: Option<&str>) -> Caller<'_> {
+        let found = agent.and_then(|id| {
+            self.agents
+                .stints()
+                .find(|(agent, _)| agent.id == id)
+                .map(|(agent, stint)| (agent.harness, &stint.place))
+        });
+        match found {
+            Some((harness, place)) => Caller {
+                harness,
+                connectors: &place.connectors,
+                working_directory: place.working_directory.as_ref(),
+                level: place.level,
+            },
+            None => Caller {
+                harness: self.task.harness(),
+                connectors: &self.connectors,
+                working_directory: self.working_directory.as_ref(),
+                level: self.launched_level,
+            },
+        }
+    }
+
+    /// Whether the Subagent `agent` names still works: one of the Harness's
+    /// own, or one of the Task's agents.
+    pub(super) fn is_at_work(&self, agent: &str) -> bool {
+        self.subagents.runs_as(agent) || self.agents.runs_as(agent)
+    }
+
+    /// Notes the calls in `message`, the Task's own `claude`'s, that may
+    /// start an agent.
+    pub(super) fn agents_called(&mut self, message: &AssistantMessage) {
+        if self.agents_launched.registration.is_some() {
+            self.agents.called(message);
+        }
+    }
+
+    /// The calls whose results in `message` only say that an agent started.
+    pub(super) fn agent_launches(&mut self, message: &UserMessage) -> Vec<String> {
+        self.agents.launches_in(message)
+    }
+
+    /// Whether the call of `tool` by `agent` is one the Task's agent starts
+    /// and steers agents with. It goes ahead: what an agent does is decided
+    /// call by call.
+    pub(super) fn steers_agents(&self, agent: Option<&str>, tool: &str) -> bool {
+        let ours = agent.is_some_and(|agent| self.agents.has(agent));
+        !ours
+            && self.agents_launched.registration.is_some()
+            && connectors::tool_of(SERVER_NAME, tool).is_some()
+    }
+
+    /// The running Harness was started with other settings for agents than
+    /// the user has now, so it starts again before the next message.
+    pub(super) fn note_agent_settings(&mut self) {
+        if matches!(self.session, Slot::Running(_))
+            && self
+                .agents_launched
+                .is_outdated(self.task.harness(), self.shared.agents.settings())
+        {
+            self.stale.settings = true;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

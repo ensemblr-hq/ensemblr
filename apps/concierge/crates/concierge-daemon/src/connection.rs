@@ -271,6 +271,7 @@ impl Client {
             | Request::SetHarness { .. }
             | Request::SetAccount { .. }
             | Request::Interrupt { .. }
+            | Request::StopSubagent { .. }
             | Request::AnswerPermission { .. }
             | Request::AnswerQuestion { .. }
             | Request::SetApprovalMode { .. }
@@ -540,6 +541,7 @@ fn task_of(request: &Request) -> Result<TaskId, Failure> {
         | Request::SetHarness { task, .. }
         | Request::SetAccount { task, .. }
         | Request::Interrupt { task }
+        | Request::StopSubagent { task, .. }
         | Request::AnswerPermission { task, .. }
         | Request::AnswerQuestion { task, .. }
         | Request::SetApprovalMode { task, .. }
@@ -616,6 +618,7 @@ fn direct(handle: &TaskHandle, request: Request) -> Result<Pending<()>, Failure>
         Request::SetHarness { harness, .. } => handle.set_harness(harness),
         Request::SetAccount { account, .. } => handle.set_account(account),
         Request::Interrupt { .. } => handle.interrupt(),
+        Request::StopSubagent { call, .. } => handle.stop_subagent(call),
         Request::AnswerPermission {
             request, answer, ..
         } => handle.answer(request, answer),

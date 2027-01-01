@@ -28,7 +28,9 @@ impl Shared {
         let accounts = Accounts::load(layout.accounts(), store.clone(), tasks.clone());
         let ensemblr =
             crate::ensemblr::Bridge::load(crate::ensemblr::EnsemblrPlaces::default(), &store, None);
+        let agents = crate::agents::Hub::new(crate::remembered::agent_settings(&store));
         Self {
+            agents: Arc::new(agents),
             updates: crate::updates::LocalUpdates::load(layout.data()),
             store,
             backend,

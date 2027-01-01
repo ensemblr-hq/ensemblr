@@ -2,6 +2,8 @@
 //! `claude` left open, and the mark that tells the next daemon this Task
 //! was at work (see [`crate::task::cut_off`]).
 
+use std::mem;
+
 use concierge_event::{Event, Recorded, TaskActivity};
 
 use super::Actor;
@@ -43,6 +45,34 @@ impl Actor {
         let results = self
             .open_calls
             .drain(..)
+            .map(|open| TaskActivity::ToolFinished {
+                task,
+                call: open.call,
+                output: reason.to_owned(),
+                failed: true,
+                refused: false,
+                subagent: open.subagent,
+            })
+            .collect();
+        self.record_activities(results).await;
+    }
+
+    /// The agent that ran under `call` ended, so no result comes for what it
+    /// left open. Records a failed one, `reason`, for each of its calls, or
+    /// nothing without a reason: they then read as stopped, as `call` does
+    /// until its own result is recorded.
+    pub(super) async fn close_calls_under(&mut self, call: &str, reason: Option<&str>) {
+        let (ended, open): (Vec<OpenCall>, Vec<OpenCall>) = mem::take(&mut self.open_calls)
+            .into_iter()
+            .partition(|open| open.call == call || open.subagent.as_deref() == Some(call));
+        self.open_calls = open;
+        let Some(reason) = reason else {
+            return;
+        };
+        let task = self.task.id();
+        let results = ended
+            .into_iter()
+            .filter(|open| open.call != call)
             .map(|open| TaskActivity::ToolFinished {
                 task,
                 call: open.call,

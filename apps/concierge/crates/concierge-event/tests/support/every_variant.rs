@@ -33,6 +33,7 @@ pub(crate) fn every_variant() -> Vec<(&'static str, Event)> {
         task_sharing(),
         messages_and_tools(),
         outputs(),
+        agents(),
         notices_and_prompts(),
         automations(),
         runs(),
@@ -656,6 +657,31 @@ fn outputs() -> Vec<(&'static str, Event)> {
     ]
 }
 
+/// An agent started on another Harness with a model, and one on its
+/// Harness's default.
+fn agents() -> Vec<(&'static str, Event)> {
+    let started = |harness, model: Option<&str>| -> Event {
+        TaskActivity::AgentStarted {
+            task: task_id(1),
+            call: text("toolu_start"),
+            harness,
+            model: model.map(text),
+            description: text("Check the totals"),
+        }
+        .into()
+    };
+    vec![
+        (
+            "activity-agent-started",
+            started(Harness::Codex, Some("gpt-6.3-astra")),
+        ),
+        (
+            "activity-agent-started-default-model",
+            started(Harness::ClaudeCode, None),
+        ),
+    ]
+}
+
 fn notices_and_prompts() -> Vec<(&'static str, Event)> {
     let task = task_id(1);
     let notice = |remedy| -> Event {
@@ -700,28 +726,6 @@ fn notices_and_prompts() -> Vec<(&'static str, Event)> {
                 task,
                 command: None,
                 text: text("Context: 12%"),
-            }
-            .into(),
-        ),
-        (
-            "activity-agent-started",
-            TaskActivity::AgentStarted {
-                task,
-                call: text("toolu_start"),
-                harness: Harness::Codex,
-                model: Some(text("gpt-6.3-astra")),
-                description: text("Check the totals"),
-            }
-            .into(),
-        ),
-        (
-            "activity-agent-started-default-model",
-            TaskActivity::AgentStarted {
-                task,
-                call: text("toolu_start"),
-                harness: Harness::ClaudeCode,
-                model: None,
-                description: text("Check the totals"),
             }
             .into(),
         ),

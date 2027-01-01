@@ -156,6 +156,9 @@ pub(crate) struct Shared {
     /// The Ensemblr Connector's link to Ensemblr, and the Bridge Task
     /// (ADR 0124).
     pub(crate) ensemblr: crate::ensemblr::Bridge,
+    /// The tools Tasks' agents start other agents with, and how they may
+    /// (ADR 0325).
+    pub(crate) agents: Arc<crate::agents::Hub>,
     /// The pictures being fetched for Tasks' answers now (ADR 0132).
     pub(crate) media: crate::media::Fetches,
     /// How long a Chat's Harness runs with nothing to do before it stops

@@ -48,6 +48,7 @@ use tokio::net::UnixStream;
 use tokio::sync::broadcast;
 use tokio::time::{sleep, timeout};
 
+pub(crate) mod agents;
 pub(crate) mod ensemblr;
 pub(crate) mod server;
 pub(crate) mod transcript;
@@ -346,6 +347,12 @@ fn write_fake_codex(directory: &Path, apps: bool) {
         path("codex-ensemblr-tokens")
     )
     .unwrap();
+    writeln!(
+        wrapper,
+        "case \"$1\" in app-server) printf '%s\\n' \"${{CONCIERGE_AGENTS_TOKEN-unset}}\" >> '{}' ;; esac",
+        path("codex-agents-tokens")
+    )
+    .unwrap();
     if apps {
         fs::write(path("codex-apps"), "").unwrap();
     }
@@ -467,6 +474,13 @@ fn trace_sessions(wrapper: &mut String, root: &Path) {
         "case \"$*\" in *--session-id=*|*--resume=*) \
          printf '%s\\n' \"${{CONCIERGE_ENSEMBLR_TOKEN-unset}}\" >> '{}' ;; esac",
         path("ensemblr-tokens")
+    )
+    .unwrap();
+    writeln!(
+        wrapper,
+        "case \"$*\" in *--session-id=*|*--resume=*) \
+         printf '%s\\n' \"${{CONCIERGE_AGENTS_TOKEN-unset}}\" >> '{}' ;; esac",
+        path("agents-tokens")
     )
     .unwrap();
     writeln!(
@@ -764,10 +778,21 @@ impl Harness {
 
     /// The process id of every `claude` that has started, in order.
     pub(crate) fn started(&self) -> Vec<u32> {
-        fs::read_to_string(self.directory.path().join("starts"))
-            .unwrap_or_default()
-            .lines()
+        self.lines("starts")
+            .iter()
             .map(|line| line.parse().unwrap())
+            .collect()
+    }
+
+    /// The MCP servers every inline `--mcp-config` of the last `claude`
+    /// holds, by name. A file one names is left out.
+    pub(crate) fn mcp_servers(&self) -> serde_json::Map<String, Value> {
+        self.arguments()
+            .iter()
+            .filter_map(|argument| argument.strip_prefix("--mcp-config="))
+            .filter_map(|config| serde_json::from_str::<Value>(config).ok())
+            .filter_map(|config| config["mcpServers"].as_object().cloned())
+            .flatten()
             .collect()
     }
 
@@ -912,7 +937,7 @@ impl Harness {
 
     /// The lines of the file `name` in the harness's directory, none when
     /// it can't be read.
-    fn lines(&self, name: &str) -> Vec<String> {
+    pub(crate) fn lines(&self, name: &str) -> Vec<String> {
         fs::read_to_string(self.directory.path().join(name))
             .unwrap_or_default()
             .lines()

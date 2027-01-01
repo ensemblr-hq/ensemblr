@@ -7,7 +7,7 @@
 //! or stops it, `session` starts `claude`, `ending` stops it, `events` reads
 //! what it says, `gate` decides about the calls its hook asks about, `connectors`
 //! asks it about its MCP servers, `subagents` follows the Subagents Claude
-//! starts, `state` records it and tells subscribers, `cut_off` keeps
+//! starts, `agents` runs the ones it starts on any Harness, `state` records it and tells subscribers, `cut_off` keeps
 //! what a crash would cut off, and `remote` follows what the Account's other
 //! Machines do in the Task: their events and their turns. `sending` takes
 //! the user's messages in, `begin` prepares the turn one starts, `held` keeps
@@ -15,6 +15,7 @@
 //! Machine's lease on the turn (ADR 0077).
 
 mod account;
+mod agents;
 mod answers;
 mod approving;
 mod begin;
@@ -69,7 +70,8 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use super::outputs::Outputs;
-use super::{Command, Gone, TaskHandle, stopped};
+use super::{AgentLine, Command, Gone, TaskHandle, stopped};
+use crate::agents::Launched as AgentsLaunched;
 use crate::computer_use::launch::Registration;
 use crate::connection::Subscriber;
 use crate::connectors::Launched;
@@ -80,6 +82,7 @@ use crate::sync::turns::Lease;
 use crate::task::Sandboxed;
 use crate::task::launch::Given;
 use crate::task::record::Senders;
+use agents::{Agents, next_agent_signal};
 use answers::Answers;
 use begin::{Preparing, next_prepared};
 use connectors::{McpStatus, next_mcp_status};
@@ -156,6 +159,8 @@ pub(crate) struct Warm {
     pub(crate) effort: Option<ThinkingLevel>,
     /// What it was started with for its Connectors.
     pub(crate) connectors: Launched,
+    /// What it can start agents with (ADR 0325).
+    pub(crate) agents: AgentsLaunched,
     /// How long the Task keeps the `claude` without a message. A Chat
     /// opened and abandoned would otherwise hold a process until the
     /// daemon stops.
@@ -195,6 +200,7 @@ fn prepare_actor(
         )
     });
     let launched_level = initial.warm.as_ref().map(|_| AccessLevel::FullAccess);
+    let agents = agents_of(initial.warm.as_ref(), &me);
     let (session, working_directory, unused_until, launched_model, effort, connectors) =
         match initial.warm {
             Some(warm) => (
@@ -268,6 +274,8 @@ fn prepare_actor(
         stop_hold: StopHold::default(),
         turn: Turn::default(),
         subagents: Subagents::default(),
+        agents: Agents::default(),
+        agents_launched: agents,
         answers: Answers::default(),
         prompts: Vec::new(),
         allowances: HashMap::new(),
@@ -280,6 +288,16 @@ fn prepare_actor(
         last_at: initial.last_at,
         marked: false,
     }
+}
+
+/// What a `claude` taken from the `warm` spare starts agents with, its calls
+/// sent to `me` from now on; nothing when the Task took none.
+fn agents_of(warm: Option<&Warm>, me: &mpsc::WeakUnboundedSender<Command>) -> AgentsLaunched {
+    let agents = warm.map(|warm| warm.agents.clone()).unwrap_or_default();
+    if let Some(registration) = &agents.registration {
+        registration.connect(AgentLine(me.clone()));
+    }
+    agents
 }
 
 /// The Task's `claude`.
@@ -334,6 +352,8 @@ struct Started {
     sandbox: Option<Sandboxed>,
     computer_use: Option<Registration>,
     ensemblr: Option<Box<Attached>>,
+    /// What it was started with for starting agents.
+    agents: AgentsLaunched,
     notices: Vec<String>,
     /// What it was started with for its Connectors.
     connectors: Launched,
@@ -517,6 +537,9 @@ struct Asking {
     /// What Claude asked, which the answer is built from.
     request: QuestionRequest,
     prompt: QuestionPrompt,
+    /// The agent that asks, one of [`Agents`], or `None` when the Task's own
+    /// does.
+    agent: Option<String>,
 }
 
 #[derive(Debug)]
@@ -632,6 +655,11 @@ struct Actor {
     turn: Turn,
     /// The Subagents running in the Task's `claude`.
     subagents: Subagents,
+    /// The agents the Task's agent started on any Harness (ADR 0325).
+    agents: Agents,
+    /// What the running `claude` was started with for starting them. Dropped
+    /// once it has stopped, which takes its token back.
+    agents_launched: AgentsLaunched,
     /// The answer being streamed, and those before it.
     answers: Answers,
     prompts: Vec<Waiting>,
@@ -704,6 +732,9 @@ impl Actor {
                         None => self.exited().await,
                     },
                 },
+                (agent, signal) = next_agent_signal(&mut self.agents) => {
+                    self.agent_signal(&agent, signal).await;
+                }
             }
             self.mark_work().await;
             self.reload_if_due().await;
@@ -755,6 +786,10 @@ impl Actor {
             Command::Interrupt { reply } => {
                 let _gone = reply.send(self.interrupt().await);
             }
+            Command::StopSubagent { call, reply } => {
+                let _gone = reply.send(self.stop_subagent(&call).await);
+            }
+            Command::Agents { call, answer } => self.agents_asked(call, answer).await,
             Command::ReleaseBridge => self.release_bridge().await,
             Command::Answer {
                 request,

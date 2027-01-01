@@ -25,7 +25,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use concierge_core::{
-    Instructions, Project, ProjectId, Task, TaskId, WORK_FOLDER, WorkingDirectory,
+    Instructions, Project, ProjectId, SessionId, Task, TaskId, WORK_FOLDER, WorkingDirectory,
 };
 use ensemblr_sandbox::claude_projects_entry;
 use tokio::fs::{DirBuilder, OpenOptions};
@@ -52,6 +52,9 @@ const CODEX_STATE: &str = "codex";
 
 /// The data directory's folder of Muse Code's private data folders.
 const MUSE_STATE: &str = "muse";
+
+/// The data directory's folder of the state folders agents get (ADR 0325).
+const AGENT_STATE: &str = "agents";
 
 /// The directory that holds Concierge's Pi extension (ADR 0089).
 const PI: &str = "pi";
@@ -136,6 +139,10 @@ impl Layout {
             data.join(PROJECTS),
             data.join(SCRATCH),
             data.join(CODEX_STATE),
+            data.join(MUSE_STATE),
+            data.join(AGENT_STATE),
+            data.join(MEDIA),
+            data.join(MODELS),
             data.join(PI),
             data.join(MEMORY),
             data.join(SKILLS),
@@ -313,10 +320,31 @@ impl Layout {
         self.data.join(CODEX_STATE)
     }
 
-    /// Makes `task`'s [`Layout::codex_state`] if it isn't there, and
+    /// The directory that holds every agent's state folder (ADR 0325).
+    pub(crate) fn agent_states(&self) -> PathBuf {
+        self.data.join(AGENT_STATE)
+    }
+
+    /// The directory that holds the state folders of `task`'s agents.
+    pub(crate) fn agent_states_of(&self, task: TaskId) -> PathBuf {
+        self.agent_states().join(task.to_string())
+    }
+
+    /// Where the agent of `task` that `agent` names keeps what its Harness
+    /// keeps per process: Codex its databases and logs, Muse Code its data
+    /// folder. No other agent and no Task uses it.
+    pub(crate) fn agent_state(&self, task: TaskId, agent: SessionId) -> PathBuf {
+        self.agent_states_of(task).join(agent.to_string())
+    }
+
+    /// Makes `directory`, a Harness's state folder, if it isn't there, and
     /// returns it.
-    pub(crate) async fn prepare_codex_state(&self, task: TaskId) -> io::Result<PathBuf> {
-        prepared(self.codex_state(task)).await
+    ///
+    /// # Errors
+    ///
+    /// When it can't be made.
+    pub(crate) async fn prepare_state(&self, directory: PathBuf) -> io::Result<PathBuf> {
+        prepared(directory).await
     }
 
     /// `task`'s private Muse Code data folder, at every Access level: Muse
@@ -537,6 +565,10 @@ mod tests {
             "/data/projects/p/CLAUDE.md",
             "/data/scratch/t/out.txt",
             "/data/codex/t/state_5.sqlite",
+            "/data/muse/t/sessions/s.db",
+            "/data/agents/t/a/state_5.sqlite",
+            "/data/media/t/picture.png",
+            "/data/models/speech.bin",
             "/data/pi/concierge.ts",
             "/home/ada/.claude/projects/x/session.jsonl",
             "/home/ada/.claude/settings.json",
@@ -579,6 +611,10 @@ mod tests {
             "/data/sandbox/session/proxy.sock",
             "/data/scratch/t/out.txt",
             "/data/codex/t/state_5.sqlite",
+            "/data/muse/t/sessions/s.db",
+            "/data/agents/t/a/state_5.sqlite",
+            "/data/media/t/picture.png",
+            "/data/models/speech.bin",
             "/data/pi/concierge.ts",
             "/Users/ada/.claude/settings.json",
             "/Users/ada/.claude.json",

@@ -14,14 +14,12 @@ use std::mem;
 
 use concierge_core::Harness;
 use concierge_protocol::Resolution;
-use ensemblr_harness::{
-    PATCH_CALL, PermissionDecision, PermissionRequest, PermissionRequestId, STOPPED, SessionError,
-};
+use ensemblr_harness::{PATCH_CALL, PermissionDecision, PermissionRequest, STOPPED, SessionError};
 use serde_json::Value;
 use tokio::time::Instant;
 
 use super::approving::By;
-use super::{Actor, Slot, Waiting, describe};
+use super::{Actor, Waiting, describe};
 use crate::task::approval;
 
 /// Why a held call is refused once the longest wait passed.
@@ -67,7 +65,7 @@ impl Actor {
     /// `request` is the hook's, answered through the session by its id.
     pub(super) async fn on_tool_gate(&mut self, request: PermissionRequest) {
         if !approval::judged_at_hook(&request.tool_name, &request.input) {
-            self.allow(&request.id).await;
+            self.allow(&request).await;
             return;
         }
         let stopping = request.agent_id.is_some()
@@ -83,22 +81,21 @@ impl Actor {
             unread.then_some(UNREAD)
         };
         if let Some(message) = refusal {
-            self.refuse_unasked(&request.id, request.tool_use_id, message)
-                .await;
+            self.refuse_unasked(&request, message).await;
             return;
         }
         let until = Instant::now() + request.hold_left(self.shared.tool_gate_hold);
         self.on_permission(request, Some(until)).await;
     }
 
-    /// Tells the Harness the request `id` may go ahead. Returns whether it
-    /// was told.
-    pub(super) async fn allow(&mut self, id: &PermissionRequestId) -> bool {
-        let Slot::Running(session) = &mut self.session else {
+    /// Tells the Harness that asks that `request` may go ahead. Returns
+    /// whether it was told.
+    pub(super) async fn allow(&mut self, request: &PermissionRequest) -> bool {
+        let Some(session) = self.session_of(request.agent_id.as_deref()) else {
             return false;
         };
         match session
-            .answer_permission(id, PermissionDecision::allow())
+            .answer_permission(&request.id, PermissionDecision::allow())
             .await
         {
             Ok(()) => true,
@@ -114,7 +111,7 @@ impl Actor {
     /// Of a Codex command only the command is compared (see [`same_input`]).
     /// A file of a patch is covered as [`Actor::covers_patch`] says.
     pub(super) fn take_allowance(&mut self, request: &PermissionRequest) -> bool {
-        let harness = self.task.harness();
+        let harness = self.caller(request.agent_id.as_deref()).harness;
         let patch = request.extra.get(PATCH_CALL).and_then(Value::as_str);
         if harness == Harness::Codex
             && let Some(patch) = patch
@@ -150,13 +147,16 @@ impl Actor {
     /// Forgets the allowances of the turn that ended, keeping those of the
     /// Subagents that go on.
     pub(super) fn end_turn_allowances(&mut self) {
-        let subagents = &self.subagents;
-        self.allowances.retain(|_, allowance| {
-            allowance
-                .agent
-                .as_deref()
-                .is_some_and(|agent| subagents.runs_as(agent))
-        });
+        let allowances = mem::take(&mut self.allowances);
+        self.allowances = allowances
+            .into_iter()
+            .filter(|(_, allowance)| {
+                allowance
+                    .agent
+                    .as_deref()
+                    .is_some_and(|agent| self.is_at_work(agent))
+            })
+            .collect();
     }
 
     /// When the held call that waited longest is refused.
@@ -206,7 +206,7 @@ impl Actor {
         if waiting.held_until.is_none() {
             return;
         }
-        let Slot::Running(session) = &mut self.session else {
+        let Some(session) = self.session_of(waiting.agent.as_deref()) else {
             return;
         };
         match session

@@ -3,11 +3,11 @@
 use std::mem;
 
 use concierge_event::TaskActivity;
-use concierge_protocol::{QuestionResolution, Resolution, TurnOutcome, Update};
+use concierge_protocol::{QuestionPrompt, QuestionResolution, Resolution, TurnOutcome, Update};
 use ensemblr_harness::{
     AssistantMessage, Background, ContentBlock, Delta, Event as ClaudeEvent, PartialMessage,
-    PermissionRequest, QuestionRequest, ResultSubtype, StreamEvent, TurnResult, UserMessage,
-    plain_text,
+    PermissionRequest, PermissionRequestId, QuestionRequest, ResultSubtype, StreamEvent,
+    TurnResult, UserMessage, plain_text,
 };
 use tokio::time::Instant;
 
@@ -49,25 +49,39 @@ impl Actor {
             }
             ClaudeEvent::PermissionRequest(request) => self.on_permission(request, None).await,
             ClaudeEvent::ToolGate(request) => self.on_tool_gate(request).await,
-            ClaudeEvent::Question(request) => self.on_question(request),
-            ClaudeEvent::PermissionCancelled(id) => {
-                if let Some(index) = self.prompts.iter().position(|waiting| waiting.id == id) {
-                    let waiting = self.prompts.remove(index);
-                    self.prompt_ended(waiting, Resolution::Withdrawn).await;
-                } else if let Some(index) = self
-                    .questions
-                    .iter()
-                    .position(|asking| asking.request.id == id)
-                {
-                    let asking = self.questions.remove(index);
-                    self.question_resolved(asking.prompt.request, QuestionResolution::Withdrawn);
-                }
-            }
+            ClaudeEvent::Question(request) => self.on_question(request, None),
+            ClaudeEvent::PermissionCancelled(id) => self.permission_cancelled(&id, None).await,
             ClaudeEvent::Failure(_)
             | ClaudeEvent::Retry(_)
             | ClaudeEvent::Compaction(_)
             | ClaudeEvent::Warning(_) => {}
             other => tracing::trace!(task = %task, event = ?other, "not recorded"),
+        }
+    }
+
+    /// The Harness of `agent`, one the Task's agent started, or the Task's
+    /// own when that is `None`, no longer waits for an answer to its request
+    /// or Questions `id`.
+    pub(super) async fn permission_cancelled(
+        &mut self,
+        id: &PermissionRequestId,
+        agent: Option<&str>,
+    ) {
+        let asked = self.prompt_id(id, agent);
+        if let Some(index) = self
+            .prompts
+            .iter()
+            .position(|waiting| waiting.prompt.request == asked)
+        {
+            let waiting = self.prompts.remove(index);
+            self.prompt_ended(waiting, Resolution::Withdrawn).await;
+        } else if let Some(index) = self
+            .questions
+            .iter()
+            .position(|asking| asking.prompt.request == asked)
+        {
+            let asking = self.questions.remove(index);
+            self.question_resolved(asking.prompt.request, QuestionResolution::Withdrawn);
         }
     }
 
@@ -87,6 +101,7 @@ impl Actor {
         self.measure_answer(message);
         self.track_file_tools(message).await;
         self.subagents_called(message);
+        self.agents_called(message);
         let activities = record::assistant_activities(self.task.id(), message);
         self.record_activities(activities).await;
         if own && wrote_text {
@@ -121,7 +136,15 @@ impl Actor {
                 self.allowances.remove(tool_use_id);
             }
         }
-        let activities = self.without_launches(&message, record::user_activities(task, &message));
+        let launches = self.agent_launches(&message);
+        let activities = self
+            .without_launches(&message, record::user_activities(task, &message))
+            .into_iter()
+            .filter(|activity| {
+                !matches!(activity, TaskActivity::ToolFinished { call, .. }
+                    if launches.contains(call))
+            })
+            .collect();
         let mut activities = self.with_refusals(activities);
         activities.extend(self.file_tool_outputs(&message).await);
         let cache = self.shared.layout.media_cache(self.task.id());
@@ -134,7 +157,7 @@ impl Actor {
     /// `activities` with the results of the calls refused in answer to their
     /// permission request marked refused. Each refusal is forgotten once
     /// its call's result came.
-    fn with_refusals(&mut self, activities: Vec<TaskActivity>) -> Vec<TaskActivity> {
+    pub(super) fn with_refusals(&mut self, activities: Vec<TaskActivity>) -> Vec<TaskActivity> {
         activities
             .into_iter()
             .map(|activity| match activity {
@@ -282,6 +305,8 @@ impl Actor {
         self.finish_turn(outcome).await;
         self.turn.failed_result_at = failed.then(Instant::now);
         self.deliver_held(held).await;
+        self.agents.calls_over();
+        self.hand_over().await;
         self.settle_status();
         self.restart_if_stale().await;
     }
@@ -296,27 +321,35 @@ impl Actor {
         request: PermissionRequest,
         held_until: Option<Instant>,
     ) {
-        if let Some(name) = self.connectors.turned_off(&request.tool_name) {
+        if let Some(name) = self
+            .caller(request.agent_id.as_deref())
+            .connectors
+            .turned_off(&request.tool_name)
+        {
             let message = format!(
                 "The Connector \"{}\" is off for this Task, so its tools can't be used here.",
                 name.title()
             );
-            self.refuse_unasked(&request.id, request.tool_use_id, &message)
-                .await;
+            self.refuse_unasked(&request, &message).await;
             return;
         }
         self.decide_permission(request, held_until).await;
     }
 
-    /// Claude asks the user Questions. Unlike a tool call they wait for the
-    /// user whatever the Approval mode: only the user can answer them
-    /// (ADR 0038).
-    pub(super) fn on_question(&mut self, request: QuestionRequest) {
+    /// Claude asks the user Questions, or `agent` does, one it started on any
+    /// Harness. Unlike a tool call they wait for the user whatever the
+    /// Approval mode: only the user can answer them (ADR 0038).
+    pub(super) fn on_question(&mut self, request: QuestionRequest, agent: Option<&str>) {
         let watched = self.has_subscribers();
-        let prompt = record::questions::prompt(&request);
+        let prompt = QuestionPrompt {
+            request: self.prompt_id(&request.id, agent),
+            agent: self.prompt_agent(agent),
+            ..record::questions::prompt(&request)
+        };
         self.questions.push(Asking {
             request,
             prompt: prompt.clone(),
+            agent: agent.map(str::to_owned),
         });
         self.broadcast(&Update::QuestionAsked {
             prompt: prompt.clone(),
@@ -330,9 +363,12 @@ impl Actor {
 
 /// The text of a user message, its text blocks one per line.
 fn text_of(message: &UserMessage) -> String {
-    let texts: Vec<&str> = message
-        .message
-        .content
+    text_in(&message.message.content)
+}
+
+/// The text blocks of `content`, one per line.
+pub(super) fn text_in(content: &[ContentBlock]) -> String {
+    let texts: Vec<&str> = content
         .iter()
         .filter_map(|block| match block {
             ContentBlock::Text { text, .. } => Some(text.as_str()),
@@ -343,7 +379,7 @@ fn text_of(message: &UserMessage) -> String {
 }
 
 /// Why `agent`'s turn failed, as its result says.
-fn describe_result(result: &TurnResult, agent: &str) -> String {
+pub(super) fn describe_result(result: &TurnResult, agent: &str) -> String {
     if !result.errors.is_empty() {
         return plain_text(&result.errors.join("; "));
     }
@@ -358,7 +394,7 @@ fn describe_result(result: &TurnResult, agent: &str) -> String {
 /// Keeps the pictures the calls whose results are in `message` returned,
 /// such as a `Read` of a photo, in the picture cache `cache`, so the
 /// timeline shows what Claude saw.
-async fn keep_read_pictures(cache: &std::path::Path, message: &UserMessage) {
+pub(super) async fn keep_read_pictures(cache: &std::path::Path, message: &UserMessage) {
     for block in &message.message.content {
         if let ContentBlock::ToolResult {
             tool_use_id,

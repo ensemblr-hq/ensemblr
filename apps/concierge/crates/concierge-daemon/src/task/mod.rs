@@ -32,6 +32,7 @@ use concierge_protocol::{
 use ensemblr_sync::wire::AccountInfo;
 use tokio::sync::{mpsc, oneshot};
 
+use crate::agents;
 use crate::connection::{ConnectionId, Subscriber};
 use crate::registry::unknown_task;
 use crate::sync::turns::{Claim, Holder};
@@ -55,6 +56,24 @@ pub(crate) enum Sent {
     Held,
 }
 
+/// How the tools that start agents reach a Task's actor. It doesn't keep the
+/// actor running.
+#[derive(Debug, Clone)]
+pub(crate) struct AgentLine(mpsc::WeakUnboundedSender<Command>);
+
+impl AgentLine {
+    /// Passes `call` to the actor. Returns where its answer arrives, or
+    /// `None` once the actor is gone.
+    pub(crate) fn ask(&self, call: agents::Call) -> Option<oneshot::Receiver<agents::Answer>> {
+        let (answer, answered) = oneshot::channel();
+        self.0
+            .upgrade()?
+            .send(Command::Agents { call, answer })
+            .is_ok()
+            .then_some(answered)
+    }
+}
+
 /// What a Task's actor can be asked to do.
 #[derive(Debug)]
 enum Command {
@@ -69,6 +88,16 @@ enum Command {
     },
     Interrupt {
         reply: Reply<()>,
+    },
+    /// Stops the running Subagent the call `call` started, and no other.
+    StopSubagent {
+        call: String,
+        reply: Reply<()>,
+    },
+    /// The agent called one of the tools it starts agents with (ADR 0325).
+    Agents {
+        call: agents::Call,
+        answer: oneshot::Sender<agents::Answer>,
     },
     /// The Task is free: the oldest message from Ensemblr it holds goes.
     ReleaseBridge,
@@ -322,6 +351,11 @@ impl TaskHandle {
     /// Stops the turn in progress.
     pub(crate) fn interrupt(&self) -> Pending<()> {
         self.enqueue(|reply| Command::Interrupt { reply })
+    }
+
+    /// Stops the running Subagent the call `call` started, and no other.
+    pub(crate) fn stop_subagent(&self, call: String) -> Pending<()> {
+        self.enqueue(|reply| Command::StopSubagent { call, reply })
     }
 
     /// Answers a permission request.

@@ -15,6 +15,7 @@ use concierge_core::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+mod agent;
 mod automation;
 mod connector;
 mod ensemblr;

@@ -12,8 +12,11 @@ use concierge_core::{
     AccessLevel, ApprovalMode, Automation, Grant, Harness, Project, Run, RunCause, Task, Trigger,
     TriggerKind,
 };
+use concierge_protocol::AgentSettings;
 use ensemblr_base::memory::{BACKGROUND, Note, block};
 use ensemblr_bridge::ops::SharedMemory;
+
+use crate::agents::SERVER_NAME;
 
 /// What a Task's `claude` is told beyond the Task itself.
 #[derive(Debug, Clone, Copy, Default)]
@@ -36,6 +39,20 @@ pub(crate) struct Surroundings<'a> {
     pub(crate) ensemblr_reached: &'a [String],
     /// The names of the linked Ensemblr Projects no token reaches now.
     pub(crate) ensemblr_unreached: &'a [String],
+    /// Whether it starts agents, or is one.
+    pub(crate) agents: Agents,
+}
+
+/// What a Harness is told about agents (ADR 0325).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Agents {
+    /// Nothing: it has no tools to start one.
+    #[default]
+    None,
+    /// How it starts them, under these settings.
+    Starts(AgentSettings),
+    /// That it is one.
+    Started,
 }
 
 /// Ensemblr's root, as a Task is told of it.
@@ -84,6 +101,7 @@ pub(crate) fn system_prompt(
     paragraphs.push(skills(client.as_deref()));
     // How an answer draws a chart (ADR 0132), the same line Ensemblr gives.
     paragraphs.push(ensemblr_chart::INSTRUCTIONS.to_owned());
+    paragraphs.extend(agents(task.harness(), surroundings.agents));
     paragraphs.push(values(task, project, scratch, surroundings));
     // Claude Code loads the Memory itself, through `autoMemoryDirectory`.
     if task.harness() != Harness::ClaudeCode
@@ -93,6 +111,51 @@ pub(crate) fn system_prompt(
     }
     paragraphs.join("\n\n")
 }
+
+/// What the agent on `harness` is told about the agents it can start, or
+/// about being one, as `agents` says; `None` when there is nothing to say.
+fn agents(harness: Harness, agents: Agents) -> Option<String> {
+    let settings = match agents {
+        Agents::None => return None,
+        Agents::Started => return Some(AN_AGENT.to_owned()),
+        Agents::Starts(settings) => settings,
+    };
+    let reach = if settings.cross_harness {
+        "They run on any Harness this computer has (Claude Code, Codex, Pi or Muse Code), and \
+         `list_harnesses` says which ones and their models."
+            .to_owned()
+    } else {
+        format!(
+            "They run on {harness}, as this Task does: the user turned the other Harnesses off \
+             for this. `list_harnesses` lists the models."
+        )
+    };
+    let which = match (settings.native.of(harness), settings.cross_harness) {
+        (Some(true), true) => format!(
+            "For help on {harness} use its own subagents. Use these tools for another Harness, \
+             or a model you pick."
+        ),
+        (Some(true), false) => format!(
+            "For help use {harness}'s own subagents, and these tools when you want to pick the \
+             model."
+        ),
+        (Some(false) | None, _) => "Use these tools for every agent you start.".to_owned(),
+    };
+    Some(format!(
+        "You can start agents in this Task with the `{SERVER_NAME}` tools. {reach} {which} An \
+         agent has this Task's Access level, Folders and Scratch, and doesn't see this \
+         conversation, so its prompt has to say everything it needs. Its answer comes to you, \
+         not to the user. Never start a Harness from a shell instead."
+    ))
+}
+
+/// What an agent is told about being one.
+const AN_AGENT: &str = "You are an agent in this Task: its own agent gave you one piece of the \
+     work, and what you write goes there, not to the user. Your last message is your answer, and \
+     the only one that is read, so put everything asked for in it. What you left running in the \
+     background stops with it, so wait for that first. Others may be working in the \
+     Task's Scratch and Folders too: change only what your work needs. You can't start agents \
+     yourself.";
 
 /// Ensemblr's all-repositories `memories` as the block a Task reads, their
 /// texts included, or `None` for none of them.

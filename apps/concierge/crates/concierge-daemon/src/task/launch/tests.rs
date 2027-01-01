@@ -11,9 +11,9 @@ use ensemblr_sandbox::Unavailable;
 use uuid::Uuid;
 
 use super::{
-    FolderMap, Places, Plan, Surroundings, check_folders, fitted, is_plain_chat, layered_settings,
-    plain_chat_settings, private_directories, read_only_here, runs_sandboxed, settings,
-    with_connectors,
+    AgentsLaunched, FolderMap, Places, Plan, Surroundings, check_folders, fitted, is_plain_chat,
+    layered_settings, plain_chat_settings, private_directories, read_only_here, runs_sandboxed,
+    settings, with_connectors,
 };
 use crate::sync::files::Placed;
 use crate::task::sandbox::Sandboxing;
@@ -153,6 +153,7 @@ fn a_plain_chats_settings_are_the_ones_its_launch_builds() {
         client,
         places().skills,
         &Plan::default(),
+        &AgentsLaunched::default(),
     );
 
     assert_eq!(
@@ -181,7 +182,8 @@ fn a_plain_chats_settings_are_the_ones_its_launch_builds() {
             places().scratch,
             client,
             places().skills,
-            &Plan::default()
+            &Plan::default(),
+            &AgentsLaunched::default(),
         ),
         None
     );
@@ -267,8 +269,16 @@ fn at_full_access_what_connectors_leave_out_is_given_inline() {
         serde_json::from_str(default.settings.as_deref().unwrap()).unwrap();
     assert_eq!(value["autoMemoryEnabled"], false);
     assert_eq!(
-        plain_chat_settings(&task, places().home, places().scratch, None, None, &plan)
-            .and_then(|planned| planned.settings),
+        plain_chat_settings(
+            &task,
+            places().home,
+            places().scratch,
+            None,
+            None,
+            &plan,
+            &AgentsLaunched::default(),
+        )
+        .and_then(|planned| planned.settings),
         built.settings
     );
 }
@@ -287,6 +297,7 @@ fn a_plain_chat_starts_with_its_approval_mode_in_its_prompt() {
             None,
             places().skills,
             &Plan::default(),
+            &AgentsLaunched::default(),
         )
         .and_then(|settings| settings.append_system_prompt)
         .unwrap_or_default()

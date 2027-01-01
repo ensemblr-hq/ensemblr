@@ -128,15 +128,20 @@ fn one_left_running(after: &str) -> String {
     .concat()
 }
 
-/// The Subagents each `SubagentsChanged` among `updates` said run.
+/// The calls of the Subagents that run after each change of them among
+/// `updates`. One that only made a Subagent stoppable is left out.
 fn running(updates: &[Update]) -> Vec<Vec<String>> {
-    updates
+    let mut changes: Vec<Vec<String>> = updates
         .iter()
         .filter_map(|update| match update {
-            Update::SubagentsChanged { running } => Some(running.clone()),
+            Update::SubagentsChanged { running } => {
+                Some(running.iter().map(|each| each.call.clone()).collect())
+            }
             _ => None,
         })
-        .collect()
+        .collect();
+    changes.dedup();
+    changes
 }
 
 /// The statuses among `updates`, in order.
@@ -637,10 +642,10 @@ async fn stop_during_a_turn_interrupts_it_and_its_subagents_without_waiting_for_
     let harness = Harness::start(&scenario);
     let (client, task, mut subscription) =
         sent(&harness, ApprovalMode::Auto, "Take your time").await;
-    updates_until(
-        &mut subscription,
-        |update| matches!(update, Update::SubagentsChanged { running } if !running.is_empty()),
-    )
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::SubagentsChanged { running }
+            if running.iter().any(|each| each.stoppable))
+    })
     .await;
 
     let stopped = std::time::Instant::now();

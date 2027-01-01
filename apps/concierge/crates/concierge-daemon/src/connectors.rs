@@ -15,6 +15,7 @@ mod applies;
 mod fold;
 mod hosting;
 mod info;
+pub(crate) mod loopback;
 mod notice;
 pub(crate) mod pi;
 mod plan;
@@ -109,6 +110,43 @@ impl Launched {
         }
     }
 
+    /// This with Concierge's tools for starting agents among its servers
+    /// (ADR 0325). They are Concierge's own, so its reports say nothing about
+    /// them to the catalog, and nothing is left to decide about them.
+    #[must_use]
+    pub(crate) fn with_agents(self) -> Self {
+        let Ok(name) = ConnectorName::new(crate::agents::SERVER_NAME) else {
+            return self;
+        };
+        let overridden = [self.reporter.overridden, vec![name.clone()]].concat();
+        Self {
+            reporter: Reporter {
+                overridden,
+                ..self.reporter
+            },
+            decided: [self.decided, vec![name]].concat(),
+            ..self
+        }
+    }
+
+    /// The server the MCP call `tool` belongs to, when nothing was decided
+    /// about it: one new to this Machine when the Harness loaded it. `None`
+    /// for a decided one and for any other tool.
+    pub(crate) fn undecided_server(&self, tool: &str) -> Option<ConnectorName> {
+        let (server, _) = tool.strip_prefix("mcp__")?.split_once("__")?;
+        let known = self.decided.iter().any(|name| {
+            tool.starts_with(&mcp_tool_prefix(name.as_str()))
+                || (self.pi_names && tool.starts_with(&pi::tool_prefix(name.as_str())))
+        }) || self
+            .app_prefixes
+            .iter()
+            .any(|(prefix, _)| tool.starts_with(prefix.as_str()));
+        if known {
+            return None;
+        }
+        ConnectorName::new(server).ok()
+    }
+
     /// This, refusing the calls to the Connectors it was told to leave out.
     /// Claude Code's settings leave them out; another Harness reads its own
     /// configuration, so its calls to them are refused instead (ADR 0087).
@@ -136,6 +174,17 @@ impl Launched {
         Self {
             pi_names: true,
             ..self
+        }
+    }
+
+    /// This, as the calls of a Harness on `harness` are judged by it. Claude
+    /// Code leaves out what it was told to and names tools as the plan does.
+    #[must_use]
+    pub(crate) fn held_by(self, harness: Harness) -> Self {
+        match harness {
+            Harness::ClaudeCode => self,
+            Harness::Codex | Harness::Muse => self.refusing_denied(),
+            Harness::Pi => self.refusing_denied().naming_tools_as_pi(),
         }
     }
 
@@ -259,6 +308,25 @@ impl Launched {
             self.decided.push(name);
         }
     }
+}
+
+/// The tool of the MCP server `server` that `name` calls, however the
+/// Harness writes that: with the server's name as Claude Code or as Pi spells
+/// it, or with the twelve digits Codex adds to a name two servers share.
+/// Returns it, or `None` for any other tool.
+pub(crate) fn tool_of<'a>(server: &str, name: &'a str) -> Option<&'a str> {
+    [mcp_tool_prefix(server), pi::tool_prefix(server)]
+        .iter()
+        .find_map(|prefix| {
+            name.strip_prefix(prefix.as_str()).or_else(|| {
+                let stem = prefix.strip_suffix("__")?;
+                let marked = name.strip_prefix(stem)?.strip_prefix('_')?;
+                let (hash, tool) = marked.split_once("__")?;
+                let digits = hash.len() == 12 && hash.bytes().all(|byte| byte.is_ascii_hexdigit());
+                digits.then_some(tool)
+            })
+        })
+        .filter(|tool| !tool.is_empty() && !tool.contains("__"))
 }
 
 /// What the layers of a scope say, the scope's own first and the defaults
@@ -698,6 +766,23 @@ mod tests {
 
     fn name(text: &str) -> ConnectorName {
         ConnectorName::new(text).unwrap()
+    }
+
+    #[test]
+    fn a_servers_tool_is_known_however_a_harness_names_it() {
+        for (server, name, tool) in [
+            ("ensemblr", "mcp__ensemblr__list", Some("list")),
+            ("ensemblr", "mcp__ensemblr_a6b5c4d3e2f1__list", Some("list")),
+            ("one-two", "mcp__one-two__list", Some("list")),
+            ("one-two", "mcp__one_two__list", Some("list")),
+            ("one-two", "mcp__one_two_a6b5c4d3e2f1__list", Some("list")),
+            ("ensemblr", "mcp__other__list", None),
+            ("ensemblr", "mcp__ensemblr__other__write", None),
+            ("ensemblr", "mcp__ensemblr__", None),
+            ("ensemblr", "mcp__ensemblr_zzzzzzzzzzzz__list", None),
+        ] {
+            assert_eq!(super::tool_of(server, name), tool, "{name}");
+        }
     }
 
     #[test]

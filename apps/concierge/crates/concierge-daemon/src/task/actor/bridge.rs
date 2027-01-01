@@ -11,6 +11,7 @@ use concierge_protocol::{Failure, FailureKind, TaskStatus};
 use super::held::quoted;
 use super::sending::Outgoing;
 use super::{Actor, Command, Slot};
+use crate::connectors::tool_of;
 use crate::store::StoreFailure;
 
 /// Where an agent's own words start in what the Bridge Task is sent.
@@ -197,7 +198,7 @@ impl Actor {
     pub(super) fn ensemblr_calls(&mut self, message: &ensemblr_harness::AssistantMessage) {
         for block in &message.message.content {
             if let ensemblr_harness::ContentBlock::ToolUse { id, name, .. } = block
-                && is_ensemblr_tool(name)
+                && tool_of(concierge_core::ENSEMBLR_CONNECTOR, name).is_some()
             {
                 self.ensemblr_restart.calls.insert(id.clone());
             }
@@ -300,18 +301,6 @@ impl Actor {
     }
 }
 
-/// Recognizes the Ensemblr server's tool `name`, including Codex's namespace collision suffix.
-fn is_ensemblr_tool(name: &str) -> bool {
-    let prefix = ensemblr_harness::mcp_tool_prefix(concierge_core::ENSEMBLR_CONNECTOR);
-    let tool = name.strip_prefix(&prefix).or_else(|| {
-        let stem = prefix.strip_suffix("__")?;
-        let suffix = name.strip_prefix(stem)?.strip_prefix('_')?;
-        let (hash, tool) = suffix.split_once("__")?;
-        (hash.len() == 12 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(tool)
-    });
-    tool.is_some_and(|tool| !tool.is_empty() && !tool.contains("__"))
-}
-
 /// An agent's own words in `text`, without the header.
 fn words(text: &str) -> &str {
     text.split_once(BELOW_HEADER)
@@ -365,26 +354,6 @@ mod tests {
             assert!(restart.calls.is_empty());
             restart.failed = true;
             assert_eq!(restart.needs_notice(true), !told);
-        }
-    }
-
-    #[test]
-    fn ensemblr_tool_names_from_claude_codex_and_pi_are_recognized() {
-        let prefix = ensemblr_harness::mcp_tool_prefix(concierge_core::ENSEMBLR_CONNECTOR);
-        for name in [
-            format!("{prefix}ensemblr_list_projects"),
-            "mcp__ensemblr_a6b5c4d3e2f1__ensemblr_get_workspace".into(),
-            "mcp__ensemblr__ensemblr_message_concierge".into(),
-        ] {
-            assert!(super::is_ensemblr_tool(&name), "{name}");
-        }
-        for name in [
-            "mcp__other__ensemblr_list_projects",
-            "mcp__ensemblr__other__write",
-            "mcp__ensemblr__",
-            "mcp__ensemblr_zzzzzzzzzzzz__ensemblr_get_workspace",
-        ] {
-            assert!(!super::is_ensemblr_tool(name), "{name}");
         }
     }
 

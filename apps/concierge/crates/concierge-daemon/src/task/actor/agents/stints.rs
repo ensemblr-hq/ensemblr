@@ -1,0 +1,496 @@
+//! The stints of the Task's agents: starting one, following it, and ending it.
+
+use std::mem;
+
+use concierge_core::{ConnectorName, Grant, Harness, Task};
+use concierge_event::TaskActivity;
+use ensemblr_harness::{
+    AssistantMessage, ContentBlock, Event as ClaudeEvent, SessionError, TurnResult, UserMessage,
+    exit_summary, mcp_tool_prefix, plain_text,
+};
+use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
+
+use super::relabel::relabeled;
+use super::{Agent, End, Ended, Place, Stint, told};
+use crate::agents::Answer;
+use crate::connectors;
+use crate::task::actor::events::{describe_result, keep_read_pictures, text_in};
+use crate::task::actor::session::send_with_memory;
+use crate::task::actor::{Actor, Signal, Slot, Started, Starting, describe};
+use crate::task::launch::Seat;
+use crate::task::outputs::Outputs;
+use crate::task::record;
+
+/// What the answer of an agent that wrote nothing reads as.
+const NO_ANSWER: &str = "It ended without writing an answer.";
+
+impl Agent {
+    /// `task` as this agent runs it: on its own Harness, session and model,
+    /// at the Harness's default thinking level, and without the pointer and
+    /// keyboard, which one Task holds at a time.
+    fn task(&self, task: &Task) -> Task {
+        task.without_grant(Grant::ComputerUse)
+            .with_harness(self.harness)
+            .with_session(self.session)
+            .with_model(self.model.clone())
+            .with_thinking_level(None)
+    }
+}
+
+impl Actor {
+    /// Begins a stint of the agent `id` under the call `call`: its Harness
+    /// starts in the background, and is then told `message`. `started` hears
+    /// once it runs, or why it doesn't.
+    pub(super) async fn begin_stint(
+        &mut self,
+        id: &str,
+        call: String,
+        message: String,
+        started: oneshot::Sender<Answer>,
+    ) {
+        let Some(agent) = self.agents.get_mut(id) else {
+            return;
+        };
+        let Some(backend) = self.shared.harness_backend(agent.harness) else {
+            let _gone = started.send(Answer::Refused(told::not_installed(agent.harness)));
+            return;
+        };
+        let activity = TaskActivity::AgentStarted {
+            task: self.task.id(),
+            call: call.clone(),
+            harness: agent.harness,
+            model: agent.model.as_ref().map(ToString::to_string),
+            description: agent.description.clone(),
+        };
+        let seat = Seat::Agent {
+            state: agent.state.clone(),
+        };
+        let starting = Starting::begin(
+            &self.shared,
+            backend,
+            agent.task(&self.task),
+            seat,
+            agent.resumable,
+            agent.ending.take(),
+        );
+        agent.stint = Some(Stint {
+            call: call.clone(),
+            slot: Slot::Starting(starting),
+            messages: vec![message],
+            started: Some(started),
+            said: None,
+            place: Place::default(),
+            outputs: Outputs::new(self.shared.layout.scratch(self.task.id())),
+        });
+        self.agents.launching.insert(call);
+        self.record_activities(vec![activity]).await;
+        self.subagents_changed();
+    }
+
+    /// Takes in what the Harness of the agent `id` says: that it started or
+    /// couldn't, its next event, or that it exited.
+    pub(in crate::task::actor) async fn agent_signal(&mut self, id: &str, signal: Signal) {
+        match signal {
+            Signal::Started(started) => match *started {
+                Ok(started) => self.agent_started(id, started).await,
+                Err(reason) => self.agent_start_failed(id, reason),
+            },
+            Signal::Event(event) => match *event {
+                Some(event) => self.agent_event(id, event).await,
+                None => self.agent_exited(id).await,
+            },
+        }
+    }
+
+    /// The Harness of the agent `id` runs, as `started` says. The call that
+    /// began the stint hears it, and the agent is told its work.
+    async fn agent_started(&mut self, id: &str, started: Started) {
+        let Started {
+            shared_memory,
+            session,
+            working_directory,
+            sandbox,
+            connectors,
+            folders,
+            level,
+            ..
+        } = started;
+        let Some(agent) = self.agents.get_mut(id) else {
+            return;
+        };
+        agent.session = session.session_id();
+        let said = told::started(agent);
+        let harness = agent.harness;
+        let Some(stint) = &mut agent.stint else {
+            return;
+        };
+        stint.slot = Slot::Running(session);
+        stint.place = Place {
+            connectors: connectors.held_by(harness),
+            working_directory: Some(working_directory),
+            level: Some(level),
+            folders,
+            sandbox,
+        };
+        if let Some(waiting) = stint.started.take() {
+            let _gone = waiting.send(Answer::Said(said));
+        }
+        tracing::info!(task = %self.task.id(), agent = id, %harness, %level, "an agent started");
+        self.brief_agent(id, shared_memory).await;
+    }
+
+    /// The Harness of the agent `id` couldn't start, for `reason`. That is
+    /// the result of the call that began the stint, so the history gets it
+    /// from there. An agent that never ran is forgotten.
+    fn agent_start_failed(&mut self, id: &str, reason: String) {
+        tracing::warn!(task = %self.task.id(), agent = id, %reason, "an agent couldn't start");
+        let Some(agent) = self.agents.get_mut(id) else {
+            return;
+        };
+        let Some(stint) = agent.stint.take() else {
+            return;
+        };
+        self.agents.launching.remove(&stint.call);
+        self.agents
+            .known
+            .retain(|agent| agent.id != id || agent.ended.is_some());
+        if let Some(waiting) = stint.started {
+            let _gone = waiting.send(Answer::Refused(reason));
+        }
+        self.subagents_changed();
+    }
+
+    /// Sends the agent `id` everything that waits for it, as one message, so
+    /// that its next result answers all of it. `memory` goes in front of a
+    /// Harness's first.
+    async fn brief_agent(&mut self, id: &str, mut memory: Option<String>) {
+        let Some(agent) = self.agents.get_mut(id) else {
+            return;
+        };
+        let Some(stint) = &mut agent.stint else {
+            return;
+        };
+        let Slot::Running(session) = &mut stint.slot else {
+            return;
+        };
+        let text = mem::take(&mut stint.messages).join("\n\n");
+        let sent = send_with_memory(&mut memory, &text, |outbound| async move {
+            session.send_user_message(&outbound).await
+        });
+        match sent.await {
+            Ok(_prefix) => agent.resumable |= agent.harness == Harness::ClaudeCode,
+            // The end of its events says why it exited.
+            Err(SessionError::Exited) => {}
+            Err(error) => {
+                let reason = format!("It couldn't be told its work: {}", describe(&error));
+                self.agent_ended(id, End::Failed(reason)).await;
+            }
+        }
+    }
+
+    /// Takes in `event`, which the Harness of the agent `id` sent. Its
+    /// messages and calls are recorded under the call it runs under, and what
+    /// it asks goes the way the Task's own `claude`'s does.
+    async fn agent_event(&mut self, id: &str, event: ClaudeEvent) {
+        let Some(call) = self.agents.call_of(id) else {
+            return;
+        };
+        match relabeled(event, id, &call) {
+            ClaudeEvent::Assistant(message) => self.agent_wrote(id, &message).await,
+            ClaudeEvent::User(message) => self.agent_heard(id, &message).await,
+            ClaudeEvent::PermissionRequest(request) => {
+                self.decide_server_of(id, &request.tool_name).await;
+                self.on_permission(request, None).await;
+            }
+            ClaudeEvent::ToolGate(request) => {
+                self.decide_server_of(id, &request.tool_name).await;
+                self.on_tool_gate(request).await;
+            }
+            ClaudeEvent::Question(request) => self.on_question(request, Some(id)),
+            ClaudeEvent::PermissionCancelled(request) => {
+                self.permission_cancelled(&request, Some(id)).await;
+            }
+            ClaudeEvent::Result(result) => self.agent_answered(id, &result).await,
+            other => {
+                tracing::trace!(task = %self.task.id(), agent = id, event = ?other, "not recorded");
+            }
+        }
+    }
+
+    /// Records `message`, which the agent `id` wrote, and notes the files its
+    /// calls may write.
+    async fn agent_wrote(&mut self, id: &str, message: &AssistantMessage) {
+        let home = self.shared.layout.home().to_owned();
+        if let Some(stint) = self.agents.stint_mut(id) {
+            let said = text_in(&message.message.content);
+            if !said.trim().is_empty() {
+                stint.said = Some(said);
+            }
+            let directory = stint.place.working_directory.clone().unwrap_or(home);
+            for block in &message.message.content {
+                if let ContentBlock::ToolUse {
+                    id, name, input, ..
+                } = block
+                {
+                    stint
+                        .outputs
+                        .call_started(id, name, input, &directory)
+                        .await;
+                }
+            }
+        }
+        let activities = record::assistant_activities(self.task.id(), message);
+        self.record_activities(activities).await;
+    }
+
+    /// Records the results in `message` of calls the agent `id` made, with
+    /// the files they wrote. A replay only says that its Harness took a
+    /// message.
+    async fn agent_heard(&mut self, id: &str, message: &UserMessage) {
+        if message.is_replay() {
+            if let Some(agent) = self.agents.get_mut(id) {
+                agent.resumable |= message.was_kept();
+            }
+            return;
+        }
+        let task = self.task.id();
+        let activities = record::user_activities(task, message);
+        let mut activities = self.with_refusals(activities);
+        for block in &message.message.content {
+            let ContentBlock::ToolResult {
+                tool_use_id,
+                is_error,
+                ..
+            } = block
+            else {
+                continue;
+            };
+            self.allowances.remove(tool_use_id);
+            if let Some(stint) = self.agents.stint_mut(id)
+                && let Some(output) = stint.outputs.call_finished(tool_use_id, *is_error).await
+            {
+                activities.push(TaskActivity::OutputRecorded { task, output });
+            }
+        }
+        keep_read_pictures(&self.shared.layout.media_cache(task), message).await;
+        self.record_activities(activities).await;
+    }
+
+    /// Decides about the MCP server the agent `id` calls `tool` of, when the
+    /// catalog didn't know it as the agent's Harness started: as the Task's
+    /// Connectors say, before the call itself is decided about.
+    async fn decide_server_of(&mut self, id: &str, tool: &str) {
+        let Some(server) = self.caller(Some(id)).connectors.undecided_server(tool) else {
+            return;
+        };
+        let task = self.task.clone();
+        let layers = self
+            .shared
+            .store
+            .read(move |reader| connectors::task_layers(reader, &task))
+            .await;
+        match layers {
+            Ok(layers) => {
+                let prefixes = vec![mcp_tool_prefix(ConnectorName::as_str(&server))];
+                if let Some(stint) = self.agents.stint_mut(id) {
+                    stint
+                        .place
+                        .connectors
+                        .decide(vec![(server, prefixes)], &layers);
+                }
+            }
+            Err(error) => {
+                tracing::warn!(task = %self.task.id(), agent = id, %error, "couldn't read the Task's Connectors; an agent's new server stays as its Harness loaded it");
+            }
+        }
+    }
+
+    /// The agent `id` ended its turn with `result`. What was written to it
+    /// meanwhile starts its next one; without any, this is its answer.
+    async fn agent_answered(&mut self, id: &str, result: &TurnResult) {
+        let Some(agent) = self.agents.get_mut(id) else {
+            return;
+        };
+        agent.resumable = true;
+        let name = agent.harness.agent();
+        let Some(stint) = &mut agent.stint else {
+            return;
+        };
+        if result.is_error || result.subtype.is_error() {
+            let reason = describe_result(result, name);
+            self.agent_ended(id, End::Failed(reason)).await;
+        } else if stint.messages.is_empty() {
+            let answer = result
+                .result
+                .clone()
+                .filter(|text| !text.trim().is_empty())
+                .or_else(|| stint.said.take())
+                .unwrap_or_else(|| NO_ANSWER.to_owned());
+            self.agent_ended(id, End::Done(answer)).await;
+        } else {
+            self.brief_agent(id, None).await;
+        }
+    }
+
+    /// The Harness of the agent `id` exited before it answered.
+    async fn agent_exited(&mut self, id: &str) {
+        let Some(agent) = self.agents.get_mut(id) else {
+            return;
+        };
+        let name = agent.harness.agent();
+        let Some(stint) = &mut agent.stint else {
+            return;
+        };
+        let Slot::Running(mut session) = mem::replace(&mut stint.slot, Slot::Stopped) else {
+            return;
+        };
+        let why = match session.stop().await {
+            Ok(exit) => plain_text(&exit_summary(exit.code, &exit.stderr)),
+            Err(error) => describe(&error),
+        };
+        drop(session);
+        let reason = format!("{name} stopped before it was done. ({why})");
+        self.agent_ended(id, End::Failed(reason)).await;
+    }
+
+    /// Ends the stint of the agent `id` as `how`, tells whoever waits for it,
+    /// and hands it over when nobody does.
+    pub(super) async fn agent_ended(&mut self, id: &str, how: End) {
+        self.settle_stint(id, how).await;
+        if !self.has_turn() {
+            self.settle_outputs().await;
+        }
+        self.subagents_changed();
+        self.agents.answer_waiting();
+        self.hand_over().await;
+    }
+
+    /// Takes the stint of the agent `id` off the Task as it ended, `how`: what
+    /// it asked is withdrawn, its call gets its result, and its process goes.
+    /// A stint that was stopped gets no result, so that it reads as stopped.
+    async fn settle_stint(&mut self, id: &str, how: End) {
+        self.withdraw_prompts_of(&[id]).await;
+        self.withdraw_questions_of(id);
+        self.allowances
+            .retain(|_, allowance| allowance.agent.as_deref() != Some(id));
+        let Some(mut stint) = self.agents.get_mut(id).and_then(|agent| agent.stint.take()) else {
+            return;
+        };
+        if let Some(waiting) = stint.started.take() {
+            let _gone = waiting.send(Answer::Refused(told::NEVER_STARTED.to_owned()));
+        }
+        tracing::info!(task = %self.task.id(), agent = id, stopped = how == End::Stopped, "an agent ended");
+        let reason = match &how {
+            End::Failed(reason) => Some(reason.as_str()),
+            End::Done(_) | End::Stopped => None,
+        };
+        self.close_calls_under(&stint.call, reason).await;
+        let result = match &how {
+            End::Done(answer) => Some((answer.clone(), false)),
+            End::Failed(reason) => Some((reason.clone(), true)),
+            End::Stopped => None,
+        };
+        if let Some((output, failed)) = result {
+            self.record_activities(vec![TaskActivity::ToolFinished {
+                task: self.task.id(),
+                call: stint.call.clone(),
+                output,
+                failed,
+                refused: false,
+                subagent: None,
+            }])
+            .await;
+        }
+        if let Some(agent) = self.agents.get_mut(id) {
+            agent.ending = leave(stint, how == End::Stopped);
+            agent.ended = Some(Ended { how, told: false });
+        }
+    }
+
+    /// Stops every agent at work, as the Task's Harness or its turn stops. No
+    /// answer is handed over any more. Their processes go in the background.
+    pub(in crate::task::actor) async fn stop_agents(&mut self) {
+        let working: Vec<String> = self
+            .agents
+            .stints()
+            .map(|(agent, _)| agent.id.clone())
+            .collect();
+        for id in &working {
+            self.settle_stint(id, End::Stopped).await;
+        }
+        self.agents.forget_endings();
+        if !working.is_empty() {
+            self.subagents_changed();
+        }
+    }
+
+    /// Stops every agent at work, and returns once no process of one is left.
+    pub(in crate::task::actor) async fn close_agents(&mut self) {
+        self.stop_agents().await;
+        let leaving = self
+            .agents
+            .known
+            .iter_mut()
+            .filter_map(|agent| agent.ending.take());
+        for process in leaving {
+            if let Err(error) = process.await {
+                tracing::warn!(%error, "stopping an agent failed");
+            }
+        }
+    }
+
+    /// Hands the Task's agent how its agents ended, in a message that starts
+    /// a turn, once it has none to hear it in. Nothing goes while the user's
+    /// Stop holds, or while a turn is on its way or still ending: the end of
+    /// that turn comes here again.
+    pub(in crate::task::actor) async fn hand_over(&mut self) {
+        if self.has_turn()
+            || self.preparing.is_some()
+            || self.turn.stop_by.is_some()
+            || self.subagents.stop_by.is_some()
+            || self.stop_hold.holds()
+            || self.shared.is_stopping()
+            || !self.agents.owes_answers()
+        {
+            return;
+        }
+        let Some(endings) = self.agents.tell_all() else {
+            return;
+        };
+        tracing::info!(task = %self.task.id(), "handing over how agents ended");
+        self.outputs.begin().await;
+        self.deliver(told::handed_over(&endings)).await;
+        self.settle_status();
+        if matches!(self.session, Slot::Stopped) {
+            self.start_session().await;
+        }
+        self.restart_if_stale().await;
+    }
+}
+
+/// Lets the process of `stint` go: at once when it was `stopped`, and by itself
+/// when it is done. Its sandbox goes after it. Returns what ends once both
+/// are gone, or `None` when it had no process; one still starting ends here.
+fn leave(stint: Stint, stopped: bool) -> Option<JoinHandle<()>> {
+    let Stint {
+        slot,
+        place: Place { sandbox, .. },
+        ..
+    } = stint;
+    let Slot::Running(mut session) = slot else {
+        return None;
+    };
+    Some(tokio::spawn(async move {
+        let left = if stopped {
+            session.terminate().await
+        } else {
+            session.stop().await
+        };
+        if let Err(error) = left {
+            tracing::warn!(error = %describe(&error), "couldn't stop an agent cleanly");
+        }
+        drop(session);
+        drop(sandbox);
+    }))
+}
