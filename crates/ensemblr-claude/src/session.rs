@@ -573,7 +573,7 @@ impl Session for CliSession {
     /// Returns a refusal, a reply that says neither or a transport failure.
     async fn move_to_background(&mut self, call: &str) -> Result<bool, SessionError> {
         let request = Request::MoveToBackground(call.to_owned());
-        activity::moved(self.control(request, CONTROL_TIMEOUT).await)
+        activity::moved(self.control(request, ACTIVITY_CONTROL_TIMEOUT).await)
     }
 
     /// Requests the plain-text tail for task `id`, including after it ends.

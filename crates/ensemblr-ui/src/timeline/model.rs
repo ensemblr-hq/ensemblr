@@ -548,7 +548,7 @@ pub struct WorkLine {
 pub struct Working {
     /// What, in words: "Running a command".
     pub label: SharedString,
-    /// For how long the turn has run.
+    /// For how long it has gone on: the call the label names, else the turn.
     pub elapsed: Option<Duration>,
     /// Whether the agent waits for the user: the diamond, still.
     pub needs_you: bool,

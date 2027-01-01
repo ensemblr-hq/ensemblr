@@ -90,7 +90,7 @@ impl Activity {
     /// Returns when to publish the view.
     fn observe(&mut self, event: &Event, now: Instant) -> Update {
         let update = self.fold(event, now);
-        self.forget_returned(event);
+        self.note_returned(event);
         if self.list_foreground() {
             Update::Immediate
         } else {

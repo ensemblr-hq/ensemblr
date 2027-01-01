@@ -7,15 +7,22 @@ use ensemblr_protocol::Failure;
 use super::{Activity, Actor};
 
 impl Activity {
-    /// Forgets the foreground work of each call whose result `event` carries.
-    pub(super) fn forget_returned(&mut self, event: &Event) {
+    /// Notes that no call waits any more for the shells whose results `event`
+    /// carries. Their details stay, for a move reported after the result.
+    pub(super) fn note_returned(&mut self, event: &Event) {
         let Event::User(message) = event else {
             return;
         };
         for content in &message.message.content {
-            if let ContentBlock::ToolResult { tool_use_id, .. } = content {
-                self.foreground
-                    .retain(|row| row.task.call.as_ref() != Some(tool_use_id));
+            let ContentBlock::ToolResult { tool_use_id, .. } = content else {
+                continue;
+            };
+            let returned = self.foreground.iter_mut().find(|row| {
+                row.task.kind == BackgroundKind::Shell
+                    && row.task.call.as_ref() == Some(tool_use_id)
+            });
+            if let Some(row) = returned {
+                row.task.call = None;
             }
         }
     }
@@ -104,6 +111,16 @@ mod tests {
         })
     }
 
+    /// The result of the call `call`.
+    fn returned(call: &str) -> Event {
+        let message = json!({
+            "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": call, "content": "done"}
+            ]}
+        });
+        Event::User(serde_json::from_value(message).unwrap())
+    }
+
     /// A registry of a Harness that can move a command when `can_move`.
     fn registry(can_move: bool) -> Activity {
         let capabilities = SessionCapabilities {
@@ -133,16 +150,25 @@ mod tests {
             ("a", BackgroundStatus::Running)
         );
 
-        let result: Event = Event::User(
-            serde_json::from_value(json!({
-                "message": {"role": "user", "content": [
-                    {"type": "tool_result", "tool_use_id": "call-b", "content": "done"}
-                ]}
-            }))
-            .unwrap(),
+        assert_eq!(
+            activity.observe(&returned("call-b"), now),
+            Update::Immediate
         );
-        assert_eq!(activity.observe(&result, now), Update::Immediate);
         assert_eq!(activity.view.foreground_calls, Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_move_reported_after_the_result_still_finds_the_shells_details() {
+        let now = Instant::now();
+        let mut activity = registry(true);
+        activity.observe(&foreground("a", "local_bash", "call-a"), now);
+        activity.observe(&returned("call-a"), now);
+        assert_eq!(activity.view.foreground_calls, Vec::<String>::new());
+
+        assert_eq!(activity.observe(&moved("a"), now), Update::Immediate);
+        let task = &activity.view.background[0].task;
+        assert_eq!(task.description, "Render");
+        assert!(task.started_at.is_some());
     }
 
     #[test]
