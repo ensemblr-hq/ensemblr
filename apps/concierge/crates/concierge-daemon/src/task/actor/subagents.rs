@@ -131,7 +131,12 @@ impl Subagents {
     /// `call` starts a Subagent, made by the Subagent `parent` or by Claude
     /// when that is `None`, for the work `description` says. Whether that is
     /// news.
-    fn called(&mut self, call: &str, parent: Option<&str>, description: Option<&str>) -> bool {
+    pub(super) fn called(
+        &mut self,
+        call: &str,
+        parent: Option<&str>,
+        description: Option<&str>,
+    ) -> bool {
         if self.get(call).is_some() {
             return false;
         }

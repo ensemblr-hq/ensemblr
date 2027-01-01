@@ -202,14 +202,22 @@ impl Actor {
     }
 
     /// The id of the call of `tool` that a request with `arguments` is, found
-    /// as [`Agents::claim`] does.
+    /// as [`Agents::claim`] does. While a Subagent of the Task's Harness works
+    /// it has to be `exact`: the request may be that one's, and the history may
+    /// not show its call yet.
     ///
     /// # Errors
     ///
     /// What to answer instead: that the history doesn't show it yet, or that a
     /// Subagent of the Task's Harness made it, which starts no agents: they are
     /// one level deep, each with a row of its own.
-    fn own_call(&mut self, tool: &str, arguments: &Value, exact: bool) -> Result<String, Answer> {
+    pub(super) fn own_call(
+        &mut self,
+        tool: &str,
+        arguments: &Value,
+        exact: bool,
+    ) -> Result<String, Answer> {
+        let exact = exact || self.subagents.is_busy();
         match self.agents.claim(tool, arguments, exact) {
             None => Err(Answer::Unseen),
             Some(called) if called.by.is_some() => Err(Answer::Refused(told::ONE_LEVEL.to_owned())),

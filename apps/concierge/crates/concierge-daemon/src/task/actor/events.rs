@@ -307,7 +307,7 @@ impl Actor {
         self.turn.failed_result_at = failed.then(Instant::now);
         self.deliver_held(held).await;
         self.agents.turn_over(&self.subagents);
-        self.agents.handed_over();
+        self.note_hand_over();
         self.hand_over().await;
         self.settle_status();
         self.restart_if_stale().await;

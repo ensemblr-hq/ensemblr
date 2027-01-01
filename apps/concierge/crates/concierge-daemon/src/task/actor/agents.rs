@@ -48,7 +48,7 @@ const AT_ONCE: usize = 4;
 #[derive(Debug, Default)]
 pub(super) struct Agents {
     known: Vec<Agent>,
-    /// How many were started, which the next one's id comes from.
+    /// The number in the newest one's id.
     started: u32,
     /// The calls in the history that may start a stint and started none yet,
     /// oldest first.
@@ -192,6 +192,16 @@ pub(super) struct Caller<'a> {
 }
 
 impl Agents {
+    /// None yet, for a Task in whose history agents were set to work `started`
+    /// times. The Task's agent may remember those, so no new one gets the id of
+    /// one.
+    pub(super) fn after(started: u32) -> Self {
+        Self {
+            started,
+            ..Self::default()
+        }
+    }
+
     /// Whether one works, or how one ended still has to reach the Task's
     /// agent. One that was stopped reaches it only along with another.
     pub(super) fn is_busy(&self) -> bool {

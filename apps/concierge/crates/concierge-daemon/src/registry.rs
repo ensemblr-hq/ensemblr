@@ -493,6 +493,7 @@ impl Registry {
             run: beginning.run,
             warm,
             allowed_for_task: BTreeSet::new(),
+            agents_started: 0,
             sharing: TaskSharing::default(),
             senders: record::Senders::default(),
         };
@@ -698,6 +699,7 @@ pub(crate) fn load(reader: &Reader, task: TaskId) -> Result<Option<Initial>, Sto
         run: None,
         warm: None,
         allowed_for_task: reader.allowed_for_task(task)?,
+        agents_started: reader.agents_started(task)?,
         sharing: reader.sharing(task)?,
         senders: record::Senders::of(reader.other_accounts_machines()?),
     }))

@@ -127,6 +127,8 @@ pub(crate) struct Initial {
     /// What the user allowed to delete for the rest of the Task, on any
     /// Machine (ADR 0084).
     pub(crate) allowed_for_task: BTreeSet<String>,
+    /// How many times an agent of its agent was set to work, on any Machine.
+    pub(crate) agents_started: u32,
     /// Who shares the Task with whom (ADR 0066).
     pub(crate) sharing: TaskSharing,
     /// Which Machines are another Account's.
@@ -276,7 +278,7 @@ fn prepare_actor(
         stop_hold: StopHold::default(),
         turn: Turn::default(),
         subagents: Subagents::default(),
-        agents: Agents::default(),
+        agents: Agents::after(initial.agents_started),
         agents_launched: agents,
         answers: Answers::default(),
         prompts: Vec::new(),

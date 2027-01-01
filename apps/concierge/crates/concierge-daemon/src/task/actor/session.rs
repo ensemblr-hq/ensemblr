@@ -373,7 +373,7 @@ impl Actor {
             && self.prompts.is_empty()
             && self.questions.is_empty();
         self.working_directory = None;
-        self.stop_agents().await;
+        self.cut_off_agents().await;
         let message = match session.stop().await {
             Ok(exit) => describe_exit(&exit, self.task.harness().agent()),
             Err(error) => format!(
@@ -395,10 +395,7 @@ impl Actor {
         if self.resend_unread().await {
             return;
         }
-        let mut unread = self.turn.unread.iter().chain(&self.queued);
-        if !unread.any(|text| is_hand_over(text)) {
-            self.agents.handed_over();
-        }
+        self.note_hand_over();
         self.agents.keep_endings();
         self.queued.clear();
         if self.turn.is_running() {
@@ -414,6 +411,15 @@ impl Actor {
             self.set_status(TaskStatus::Failed { message });
         }
         self.deliver_held(held).await;
+    }
+
+    /// The Task's agent has read how its agents ended, unless the message that
+    /// says so still waits for a Harness, or for the running one to take it.
+    pub(super) fn note_hand_over(&mut self) {
+        let mut waiting = self.turn.unread.iter().chain(&self.queued);
+        if !waiting.any(|text| is_hand_over(text)) {
+            self.agents.handed_over();
+        }
     }
 
     /// Hands the messages a `claude` that just exited never read to the

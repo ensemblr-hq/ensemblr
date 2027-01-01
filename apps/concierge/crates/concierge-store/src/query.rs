@@ -707,6 +707,20 @@ pub(crate) fn allowed_for_task(
     Ok(allowed)
 }
 
+pub(crate) fn agents_started(connection: &Connection, task: TaskId) -> Result<u32, StoreError> {
+    let count = connection
+        .prepare_cached(
+            "SELECT count(*) FROM events
+             WHERE task = ?1
+               AND CASE WHEN json_valid(payload)
+                   THEN json_extract(payload, '$.group') = 'activity'
+                        AND json_extract(payload, '$.kind') = 'agent_started'
+                   ELSE 0 END",
+        )?
+        .query_row(params![key(task.uuid())], |row| row.get(0))?;
+    Ok(count)
+}
+
 pub(crate) fn search(
     connection: &Connection,
     query: &str,

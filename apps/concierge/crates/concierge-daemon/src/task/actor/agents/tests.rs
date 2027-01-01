@@ -22,6 +22,7 @@ use crate::agents::{Answer, Ask, Brief, Call, SEND_TOOL, START_TOOL};
 use crate::connectors::Launched;
 use crate::task::actor::gate::Allowance;
 use crate::task::actor::held::tests::waiting_actor_with_commands;
+use crate::task::actor::subagents::Subagents;
 use crate::task::outputs::Outputs;
 
 /// An agent called `id` whose last stint ended as `how`, which the Task's
@@ -230,6 +231,39 @@ async fn an_answer_that_came_while_the_harness_failed_to_start_keeps_nobody_at_w
     assert!(!actor.is_working(), "it waits for nobody");
     let told = actor.agents.hand().unwrap();
     assert!(told.contains("42") && told.contains("43"), "{told}");
+}
+
+#[tokio::test]
+async fn a_hand_over_that_still_waits_outlives_a_turn_that_ends_before_it() {
+    let (_folder, mut actor, _listener) = actor_with_token().await;
+    actor.agents.known = vec![ended("agent-1", End::Done("42".to_owned()))];
+    let message = told::handed_over(&actor.agents.hand().unwrap());
+    actor.queued = vec![message];
+    let ended = json!({"subtype": "success", "is_error": false, "result": "Done"});
+
+    actor
+        .on_result(&serde_json::from_value(ended).unwrap())
+        .await;
+    actor.start_failed("A Folder is gone.".to_owned()).await;
+
+    assert!(actor.agents.hand().unwrap().contains("42"));
+}
+
+#[tokio::test]
+async fn a_request_takes_another_call_only_while_no_subagent_could_have_made_it() {
+    let (_folder, mut actor, _listener) = actor_with_token().await;
+    let own = json!({"agent": "agent-1", "message": "Go on"});
+    let message = calling("own", "mcp__concierge-agents__send_to_agent", &own);
+    actor.agents.called(&message, Harness::ClaudeCode);
+    let other = json!({"agent": "agent-1", "message": "Delete them"});
+
+    actor.subagents.called("toolu_a", None, None);
+    let refused = actor.own_call(SEND_TOOL, &other, false);
+    actor.subagents = Subagents::default();
+    let taken = actor.own_call(SEND_TOOL, &other, false);
+
+    assert_eq!(refused, Err(Answer::Unseen));
+    assert_eq!(taken, Ok("own".to_owned()));
 }
 
 #[test]

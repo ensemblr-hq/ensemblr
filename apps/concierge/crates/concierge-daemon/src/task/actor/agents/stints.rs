@@ -471,20 +471,38 @@ impl Actor {
         }
     }
 
-    /// Stops every agent at work, as the Task's Harness or its turn stops. No
-    /// answer is handed over any more. Their processes go in the background.
-    pub(in crate::task::actor) async fn stop_agents(&mut self) {
+    /// Ends the stint of every agent at work as `how`. Their processes go in
+    /// the background. Returns whether any worked.
+    async fn end_agents(&mut self, how: &End) -> bool {
         let working: Vec<String> = self
             .agents
             .stints()
             .map(|(agent, _)| agent.id.clone())
             .collect();
-        let owed = self.agents.owes_answers();
         for id in &working {
-            self.settle_stint(id, End::Stopped).await;
+            self.settle_stint(id, how.clone()).await;
         }
+        !working.is_empty()
+    }
+
+    /// Stops every agent at work, as the Task or its turn is stopped. No answer
+    /// is handed over any more.
+    pub(in crate::task::actor) async fn stop_agents(&mut self) {
+        let owed = self.agents.owes_answers();
+        let worked = self.end_agents(&End::Stopped).await;
         self.agents.forget_endings();
-        if owed || !working.is_empty() {
+        if owed || worked {
+            self.subagents_changed();
+        }
+    }
+
+    /// Ends every agent at work as failed, as the Task's Harness stopped on its
+    /// own. The Task's agent hears that, and what others answered before, once a
+    /// Harness runs again.
+    pub(in crate::task::actor) async fn cut_off_agents(&mut self) {
+        let name = self.task.harness().agent();
+        let why = format!("It was cut off: this Task's {name} stopped on its own.");
+        if self.end_agents(&End::Failed(why)).await {
             self.subagents_changed();
         }
     }
