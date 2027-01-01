@@ -363,6 +363,8 @@ A pickup's run lists the issues it started (**Started 1 of 2** when an agent did
 
 Three commands ship with Ensemblr and work on Claude Code, Codex, Pi and Muse Code. Only you or a pickup starts them, never a model on its own. They never merge a pull request, except `build` when you grant it. They are instructions to agents rather than checks in code, so your review before the merge is the last check.
 
+Each command merges the Base branch into its own branch before it opens the pull request, and looks again once CI has finished. If the Base branch has moved by then, the run merges it in, resolves any conflicts, runs the gates, has its conflict resolutions reviewed, pushes and waits for CI again. After two of these rounds it leaves a Base branch that only moved alone and says so in its report. It still resolves a conflict. The report names each merge of the Base branch and how each conflict was resolved. The commands never rebase and never force a push.
+
 ### `/factory:adopt`
 
 Prepares an existing repository as one pull request and changes no app code. It writes `AGENTS.md`, `.ensemblr-factory/verify.md` and `.ensemblr/settings.toml`, including the pickups and the `[linear]` or `[kaneo]` lists, and creates missing GitHub and GitLab labels. If the repository has no CI file and you agree, it writes one for the app too. [Set up the factory](#set-up-the-factory) has the steps.

@@ -1,6 +1,6 @@
 # AFK rebases its own branch to resolve a conflict
 
-Amends ADR 0121.
+Amends ADR 0121. Amended by [ADR 0332](0332-afk-and-the-factory-bring-in-the-base-whenever-it-has-moved.md): AFK rebases whenever the branch is behind its base, with or without a conflict, and the delivery loop looks for that twice.
 
 ADR 0121's deny list refused rebases, pulls, merges of the base and every forced push while AFK is on, and the delivery loop put a merge conflict in the report. The app's Resolve conflicts action asks the agent to rebase onto the base and push with `git push --force-with-lease`, so under AFK its first step was refused. The user wants an AFK run to bring a conflicted pull request back to green on its own.
 

@@ -225,6 +225,45 @@ fn explore_closes_and_implement_does_not() {
 }
 
 #[test]
+fn delivery_catches_up_with_the_base_between_ci_and_ready() {
+    let (_, delivery) = FILES
+        .iter()
+        .find(|(path, _)| *path == "references/delivery.md")
+        .expect("the factory ships the delivery steps");
+    let at = |text: &str| {
+        delivery
+            .find(text)
+            .unwrap_or_else(|| panic!("{text:?} is missing"))
+    };
+    let steps = [
+        at(
+            "1. **Sync with base.** `git fetch origin <base>`. Behind: `git merge origin/<base>`, never a rebase",
+        ),
+        at("7. **CI watch and fix.**"),
+        at(
+            "8. **Catch up with base.** Once CI settles, green or red, `git fetch origin <base>` again.",
+        ),
+        at(
+            "Behind: `git merge origin/<base>` and resolve conflicts as in step 1, then every local gate, a [delta review](#delta-review) of the conflict resolutions, push (step 5) and watch CI again (step 7)",
+        ),
+        at("When the pull request conflicts with its base, do this at once"),
+        at(
+            "After 2 of these rounds, a base that only moved is left alone and the report says so; a conflict is still resolved.",
+        ),
+        at(
+            "The run's final report names every merge of the base, step 1's included, and how each conflict was resolved.",
+        ),
+        at("9. **Ready.**"),
+        at("10. **Tracker.**"),
+        at("11. **Board.**"),
+        at("## Delta review"),
+        at("`git show --remerge-diff <merge>`"),
+        at("the approval and verdicts its first parent had carry over to the merge commit"),
+    ];
+    assert!(steps.is_sorted(), "{steps:?}");
+}
+
+#[test]
 fn adopt_names_both_automation_pages() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/factory");
     let skill = fs::read_to_string(root.join("skills/adopt/SKILL.md")).unwrap();

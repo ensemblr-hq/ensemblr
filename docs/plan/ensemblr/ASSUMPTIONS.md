@@ -5298,3 +5298,15 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** a note to a working triage Session kept its Workspace for good, and two Workspaces that stayed couldn't be explained.
 - **How to undo:** revert the change; nothing is stored.
 - **ADR:** 0331.
+
+## AFK and the factory bring in the base on their own (2027-01-01, PS-537)
+
+- **Decision:** the issue's triage set when each loop looks at the base, the limit of two rounds, and that the factory merges while AFK rebases. Chosen without the user while building:
+  - A conflict on an open pull request is resolved at once, not after the checks settle, because GitHub starts no `pull_request` workflow while the request conflicts.
+  - Before it rebases, the agent takes in commits someone else pushed to the branch. A rebase that leaves them out would drop them, and a lease alone lets that through once any Workspace has fetched. So the loop's push adds `--force-if-includes`.
+  - In the factory, a merge of the base without conflicts keeps the approval and verdicts its first parent had, once the local gates pass again. Only conflict resolutions are reviewed and verified again.
+  - The text about the base is in `delivery.md`, outside the two forge files, so GitHub and GitLab can't drift apart.
+  - The `ensemblr` skill's git reference gets the same exception as the playbook. It said that falling behind the base is never a reason to bring it in.
+- **Why:** after merging one Workspace, the user had to turn AFK off in the others and ask for a rebase by hand.
+- **How to undo:** revert the change; nothing is stored.
+- **ADR:** 0332.

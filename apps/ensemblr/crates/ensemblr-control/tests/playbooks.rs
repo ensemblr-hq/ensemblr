@@ -412,6 +412,23 @@ fn merge_worktree_warns_in_both_tool_spellings() {
 }
 
 #[test]
+fn the_git_rule_lets_afk_bring_in_the_base_whenever_the_branch_is_behind() {
+    const RULE: &str = "may rebase the Workspace's branch onto its base whenever it is behind, \
+                        with or without a conflict or an open request, and push it with `git push \
+                        --force-with-lease`. A branch that carries another repository's commits \
+                        gets the base merged in instead, and no forced push.";
+    let text = instructions(&audience(AudienceKind::Root), Spelling::Bare);
+    let (_, skill) = FILES
+        .iter()
+        .find(|(path, _)| path.ends_with("workspaces-and-git.md"))
+        .expect("the skill ships the reference");
+    for said in [text.as_str(), *skill] {
+        assert!(said.contains(RULE), "{said}");
+    }
+    assert!(text.contains("unless the user asked for exactly that."));
+}
+
+#[test]
 fn a_playbook_says_which_memory_its_caller_has() {
     let with = |memory| {
         instructions(

@@ -140,7 +140,7 @@ Done when `README.md`, `AGENTS.md`, `GLOSSARY.md`, `.env.example` and the ADRs d
 
 ### 10. Deliver
 
-Run [delivery](../../references/delivery.md). Every commit after the code review's approval (audit fixes, docs, base sync, CI repair) voids readiness: fresh gates, a fresh visual verdict where UI changed, and a delta review on the new commits before the pull request is marked ready.
+Run [delivery](../../references/delivery.md). Every commit after the code review's approval (audit fixes, docs, CI repair, the conflict resolutions of a base merge) voids readiness: fresh gates, a fresh visual verdict where UI changed, and a delta review on the new commits before the pull request is marked ready.
 
 Done when the delivery tail's last step is done.
 
