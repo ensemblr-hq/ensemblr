@@ -79,26 +79,6 @@ impl AppState {
         cx.notify();
     }
 
-    /// Takes in what the daemon's diagnostics say of the Harnesses besides
-    /// Claude Code. They leave out who Claude Code is signed in as, so its
-    /// check stays the last one made. Before that one answers there is nothing
-    /// to add to, and it brings the others itself.
-    pub(crate) fn harnesses_checked(
-        &mut self,
-        harnesses: Vec<HarnessCheck>,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let Some(claude) = &self.claude else {
-            return;
-        };
-        self.new_task_harness
-            .set_ready(ready_among(claude, &harnesses));
-        self.harnesses = harnesses;
-        self.showed_setup |= self.setup().is_some();
-        self.poll_setup(cx);
-        cx.notify();
-    }
-
     /// Starts asking about the Harnesses every [`POLL`] while the Setup screen
     /// shows in an open Main window, and stops once it doesn't. A tick
     /// that finds a check still on its way leaves it be.
@@ -286,6 +266,12 @@ impl AppState {
             self.report(SETTING_UP.to_string(), cx);
         }
         setting_up
+    }
+
+    /// What the daemon last said about Codex, Pi and Muse Code: none before
+    /// it has.
+    pub(crate) fn harnesses(&self) -> &[HarnessCheck] {
+        &self.harnesses
     }
 
     /// What the daemon last said about `claude`, once it has.
