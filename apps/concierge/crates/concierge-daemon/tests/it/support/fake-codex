@@ -10,8 +10,10 @@
 # `app-server` it reads JSON-RPC lines from stdin, appends each to
 # FAKE_CODEX_STDIN, and answers the requests the daemon sends:
 #
-#   initialize, account/read, model/list   a Codex with no models, signed
-#                  in unless the file FAKE_CODEX_LOGGED_OUT names exists
+#   initialize, account/read, model/list   a Codex with no models, or those
+#                  of the JSON list in the file `codex-models` beside
+#                  FAKE_CODEX_THREADS, signed in unless the file
+#                  FAKE_CODEX_LOGGED_OUT names exists
 #   thread/start   a new thread, numbered from FAKE_CODEX_THREADS, the
 #                  file that lists every thread it made
 #   thread/resume  the thread asked for if FAKE_CODEX_THREADS lists it;
@@ -128,7 +130,7 @@ while IFS= read -r line; do
 		answer "$id" '{"config":{}}'
 		;;
 	model/list)
-		answer "$id" '{"data":[]}'
+		answer "$id" "{\"data\":$(cat "$(dirname "$threads")/codex-models" 2>/dev/null || echo '[]')}"
 		;;
 	mcpServerStatus/list)
 		if [ -n "$FAKE_CODEX_APPS" ] && [ -e "$FAKE_CODEX_APPS" ]; then

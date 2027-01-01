@@ -304,7 +304,8 @@ impl<'a> Follow<'a> {
             | Update::SharingChanged { .. }
             | Update::TypingChanged { .. }
             | Update::ProjectsChanged
-            | Update::AutomationsChanged => {}
+            | Update::AutomationsChanged
+            | Update::ModelsChanged => {}
         }
         None
     }

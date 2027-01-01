@@ -23,6 +23,10 @@ const REASONING_LEVELS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 /// names them.
 const EXTENDED_LEVELS: [&str; 2] = ["xhigh", "max"];
 
+/// The command of Concierge's extension that has Pi read its sign-ins and
+/// models again, which it does by itself only as it starts (ADR 0327).
+pub(crate) const RELOAD_MODELS: &str = "concierge-reload-models";
+
 /// The provider Pi signs in to Claude with.
 const ANTHROPIC: &str = "anthropic";
 
@@ -145,13 +149,27 @@ fn thinking_levels(model: &Value) -> Value {
     Value::Array(levels)
 }
 
-/// The slash commands in `get_commands`'s answer: extensions' commands,
-/// prompt templates and skills (`skill:<name>`), each once.
+/// Whether `get_commands`'s `answer` holds [`RELOAD_MODELS`] as an extension's
+/// command. Pi would take it for a message to the model otherwise, as it would
+/// a prompt template of that name.
+pub(crate) fn reloads_models(answer: &Value) -> bool {
+    let listed = answer.get("commands").and_then(Value::as_array);
+    listed.into_iter().flatten().any(|command| {
+        text(command, "name").as_deref() == Some(RELOAD_MODELS)
+            && text(command, "source").as_deref() == Some("extension")
+    })
+}
+
+/// The slash commands in `get_commands`'s `answer`: extensions' commands,
+/// prompt templates and skills (`skill:<name>`), each once, without
+/// [`RELOAD_MODELS`], which isn't the user's.
 pub(crate) fn commands(answer: &Value) -> Vec<SlashCommand> {
     let mut commands: Vec<SlashCommand> = Vec::new();
     let listed = answer.get("commands").and_then(Value::as_array);
     for command in listed.into_iter().flatten() {
-        let Some(name) = text(command, "name").filter(|name| !name.is_empty()) else {
+        let Some(name) =
+            text(command, "name").filter(|name| !name.is_empty() && name != RELOAD_MODELS)
+        else {
             continue;
         };
         if commands.iter().any(|known| known.name == name) {
@@ -177,7 +195,7 @@ mod tests {
     use ensemblr_harness::ModelOption;
     use serde_json::json;
 
-    use super::{commands, is_anthropic, models, split, value, with_defaults};
+    use super::{commands, is_anthropic, models, reloads_models, split, value, with_defaults};
 
     /// Trimmed from Pi 1.3.0's answer, with an Anthropic model and a
     /// Claude model served elsewhere added.
@@ -298,12 +316,22 @@ mod tests {
     }
 
     #[test]
+    fn only_an_extensions_command_reads_the_models_again() {
+        let listing = |source: &str| json!({"commands": [{"name": "concierge-reload-models", "source": source}]});
+
+        assert!(reloads_models(&listing("extension")));
+        assert!(!reloads_models(&listing("prompt")));
+        assert!(!reloads_models(&json!({"commands": []})));
+    }
+
+    #[test]
     fn commands_are_listed_once_each() {
         let answer = json!({"commands": [
             {"name": "claude-bridge", "description": "Show what claude-bridge loaded", "source": "extension"},
             {"name": "skill:code-review", "description": "Reviews code", "source": "skill"},
             {"name": "claude-bridge", "source": "extension"},
             {"name": "", "source": "prompt"},
+            {"name": "concierge-reload-models", "source": "extension"},
         ]});
 
         let commands = commands(&answer);

@@ -62,6 +62,7 @@ mod move_workspace;
 mod muse_session;
 mod open_in_targets;
 mod palette_search;
+mod pi_models;
 mod pickup_settings;
 mod plans;
 mod queue;

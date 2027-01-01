@@ -346,7 +346,7 @@ async fn probe_codex(shared: &Shared) {
 /// catalog and stops it. Returns how many servers it reported.
 async fn probe(shared: &Shared, probe: Probe) -> Result<usize, ProbeError> {
     let backend = shared.backend.as_ref().ok_or(ProbeError::NoClaude)?;
-    let settings = settings(&probe.directory, &probe.denied);
+    let settings = listing_settings(&probe.directory, &probe.denied);
     let mut session = timeout(
         START_PATIENCE,
         backend.start(&settings, SessionStart::new_session()),
@@ -372,9 +372,9 @@ async fn probe(shared: &Shared, probe: Probe) -> Result<usize, ProbeError> {
     Ok(servers.len())
 }
 
-/// What a probe's `claude` in `directory` starts with: Claude Code's own
-/// setup with `denied` left out, nothing else.
-fn settings(directory: &Path, denied: &[ConnectorName]) -> SpawnSettings {
+/// What a `claude` in `directory` that only lists what it has starts with:
+/// Claude Code's own setup with `denied` left out, nothing else.
+pub(crate) fn listing_settings(directory: &Path, denied: &[ConnectorName]) -> SpawnSettings {
     let denied = Plan {
         denied: denied.to_vec(),
         ..Plan::default()
@@ -410,7 +410,7 @@ mod tests {
     use concierge_core::ConnectorName;
     use tokio::time::Instant;
 
-    use super::{CatalogProbes, PROBE_EVERY, Plan, Probe, settings};
+    use super::{CatalogProbes, PROBE_EVERY, Plan, Probe, listing_settings};
 
     fn name(text: &str) -> ConnectorName {
         ConnectorName::new(text).unwrap()
@@ -457,7 +457,7 @@ mod tests {
 
         assert_eq!(probe.denied, [name("linear")]);
         assert_eq!(
-            settings(&probe.directory, &probe.denied)
+            listing_settings(&probe.directory, &probe.denied)
                 .settings
                 .as_deref(),
             Some(r#"{"deniedMcpServers":[{"serverName":"linear"}]}"#)
@@ -507,7 +507,7 @@ mod tests {
 
     #[test]
     fn a_probes_claude_leaves_out_what_the_defaults_turn_off_and_nothing_else() {
-        let probing = settings(Path::new("/home/ada"), &[name("linear")]);
+        let probing = listing_settings(Path::new("/home/ada"), &[name("linear")]);
 
         assert_eq!(
             probing.settings.as_deref(),
@@ -516,6 +516,6 @@ mod tests {
         assert_eq!(probing.working_directory, Path::new("/home/ada"));
         assert!(probing.mcp_configs.is_empty() && probing.wrapper.is_none());
         assert_eq!(probing.append_system_prompt, None);
-        assert_eq!(settings(Path::new("/home/ada"), &[]).settings, None);
+        assert_eq!(listing_settings(Path::new("/home/ada"), &[]).settings, None);
     }
 }

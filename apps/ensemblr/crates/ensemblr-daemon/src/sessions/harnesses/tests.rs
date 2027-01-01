@@ -11,6 +11,7 @@ use ensemblr_core::config::UserConfig;
 use ensemblr_core::paths::Places;
 use ensemblr_core::{HarnessId, WorkspaceId};
 use ensemblr_fake_harness::{FakeConfig, Script};
+use ensemblr_harness::SessionOptions;
 use ensemblr_protocol::{Failure, Readiness, SlashCommandInfo};
 
 use super::{Choice, Found, HarnessBackend, Harnesses, PROBE_PATIENCE, Unpicked};
@@ -482,4 +483,29 @@ fn a_workspace_with_no_session_offers_the_probes_commands_until_a_session_there_
         [command("ponytail")]
     );
     assert_eq!(super::lock(&harnesses.commands).len(), 1);
+}
+
+#[test]
+fn a_process_older_than_the_last_listing_leaves_the_models_as_they_are() {
+    let harnesses = with_codex();
+    let before = std::time::Instant::now();
+    let listed = before + Duration::from_secs(1);
+    crate::state::lock(&harnesses.listed).insert(HarnessId::Codex, listed);
+    let reported = |model: &str| SessionOptions {
+        models: vec![serde_json::from_value(serde_json::json!({"value": model})).unwrap()],
+        commands: Vec::new(),
+    };
+
+    let outdated = harnesses.offered(HarnessId::Codex, &reported("gpt-old"), before);
+    let kept = harnesses.models(HarnessId::Codex);
+    let newer = harnesses.offered(
+        HarnessId::Codex,
+        &reported("gpt-new"),
+        listed + Duration::from_secs(1),
+    );
+
+    assert!(!outdated);
+    assert_eq!(kept[0].id, "gpt-6");
+    assert!(newer);
+    assert_eq!(harnesses.models(HarnessId::Codex)[0].id, "gpt-new");
 }

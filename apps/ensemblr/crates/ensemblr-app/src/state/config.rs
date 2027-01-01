@@ -74,8 +74,10 @@ pub(crate) struct ConfigModel {
     finished: u32,
     /// The models the Harnesses offer, once Models asked.
     catalogue: Option<Catalogue>,
-    /// The catalogue was asked for.
-    catalogue_asked: bool,
+    /// The catalogue on its way, if it was asked for.
+    listing: Option<Task<()>>,
+    /// The app's `models_revision` the catalogue was last asked for at.
+    models_revision: u64,
     /// The daemon's version a snapshot gives in place of asking a daemon.
     #[cfg(any(test, feature = "ui-snapshots"))]
     said_version: Option<String>,
@@ -123,7 +125,10 @@ impl ConfigModel {
         env: Option<EnvironmentId>,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let observe = cx.observe(&app, |this, _, cx| this.follow_when_connected(cx));
+        let observe = cx.observe(&app, |this, _, cx| {
+            this.follow_when_connected(cx);
+            this.follow_models(cx);
+        });
         let mut model = Self {
             app,
             io,
@@ -137,7 +142,8 @@ impl ConfigModel {
             follow: None,
             finished: 0,
             catalogue: None,
-            catalogue_asked: false,
+            listing: None,
+            models_revision: 0,
             #[cfg(any(test, feature = "ui-snapshots"))]
             said_version: None,
             refused: false,
@@ -329,24 +335,38 @@ impl ConfigModel {
 
     /// Asks for the catalogue once, for Models' pickers and list.
     pub(crate) fn load_catalogue(&mut self, cx: &mut Context<'_, Self>) {
-        if self.catalogue.is_some() || self.catalogue_asked {
-            return;
+        if self.catalogue.is_none() && self.listing.is_none() {
+            self.ask_catalogue(cx);
         }
+    }
+
+    /// Asks for the catalogue again through `cx` when someone asked for it
+    /// once and a daemon said since that it may have changed. The one it has
+    /// stays until the answer.
+    fn follow_models(&mut self, cx: &mut Context<'_, Self>) {
+        let wanted = self.catalogue.is_some() || self.listing.is_some();
+        if wanted && self.app.read(cx).models_revision() != self.models_revision {
+            self.ask_catalogue(cx);
+        }
+    }
+
+    /// Asks the daemon for the catalogue, in place of an answer still on its
+    /// way, and takes the answer in through `cx`.
+    fn ask_catalogue(&mut self, cx: &mut Context<'_, Self>) {
+        self.models_revision = self.app.read(cx).models_revision();
         let Some(sent) = self.send(|client| async move { client.list_models().await }) else {
             return;
         };
-        self.catalogue_asked = true;
-        cx.spawn(async move |this, cx| {
+        self.listing = Some(cx.spawn(async move |this, cx| {
             let answer = sent.await;
             let _gone = this.update(cx, |model, cx| {
-                model.catalogue_asked = false;
+                model.listing = None;
                 match answer {
                     Ok(catalogue) => model.set_catalogue(catalogue, cx),
                     Err(error) => tracing::warn!(%error, "couldn't list the models"),
                 }
             });
-        })
-        .detach();
+        }));
     }
 
     /// Marks the wizard done: the daemon writes `completedAt` with its own

@@ -77,7 +77,6 @@ use crate::computer_use::launch::Registration;
 use crate::connection::Subscriber;
 use crate::connectors::Launched;
 use crate::ensemblr::{Attached, Link};
-use crate::options;
 use crate::registry::{Shared, unknown_task};
 use crate::sync::turns::Lease;
 use crate::task::Sandboxed;
@@ -169,6 +168,8 @@ pub(crate) struct Warm {
     /// opened and abandoned would otherwise hold a process until the
     /// daemon stops.
     pub(crate) unused_after: Duration,
+    /// When it was started, and with that listed its models (ADR 0327).
+    pub(crate) started: Instant,
 }
 
 /// Starts the actor for a Task.
@@ -189,7 +190,8 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
 }
 
 /// Builds the actor for `initial` with `shared`, its command sender `me` and deletion flag.
-/// A warm spare retains its launch options (ADR 0040). The initial status reflects another Machine's turn.
+/// A warm spare retains its launch options (ADR 0040), and offers the models of a listing made since it
+/// started (ADR 0327). The initial status reflects another Machine's turn.
 fn prepare_actor(
     shared: Arc<Shared>,
     initial: Initial,
@@ -197,12 +199,16 @@ fn prepare_actor(
     deleted: Arc<AtomicBool>,
 ) -> Actor {
     let outputs = Outputs::new(shared.layout.scratch(initial.task.id()));
-    let own_options = initial.warm.as_ref().map(|warm| {
-        options::with_defaults(
-            options::from_session(warm.session.options()),
-            &shared.offered_by(initial.task.harness()).models(),
-        )
-    });
+    let offers = shared.offered_by(initial.task.harness());
+    let offered = offers.watch();
+    let started_at = initial
+        .warm
+        .as_ref()
+        .map_or_else(Instant::now, |warm| warm.started);
+    let own_options = initial
+        .warm
+        .as_ref()
+        .map(|warm| offers.current(warm.session.options(), started_at));
     let launched_level = initial.warm.as_ref().map(|_| AccessLevel::FullAccess);
     let agents = agents_of(initial.warm.as_ref(), &me);
     let (session, working_directory, unused_until, launched_model, effort, connectors) =
@@ -217,7 +223,6 @@ fn prepare_actor(
             ),
             None => (Slot::Stopped, None, None, None, None, Launched::default()),
         };
-    let offered = shared.offered_by(initial.task.harness()).watch();
     let status = shared
         .elsewhere(initial.task.id())
         .unwrap_or(TaskStatus::Idle);
@@ -272,6 +277,7 @@ fn prepare_actor(
         stale: Stale::default(),
         waiting_told: Vec::new(),
         launched_model,
+        started_at,
         effort,
         outputs,
         queued: Vec::new(),
@@ -568,6 +574,9 @@ struct Actor {
     /// The model the running `claude` was started with, `None` for the
     /// default.
     launched_model: Option<String>,
+    /// When its latest Harness process was started, which says how old the
+    /// list of models that process knows is.
+    started_at: Instant,
     /// The thinking level the running `claude` runs at, `None` for the
     /// default: what it was started with, then what it took since.
     effort: Option<ThinkingLevel>,

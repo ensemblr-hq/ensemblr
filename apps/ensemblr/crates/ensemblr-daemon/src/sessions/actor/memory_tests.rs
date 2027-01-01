@@ -142,6 +142,7 @@ async fn run(fixture: &Fixture, id: SessionId, settings: &SpawnSettings) {
         can_branch: false,
         pi_wired: false,
         native_memory: settings.native_memory,
+        since: std::time::Instant::now(),
     };
     spawn(shared, &harness, session, feed);
 }

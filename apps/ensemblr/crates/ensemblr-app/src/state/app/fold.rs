@@ -238,6 +238,16 @@ impl AppState {
             return Changed::Nothing;
         };
         let duplicate = conn.duplicate_of.is_some();
+        let tells_models = matches!(
+            feed,
+            Feed::Connected { .. }
+                | Feed::Event(
+                    WorkspacesEvent::HarnessesChanged(_) | WorkspacesEvent::Resubscribed { .. }
+                )
+        );
+        if tells_models && !duplicate {
+            self.models_revision += 1;
+        }
         let mut incremental = None;
         let changed = match feed {
             Feed::Status(_) => Changed::Nothing,

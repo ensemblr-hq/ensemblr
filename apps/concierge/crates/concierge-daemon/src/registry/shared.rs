@@ -165,6 +165,12 @@ impl Shared {
         self.tell(|| Update::AutomationsChanged);
     }
 
+    /// Tells the Task list's subscribers that the models a Harness offers
+    /// changed (ADR 0327).
+    pub(crate) fn publish_models(&self) {
+        self.tell(|| Update::ModelsChanged);
+    }
+
     /// Tells the Task list's subscribers that `task` was deleted.
     pub(crate) fn publish_deleted(&self, task: TaskId) {
         lock(&self.statuses).remove(&task);

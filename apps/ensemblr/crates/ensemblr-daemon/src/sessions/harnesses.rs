@@ -19,8 +19,8 @@ mod readiness;
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, Weak};
+use std::time::{Duration, Instant};
 
 use ensemblr_control::frontier::is_frontier;
 use ensemblr_core::catalogue::{Catalogue, ModelEntry, harness_for_model};
@@ -32,7 +32,8 @@ use ensemblr_fake_harness::FakeBackend;
 use ensemblr_harness::{SessionOptions, StartError};
 use ensemblr_protocol::{Failure, HarnessInfo, Readiness, SlashCommandInfo};
 use tokio::sync::watch;
-use tokio::time::timeout;
+use tokio::task::{JoinHandle, JoinSet};
+use tokio::time::{sleep, timeout};
 
 pub(super) use self::catalogue::commands;
 use super::harness::HarnessBackend;
@@ -61,6 +62,12 @@ const CATALOGUE_TIMEOUT: Duration = Duration::from_secs(120);
 /// checks. Pi also needs its model list.
 const PROBE_PATIENCE: Duration = Duration::from_secs(20);
 
+/// How often the models of Claude Code, Codex and Muse Code are listed again
+/// (ADR 0327): as often as Concierge replaces its warm spare, which lists
+/// Claude Code's there. Each listing runs the user's hooks and MCP servers, so
+/// it isn't short.
+pub(crate) const RELIST_EVERY: Duration = Duration::from_hours(4);
+
 /// The directory under the daemon's data directory that holds the Pi
 /// extension every Pi session loads.
 const PI_DIRECTORY: &str = "pi";
@@ -79,6 +86,13 @@ pub(crate) struct Harnesses {
     found: Mutex<BTreeMap<HarnessId, Found>>,
     /// Each Harness's models, as last probed or reported.
     models: Mutex<BTreeMap<HarnessId, Vec<ModelEntry>>>,
+    /// When each Harness's last successful listing started. A process older
+    /// than that knows an older list ([`Harnesses::offered`]). Held while
+    /// `models` takes in a listing or a report, and always locked first.
+    listed: Mutex<BTreeMap<HarnessId, Instant>>,
+    /// The Pi home that is watched for sign-ins, and the task that follows it,
+    /// which ends when it is dropped.
+    pi_watch: Mutex<Option<(PathBuf, JoinSet<()>)>>,
     /// The slash commands each Harness last listed: in a Workspace, by a
     /// Session there; under `None`, by the probe in the home directory.
     commands: Mutex<HashMap<CommandsKey, Vec<SlashCommandInfo>>>,
@@ -158,6 +172,8 @@ impl Harnesses {
             backends: Mutex::new(backends),
             found: Mutex::new(found),
             models: Mutex::new(models),
+            listed: Mutex::default(),
+            pi_watch: Mutex::default(),
             commands: Mutex::new(HashMap::new()),
             probing: tokio::sync::Mutex::new(()),
             changed: watch::Sender::new(()),
@@ -413,19 +429,45 @@ impl Harnesses {
             .unwrap_or_default()
     }
 
-    /// A live session of `harness` reported `options`: they replace its
-    /// catalogue entry, keeping the defaults an earlier report named
-    /// (Concierge ADR 0094).
-    pub(crate) fn offered(&self, harness: HarnessId, options: &SessionOptions) {
-        if options.models.is_empty() {
-            return;
+    /// A live session of `harness`, whose process started at `started`,
+    /// reported `options`: they replace its catalogue entry, keeping the
+    /// defaults an earlier report named (Concierge ADR 0094). A process keeps
+    /// the list it started with, so one older than the last listing changes
+    /// nothing; no listing comes in while that is settled. Returns whether the
+    /// models changed.
+    pub(crate) fn offered(
+        &self,
+        harness: HarnessId,
+        options: &SessionOptions,
+        started: Instant,
+    ) -> bool {
+        let listed = lock(&self.listed);
+        let outdated = listed.get(&harness).is_some_and(|listed| started < *listed);
+        if options.models.is_empty() || outdated {
+            return false;
         }
-        let mut models = lock(&self.models);
-        let earlier = models.remove(&harness).unwrap_or_default();
-        models.insert(
+        let earlier = self.models(harness);
+        self.keep_models(
             harness,
             catalogue::keeping_defaults(&earlier, harness, options),
-        );
+        )
+    }
+
+    /// Keeps `models`, which a listing that started at `started` read, as what
+    /// `harness` offers. Returns whether they differ from the ones it had.
+    fn list(&self, harness: HarnessId, models: Vec<ModelEntry>, started: Instant) -> bool {
+        let mut listed = lock(&self.listed);
+        listed.insert(harness, started);
+        self.keep_models(harness, models)
+    }
+
+    /// Keeps `models` as what `harness` offers. Returns whether they differ
+    /// from the ones it had.
+    fn keep_models(&self, harness: HarnessId, models: Vec<ModelEntry>) -> bool {
+        let mut kept = lock(&self.models);
+        let changed = kept.get(&harness) != Some(&models);
+        kept.insert(harness, models);
+        changed
     }
 
     /// A live session of `harness` in `workspace` listed `commands`: a
@@ -534,20 +576,64 @@ fn fake_runs(backends: &[HarnessBackend]) -> bool {
         .any(|backend| backend.harness() == HarnessId::Fake)
 }
 
+/// Why a Harness is probed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Probe {
+    /// The daemon starts, the user asked, or a Session failed: it says what it
+    /// finds.
+    Asked,
+    /// To list the models again while nothing is wrong. A Harness that runs
+    /// keeps what it had when it can't be asked ([`is_passing`]).
+    Relist,
+}
+
 /// Rechecks a real `harness` after a failure, updating Setup and the footer.
 pub(super) fn reprobe(shared: &Arc<Shared>, harness: HarnessId) {
-    if !lock(&shared.sessions.harnesses.found).contains_key(&harness) {
-        return;
+    if lock(&shared.sessions.harnesses.found).contains_key(&harness) {
+        let _in_the_background = probe_again(shared, harness, Probe::Asked);
     }
+}
+
+/// Probes a real `harness` again, as `why` says, once no other probe runs.
+/// Returns the task that does, which goes on if the handle is dropped.
+fn probe_again(shared: &Arc<Shared>, harness: HarnessId, why: Probe) -> JoinHandle<Option<()>> {
     let shared = Arc::clone(shared);
     shared.tasks.clone().spawn(async move {
         let harnesses = &shared.sessions.harnesses;
         let _probing = harnesses.probing.lock().await;
         let config = shared.state.user_config();
-        harnesses
-            .probe_one(&shared, harness, &config, &home())
-            .await;
-    });
+        harnesses.probe_one(&shared, harness, &config, why).await;
+    })
+}
+
+/// Lists the models of Claude Code, Codex and Muse Code again `every` so
+/// often, one after another, for as long as the daemon whose state `daemon` is
+/// runs. Pi's follow its own files instead (`Harnesses::follow_pi`), and a
+/// daemon that looks for no Harness lists none. It doesn't keep the state
+/// while it waits, which would hold up the daemon's stop.
+pub(super) async fn relist_now_and_then(daemon: Weak<Shared>, every: Duration) {
+    loop {
+        sleep(every).await;
+        for harness in REAL.into_iter().filter(|harness| *harness != HarnessId::Pi) {
+            let Some(shared) = daemon.upgrade() else {
+                return;
+            };
+            if lock(&shared.sessions.harnesses.found).contains_key(&harness) {
+                let listing = probe_again(&shared, harness, Probe::Relist);
+                drop(shared);
+                let _ended = listing.await;
+            }
+        }
+    }
+}
+
+/// Whether `readiness` says only that a Harness couldn't be asked this time,
+/// not that it can't run.
+const fn is_passing(readiness: &Readiness) -> bool {
+    matches!(
+        readiness,
+        Readiness::VersionUnreadable | Readiness::ModelsUnreadable | Readiness::ProbeTimedOut
+    )
 }
 
 /// Classifies an unsuccessful model-list `outcome` for `harness`. Pi
@@ -601,11 +687,6 @@ fn fake_readiness() -> Readiness {
         version: env!("CARGO_PKG_VERSION").to_owned(),
         fit: ensemblr_protocol::VersionFit::Tested,
     }
-}
-
-/// The user's home directory, where the catalogue's probes run.
-fn home() -> PathBuf {
-    std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
 }
 
 /// Removes every `ENSEMBLR_*` and AppImage runtime variable this process inherited from what a Harness

@@ -163,6 +163,11 @@ impl Translator {
         self.commands = commands;
     }
 
+    /// Adds the context `windows` of models Pi found since it started.
+    pub(crate) fn add_windows(&mut self, windows: HashMap<String, u64>) {
+        self.windows.extend(windows);
+    }
+
     /// Sets the verified Factory aliases from a successful command listing.
     pub(crate) fn set_factory(&mut self, aliases: Vec<(String, String)>) {
         self.factory = aliases;

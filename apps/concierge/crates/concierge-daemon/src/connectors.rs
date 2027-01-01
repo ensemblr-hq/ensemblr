@@ -39,7 +39,9 @@ pub(crate) use fold::Reporter;
 pub(crate) use hosting::host;
 pub(crate) use notice::{Failed, servers_failed};
 pub(crate) use plan::{ENSEMBLR_SETTINGS_TOOL, Plan};
-pub(crate) use probe::{CatalogProbes, probe_after_launch, probe_after_sign_in, probe_after_start};
+pub(crate) use probe::{
+    CatalogProbes, listing_settings, probe_after_launch, probe_after_sign_in, probe_after_start,
+};
 
 use crate::automation::unknown_automation;
 use crate::layout::Layout;

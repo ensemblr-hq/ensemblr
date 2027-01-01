@@ -7,8 +7,7 @@ use ensemblr_core::HarnessId;
 use ensemblr_core::catalogue::{ANTHROPIC, META, ModelEntry, OPENAI};
 use ensemblr_fake_harness::FakeConfig;
 use ensemblr_harness::{
-    Backend, ModelOption, Session, SessionOptions, SessionStart, SpawnSettings, StartError,
-    context_window, default_model,
+    ModelOption, SessionOptions, SpawnSettings, StartError, context_window, default_model,
 };
 use ensemblr_protocol::SlashCommandInfo;
 use rusqlite::params;
@@ -142,14 +141,7 @@ pub(super) async fn offered(
     settings: &SpawnSettings,
 ) -> Result<SessionOptions, StartError> {
     match backend {
-        HarnessBackend::ClaudeCode(claude) => {
-            let mut session = claude.start(settings, SessionStart::new_session()).await?;
-            let options = session.options().clone();
-            if let Err(error) = session.stop().await {
-                tracing::debug!(%error, "the catalogue's claude didn't stop cleanly");
-            }
-            Ok(options)
-        }
+        HarnessBackend::ClaudeCode(claude) => claude.offered_with(settings).await,
         HarnessBackend::Codex(codex) => codex.offered_with(settings).await,
         HarnessBackend::Pi(pi) => pi.offered_with(settings).await,
         HarnessBackend::Muse(muse) => muse.offered_with(settings).await,

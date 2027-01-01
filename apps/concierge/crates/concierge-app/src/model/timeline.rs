@@ -515,7 +515,8 @@ impl Timeline {
             | Update::SharingChanged { .. }
             | Update::TypingChanged { .. }
             | Update::ProjectsChanged
-            | Update::AutomationsChanged => {}
+            | Update::AutomationsChanged
+            | Update::ModelsChanged => {}
         }
     }
 

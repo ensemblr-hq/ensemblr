@@ -426,6 +426,16 @@ impl Hub {
         });
     }
 
+    /// The models a Harness offers changed. Every summaries subscriber hears of
+    /// the Harnesses again, which has it ask for the models.
+    pub(crate) fn models_changed(&self) {
+        self.change(|state| {
+            for subscriber in &mut state.summaries {
+                subscriber.harnesses = true;
+            }
+        });
+    }
+
     /// A Workspace's latest changes, for answers the lifecycle builds.
     pub(crate) fn changes(&self, workspace: WorkspaceId) -> Option<ChangeTotals> {
         self.lock()

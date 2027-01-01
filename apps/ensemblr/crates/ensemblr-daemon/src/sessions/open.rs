@@ -6,6 +6,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
 use ensemblr_base::ThinkingLevel;
 use ensemblr_core::config::spec::SettingId;
@@ -376,6 +377,7 @@ async fn begin(
     } = first;
     let harness = backend.harness();
     let own = HarnessSessionId::from_uuid(id.uuid());
+    let since = Instant::now();
     let mut session = match backend
         .start(&settings, SessionStart::New(own.to_base()))
         .await
@@ -404,6 +406,7 @@ async fn begin(
         can_branch: backend.can_branch(),
         pi_wired: crate::control::launch::pi_wired(&settings),
         native_memory: settings.native_memory,
+        since,
     };
     let commands = actor::spawn(shared, &spawn, session, Arc::clone(feed));
     if let Some(message) = prompt {
@@ -783,6 +786,7 @@ async fn reopen(
     feed.set_state(&shared.live.hub, SessionState::Starting);
     let own = HarnessSessionId::from_uuid(session.uuid());
     let way = opening(&record, own, backend.picks_id());
+    let since = Instant::now();
     let mut started = match resume(shared, workspace, &backend, &settings, way).await {
         Ok(started) => started,
         Err(failure) => {
@@ -808,6 +812,7 @@ async fn reopen(
         can_branch: backend.can_branch(),
         pi_wired: crate::control::launch::pi_wired(&settings),
         native_memory: settings.native_memory,
+        since,
     };
     Ok(actor::spawn(shared, &spawn, started, feed))
 }

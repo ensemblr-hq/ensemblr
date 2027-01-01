@@ -48,6 +48,7 @@ mod muse_folders;
 mod network;
 mod outputs;
 mod permissions;
+mod pi_models;
 mod projects;
 mod prompt;
 mod published;

@@ -84,6 +84,9 @@ pub struct Config {
     /// leaves it off, so a daemon nothing asked to probe starts neither
     /// until a Task needs it.
     pub model_probe: bool,
+    /// How often `model_probe` lists Codex's and Muse Code's models again, and
+    /// Claude Code's when no warm spare did (ADR 0327), which tests shorten.
+    pub relist_every: Duration,
     /// How often a turn renews its lease on the Sync server (ADR 0077).
     /// `None` is the 30 seconds the server expects; tests that wait for a
     /// renewal to find the lease lost use a shorter wait.
@@ -171,6 +174,11 @@ pub enum InstallSetting {
 /// isn't kept for days. Each replacement starts the user's MCP servers and
 /// runs their `SessionStart` hooks again, so it isn't short (ADR 0023).
 const DEFAULT_SPARE_MAX_AGE: Duration = Duration::from_hours(4);
+
+/// How often the models of Claude Code, Codex and Muse Code are listed again
+/// (ADR 0327): as often as the warm spare, which lists Claude Code's, is
+/// replaced.
+const RELIST_EVERY: Duration = DEFAULT_SPARE_MAX_AGE;
 
 /// How often the daemon checks that the warm spare still runs.
 const DEFAULT_SPARE_CHECK: Duration = Duration::from_secs(10);
@@ -363,6 +371,7 @@ impl Config {
             warm_spare: WarmSpareSetup::default(),
             catalog_probe: false,
             model_probe: false,
+            relist_every: RELIST_EVERY,
             turn_renewal: None,
             held_retry: None,
             chat_idle: None,
@@ -655,6 +664,7 @@ impl fmt::Debug for Config {
             .field("warm_spare", &self.warm_spare)
             .field("catalog_probe", &self.catalog_probe)
             .field("model_probe", &self.model_probe)
+            .field("relist_every", &self.relist_every)
             .field("turn_renewal", &self.turn_renewal)
             .field("held_retry", &self.held_retry)
             .field("chat_idle", &self.chat_idle)

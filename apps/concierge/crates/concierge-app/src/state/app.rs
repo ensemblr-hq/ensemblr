@@ -465,6 +465,7 @@ impl AppState {
                 self.connectors_revision += 1;
             }
             ListFeed::Event(TaskListEvent::ProjectsChanged) => self.load_projects(cx),
+            ListFeed::Event(TaskListEvent::ModelsChanged) => self.load_harnesses(cx),
             ListFeed::Event(TaskListEvent::AutomationsChanged) => {
                 self.automations_synced(cx);
                 return;
