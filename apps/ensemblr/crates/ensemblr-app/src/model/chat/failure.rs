@@ -7,6 +7,7 @@
 //! an interrupted turn, nothing. A tool refused for Plan Mode, AFK or an
 //! Off Connector offers the action that undoes it.
 
+use ensemblr_base::Harness;
 use ensemblr_client::{ProblemKind, ResumeProblem};
 use ensemblr_core::HarnessId;
 use ensemblr_core::failure::StartCause;
@@ -144,19 +145,20 @@ pub(crate) fn recoveries_on(failure: TurnFailure, agent: Option<HarnessId>) -> V
         .collect()
 }
 
-/// Claude Code's status page.
-pub(crate) const CLAUDE_STATUS_PAGE: &str = "https://status.claude.com";
+/// The page that says whether `harness`'s provider is down, when it has one:
+/// none for the fake Harness.
+pub(crate) fn status_page(harness: HarnessId) -> Option<&'static str> {
+    ensemblr_ui::failures::status_page(harness_of(harness)?)
+}
 
-/// Codex's status page, which is `OpenAI`'s.
-pub(crate) const CODEX_STATUS_PAGE: &str = "https://status.openai.com";
-
-/// The page that says whether `harness`'s provider is down: none for Pi,
-/// which runs on any provider, and none for the fake Harness.
-pub(crate) const fn status_page(harness: HarnessId) -> Option<&'static str> {
+/// `harness` as both apps know it; `None` for the fake one.
+pub(crate) const fn harness_of(harness: HarnessId) -> Option<Harness> {
     match harness {
-        HarnessId::ClaudeCode => Some(CLAUDE_STATUS_PAGE),
-        HarnessId::Codex => Some(CODEX_STATUS_PAGE),
-        HarnessId::Pi | HarnessId::Muse | HarnessId::Fake => None,
+        HarnessId::ClaudeCode => Some(Harness::ClaudeCode),
+        HarnessId::Codex => Some(Harness::Codex),
+        HarnessId::Pi => Some(Harness::Pi),
+        HarnessId::Muse => Some(Harness::Muse),
+        HarnessId::Fake => None,
     }
 }
 

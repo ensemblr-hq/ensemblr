@@ -6,8 +6,7 @@ use concierge_event::TaskActivity;
 use concierge_protocol::{QuestionPrompt, QuestionResolution, Resolution, TurnOutcome, Update};
 use ensemblr_harness::{
     AssistantMessage, Background, ContentBlock, Delta, Event as ClaudeEvent, PartialMessage,
-    PermissionRequest, PermissionRequestId, QuestionRequest, ResultSubtype, StreamEvent,
-    TurnResult, UserMessage, plain_text,
+    PermissionRequest, PermissionRequestId, QuestionRequest, StreamEvent, TurnResult, UserMessage,
 };
 use tokio::time::Instant;
 
@@ -52,10 +51,8 @@ impl Actor {
             ClaudeEvent::ToolGate(request) => self.on_tool_gate(request).await,
             ClaudeEvent::Question(request) => self.on_question(request, None),
             ClaudeEvent::PermissionCancelled(id) => self.permission_cancelled(&id, None).await,
-            ClaudeEvent::Failure(_)
-            | ClaudeEvent::Retry(_)
-            | ClaudeEvent::Compaction(_)
-            | ClaudeEvent::Warning(_) => {}
+            ClaudeEvent::Failure(failure) => self.turn.heard.failure(failure),
+            ClaudeEvent::Retry(_) | ClaudeEvent::Compaction(_) | ClaudeEvent::Warning(_) => {}
             other => tracing::trace!(task = %task, event = ?other, "not recorded"),
         }
     }
@@ -90,7 +87,8 @@ impl Actor {
     /// Subagent's goes into history under the call that started it, and
     /// the files it writes are the Task's Outputs all the same; only
     /// Claude's own answer says how full the context window is and
-    /// replaces what streamed in.
+    /// replaces what streamed in. One that says what went wrong in an answer's
+    /// place waits for the turn's result, whose failure says the same.
     async fn on_assistant(&mut self, message: &AssistantMessage) {
         self.ensemblr_calls(message);
         let own = message.parent_tool_use_id.is_none();
@@ -103,7 +101,12 @@ impl Actor {
         self.track_file_tools(message).await;
         self.subagents_called(message);
         self.agents_called(message);
-        let activities = record::assistant_activities(self.task.id(), message);
+        let wrote = record::assistant_activities(self.task.id(), message);
+        let activities = if own {
+            self.turn.heard.wrote(message, wrote)
+        } else {
+            wrote
+        };
         self.record_activities(activities).await;
         if own && wrote_text {
             self.answers.end();
@@ -156,8 +159,8 @@ impl Actor {
     }
 
     /// `activities` with the results of the calls refused in answer to their
-    /// permission request marked refused. Each refusal is forgotten once
-    /// its call's result came.
+    /// permission request marked refused, and with why the agents that couldn't
+    /// start failed. Both are forgotten once their call's result came.
     pub(super) fn with_refusals(&mut self, activities: Vec<TaskActivity>) -> Vec<TaskActivity> {
         activities
             .into_iter()
@@ -169,8 +172,10 @@ impl Actor {
                     failed,
                     refused,
                     subagent,
+                    cause,
                 } => {
                     let answered_no = self.refused.remove(&call);
+                    let unstarted = self.agents.why_unstarted(&call).filter(|_| failed);
                     TaskActivity::ToolFinished {
                         task,
                         refused: refused || (failed && answered_no),
@@ -178,6 +183,7 @@ impl Actor {
                         output,
                         failed,
                         subagent,
+                        cause: cause.or(unstarted),
                     }
                 }
                 other => other,
@@ -283,14 +289,11 @@ impl Actor {
         };
         self.settle_outputs().await;
         let interrupted = self.turn.interrupting;
-        let outcome = if interrupted {
-            TurnOutcome::Interrupted
-        } else if result.is_error || result.subtype.is_error() {
-            TurnOutcome::Failed {
-                message: describe_result(result, self.task.harness().agent()),
-            }
+        let ended = if interrupted {
+            Ok(self.turn.heard.recovered())
         } else {
-            TurnOutcome::Completed
+            let agent = self.task.harness().agent();
+            self.turn.heard.finish(result, agent)
         };
         self.turn.started = false;
         self.turn.interrupting = false;
@@ -302,9 +305,20 @@ impl Actor {
         self.withdraw_turn_prompts().await;
         self.end_turn_allowances();
         self.subagents.turn_ended(interrupted);
-        let failed = matches!(outcome, TurnOutcome::Failed { .. });
-        self.finish_turn(outcome).await;
-        self.turn.failed_result_at = failed.then(Instant::now);
+        let did_fail = ended.is_err();
+        match ended {
+            Ok(said) => {
+                self.record_activities(said).await;
+                self.finish_turn(if interrupted {
+                    TurnOutcome::Interrupted
+                } else {
+                    TurnOutcome::Completed
+                })
+                .await;
+            }
+            Err(failed) => self.fail_turn(failed).await,
+        }
+        self.turn.failed_result_at = did_fail.then(Instant::now);
         self.deliver_held(held).await;
         self.agents.turn_over(&self.subagents);
         self.note_hand_over();
@@ -384,19 +398,6 @@ pub(super) fn text_in(content: &[ContentBlock]) -> String {
         })
         .collect();
     texts.join("\n")
-}
-
-/// Why `agent`'s turn failed, as its result says.
-pub(super) fn describe_result(result: &TurnResult, agent: &str) -> String {
-    if !result.errors.is_empty() {
-        return plain_text(&result.errors.join("; "));
-    }
-    match (result.result.as_deref(), &result.subtype) {
-        (Some(text), _) if !text.trim().is_empty() => plain_text(text),
-        (_, ResultSubtype::ErrorMaxTurns) => format!("{agent} took as many steps as it may."),
-        (_, ResultSubtype::ErrorMaxBudgetUsd) => format!("{agent} reached its spending limit."),
-        _ => format!("{agent} stopped with an error. Send a message to try again."),
-    }
 }
 
 /// Keeps the pictures the calls whose results are in `message` returned,

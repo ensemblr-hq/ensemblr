@@ -288,6 +288,75 @@ fn only_a_running_sub_agent_that_can_be_stopped_has_a_stop_and_it_opens_nothing(
     assert!(toggled.borrow().is_empty());
 }
 
+/// Three sub-agents started together, the failed one in the middle opened.
+#[gpui::test]
+fn an_opened_failed_sub_agent_stays_in_one_block_with_its_neighbours(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let card = |key: &'static str, source, state, open, stacked| {
+        let card = SubAgent {
+            asked: "Read the invoices".into(),
+            kind: Some("Codex".into()),
+            mark: Some(Mark::Codex),
+            steps: 1,
+            took: None,
+            state,
+            open,
+            stacked,
+            stoppable: false,
+        };
+        Line::new(Id::new(key, source), Entry::SubAgent(card))
+    };
+    let failed = Failure {
+        title: "Codex isn't signed in.".into(),
+        next: Some("Sign in, then ask for this work again.".into()),
+        detail: Some(Detail {
+            label: "Details".into(),
+            text: vec!["https://auth.example.com/".repeat(30)],
+            status: None,
+            open: true,
+        }),
+        ..Failure::default()
+    };
+    let lines = vec![
+        card("a", 0, CallState::Done, false, true),
+        card("b", 1, CallState::Failed { reason: None }, true, false),
+        Line::new(Id::new("step", 2), Entry::Slot).as_card_step(InCard::Inside),
+        Line::new(
+            Id::new("b", 3),
+            Entry::SubAgentResult(SubAgentResult::Failed(Box::new(failed))),
+        )
+        .as_card_step(InCard::Last { stacked: true }),
+        card("c", 4, CallState::Done, false, false),
+    ];
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|_| Rows {
+            column: Column::new(Preset::concierge(), Actions::default()),
+            lines,
+        });
+        Root::new(view, window, cx)
+    });
+    cx.run_until_parked();
+
+    let block = [
+        "subagent-a",
+        "subagent-b",
+        "in-card-2",
+        "in-card-3",
+        "subagent-c",
+    ]
+    .map(|name| cx.debug_bounds(name).unwrap_or_else(|| panic!("no {name}")));
+    for pair in block.windows(2) {
+        assert_eq!(pair[0].bottom(), pair[1].top(), "{block:?}");
+        assert_eq!(pair[0].left(), pair[1].left(), "{block:?}");
+        assert_eq!(pair[0].right(), pair[1].right(), "{block:?}");
+    }
+    let (frame, row) = (block[3], cx.debug_bounds("failure-b").unwrap());
+    assert!(
+        row.left() > frame.left() && row.right() < frame.right() && row.bottom() < frame.bottom(),
+        "{row:?} sits in {frame:?}"
+    );
+}
+
 #[gpui::test]
 fn a_thought_whose_text_never_came_has_nothing_to_open(cx: &mut TestAppContext) {
     cx.update(gpui_component::init);

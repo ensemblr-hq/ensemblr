@@ -215,6 +215,7 @@ fn a_held_message_that_is_dropped_leaves_nothing_on_its_way_and_no_working_row()
         EntryKind::Notice {
             text: "A message was dropped.".to_owned(),
             remedy: None,
+            cause: None,
         },
     );
     let shown = on_screen(&timeline, false);

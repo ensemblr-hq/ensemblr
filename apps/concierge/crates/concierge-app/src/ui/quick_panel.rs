@@ -155,6 +155,8 @@ pub(crate) struct QuickPanel {
     max_rows: GrowCap,
     /// Whether the answer was copied since it was last asked for.
     copied: bool,
+    /// Whether the user opened the Details of the answer's failure.
+    details_open: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -175,16 +177,20 @@ impl QuickPanel {
         }
     }
 
+    /// The panel in `window` on `app`, its box open on the draft it left when it
+    /// last closed.
+    ///
+    /// It follows `app` for the line that points to the Setup screen and for the
+    /// Harnesses the picker and the placeholder name. The box takes every Enter
+    /// the panel doesn't as a new line, tells the draft of every change to its
+    /// text and cursor, and clears once the question is in the Chat, so that one
+    /// that didn't go out is still there to send again.
     pub(crate) fn new(
         app: Entity<AppState>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let needs_setup = app.read(cx).setup().is_some();
-        // Claude Code being set up, or no longer, changes the line that
-        // points to the Setup screen.
-        // So do the Harnesses the daemon says are installed, which the
-        // picker and the placeholder follow.
         let setup_changed = cx.observe_in(&app, window, |this, app, window, cx| {
             let needs_setup = app.read(cx).setup().is_some();
             if needs_setup != this.needs_setup {
@@ -196,7 +202,6 @@ impl QuickPanel {
         });
         let state = cx.new(|_| QuickPanelState::new(app));
         let harness = state.read(cx).harness(cx).unwrap_or(Harness::ClaudeCode);
-        // Every Enter the panel doesn't take adds a new line.
         let composer = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .placeholder(ask_anything(harness))
@@ -216,13 +221,10 @@ impl QuickPanel {
                 this.follow_chat(window, cx);
                 this.fit(window, cx);
             }),
-            // The box clears once the question is in the Chat, so one that
-            // didn't go out is still there to send again.
             cx.subscribe_in(&state, window, |this, _, _: &Asked, window, cx| {
                 this.composer
                     .update(cx, |composer, cx| composer.set_value("", window, cx));
             }),
-            // Every change to the text or the cursor, for the draft.
             cx.observe(&composer, |this, composer, cx| {
                 let composer = composer.read(cx);
                 let (text, cursor) = (composer.value(), composer.cursor());
@@ -233,7 +235,6 @@ impl QuickPanel {
         if let Some(shortcuts) = shortcuts::shortcuts(cx) {
             subscriptions.push(cx.observe(&shortcuts, |_, _, cx| cx.notify()));
         }
-        // The box opens on the draft it left when it last closed.
         let draft = state.update(cx, QuickPanelState::restore);
         let (line, character) = position_of(draft.text(), draft.cursor());
         composer.update(cx, |composer, cx| {
@@ -259,6 +260,7 @@ impl QuickPanel {
             harness,
             max_rows: GrowCap::new(START_ROWS),
             copied: false,
+            details_open: false,
             _subscriptions: subscriptions,
         }
     }
@@ -469,8 +471,11 @@ impl QuickPanel {
         self.questions.clone().filter(|_| asking)
     }
 
+    /// Sends what the box holds, and forgets what was copied or opened in the
+    /// answer before it.
     fn submit(&mut self, cx: &mut Context<'_, Self>) {
         self.copied = false;
+        self.details_open = false;
         let text = self.composer.read(cx).value().to_string();
         self.state.update(cx, |state, cx| state.submit(&text, cx));
     }

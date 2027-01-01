@@ -3,6 +3,8 @@
 
 use tokio::time::Instant;
 
+use crate::task::failed::Heard;
+
 /// The turn Claude is on, and the messages it hasn't taken yet.
 ///
 /// Claude merges messages written while a turn runs into its next turn and
@@ -29,6 +31,8 @@ pub(super) struct Turn {
     pub(super) started: bool,
     /// When a failed Result last settled, while no later message has been written.
     pub(super) failed_result_at: Option<Instant>,
+    /// What the Harness said of why it is failing, before its result.
+    pub(super) heard: Heard,
     /// A client interrupted it, so its end is an interruption.
     pub(super) interrupting: bool,
     /// When `claude` is stopped if the interrupted turn hasn't ended by

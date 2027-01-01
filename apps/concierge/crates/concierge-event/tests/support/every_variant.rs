@@ -10,10 +10,10 @@
 use concierge_core::{
     Access, AccessLevel, AccountChoice, AccountId, ApprovalMode, AskReason, Automation,
     AutomationId, ConnectorChange, ConnectorChoices, ConnectorName, ConnectorSetting, EmailAddress,
-    EnsemblrProject, Folder, FolderMode, Grant, Harness, MachineId, Model, Name, Output,
-    OutputChange, Project, ProjectId, Run, RunCause, RunId, RunMachines, RunOutcome, Schedule,
-    SessionId, Skill, SkillName, Slug, Task, TaskDefinition, TaskId, ThinkingLevel, Trigger,
-    TriggerKind, WebhookSecret,
+    EnsemblrProject, FailureCause, Folder, FolderMode, Grant, Harness, Limit, MachineId, Model,
+    Name, Output, OutputChange, Project, ProjectId, Run, RunCause, RunId, RunMachines, RunOutcome,
+    Schedule, SessionId, Skill, SkillName, Slug, Task, TaskDefinition, TaskId, ThinkingLevel,
+    Trigger, TriggerKind, TurnFailure, WebhookSecret,
 };
 use concierge_event::{
     AnsweredQuestion, Author, AutomationEvent, BlobHash, BlobRef, BlobSeal, Event, FileContent,
@@ -35,6 +35,7 @@ pub(crate) fn every_variant() -> Vec<(&'static str, Event)> {
         outputs(),
         agents(),
         notices_and_prompts(),
+        failures(),
         automations(),
         runs(),
         skills(),
@@ -554,6 +555,7 @@ fn messages_and_tools() -> Vec<(&'static str, Event)> {
             failed,
             refused,
             subagent,
+            cause: None,
         }
         .into()
     };
@@ -689,6 +691,7 @@ fn notices_and_prompts() -> Vec<(&'static str, Event)> {
             task,
             text: text("MCP server ledger did not start"),
             remedy,
+            cause: None,
         }
         .into()
     };
@@ -774,6 +777,63 @@ fn notices_and_prompts() -> Vec<(&'static str, Event)> {
         ),
         ("activity-permission-outside-access-level-denied", third),
         ("activity-permission-connector-asks-first-withdrawn", fourth),
+    ]
+}
+
+/// Turns and an agent that failed, with why.
+fn failures() -> Vec<(&'static str, Event)> {
+    let task = task_id(1);
+    let failed = |failure, said: &str, status| -> Event {
+        TaskActivity::Notice {
+            task,
+            text: text("The turn failed: Claude is not signed in."),
+            remedy: None,
+            cause: Some(FailureCause::said(failure, said).with_status(status)),
+        }
+        .into()
+    };
+    let crashed = TaskActivity::ToolFinished {
+        task,
+        call: text("toolu_agent"),
+        output: text("Codex stopped: its process exited with status 101."),
+        failed: true,
+        refused: false,
+        subagent: None,
+        cause: Some(FailureCause::said(
+            TurnFailure::Crash { exit: Some(101) },
+            "thread 'main' panicked",
+        )),
+    };
+    vec![
+        (
+            "activity-notice-failed-turn",
+            failed(
+                TurnFailure::NotSignedIn,
+                "OAuth token refresh failed (400): invalid_grant",
+                Some(400),
+            ),
+        ),
+        (
+            "activity-notice-failed-turn-rate-limit",
+            failed(
+                TurnFailure::RateLimit {
+                    resets_at: Some(1_800_000_000_000),
+                },
+                "429 Too Many Requests",
+                None,
+            ),
+        ),
+        (
+            "activity-notice-failed-turn-limit",
+            failed(
+                TurnFailure::LimitReached {
+                    limit: Limit::Turns,
+                },
+                "max turns",
+                None,
+            ),
+        ),
+        ("activity-tool-finished-failed-agent", crashed.into()),
     ]
 }
 

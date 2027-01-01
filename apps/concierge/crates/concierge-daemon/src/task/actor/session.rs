@@ -3,7 +3,7 @@
 use std::mem;
 use std::sync::Arc;
 
-use concierge_core::{Harness, Model, SessionId, Task};
+use concierge_core::{FailureCause, Harness, Model, SessionId, Task, TurnFailure};
 use concierge_event::TaskEvent;
 use concierge_protocol::{TaskStatus, TurnOutcome};
 use ensemblr_harness::{Event as ClaudeEvent, Exit, SessionStart, exit_summary, plain_text};
@@ -18,6 +18,7 @@ use super::{
 use crate::agents::Launched as AgentsLaunched;
 use crate::harness::HarnessBackend;
 use crate::registry::Shared;
+use crate::task::failed::Failed;
 use crate::task::launch::{self, Launch, Seat};
 
 impl Starting {
@@ -83,7 +84,7 @@ impl Starting {
                         effort: settings.effort,
                         level,
                     }),
-                Err(message) => Err(message),
+                Err(message) => Err(message.into()),
             };
             let _gone = sender.send(started);
         });
@@ -107,7 +108,7 @@ impl Actor {
         self.ensemblr_restart = super::bridge::Restart::default();
         let harness = self.task.harness();
         let Some(backend) = self.shared.harness_backend(harness) else {
-            self.start_failed(format!("Install {harness}, then restart Concierge."))
+            self.start_failed(format!("Install {harness}, then restart Concierge.").into())
                 .await;
             return;
         };
@@ -160,7 +161,7 @@ impl Actor {
     /// one starts with them and the messages keep waiting. A model that went
     /// back to the default starts it again too, since `set_model` can't promise
     /// the real default to a `claude` started with `--model`.
-    pub(super) async fn started(&mut self, started: Result<Started, String>) {
+    pub(super) async fn started(&mut self, started: Result<Started, Failed>) {
         match started {
             Ok(Started {
                 shared_memory,
@@ -238,9 +239,9 @@ impl Actor {
                 }
                 self.settle_status();
             }
-            Err(message) => {
+            Err(failed) => {
                 self.session = Slot::Stopped;
-                self.start_failed(message).await;
+                self.start_failed(failed).await;
             }
         }
     }
@@ -292,18 +293,16 @@ impl Actor {
         }
     }
 
-    /// `claude` couldn't start, as `message` says: the turn that waited for it
+    /// `claude` couldn't start, as `failed` says: the turn that waited for it
     /// fails. Agents at work go on, and so does the Task with them.
-    pub(super) async fn start_failed(&mut self, message: String) {
+    pub(super) async fn start_failed(&mut self, failed: Failed) {
+        let message = failed.message.clone();
         tracing::warn!(task = %self.task.id(), %message, "claude couldn't start");
         let working = self.is_working();
         self.queued.clear();
         self.turn = Turn::default();
         if working {
-            self.finish_turn(TurnOutcome::Failed {
-                message: message.clone(),
-            })
-            .await;
+            self.fail_turn(failed).await;
         }
         self.agents.keep_endings();
         if self.agents.is_running() {
@@ -355,7 +354,8 @@ impl Actor {
 
     /// Tears down the Harness after EOF and reports that it stopped.
     /// Preserves the settled status if the Harness exits within `WIND_DOWN`
-    /// of a failed Result with no pending work or subsequent send.
+    /// of a failed Result with no pending work or subsequent send, and reports
+    /// nothing wrong when the user had stopped the turn it exits in.
     /// Unread messages can retry, and messages held after an interrupt
     /// go to the next Harness.
     pub(super) async fn exited(&mut self) {
@@ -375,13 +375,19 @@ impl Actor {
             && self.questions.is_empty();
         self.working_directory = None;
         self.cut_off_agents().await;
-        let message = match session.stop().await {
-            Ok(exit) => describe_exit(&exit, self.task.harness().agent()),
-            Err(error) => format!(
-                "{} stopped unexpectedly: {}",
-                self.task.harness().agent(),
-                describe(&error)
+        let agent = self.task.harness().agent();
+        let (message, crash) = match session.stop().await {
+            Ok(exit) => (
+                describe_exit(&exit, agent),
+                FailureCause::said_last(TurnFailure::Crash { exit: exit.code }, &exit.stderr),
             ),
+            Err(error) => {
+                let said = describe(&error);
+                (
+                    format!("{agent} stopped unexpectedly: {said}"),
+                    FailureCause::said(TurnFailure::Crash { exit: None }, &said),
+                )
+            }
         };
         drop(session);
         self.release_places();
@@ -399,19 +405,34 @@ impl Actor {
         self.note_hand_over();
         self.agents.keep_endings();
         self.queued.clear();
+        let was_stopped = self.turn.is_running() && self.turn.interrupting;
         if self.turn.is_running() {
-            self.settle_outputs().await;
-            self.finish_turn(TurnOutcome::Failed {
-                message: message.clone(),
-            })
-            .await;
+            self.end_unfinished_turn(message.clone(), crash).await;
         }
         let held = mem::take(&mut self.turn.held);
         self.turn = Turn::default();
-        if !settled {
+        if !was_stopped && !settled {
             self.set_status(TaskStatus::Failed { message });
         }
         self.deliver_held(held).await;
+        if was_stopped {
+            self.settle_status();
+        }
+    }
+
+    /// Ends the turn whose Harness exited without a result: as interrupted when
+    /// the user had stopped it, and else as failed, which `message` says and
+    /// `crash` sorts unless the Harness said why before.
+    async fn end_unfinished_turn(&mut self, message: String, crash: FailureCause) {
+        self.settle_outputs().await;
+        if self.turn.interrupting {
+            let said = self.turn.heard.recovered();
+            self.record_activities(said).await;
+            self.finish_turn(TurnOutcome::Interrupted).await;
+        } else {
+            let failed = self.turn.heard.settle(message, crash);
+            self.fail_turn(failed).await;
+        }
     }
 
     /// The Task's agent has read how its agents ended, unless the message that

@@ -16,6 +16,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use concierge_core::Harness;
@@ -64,6 +65,10 @@ pub(crate) struct ClaudeSetup {
     /// searching, so checks that come together search once.
     found: Mutex<Found>,
     sign_in: Mutex<SignInState>,
+    /// Whether `claude` already said it was signed in when that sign-in
+    /// started, as it does of a login that ran out. Its word then doesn't say
+    /// that this one is done.
+    renews: AtomicBool,
     /// When the login shell was last asked for each optional Harness
     /// (`codex`, `pi`) the daemon started without. Held while asking, so
     /// one search runs at a time.
@@ -244,12 +249,19 @@ impl ClaudeSetup {
             .is_ok_and(|found| found.contains(&harness))
     }
 
+    /// Whether a sign-in was waiting when it was last looked at.
+    async fn is_signing_in(&self) -> bool {
+        matches!(&*self.sign_in.lock().await, SignInState::Waiting { .. })
+    }
+
     /// Where the sign-in stands, taking in how it ended if it has. Once
     /// Claude Code is `logged_in`, by this sign-in or from a terminal, one
     /// still waiting is stopped, since finishing it later would sign in over
-    /// that, and one that failed is forgotten.
+    /// that, and one that failed is forgotten. One that renews a login runs to
+    /// its own end.
     pub(crate) async fn sign_in_progress(&self, logged_in: bool) -> Option<SignInProgress> {
         let mut state = self.sign_in.lock().await;
+        let logged_in = logged_in && !self.renews.load(Ordering::Relaxed);
         *state = match std::mem::take(&mut *state) {
             SignInState::Waiting {
                 method, sign_in, ..
@@ -346,10 +358,26 @@ impl Registry {
     /// Whether the user's `claude` is installed, recent enough and signed
     /// in, and how a sign-in the daemon started goes. It never fails: a
     /// `claude` that won't say is [`ClaudeStatus::Unknown`].
+    ///
+    /// A sign-in that ends while `claude` is asked may do so just after it said
+    /// that it is signed out, so `claude` is asked again.
     pub(crate) async fn check_claude(&self) -> ClaudeCheck {
+        let was_waiting = self.shared.claude_setup.is_signing_in().await;
+        let check = Box::pin(self.look_at_claude()).await;
+        if was_waiting && check.sign_in.is_none() && check.status == ClaudeStatus::LoggedOut {
+            Box::pin(self.look_at_claude()).await
+        } else {
+            check
+        }
+    }
+
+    /// What [`Registry::check_claude`] finds at one look. Diagnostics and the
+    /// setup screen check from time to time, so a Codex or Pi installed since the
+    /// daemon started is found too. The probe after the daemon started skips a
+    /// Claude Code that isn't signed in, and the first look that finds it ready
+    /// runs it (ADR 0056).
+    async fn look_at_claude(&self) -> ClaudeCheck {
         let setup = &self.shared.claude_setup;
-        // Diagnostics and the setup screen check from time to time, so a
-        // Codex or Pi installed since the daemon started is found too.
         self.shared.look_for_missing();
         let (cli, restarting) = match &self.shared.backend {
             Some(backend) => (Some(backend.cli().clone()), false),
@@ -393,8 +421,6 @@ impl Registry {
             ),
         };
         let outdated = version.is_some_and(is_outdated);
-        // The probe after the daemon started skips a Claude Code that isn't
-        // signed in; the first check that finds it ready runs it (ADR 0056).
         if status == ClaudeStatus::Ready && !outdated && !restarting {
             connectors::probe_after_sign_in(&self.shared);
         }
@@ -434,6 +460,7 @@ impl Registry {
             return Err(Failure::new(FailureKind::Unsupported, message));
         };
         let admitted = self.shared.admit()?;
+        let renews = !matches!(backend.cli().auth_status().await, Ok(AuthStatus::LoggedOut));
         let mut state = self.shared.claude_setup.sign_in.lock().await;
         if let SignInState::Waiting { sign_in, .. } = std::mem::take(&mut *state) {
             sign_in.stop().await;
@@ -442,7 +469,11 @@ impl Registry {
             .cli()
             .sign_in(cli_method(method))
             .map_err(Failure::claude_sign_in)?;
-        tracing::info!(?method, "started claude auth login");
+        tracing::info!(?method, renews, "started claude auth login");
+        self.shared
+            .claude_setup
+            .renews
+            .store(renews, Ordering::Relaxed);
         *state = SignInState::Waiting {
             method,
             sign_in,

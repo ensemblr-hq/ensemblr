@@ -96,7 +96,9 @@ impl Fix {
 }
 
 /// What `harness` offers at `stage`, given what the daemon said of its
-/// Install and its sign-in. `None` when it needs nothing.
+/// Install and its sign-in. `None` when it needs nothing. A sign-in the daemon
+/// speaks of shows at any stage: one that replaces a login that ran out starts
+/// while the Harness still says it is signed in.
 pub(crate) fn fix(
     harness: Harness,
     stage: Stage,
@@ -118,24 +120,38 @@ pub(crate) fn fix(
                 failure: failed.as_ref().and_then(install_failure),
             },
         }),
-        Stage::LoggedOut => Some(match sign_in {
-            Some(SignInProgress::Waiting {
-                method,
-                lines,
-                code,
-            }) => Fix::SigningIn {
-                harness,
-                method: *method,
-                lines: lines.clone(),
-                code: code.clone(),
-            },
-            failed => Fix::SignIn {
-                harness,
-                console: harness == Harness::ClaudeCode,
-                failure: failed.and_then(sign_in_failure),
-            },
-        }),
-        Stage::Other => None,
+        Stage::LoggedOut => Some(sign_in_fix(harness, sign_in)),
+        Stage::Other => sign_in.map(|sign_in| sign_in_fix(harness, Some(sign_in))),
+    }
+}
+
+/// The Sign-in of `harness`, whose last one stands as `sign_in` says.
+fn sign_in_fix(harness: Harness, sign_in: Option<&SignInProgress>) -> Fix {
+    match sign_in {
+        Some(SignInProgress::Waiting {
+            method,
+            lines,
+            code,
+        }) => Fix::SigningIn {
+            harness,
+            method: *method,
+            lines: lines.clone(),
+            code: code.clone(),
+        },
+        failed => Fix::SignIn {
+            harness,
+            console: harness == Harness::ClaudeCode,
+            failure: failed.and_then(sign_in_failure),
+        },
+    }
+}
+
+/// The way the main Sign in of `harness` signs in.
+pub(crate) const fn sign_in_method(harness: Harness) -> SignInMethod {
+    match harness {
+        Harness::ClaudeCode => SignInMethod::Subscription,
+        Harness::Muse => SignInMethod::DeviceCode,
+        Harness::Codex | Harness::Pi => SignInMethod::Browser,
     }
 }
 
@@ -310,6 +326,27 @@ mod tests {
 
     #[test]
     fn a_signed_in_or_unknown_harness_offers_nothing() {
+        assert_eq!(
+            fix(Harness::Codex, Stage::Other, &Fixes::default(), None),
+            None
+        );
+    }
+
+    #[test]
+    fn a_sign_in_that_renews_a_login_shows_though_the_harness_says_it_is_signed_in() {
+        let waiting = SignInProgress::Waiting {
+            method: SignInMethod::Browser,
+            lines: Vec::new(),
+            code: None,
+        };
+        let shown = fix(
+            Harness::Codex,
+            Stage::Other,
+            &Fixes::default(),
+            Some(&waiting),
+        );
+
+        assert!(matches!(shown, Some(Fix::SigningIn { .. })), "{shown:?}");
         assert_eq!(
             fix(Harness::Codex, Stage::Other, &Fixes::default(), None),
             None

@@ -9,8 +9,8 @@ use crate::state::task::{TaskFeed, TaskModel};
 use crate::ui::quick_panel::{
     ASKING_HEIGHT, ATTACHMENTS_HEIGHT, COMPACT_HEIGHT, EXPANDED_HEIGHT, QuickPanel, WIDTH,
 };
-use concierge_client::{Author, Entry, EntryKind, NoticeRemedy, TaskState, Update};
-use concierge_core::Harness;
+use concierge_client::{Author, Entry, EntryCause, EntryKind, NoticeRemedy, TaskState, Update};
+use concierge_core::{FailureCause, Harness, TurnFailure};
 use ensemblr_ui::updates::fixtures::Case;
 use gpui::{App, AppContext as _, Entity, Pixels, px, size};
 use gpui_component::ThemeMode;
@@ -35,6 +35,10 @@ enum Panel {
     Thinking,
     /// A turn that stopped, with why under the question.
     Stopped,
+    /// A turn that failed: why, and what to do about it.
+    Failed,
+    /// The same with what the Harness said.
+    FailedDetails,
     /// A dropped folder, turned away with a line saying why.
     Refused,
     /// Asking paused until the app restarts for an update.
@@ -92,7 +96,7 @@ fn render_quick_panel(scene: Panel, mode: ThemeMode, path: &Path) {
         Panel::Attaching | Panel::Refused | Panel::Paused => {
             px(COMPACT_HEIGHT + ATTACHMENTS_HEIGHT)
         }
-        Panel::Thinking | Panel::Stopped => {
+        Panel::Thinking | Panel::Stopped | Panel::Failed | Panel::FailedDetails => {
             show_quick_panel(scene, mode, px(EXPANDED_HEIGHT), None)
         }
         Panel::Answering => show_quick_panel(scene, mode, px(EXPANDED_HEIGHT), None),
@@ -112,6 +116,22 @@ fn ask(scene: Panel, panel: &Entity<QuickPanel>, app: &Entity<AppState>, cx: &mu
             EntryKind::Notice {
                 text: "Claude stopped because the Task moved out of its Project.".to_owned(),
                 remedy: Some(NoticeRemedy::Continue),
+                cause: None,
+            },
+        ));
+    }
+    if matches!(scene, Panel::Failed | Panel::FailedDetails) {
+        let said = "OAuth token refresh failed (400): {\"error\":\"invalid_grant\",\
+                    \"error_description\":\"Refresh token expired\"}";
+        history.push(entry(
+            2,
+            EntryKind::Notice {
+                text: format!("The turn failed: {said}"),
+                remedy: None,
+                cause: Some(EntryCause {
+                    cause: FailureCause::said(TurnFailure::NotSignedIn, said),
+                    here: true,
+                }),
             },
         ));
     }
@@ -195,8 +215,14 @@ fn show_quick_panel(scene: Panel, mode: ThemeMode, height: Pixels, path: Option<
             });
         });
     }
-    if matches!(scene, Panel::Thinking | Panel::Stopped) {
+    if matches!(
+        scene,
+        Panel::Thinking | Panel::Stopped | Panel::Failed | Panel::FailedDetails
+    ) {
         cx.update(|cx| ask(scene, &panel, &app, cx));
+    }
+    if matches!(scene, Panel::FailedDetails) {
+        cx.update(|cx| panel.update(cx, QuickPanel::toggle_details));
     }
     if matches!(scene, Panel::Refused) {
         let folder = super::fixture_dir("Invoices/2026-03");
@@ -246,6 +272,8 @@ pub(super) fn render_the_quick_panel() {
             (Panel::Long, "quick-long"),
             (Panel::Thinking, "quick-thinking"),
             (Panel::Stopped, "quick-stopped"),
+            (Panel::Failed, "quick-failed"),
+            (Panel::FailedDetails, "quick-failed-details"),
             (Panel::Refused, "quick-refused-attachment"),
             (Panel::Paused, "quick-sending-paused"),
         ],

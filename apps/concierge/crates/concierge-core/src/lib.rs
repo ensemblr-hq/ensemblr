@@ -75,10 +75,11 @@ pub use ensemblr::{
 };
 pub use ensemblr_base::front_matter_value;
 pub use ensemblr_base::{
-    Access, AccessLevel, AccountId, CODEX_APP_PREFIX, ConnectorSetting, EmailAddress, Grant,
-    GrantNeedsHigherAccess, Grants, Harness, HostAdvice, HostPattern, Install, InvalidEmailAddress,
-    InvalidHostPattern, InvalidModel, InvalidSignInCode, MAX_MODEL_LENGTH, MachineId, Model,
-    ParseIdError, SHARED_SERVICES, SessionId, SignInCode, ThinkingLevel, capitalised, lexical,
+    Access, AccessLevel, AccountId, CODEX_APP_PREFIX, CancelledBy, ConnectorSetting, EmailAddress,
+    FailureCause, Grant, GrantNeedsHigherAccess, Grants, Harness, HostAdvice, HostPattern, Install,
+    InvalidEmailAddress, InvalidHostPattern, InvalidModel, InvalidSignInCode, Limit,
+    MAX_MODEL_LENGTH, MachineId, Model, ParseIdError, SHARED_SERVICES, SessionId, SignInCode,
+    ThinkingLevel, TurnFailure, capitalised, lexical,
 };
 pub use folder::{Folder, FolderMode, RelativePath, detach_takes_away, marked_paths};
 pub use id::{AutomationId, ProjectId, RunId, TaskId};

@@ -125,20 +125,8 @@ chat-timeline-recovery-edit-prompt = プロンプトを編集
 # A recovery's button. Case: Recovery::ChangePermissionMode
 chat-timeline-recovery-change-permission-mode = 権限モードを変更
 
-# A recovery's button. Case: Recovery::SignIn
-chat-timeline-recovery-sign-in = サインイン
-
-# A recovery's button. Case: Recovery::SwitchModel
-chat-timeline-recovery-switch-model = モデルを切り替え
-
 # A recovery's button. Case: Recovery::NewSession
 chat-timeline-recovery-new-session = 新規セッション
-
-# A recovery's button. Case: Recovery::StatusPage
-chat-timeline-recovery-open-status-page = ステータスページを開く
-
-# A recovery's button. Case: Recovery::OpenDiagnostics
-chat-timeline-recovery-open-diagnostics = 診断を開く
 
 # A recovery's button. Case: Recovery::OpenSetup
 chat-timeline-recovery-open-setup = セットアップを開く
@@ -302,29 +290,6 @@ chat-timeline-outcome-replaced = が置き換えられました
 # The line of background work that ended. $kind is its kind and $outcome how it ended, as words.
 chat-timeline-background-ended = { $kind }{ $outcome }
 
-# A failed turn's sentence. $agent is the Session's Harness, or "The agent" when unknown.
-chat-timeline-failure-rate-limit = { $agent } が料金プランのレート制限に達しました。
-chat-timeline-failure-billing = プロバイダーのアカウントでは、このターンの料金を支払えません。
-chat-timeline-failure-refusal = モデルが回答を拒否しました。
-# $status is the exit status of its process.
-chat-timeline-failure-crash-status = { $agent } が停止しました。プロセスがステータス { $status } で終了しました。
-chat-timeline-failure-crash-killed = { $agent } が停止しました。プロセスが強制終了されました。
-chat-timeline-failure-disconnected = { $agent } がプロバイダーとの接続を失いました。
-chat-timeline-failure-not-signed-in = { $agent } はサインインしていません。
-chat-timeline-failure-other = ターンが失敗しました。
-chat-timeline-failure-account-blocked = { $agent } のプロバイダーがこのアカウントをブロックしました。
-chat-timeline-failure-provider-unavailable = { $agent } のプロバイダーが利用できません。
-chat-timeline-failure-invalid-request = プロバイダーがリクエストを拒否しました。
-chat-timeline-failure-model-unavailable = このアカウントではそのモデルを利用できません。
-chat-timeline-failure-context-full = 会話がモデルのコンテキストウィンドウに収まらなくなりました。
-# The sentence for a turn that hit a limit.
-chat-timeline-limit-output = モデルがこのターンの出力上限に達しました。
-chat-timeline-limit-turns = { $agent } がターン数の上限に達しました。
-chat-timeline-limit-spend = { $agent } がこのターンの利用額の上限に達しました。
-chat-timeline-limit-attempts = { $agent } が試行回数を使い切りました。
-# The sentence for a turn that was cancelled.
-chat-timeline-cancelled-harness = { $agent } がターンをキャンセルしました。
-chat-timeline-cancelled-hook = フックがターンを停止しました。
 # The second line of a rate-limit row whose reset has passed. $time is a clock time.
 chat-timeline-reset-passed = { $time } にリセットされました。
 

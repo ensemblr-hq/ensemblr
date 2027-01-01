@@ -3,13 +3,14 @@
 
 use super::{
     Corrupt, StoredAccess, StoredActivity, StoredAnsweredQuestion, StoredApprovalMode,
-    StoredAskReason, StoredAuthor, StoredConnectorChoices, StoredEnsemblrProject, StoredFolderMode,
-    StoredNoticeRemedy, StoredOutputChange, StoredPermissionOutcome, StoredTask, StoredTaskEvent,
-    corrupt, to_folder, to_harness, to_mapped_path, to_model, to_name, to_thinking_level,
+    StoredAskReason, StoredAuthor, StoredConnectorChoices, StoredEnsemblrProject,
+    StoredFailureCause, StoredFolderMode, StoredNoticeRemedy, StoredOutputChange,
+    StoredPermissionOutcome, StoredTask, StoredTaskEvent, corrupt, to_folder, to_harness,
+    to_mapped_path, to_model, to_name, to_thinking_level,
 };
-use crate::event::{Author, TaskActivity, TaskEvent};
+use crate::event::{AnsweredQuestion, Author, NoticeRemedy, TaskActivity, TaskEvent};
 use concierge_core::{
-    AccountChoice, AccountId, EmailAddress, Output, ProjectId, SessionId, TaskId,
+    AccountChoice, AccountId, EmailAddress, FailureCause, Output, ProjectId, SessionId, TaskId,
 };
 use uuid::Uuid;
 
@@ -350,6 +351,39 @@ impl StoredTaskEvent {
 }
 
 impl StoredActivity {
+    /// The notice `text` in the Task `task`, with the `remedy` it offers and the
+    /// `cause` of the failure it states.
+    fn from_notice(
+        task: Uuid,
+        text: &str,
+        remedy: Option<&NoticeRemedy>,
+        cause: Option<&FailureCause>,
+    ) -> Self {
+        Self::Notice {
+            task,
+            text: text.to_owned(),
+            remedy: remedy.map(StoredNoticeRemedy::from_remedy),
+            cause: cause.map(StoredFailureCause::from_cause),
+        }
+    }
+
+    /// The `questions` the call `call` asked in the Task `task`, with their
+    /// answers, or `declined`.
+    fn from_answered(
+        task: Uuid,
+        call: Option<&str>,
+        questions: &[AnsweredQuestion],
+        declined: bool,
+    ) -> Self {
+        Self::QuestionsAnswered {
+            task,
+            call: call.map(str::to_owned),
+            questions: StoredAnsweredQuestion::from_questions(questions),
+            declined,
+        }
+    }
+
+    /// `activity` as the log stores it.
     pub(super) fn from_activity(activity: &TaskActivity) -> Self {
         let task = activity.task().uuid();
         match activity {
@@ -387,6 +421,7 @@ impl StoredActivity {
                 failed,
                 refused,
                 subagent,
+                cause,
                 ..
             } => Self::ToolFinished {
                 task,
@@ -395,17 +430,19 @@ impl StoredActivity {
                 failed: *failed,
                 refused: *refused,
                 subagent: subagent.clone(),
+                cause: cause.as_ref().map(StoredFailureCause::from_cause),
             },
             TaskActivity::OutputRecorded { output, .. } => Self::OutputRecorded {
                 task,
                 path: output.path().to_owned(),
                 change: StoredOutputChange::from_change(output.change()),
             },
-            TaskActivity::Notice { text, remedy, .. } => Self::Notice {
-                task,
-                text: text.clone(),
-                remedy: remedy.as_ref().map(StoredNoticeRemedy::from_remedy),
-            },
+            TaskActivity::Notice {
+                text,
+                remedy,
+                cause,
+                ..
+            } => Self::from_notice(task, text, remedy.as_ref(), cause.as_ref()),
             TaskActivity::CommandOutput { command, text, .. } => Self::CommandOutput {
                 task,
                 command: command.clone(),
@@ -416,12 +453,7 @@ impl StoredActivity {
                 questions,
                 declined,
                 ..
-            } => Self::QuestionsAnswered {
-                task,
-                call: call.clone(),
-                questions: StoredAnsweredQuestion::from_questions(questions),
-                declined: *declined,
-            },
+            } => Self::from_answered(task, call.as_deref(), questions, *declined),
             TaskActivity::AgentStarted {
                 call,
                 harness,
@@ -451,6 +483,12 @@ impl StoredActivity {
         }
     }
 
+    /// The activity this stands for, or `None` for a kind this version doesn't
+    /// know.
+    ///
+    /// # Errors
+    ///
+    /// [`Corrupt`] when a value in it can't be read.
     pub(super) fn to_activity(&self) -> Result<Option<TaskActivity>, Corrupt> {
         let task = |id: &Uuid| TaskId::from_uuid(*id);
         Ok(Some(match self {
@@ -489,6 +527,7 @@ impl StoredActivity {
                 failed,
                 refused,
                 subagent,
+                cause,
             } => TaskActivity::ToolFinished {
                 task: task(id),
                 call: call.clone(),
@@ -496,6 +535,7 @@ impl StoredActivity {
                 failed: *failed,
                 refused: *refused,
                 subagent: subagent.clone(),
+                cause: cause.as_ref().map(StoredFailureCause::to_cause),
             },
             Self::OutputRecorded {
                 task: id,
@@ -509,10 +549,12 @@ impl StoredActivity {
                 task: id,
                 text,
                 remedy,
+                cause,
             } => TaskActivity::Notice {
                 task: task(id),
                 text: text.clone(),
                 remedy: remedy.as_ref().and_then(StoredNoticeRemedy::to_remedy),
+                cause: cause.as_ref().map(StoredFailureCause::to_cause),
             },
             Self::CommandOutput {
                 task: id,

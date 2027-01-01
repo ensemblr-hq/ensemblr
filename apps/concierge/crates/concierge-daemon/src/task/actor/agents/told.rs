@@ -67,7 +67,7 @@ pub(super) fn ended(agent: &Agent, how: &End) -> String {
     );
     match how {
         End::Done(answer) => format!("{name} is done. Its answer:\n\n{answer}"),
-        End::Failed(reason) => format!("{name} failed: {reason}"),
+        End::Failed(failed) => format!("{name} failed: {}", failed.message),
         End::Stopped => format!("{name} was stopped before it was done."),
     }
 }

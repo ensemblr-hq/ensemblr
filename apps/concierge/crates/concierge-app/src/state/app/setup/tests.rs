@@ -9,6 +9,7 @@ use gpui::{Entity, TestAppContext};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 
+use crate::model::failure::SignIn;
 use crate::model::fix::Fix;
 use crate::model::setup::POLL;
 use crate::model::status::Connection;
@@ -250,6 +251,101 @@ fn signing_in_asks_the_daemon_for_the_chosen_account_and_checks_again(cx: &mut T
         assert!(!app.is_fixing(Harness::ClaudeCode));
         assert_eq!(app.error(), None);
     });
+}
+
+/// What the fake says while `claude`, whose login ran out, signs in again.
+fn renewing() -> Value {
+    let mut check = claude("ready");
+    check["sign_in"] = json!({"state": "waiting", "method": "subscription", "lines": []});
+    check
+}
+
+/// Where the sign-in of Claude Code stands for a failure of long ago.
+fn sign_in_of_claude(app: &Entity<AppState>, cx: &TestAppContext) -> SignIn {
+    app.read_with(cx, |app, _| app.sign_in_after(Harness::ClaudeCode, 1))
+}
+
+/// Starts Claude Code's sign-in in `app`.
+fn sign_in_to_claude(app: &Entity<AppState>, cx: &mut TestAppContext) {
+    app.update(cx, |app, cx| {
+        app.sign_in_harness(Harness::ClaudeCode, SignInMethod::Subscription, cx);
+    });
+}
+
+/// A sign-in that ends counts from when it is seen; one the user stopped
+/// doesn't count at all.
+#[gpui::test]
+fn a_sign_in_that_worked_is_remembered_and_one_the_user_stopped_isnt(cx: &mut TestAppContext) {
+    for (stops, after) in [(false, SignIn::Done), (true, SignIn::Needed)] {
+        let answer = Arc::new(Mutex::new(claude("ready")));
+        let fake = daemon(&answer);
+        let (app, _runtime) = connected(&fake, cx);
+        answered(&app, cx);
+        set(&answer, renewing());
+        sign_in_to_claude(&app, cx);
+        wait_until(cx, |cx| sign_in_of_claude(&app, cx) == SignIn::Shown);
+
+        set(&answer, claude("ready"));
+        if stops {
+            app.update(cx, |app, cx| app.stop_sign_in(Harness::ClaudeCode, cx));
+        } else {
+            app.update(cx, AppState::check_setup);
+        }
+        wait_until(cx, |cx| sign_in_of_claude(&app, cx) != SignIn::Shown);
+
+        assert_eq!(sign_in_of_claude(&app, cx), after);
+        let later = app.read_with(cx, |app, _| {
+            app.sign_in_after(Harness::ClaudeCode, u64::MAX)
+        });
+        assert_eq!(later, SignIn::Needed);
+    }
+}
+
+#[gpui::test]
+fn a_sign_in_done_before_the_first_check_counts(cx: &mut TestAppContext) {
+    let answer = Arc::new(Mutex::new(claude("ready")));
+    let fake = daemon(&answer);
+    let (app, _runtime) = connected(&fake, cx);
+    answered(&app, cx);
+    assert_eq!(sign_in_of_claude(&app, cx), SignIn::Needed);
+
+    sign_in_to_claude(&app, cx);
+    wait_until(cx, |cx| sign_in_of_claude(&app, cx) == SignIn::Done);
+}
+
+/// Claude Code that can't say whether it is signed in hasn't said that it is.
+#[gpui::test]
+fn a_sign_in_counts_only_once_the_harness_is_ready(cx: &mut TestAppContext) {
+    let answer = Arc::new(Mutex::new(claude("ready")));
+    let fake = daemon(&answer);
+    let (app, _runtime) = connected(&fake, cx);
+    answered(&app, cx);
+    let mut unsure = claude("unknown");
+    unsure["status"]["message"] = json!("it didn't answer");
+    set(&answer, unsure);
+
+    sign_in_to_claude(&app, cx);
+    wait_until(cx, |_| fake.requests("check_setup").len() == 2);
+    wait_until(cx, |cx| {
+        app.read_with(cx, |app, _| !app.is_checking_setup())
+    });
+    assert_eq!(sign_in_of_claude(&app, cx), SignIn::Needed);
+
+    set(&answer, claude("ready"));
+    app.update(cx, AppState::check_setup);
+    wait_until(cx, |cx| sign_in_of_claude(&app, cx) == SignIn::Done);
+}
+
+#[gpui::test]
+fn a_harness_this_machine_lacks_has_no_sign_in(cx: &mut TestAppContext) {
+    let answer = Arc::new(Mutex::new(claude("ready")));
+    let fake = daemon(&answer);
+    let (app, _runtime) = connected(&fake, cx);
+    answered(&app, cx);
+
+    let codex = app.read_with(cx, |app, _| app.sign_in_after(Harness::Codex, 1));
+
+    assert_eq!(codex, SignIn::Unavailable);
 }
 
 /// Uses `cx` to verify the localized failure when a discovered Harness cannot start.

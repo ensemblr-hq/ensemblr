@@ -308,7 +308,7 @@ Once you have sent a few prompts, a column of ticks on the left edge of the time
 | Thinking | One line, **Thought for 12s**. Expand it to read the reasoning. While it streams, the line says **Thinking**. |
 | Tool call | One line per call: the tool's icon and verb (**Read**, **Write**, **Edit**, **Patch**, **Bash**, **Grep**, **Glob**, **List**, **Fetch**, **Search**), what it acted on, and its duration. Expand it for **Input** and **Output**. The timeline shows the first 2 KB of the output, and a note says so when more was kept. Ensemblr keeps at most 16 KB of a call's output; anything past that is dropped. A failed call carries a warning mark. |
 | Tasks | The agent's task list, **Tasks · 3 of 7 done**, with a mark for each task. |
-| Subagent | A card for each sub-agent call: what it was asked, its steps and time, and its result when opened. |
+| Subagent | A card for each sub-agent call: what it was asked, its steps and time, and when opened its result. One that failed says so in a sentence, with the error under **Details**. |
 | Approval | A card in the composer's place while a tool waits for you; afterwards one line says **Allowed**, **Allowed for this Session**, **Denied** or **Withdrawn**. |
 | Question | A card in the composer's place while the agent asks you something (see [Questions](#questions)). |
 | Plan | A card for a plan submitted in Plan Mode. See [Agent modes](agent-modes.md). |
@@ -424,15 +424,15 @@ A failed turn appears in the timeline as a failure row: a warning mark, one sent
 | Failure | Sentence | Buttons on the row |
 | --- | --- | --- |
 | Rate limit | The Harness **hit its plan's rate limit.** A counter shows **Resets in** a time. | **Continue**, and the **Continue at reset** switch |
-| Billing | **The provider account can't pay for this turn.** | **Continue** |
-| Not signed in | The Harness **isn't signed in.** For Pi, the row says to run `pi` in a terminal and type `/login`. For Muse Code, **Sign in** shows a code to enter on Meta's page. | **Sign in**, **Retry** |
-| Refusal | **The model declined to answer.** | **Edit prompt** |
+| Billing | The Harness's **provider account can't pay for this turn.** | **Continue** |
+| Not signed in | The Harness **isn't signed in, or its sign-in has expired.** For Pi, the row says to run `pi` in a terminal and type `/login`. For Muse Code, **Sign in** shows a code to enter on Meta's page. | **Sign in**, **Retry** |
+| Refusal | The Harness's **model declined to answer.** | **Edit prompt** |
 | Crash | The Harness **stopped: its process exited with status** a number, or **was killed**. | **Retry**, **Open diagnostics** |
-| Lost connection, account blocked, other failure | The Harness lost its connection to the provider, the provider blocked the account, or **The turn failed.** | **Retry** |
+| Lost connection, account blocked, other failure | The Harness lost its connection to the provider, the provider blocked the account, or the Harness **stopped with an error.** | **Retry** |
 | Provider unavailable | The provider is unavailable. | **Retry**, and **Open status page** when the provider has one |
-| Request rejected | **The provider rejected the request.** | **Edit prompt**, **Retry** |
-| Model unavailable | **The model isn't available to this account.** | **Switch model**, **Retry** |
-| Context full | **The conversation no longer fits the model's context window.** | **Edit prompt**, **New Session** |
+| Request rejected | The Harness's **provider rejected the request.** | **Edit prompt**, **Retry** |
+| Model unavailable | The Harness's **model isn't available to this account.** | **Switch model**, **Retry** |
+| Context full | **The conversation no longer fits** the Harness's **context window.** | **Edit prompt**, **New Session** |
 | Limit reached | The turn hit a limit on output, turns, spend or attempts. | **Continue**, **Edit prompt** |
 | Cancelled | The Harness or a hook cancelled the turn. | **Continue**, **Retry** |
 

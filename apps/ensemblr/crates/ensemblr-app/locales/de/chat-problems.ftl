@@ -8,9 +8,6 @@ chat-problems-sent-by-afk = Von AFK beim Zurücksetzen gesendet
 # A Session that never answered, in the start block's second sentence. The line under a prompt that wasn't sent while the start block says why.
 chat-problems-not-sent-yet = Noch nicht gesendet
 chat-problems-never-answered = Sie hat noch nicht geantwortet.
-# The disclosure under a failure, a notice and a start block.
-# Same as English.
-chat-problems-details = Details
 # The toggle of a running sign-in's output, apart from the failure's own Details.
 chat-problems-sign-in-output = Ausgabe der Anmeldung
 # Retry's label, disabled, while the start it began runs.
@@ -144,8 +141,5 @@ chat-problems-continues-at = weiter um { $time }
 chat-problems-afk-continues-at = AFK macht weiter um { $time }
 # A tooltip's addition while a Continue at reset is armed.
 chat-problems-tooltip-continues = weiter um { $time }
-# The HTTP status line under a failure's detail. $status is the code.
-# Same as English.
-chat-problems-http-status = HTTP { $status }
 # The start block's second sentence. $ago is how long ago, such as "4 min ago".
 chat-problems-last-answered = Sie hat zuletzt { $ago } geantwortet.

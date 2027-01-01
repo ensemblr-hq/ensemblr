@@ -125,20 +125,8 @@ chat-timeline-recovery-edit-prompt = 프롬프트 편집
 # A recovery's button. Case: Recovery::ChangePermissionMode
 chat-timeline-recovery-change-permission-mode = 권한 모드 변경
 
-# A recovery's button. Case: Recovery::SignIn
-chat-timeline-recovery-sign-in = 로그인
-
-# A recovery's button. Case: Recovery::SwitchModel
-chat-timeline-recovery-switch-model = 모델 전환
-
 # A recovery's button. Case: Recovery::NewSession
 chat-timeline-recovery-new-session = 새 세션
-
-# A recovery's button. Case: Recovery::StatusPage
-chat-timeline-recovery-open-status-page = 상태 페이지 열기
-
-# A recovery's button. Case: Recovery::OpenDiagnostics
-chat-timeline-recovery-open-diagnostics = 진단 열기
 
 # A recovery's button. Case: Recovery::OpenSetup
 chat-timeline-recovery-open-setup = 설정 점검 열기
@@ -290,29 +278,6 @@ chat-timeline-outcome-replaced = 교체됨
 # The line of background work that ended. $kind is its kind and $outcome how it ended, as words.
 chat-timeline-background-ended = { $kind } · { $outcome }
 
-# A failed turn's sentence. $agent is the Session's Harness, or "The agent" when unknown.
-chat-timeline-failure-rate-limit = { $agent }이(가) 요금제의 요청 한도에 도달했어요.
-chat-timeline-failure-billing = 제공업체 계정에서 이 턴의 비용을 결제할 수 없어요.
-chat-timeline-failure-refusal = 모델이 응답을 거부했어요.
-# $status is the exit status of its process.
-chat-timeline-failure-crash-status = { $agent }이(가) 멈췄어요. 프로세스가 종료됐어요(상태 코드 { $status }).
-chat-timeline-failure-crash-killed = { $agent }이(가) 멈췄어요. 프로세스가 강제 종료됐어요.
-chat-timeline-failure-disconnected = { $agent }에서 제공업체와의 연결이 끊겼어요.
-chat-timeline-failure-not-signed-in = { $agent }에 로그인되어 있지 않아요.
-chat-timeline-failure-other = 턴을 완료하지 못했어요.
-chat-timeline-failure-account-blocked = { $agent }의 제공업체가 이 계정을 차단했어요.
-chat-timeline-failure-provider-unavailable = { $agent }의 제공업체를 이용할 수 없어요.
-chat-timeline-failure-invalid-request = 제공업체가 요청을 거부했어요.
-chat-timeline-failure-model-unavailable = 이 계정에서는 해당 모델을 사용할 수 없어요.
-chat-timeline-failure-context-full = 대화가 모델의 컨텍스트 창을 초과했어요.
-# The sentence for a turn that hit a limit.
-chat-timeline-limit-output = 모델이 이 턴의 출력 한도에 도달했어요.
-chat-timeline-limit-turns = { $agent }이(가) 턴 한도에 도달했어요.
-chat-timeline-limit-spend = { $agent }이(가) 이 턴의 지출 한도에 도달했어요.
-chat-timeline-limit-attempts = { $agent }이(가) 시도 횟수 한도에 도달했어요.
-# The sentence for a turn that was cancelled.
-chat-timeline-cancelled-harness = { $agent }에서 턴을 취소했어요.
-chat-timeline-cancelled-hook = 훅이 턴을 중지했어요.
 # The second line of a rate-limit row whose reset has passed. $time is a clock time.
 chat-timeline-reset-passed = { $time }에 제한이 풀렸어요.
 

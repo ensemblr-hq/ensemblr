@@ -424,6 +424,34 @@ fn sub_agents_started_together_share_a_frame() {
 }
 
 #[test]
+fn an_opened_sub_agents_lines_keep_its_frame_going_to_the_next_card() {
+    let card = |key, stacked, open| {
+        let card = SubAgent {
+            asked: "Read the invoices".into(),
+            kind: None,
+            mark: None,
+            steps: 1,
+            took: None,
+            state: CallState::Done,
+            open,
+            stacked,
+            stoppable: false,
+        };
+        line(key, Entry::SubAgent(card))
+    };
+    let end = |stacked| {
+        let result = SubAgentResult::Nothing("Nothing.".into());
+        line("end", Entry::SubAgentResult(result)).as_card_step(InCard::Last { stacked })
+    };
+    let (opened, next) = (card("a", false, true), card("b", false, false));
+    let read = call("read", CallState::Done).as_card_step(InCard::Inside);
+
+    assert!(gap_above(Some(&opened), &read).abs() < f32::EPSILON);
+    assert!(gap_above(Some(&end(true)), &next).abs() < f32::EPSILON);
+    assert!((gap_above(Some(&end(false)), &next) - BETWEEN).abs() < f32::EPSILON);
+}
+
+#[test]
 fn the_working_words_breathe_between_half_and_full() {
     assert!((breath(0.) - 1.).abs() < 1e-6);
     assert!((breath(0.5) - 0.55).abs() < 1e-6);

@@ -6,17 +6,19 @@
 //! (`task_view::column`) find the row by again.
 
 mod calls;
+mod failures;
 pub(super) mod prompts;
 mod tiles;
 
 use concierge_client::{Author, NoticeRemedy, Resolution, plain_label};
 use ensemblr_ui::timeline::{
-    Answer, Answered, Approval, ApprovalOutcome, Asked, Entry, Id, Line, Notice, Printed, Questions,
+    Answer, Answered, Approval, ApprovalOutcome, Asked, Entry, Id, InCard, Line, Notice, Printed,
+    Questions,
 };
 use gpui::{App, Entity};
 
 use crate::model::permission::PermissionLine;
-use crate::model::rows::Row;
+use crate::model::rows::{Row, Step};
 use crate::model::timeline::{AnsweredQuestions, Item};
 use crate::model::tool_words::answered_questions;
 use crate::ui::task_view::TaskView;
@@ -33,7 +35,7 @@ pub(super) fn line_of(view: &Entity<TaskView>, index: usize, row: &Row, cx: &mut
     match row {
         Row::Item { item, answer, step } => {
             let line = item_line(view, index, *item, *answer, cx);
-            if *step { line.as_step() } else { line }
+            as_step(line, *step)
         }
         Row::Tool {
             item,
@@ -43,7 +45,7 @@ pub(super) fn line_of(view: &Entity<TaskView>, index: usize, row: &Row, cx: &mut
             ..
         } => {
             let line = calls::tool(view, (index, *item), (*open, *cut_off), cx);
-            if *step { line.as_step() } else { line }
+            as_step(line, *step)
         }
         Row::Subagent {
             item,
@@ -52,9 +54,12 @@ pub(super) fn line_of(view: &Entity<TaskView>, index: usize, row: &Row, cx: &mut
             open,
             stacked,
         } => calls::subagent(view, (index, *item), *state, *tools, (*open, *stacked), cx),
-        Row::SubagentEnd { item, state } => {
-            calls::subagent_end(view, (index, *item), *state, cx).as_step()
-        }
+        Row::SubagentEnd {
+            item,
+            state,
+            stacked,
+        } => calls::subagent_end(view, (index, *item), *state, cx)
+            .as_card_step(InCard::Last { stacked: *stacked }),
         Row::Work {
             turn,
             summary,
@@ -82,8 +87,18 @@ pub(super) fn line_of(view: &Entity<TaskView>, index: usize, row: &Row, cx: &mut
     }
 }
 
-/// The line of the item at `item`, a message or a notice; `answer` when it
-/// is Claude's answer to a turn that is over.
+/// `line`, as the step that `step` says it is.
+const fn as_step(line: Line, step: Step) -> Line {
+    match step {
+        Step::No => line,
+        Step::Work => line.as_step(),
+        Step::Card(place) => line.as_card_step(place),
+    }
+}
+
+/// The line of the item at `item`, a message, a notice or a failed turn;
+/// `answer` when it is Claude's answer to a turn that is over. A notice of a turn
+/// the user picked up again needs no second Continue.
 fn item_line(
     view: &Entity<TaskView>,
     index: usize,
@@ -118,7 +133,6 @@ fn item_line(
             ..Answer::default()
         }),
         Some(Item::Notice { text, remedy }) => {
-            // A turn the user picked up again needs no second Continue.
             let remedy = remedy.filter(|remedy| {
                 !matches!(remedy, NoticeRemedy::Continue)
                     || !model.timeline().user_wrote_after(item)
@@ -129,6 +143,7 @@ fn item_line(
                 ..Notice::default()
             })
         }
+        Some(Item::Failure(failed)) => Entry::Failure(failures::turn(view, item, &failed, cx)),
         Some(Item::CommandOutput { command, text }) => Entry::Printed(Printed {
             label: command
                 .map_or_else(
@@ -156,10 +171,6 @@ pub(super) fn remedy_label(remedy: &NoticeRemedy) -> &'static str {
         NoticeRemedy::Continue => tr("timeline-continue"),
     }
 }
-
-/// The message the Continue link of a notice sends, which picks a stopped
-/// turn up again.
-pub(super) const CONTINUE: &str = "Continue";
 
 /// Questions `agent` asked, as the history keeps them.
 fn answered(asked: &AnsweredQuestions, agent: &str) -> Answered {

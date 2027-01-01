@@ -38,7 +38,7 @@ mod settled;
 mod subagents;
 
 pub(crate) use self::settled::{TEST_RUN, TURN, changed, charted, failed_last, settled};
-pub(crate) use self::subagents::{OPEN_SUBAGENT, subagents};
+pub(crate) use self::subagents::{FAILED_SUBAGENT, OPEN_SUBAGENT, failed_subagent, subagents};
 use self::subagents::{launch, subagent};
 
 /// The frozen clock's now.

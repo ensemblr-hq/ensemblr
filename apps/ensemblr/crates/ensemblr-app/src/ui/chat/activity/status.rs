@@ -180,7 +180,7 @@ fn rows(status: &LiveStatus, now: i64, cx: &App) -> AnyElement {
                         div()
                             .text_small()
                             .text_color(cx.theme().muted_foreground)
-                            .child(crate::strings::chat::problems::http_status(code))
+                            .child(ensemblr_ui::failures::http_status(code))
                     }));
             }
         }

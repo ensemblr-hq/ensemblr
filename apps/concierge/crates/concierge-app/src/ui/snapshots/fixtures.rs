@@ -158,6 +158,7 @@ pub(super) fn returns(call: &str, output: &str, failed: bool) -> EntryKind {
         output: output.to_owned(),
         failed,
         refused: false,
+        cause: None,
     }
 }
 
@@ -185,6 +186,7 @@ pub(super) fn history() -> Vec<Entry> {
                 output: output.to_owned(),
                 failed: false,
                 refused: false,
+                cause: None,
             },
         )
     };

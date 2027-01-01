@@ -290,6 +290,7 @@ impl Actor {
                                 task: self.task.id(),
                                 text,
                                 remedy: None,
+                                cause: None,
                             }
                             .into(),
                         ],

@@ -16,8 +16,8 @@ use ensemblr_core::timeline::{
 use ensemblr_ui::file_icon::Glyph;
 use ensemblr_ui::timeline::{
     Answer, Approval, ApprovalOutcome, Attachment, CallState, ChoiceStyle, ContinueSwitch, Detail,
-    Entry, Failure, Line, MenuChoice, Notice, Prompt, PromptState, Recovery, Stored, SubAgent,
-    SubAgentResult, TaskItem, TaskList, TaskState, Thinking,
+    Entry, Failure, InCard, Line, MenuChoice, Notice, Prompt, PromptState, Recovery, Stored,
+    SubAgent, SubAgentResult, TaskItem, TaskList, TaskState, Thinking,
 };
 use gpui::SharedString;
 use gpui::assets::IconName;
@@ -449,7 +449,8 @@ fn waiting(
     }
 }
 
-/// A Subagent's card, and once opened its steps and its result.
+/// A Subagent's card, and once opened its steps and its result. One that its
+/// turn's end stopped has no honest duration, so it gets none.
 fn subagent(
     row: &EntryRow,
     description: &str,
@@ -463,7 +464,7 @@ fn subagent(
         .find_map(|follower| match &follower.kind {
             EntryKind::SubagentEnded {
                 outcome, summary, ..
-            } => Some((follower.at, *outcome, summary.as_str())),
+            } => Some((follower, *outcome, summary.as_str())),
             _ => None,
         });
     let state = match end.map(|(_, outcome, _)| outcome) {
@@ -473,9 +474,8 @@ fn subagent(
         Some(SubagentOutcome::Stopped) | None => CallState::Stopped,
     };
     let at_work = state == CallState::Running;
-    // There is no honest duration for one its turn's end stopped.
     let took = end
-        .map(|(at, ..)| at)
+        .map(|(ended, ..)| ended.at)
         .or_else(|| at_work.then_some(facts.now))
         .map(|end| millis(end - entry.at));
     let open = facts.open(entry.seq, at_work);
@@ -494,7 +494,7 @@ fn subagent(
             mark: None,
             steps: calls.len(),
             took,
-            state: state.clone(),
+            state,
             open,
             stacked: false,
             stoppable: false,
@@ -504,7 +504,6 @@ fn subagent(
         return vec![card];
     }
     let running = at_work.then_some(entry.turn);
-    // Each call's results, found once for the card, not once per call.
     let mut results: HashMap<&str, Vec<TimelineEntry>> = HashMap::new();
     for step in &row.steps {
         if let EntryKind::ToolResult { call, .. } = &step.kind {
@@ -517,25 +516,48 @@ fn subagent(
     let steps = calls
         .iter()
         .filter_map(|step| step_line(step, &results, running, facts));
-    let result = match end
-        .map(|(_, _, summary)| summary)
-        .filter(|summary| !summary.is_empty())
-    {
-        Some(summary) => SubAgentResult::Reported {
-            markdown: summary.to_owned().into(),
-            state,
-        },
-        None if at_work => SubAgentResult::Nothing(words::NOTHING_YET.into()),
-        None => SubAgentResult::Nothing(words::STOPPED_EARLY.into()),
+    let (from, result) = match end {
+        Some((ended, SubagentOutcome::Failed, summary)) => {
+            (ended.seq, subagent_failed(ended.seq, summary, facts))
+        }
+        Some((_, _, summary)) if !summary.is_empty() => (
+            entry.seq,
+            SubAgentResult::Reported {
+                markdown: summary.to_owned().into(),
+                refused: false,
+            },
+        ),
+        None if at_work => (
+            entry.seq,
+            SubAgentResult::Nothing(words::NOTHING_YET.into()),
+        ),
+        _ => (
+            entry.seq,
+            SubAgentResult::Nothing(words::STOPPED_EARLY.into()),
+        ),
     };
     std::iter::once(card)
         .chain(steps)
         .chain([Line::new(
-            Source::Entry(entry.seq).id(format!("{key}-result")),
+            Source::Entry(from).id(format!("{key}-result")),
             Entry::SubAgentResult(result),
         )
-        .as_step()])
+        .as_card_step(InCard::Last { stacked: false })])
         .collect()
+}
+
+/// Why a Subagent failed: what it `said` at its end, the entry `ended`, sits
+/// behind Details, which folds apart from the card. The Harness runs its own
+/// Subagents and doesn't say what kind of failure it was.
+fn subagent_failed(ended: TimelineSeq, said: &str, facts: &Facts<'_>) -> SubAgentResult {
+    let detail = (!said.is_empty())
+        .then(|| ensemblr_ui::failures::detail(said, None, facts.open(ended, false)));
+    SubAgentResult::Failed(Box::new(ensemblr_ui::failures::of_agent(
+        TurnFailure::Other,
+        words::agent_name(facts.agent),
+        facts.agent.and_then(failure::harness_of),
+        detail,
+    )))
 }
 
 /// One of a Subagent's calls, as a step of its card, `results` holding
@@ -560,7 +582,7 @@ fn step_line(
             Source::Entry(step.seq).id(step.seq.0.to_string()),
             Entry::Tool(line),
         )
-        .as_step(),
+        .as_card_step(InCard::Inside),
     )
 }
 
@@ -672,7 +694,10 @@ fn failed(
     }
     Entry::Failure(Failure {
         title: words::failure(failure, facts.agent).into(),
-        command: None,
+        command: ensemblr_ui::failures::sign_in_command(
+            failure,
+            facts.agent.and_then(failure::harness_of),
+        ),
         next: words::failure_next(failure, facts.agent)
             .or_else(|| reset_passed(failure, facts.now))
             .map(SharedString::from),
@@ -754,13 +779,9 @@ fn detail_of(
     detail: Option<&FailureDetail>,
     facts: &Facts<'_>,
 ) -> Option<Detail> {
-    detail.map(|detail| Detail {
-        label: crate::strings::chat::problems::DETAILS.into(),
-        text: detail.text.lines().map(str::to_owned).collect(),
-        status: detail
-            .http_status
-            .map(|status| crate::strings::chat::problems::http_status(status).into()),
-        open: facts.open(entry.seq, false),
+    detail.map(|detail| {
+        let open = facts.open(entry.seq, false);
+        ensemblr_ui::failures::detail(&detail.text, detail.http_status, open)
     })
 }
 

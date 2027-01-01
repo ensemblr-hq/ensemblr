@@ -84,6 +84,7 @@ fn a_search_over_100_000_events_returns_in_under_100_ms() {
                         failed: false,
                         refused: false,
                         subagent: None,
+                        cause: None,
                     })
                 } else {
                     Event::Activity(TaskActivity::Message {

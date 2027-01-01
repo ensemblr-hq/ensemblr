@@ -6,7 +6,9 @@ use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use concierge_core::{ConnectorChange, ConnectorSetting, Harness, MachineId, SessionId};
+use concierge_core::{
+    ConnectorChange, ConnectorSetting, Harness, MachineId, SessionId, TurnFailure,
+};
 use concierge_event::{EventId, Hlc, Recorded, TaskEvent};
 use concierge_protocol::{ModelOption, TaskStatus};
 use ensemblr_harness::{
@@ -25,6 +27,7 @@ use crate::task::actor::gate::Allowance;
 use crate::task::actor::held::tests::waiting_actor_with_commands;
 use crate::task::actor::remote::{Reload, read_task};
 use crate::task::actor::subagents::Subagents;
+use crate::task::failed::{Failed, Heard};
 use crate::task::outputs::Outputs;
 
 /// An agent called `id` whose last stint ended as `how`, which the Task's
@@ -55,6 +58,7 @@ fn at_work(agent: Agent, call: &str) -> Agent {
             slot: Slot::Stopped,
             messages: Vec::new(),
             started: None,
+            heard: Heard::default(),
             said: None,
             answers: Vec::new(),
             place: Place::default(),
@@ -228,7 +232,9 @@ async fn an_answer_that_came_while_the_harness_failed_to_start_keeps_nobody_at_w
     on_its_way.endings[0].told = Told::OnItsWay;
     actor.agents.known = vec![on_its_way, ended("agent-2", End::Done("43".to_owned()))];
 
-    actor.start_failed("A Folder is gone.".to_owned()).await;
+    actor
+        .start_failed("A Folder is gone.".to_owned().into())
+        .await;
 
     assert!(!actor.is_working(), "it waits for nobody");
     let told = actor.agents.hand().unwrap();
@@ -246,7 +252,9 @@ async fn a_hand_over_that_still_waits_outlives_a_turn_that_ends_before_it() {
     actor
         .on_result(&serde_json::from_value(ended).unwrap())
         .await;
-    actor.start_failed("A Folder is gone.".to_owned()).await;
+    actor
+        .start_failed("A Folder is gone.".to_owned().into())
+        .await;
 
     assert!(actor.agents.hand().unwrap().contains("42"));
 }
@@ -442,7 +450,10 @@ async fn an_agent_that_fails_after_an_answer_keeps_that_answer() {
     actor.prepare_nothing();
 
     actor
-        .agent_ended("agent-1", End::Failed("It reached its limit.".to_owned()))
+        .agent_ended(
+            "agent-1",
+            End::Failed("It reached its limit.".to_owned().into()),
+        )
         .await;
 
     let told = actor.agents.untold(&["agent-1".to_owned()]).unwrap();
@@ -542,7 +553,12 @@ async fn an_agent_that_cant_start_ends_every_wait_for_it() {
     actor.agents.known = vec![agent];
     let (wait, waits) = waiting(&["agent-1"]);
     actor.agents.waiting = vec![wait];
-    let failure = || Box::new(Err("Codex isn't signed in.".to_owned()));
+    let failure = || {
+        Box::new(Err(Failed::said(
+            TurnFailure::NotSignedIn,
+            "Codex isn't signed in.".to_owned(),
+        )))
+    };
 
     actor
         .agent_signal("agent-1", Signal::Started(failure()))

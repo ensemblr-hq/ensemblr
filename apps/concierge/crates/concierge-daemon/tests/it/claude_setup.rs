@@ -34,7 +34,8 @@ const SIGNED_OUT: &str =
     r#"{"loggedIn": false, "authMethod": "none", "apiProvider": "firstParty"}"#;
 
 /// A `claude` at `program` that says it is `version`, is signed in while a
-/// file `signed-in` is beside it, writes the arguments of `auth login` to
+/// file `signed-in` is beside it, can't say while a file `unsure` is, is signed in
+/// right after it said otherwise when a file `late` is, writes the arguments of `auth login` to
 /// `login-arguments` there and then runs `login`.
 fn write_claude(program: &Path, version: &str, login: &str) {
     let script = format!(
@@ -43,6 +44,11 @@ fn write_claude(program: &Path, version: &str, login: &str) {
          case \"$1 $2\" in\n\
          '--version '*) echo '{version} (Claude Code)' ;;\n\
          'auth status')\n\
+           [ -f \"$dir/unsure\" ] && exit 2\n\
+           if [ -f \"$dir/late\" ]; then\n\
+             rm \"$dir/late\"; echo '{SIGNED_OUT}'; touch \"$dir/signed-in\"\n\
+             while kill -0 \"$(cat \"$dir/pid\")\" 2>/dev/null; do sleep 0.02; done; exit 1\n\
+           fi\n\
            if [ -f \"$dir/signed-in\" ]; then echo '{SIGNED_IN}'; else echo '{SIGNED_OUT}'; exit 1; fi ;;\n\
          'auth login')\n\
            echo \"$@\" > \"$dir/login-arguments\"\n\
@@ -52,6 +58,11 @@ fn write_claude(program: &Path, version: &str, login: &str) {
     fs::write(program, script).unwrap();
     fs::set_permissions(program, fs::Permissions::from_mode(0o755)).unwrap();
 }
+
+/// An `auth login` that records its process id in `pid` and ends once `claude` is
+/// signed in.
+const UNTIL_SIGNED_IN: &str = r#"echo $$ > "$dir/pid.tmp"; mv "$dir/pid.tmp" "$dir/pid"
+while [ ! -f "$dir/signed-in" ]; do sleep 0.02; done"#;
 
 /// An `auth login` that records its process id in `pid` and then waits far
 /// longer than [`PATIENCE`], so only being stopped can end it in time.
@@ -383,6 +394,63 @@ async fn a_sign_in_still_waiting_stops_once_claude_code_is_signed_in_another_way
 
     assert_eq!(check.status, ClaudeStatus::Ready);
     assert_eq!(check.sign_in, None);
+}
+
+/// Claude Code goes on saying it is signed in once its login ran out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_that_renews_a_login_outlives_the_old_ones_word() {
+    let setup = Setup::with_claude("2.1.296", WAITS).await;
+    fs::write(setup.path("signed-in"), "").unwrap();
+    setup.sign_in(SignInMethod::Subscription).await.unwrap();
+    let pid = setup.login_pid().await;
+
+    let check = setup.check().await;
+    setup.cancel_sign_in().await.unwrap();
+    gone(&pid).await;
+
+    assert_eq!(check.status, ClaudeStatus::Ready);
+    assert!(
+        matches!(check.sign_in, Some(SignInProgress::Waiting { .. })),
+        "{check:?}"
+    );
+    assert_eq!(setup.check().await.sign_in, None);
+}
+
+/// The sign-in ends after Claude Code said that it is signed out, and before the
+/// check asks how the sign-in goes: the fake holds its answer until the sign-in's
+/// process is gone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_that_ends_while_claude_code_is_asked_shows_signed_in() {
+    let setup = Setup::with_claude("2.1.296", UNTIL_SIGNED_IN).await;
+    setup.sign_in(SignInMethod::Subscription).await.unwrap();
+    setup.login_pid().await;
+    fs::write(setup.path("late"), "").unwrap();
+
+    let check = setup.check().await;
+
+    assert_eq!(check.status, ClaudeStatus::Ready);
+    assert_eq!(check.sign_in, None);
+}
+
+/// A Claude Code that couldn't be asked may claim its old login a moment later.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_started_while_claude_code_cannot_say_outlives_its_word() {
+    let setup = Setup::with_claude("2.1.296", WAITS).await;
+    fs::write(setup.path("signed-in"), "").unwrap();
+    fs::write(setup.path("unsure"), "").unwrap();
+    setup.sign_in(SignInMethod::Subscription).await.unwrap();
+    let pid = setup.login_pid().await;
+
+    fs::remove_file(setup.path("unsure")).unwrap();
+    let check = setup.check().await;
+    setup.cancel_sign_in().await.unwrap();
+    gone(&pid).await;
+
+    assert_eq!(check.status, ClaudeStatus::Ready);
+    assert!(
+        matches!(check.sign_in, Some(SignInProgress::Waiting { .. })),
+        "{check:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

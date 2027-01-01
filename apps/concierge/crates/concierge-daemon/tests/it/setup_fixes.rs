@@ -49,7 +49,9 @@ const FAKE_CLAUDE: &str = r#"case "$1 $2" in
 esac"#;
 
 /// A stand-in `codex`: version, `login status` that follows the file
-/// `signed-in` beside it, and a `login` that runs `login`.
+/// `signed-in` beside it, can't say while a file `unsure` is, and is signed in
+/// right after it said otherwise when a file `late` is, and a `login` that runs
+/// `login`.
 fn fake_codex(program: &Path, login: &str) {
     executable(
         program,
@@ -59,6 +61,13 @@ case "$1" in
 --version) echo 'codex-cli 0.166.0' ;;
 login)
   if [ "$2" = status ]; then
+    [ -f "$dir/unsure" ] && exit 2
+    if [ -f "$dir/late" ]; then
+      rm "$dir/late"; touch "$dir/signed-in"
+      while [ ! -f "$dir/pid" ]; do sleep 0.02; done
+      while kill -0 "$(cat "$dir/pid")" 2>/dev/null; do sleep 0.02; done
+      echo 'Not logged in' >&2; exit 1
+    fi
     [ -f "$dir/signed-in" ] && exit 0
     echo 'Not logged in' >&2; exit 1
   fi
@@ -656,6 +665,84 @@ async fn signing_in_to_codex_waits_for_the_browser_and_ends_when_codex_does() {
         })
     );
     assert_eq!(codex_of(&ready).sign_in, None);
+}
+
+/// Codex goes on saying it is signed in once its login ran out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_sign_in_that_renews_a_login_outlives_the_old_ones_word() {
+    let rig = Rig::start("exit 0", false, Some("exec sleep 60")).await;
+    fs::write(rig.path("signed-in"), "").unwrap();
+    rig.fix(
+        Harness::Codex,
+        FixAction::SignIn {
+            method: SignInMethod::Browser,
+        },
+    )
+    .await;
+
+    let check = rig.check().await;
+    rig.fix(Harness::Codex, FixAction::StopSignIn).await;
+
+    assert_eq!(codex_of(&check).status, HarnessStatus::Ready);
+    assert!(
+        matches!(
+            codex_of(&check).sign_in,
+            Some(SignInProgress::Waiting { .. })
+        ),
+        "{check:?}"
+    );
+    assert_eq!(codex_of(&rig.check().await).sign_in, None);
+}
+
+/// The sign-in ends after Codex said that it is signed out, and before the check
+/// asks how the sign-in goes: the fake holds its answer until the sign-in's process
+/// is gone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_sign_in_that_ends_while_codex_is_asked_shows_signed_in() {
+    let login = r#"echo $$ > "$dir/pid.tmp"; mv "$dir/pid.tmp" "$dir/pid"
+while [ ! -f "$dir/signed-in" ]; do sleep 0.02; done"#;
+    let rig = Rig::start("exit 0", false, Some(login)).await;
+    rig.fix(
+        Harness::Codex,
+        FixAction::SignIn {
+            method: SignInMethod::Browser,
+        },
+    )
+    .await;
+    fs::write(rig.path("late"), "").unwrap();
+
+    let check = rig.check().await;
+
+    assert_eq!(codex_of(&check).status, HarnessStatus::Ready);
+    assert_eq!(codex_of(&check).sign_in, None);
+}
+
+/// A Codex that couldn't be asked may claim its old login a moment later.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_sign_in_started_while_codex_cannot_say_outlives_its_word() {
+    let rig = Rig::start("exit 0", false, Some("exec sleep 60")).await;
+    fs::write(rig.path("signed-in"), "").unwrap();
+    fs::write(rig.path("unsure"), "").unwrap();
+    rig.fix(
+        Harness::Codex,
+        FixAction::SignIn {
+            method: SignInMethod::Browser,
+        },
+    )
+    .await;
+
+    fs::remove_file(rig.path("unsure")).unwrap();
+    let check = rig.check().await;
+    rig.fix(Harness::Codex, FixAction::StopSignIn).await;
+
+    assert_eq!(codex_of(&check).status, HarnessStatus::Ready);
+    assert!(
+        matches!(
+            codex_of(&check).sign_in,
+            Some(SignInProgress::Waiting { .. })
+        ),
+        "{check:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

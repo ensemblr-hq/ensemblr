@@ -79,6 +79,31 @@ timeline-edit = 편집
 # The tooltip of that button.
 timeline-edit-tip = 메시지 입력창에 다시 넣기
 
+## A failed turn.
+
+# Under a failed turn: what to do next. Case: signing in helps.
+timeline-failure-next-sign-in = 로그인한 뒤 메시지를 다시 보내 주세요.
+# Case: Pi, which is signed in from its own program. Keep pi and /login as they are.
+timeline-failure-next-pi = 터미널에서 pi를 실행하고 /login을 입력한 뒤 메시지를 다시 보내 주세요.
+# Case: it failed on another Machine, where signing in has to happen. $agent is the agent's name.
+timeline-failure-next-elsewhere = 이 작업을 실행한 기기에서 { $agent }에 로그인해 주세요.
+# Case: a rate limit or billing.
+timeline-failure-next-plan = 요금제와 결제 상태를 확인한 뒤 계속해 주세요.
+# Case: the message itself was declined.
+timeline-failure-next-change = 메시지를 바꿔서 다시 보내 주세요.
+# Case: sending the message again may work.
+timeline-failure-next-again = 메시지를 다시 보내 주세요.
+# Case: the provider blocked the account. Details is the toggle under this line.
+timeline-failure-next-blocked = 제공업체가 알려 준 원인은 상세 정보에서 볼 수 있어요. 문제가 해결되면 메시지를 다시 보내 주세요.
+# Case: the provider is down.
+timeline-failure-next-wait = 잠시 후 메시지를 다시 보내 주세요.
+# Case: the account may not use the model.
+timeline-failure-next-model = 다른 모델을 고른 뒤 메시지를 다시 보내 주세요.
+# Case: the conversation is too long.
+timeline-failure-next-context = 메시지를 줄이거나 새 채팅을 시작해 주세요.
+# Case: a limit, or the agent cancelled. Continue is the button under this line.
+timeline-failure-next-continue = '계속'을 누르면 중단된 곳에서 이어서 작업해요.
+
 ## The permission card's buttons.
 
 # The permission card's note while the Task is held back. $held is the reason without its final full stop.

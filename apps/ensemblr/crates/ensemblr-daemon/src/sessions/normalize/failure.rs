@@ -1,11 +1,9 @@
 //! Classified turn failures, with fallback for older driver events.
 
-use ensemblr_core::failure::{CancelledBy, DetailSource, FailureDetail, Limit};
+use ensemblr_core::failure::{DetailSource, FailureDetail};
 use ensemblr_core::terminal::Redactor;
 use ensemblr_core::timeline::TurnFailure;
-use ensemblr_harness::{
-    AssistantError, ContentBlock, FailureKind, HarnessFailure, LimitKind, TurnResult,
-};
+use ensemblr_harness::{AssistantError, ContentBlock, HarnessFailure, TurnResult};
 
 /// The stop reason of a model that refused.
 pub(super) const REFUSAL: &str = "refusal";
@@ -29,7 +27,7 @@ impl Turn {
     /// Keeps the first terminal classification and any late account limit,
     /// masking provider text from `error` with the Workspace `redactor`.
     pub(super) fn classify(&mut self, error: &HarnessFailure, redactor: &Redactor) {
-        let failure = mapped(error.kind);
+        let failure = TurnFailure::from(error.kind);
         if self.worked && account_limit(failure) {
             self.answered_limit = true;
             if self.classified_late_limit.is_none() {
@@ -149,38 +147,6 @@ const fn account_limit(failure: TurnFailure) -> bool {
         failure,
         TurnFailure::Billing | TurnFailure::RateLimit { .. }
     )
-}
-
-/// Maps the driver classification `kind` to its timeline code.
-const fn mapped(kind: FailureKind) -> TurnFailure {
-    match kind {
-        FailureKind::NotSignedIn => TurnFailure::NotSignedIn,
-        FailureKind::AccountBlocked => TurnFailure::AccountBlocked,
-        FailureKind::Billing => TurnFailure::Billing,
-        FailureKind::RateLimit => TurnFailure::RateLimit { resets_at: None },
-        FailureKind::ProviderUnavailable => TurnFailure::ProviderUnavailable,
-        FailureKind::Disconnected => TurnFailure::Disconnected,
-        FailureKind::InvalidRequest => TurnFailure::InvalidRequest,
-        FailureKind::ModelUnavailable => TurnFailure::ModelUnavailable,
-        FailureKind::ContextFull => TurnFailure::ContextFull,
-        FailureKind::Refusal => TurnFailure::Refusal,
-        FailureKind::Other => TurnFailure::Other,
-        FailureKind::Limit(limit) => TurnFailure::LimitReached {
-            limit: match limit {
-                LimitKind::Output => Limit::Output,
-                LimitKind::Turns => Limit::Turns,
-                LimitKind::Spend => Limit::Spend,
-                LimitKind::Attempts => Limit::Attempts,
-            },
-        },
-        FailureKind::Cancelled { by_hook } => TurnFailure::Cancelled {
-            by: if by_hook {
-                CancelledBy::Hook
-            } else {
-                CancelledBy::Harness
-            },
-        },
-    }
 }
 
 /// Maps an unclassified assistant `error` using the earlier turn codes.

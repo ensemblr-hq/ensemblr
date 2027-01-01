@@ -1,0 +1,1 @@
+{"group":"activity","kind":"notice","task":"00000000-0000-0000-0000-000000000001","text":"The turn failed: Claude is not signed in.","cause":{"failure":{"code":"limit_reached","limit":"turns"},"detail":"max turns"}}

@@ -90,6 +90,31 @@ timeline-edit = Изменить
 # The tooltip of that button.
 timeline-edit-tip = Вернуть в поле ввода
 
+## A failed turn.
+
+# Under a failed turn: what to do next. Case: signing in helps.
+timeline-failure-next-sign-in = Войдите и отправьте сообщение снова.
+# Case: Pi, which is signed in from its own program. Keep pi and /login as they are.
+timeline-failure-next-pi = Запустите pi в терминале, введите /login и отправьте сообщение снова.
+# Case: it failed on another Machine, where signing in has to happen. $agent is the agent's name.
+timeline-failure-next-elsewhere = Войдите в { $agent } в той системе, где это выполнялось.
+# Case: a rate limit or billing.
+timeline-failure-next-plan = Проверьте тариф и оплату, затем продолжите.
+# Case: the message itself was declined.
+timeline-failure-next-change = Измените сообщение и отправьте его снова.
+# Case: sending the message again may work.
+timeline-failure-next-again = Отправьте сообщение снова.
+# Case: the provider blocked the account. Details is the toggle under this line.
+timeline-failure-next-blocked = Причину называет провайдер в подробностях. Отправьте сообщение снова, когда это будет устранено.
+# Case: the provider is down.
+timeline-failure-next-wait = Отправьте сообщение снова через минуту.
+# Case: the account may not use the model.
+timeline-failure-next-model = Выберите другую модель и отправьте сообщение снова.
+# Case: the conversation is too long.
+timeline-failure-next-context = Сократите сообщение или начните новый чат.
+# Case: a limit, or the agent cancelled. Continue is the button under this line.
+timeline-failure-next-continue = «Продолжить» возобновит работу с места остановки.
+
 ## The permission card's buttons.
 
 # The permission card's note while the Task is held back. $held is the reason without its final full stop.

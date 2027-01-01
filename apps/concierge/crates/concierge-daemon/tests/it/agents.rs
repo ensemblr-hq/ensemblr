@@ -9,10 +9,10 @@
 use std::fs;
 
 use concierge_client::{
-    AgentSettings, Client, DefaultsWithModels, NewTaskDefaults, PermissionAnswer, TaskInfo,
-    TaskStatus, TaskSubscription, TurnOutcome, Update,
+    AgentSettings, Client, DefaultsWithModels, Entry, EntryKind, NewTaskDefaults, PermissionAnswer,
+    TaskInfo, TaskStatus, TaskSubscription, TurnOutcome, Update,
 };
-use concierge_core::{AccessLevel, ApprovalMode, Harness as TaskHarness};
+use concierge_core::{AccessLevel, ApprovalMode, Harness as TaskHarness, TurnFailure};
 use serde_json::{Value, json};
 
 use crate::support::agents::{
@@ -527,6 +527,11 @@ async fn an_agent_that_fails_says_why_in_its_row_and_to_the_agent_that_started_i
     );
     let (reason, failed) = at_work.row("toolu_s").await.result.unwrap();
     assert!(failed && reason.contains("Codex stopped"), "{reason}");
+    let entries = history(&at_work.client, at_work.task.id).await.unwrap();
+    assert!(
+        matches!(why(&entries, "toolu_s"), Some(TurnFailure::Crash { .. })),
+        "{entries:?}"
+    );
     at_work.turn.open();
     let updates = updates_until(&mut at_work.subscription, idle).await;
     assert!(updates.iter().any(|update| matches!(
@@ -576,6 +581,20 @@ async fn a_harness_that_isnt_ready_is_refused_with_the_reason() {
     let entries = history(&client, task.id).await.unwrap();
     let (reason, failed) = row(&entries, "toolu_c").unwrap().result.unwrap();
     assert!(failed && reason.contains("isn't signed in"), "{reason}");
+    assert_eq!(why(&entries, "toolu_c"), Some(TurnFailure::NotSignedIn));
+}
+
+/// Why the agent that the call `call` in `entries` set to work failed, when
+/// the history says.
+fn why(entries: &[Entry], call: &str) -> Option<TurnFailure> {
+    entries.iter().find_map(|entry| match &entry.kind {
+        EntryKind::ToolResult {
+            call: answered,
+            cause,
+            ..
+        } if answered == call => cause.as_ref().map(|cause| cause.cause.failure),
+        _ => None,
+    })
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -16,6 +16,7 @@ use crate::model::subagents::{self, Brief, SubagentState};
 use crate::model::timeline::{Item, ToolResult};
 use crate::model::tool_words::words;
 use crate::ui::parts::now_ms;
+use crate::ui::task_view::lines::failures;
 use crate::ui::task_view::{TaskView, elsewhere_label};
 use crate::words::tr;
 
@@ -92,7 +93,7 @@ fn read_image(view: &Entity<TaskView>, item: usize, open: bool, cx: &mut App) ->
     let finished = call.result.is_some();
     let details_open = this
         .history
-        .is_open(&Fold::ReadDetails(call.call.as_str().into()));
+        .is_open(&Fold::Details(call.call.as_str().into()));
     let (pictures, id) = (this.read_pictures.clone(), call.call.clone());
     let shown = read_pictures::shown_when_open(&pictures, (&id, &file), open && finished, cx);
     Some(ReadImage {
@@ -164,31 +165,38 @@ const fn card_state(state: SubagentState) -> CallState {
     }
 }
 
-/// The end of the opened card at `item`: the Subagent's result, or, with
-/// no steps and no result, a word on why there is nothing to show: one that
-/// Concierge started is still starting. Keyed by the card's item, which no message of its own uses.
+/// The end of the opened card at `item`: the Subagent's result, why it failed,
+/// or, with no steps and no result, a word on why there is nothing to show: one
+/// that Concierge started is still starting. Keyed by the card's item, which no
+/// message of its own uses.
 pub(super) fn subagent_end(
     view: &Entity<TaskView>,
     (index, item): (usize, usize),
     state: SubagentState,
     cx: &App,
 ) -> Line {
-    let (result, ours) = match view.read(cx).model.read(cx).timeline().items().get(item) {
-        Some(Item::Tool(call)) => (call.result.clone(), call.agent.is_some()),
-        _ => (None, false),
+    let id = Id::new(item.to_string(), index);
+    let timeline = view.read(cx).model.read(cx).timeline();
+    let Some(Item::Tool(call)) = timeline.items().get(item) else {
+        return Line::new(id, Entry::Slot);
     };
-    let end = match result {
+    let end = match &call.result {
         None if state == SubagentState::Stopped => {
             SubAgentResult::Nothing(tr("timeline-subagent-stopped").into())
         }
-        None if ours => SubAgentResult::Nothing(tr("timeline-subagent-starting").into()),
+        None if call.agent.is_some() => {
+            SubAgentResult::Nothing(tr("timeline-subagent-starting").into())
+        }
         None => SubAgentResult::Nothing(tr("timeline-subagent-no-result").into()),
+        Some(result) if result.is_failure() => {
+            SubAgentResult::Failed(Box::new(failures::agent(view, item, (call, result), cx)))
+        }
         Some(result) => SubAgentResult::Reported {
-            state: ended(&result),
-            markdown: result.output.into(),
+            markdown: result.output.clone().into(),
+            refused: result.refused,
         },
     };
-    Line::new(Id::new(item.to_string(), index), Entry::SubAgentResult(end))
+    Line::new(id, Entry::SubAgentResult(end))
 }
 
 /// A finished turn's work line.

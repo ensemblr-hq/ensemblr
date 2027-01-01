@@ -116,9 +116,31 @@ fn for_report(check: ClaudeCheck) -> ClaudeCheck {
     }
 }
 
+/// What `look` finds of `harness`, looked at again when a sign-in that was
+/// waiting ended meanwhile: it may have done so just after the Harness said that
+/// it is signed out.
+async fn past_its_sign_in<F: Future<Output = HarnessCheck>>(
+    shared: &Shared,
+    harness: Harness,
+    look: impl Fn() -> F,
+) -> HarnessCheck {
+    let was_waiting = shared.setup_fixes.is_signing_in(harness).await;
+    let check = Box::pin(look()).await;
+    if was_waiting && check.sign_in.is_none() && check.status == HarnessStatus::LoggedOut {
+        Box::pin(look()).await
+    } else {
+        check
+    }
+}
+
+/// The user's `codex`, as it is once a sign-in that ends meanwhile has.
+pub(crate) async fn check_codex(shared: &Shared) -> HarnessCheck {
+    past_its_sign_in(shared, Harness::Codex, || look_at_codex(shared)).await
+}
+
 /// The user's `codex`: its version, and whether `codex login status` says
 /// it is signed in. Codex checks its own credentials (ADR 0087).
-pub(crate) async fn check_codex(shared: &Shared) -> HarnessCheck {
+async fn look_at_codex(shared: &Shared) -> HarnessCheck {
     let oldest = ensemblr_codex::OLDEST_SUPPORTED;
     let Some(backend) = &shared.codex else {
         let check = missing(shared, Harness::Codex, oldest);
@@ -238,9 +260,14 @@ pub(crate) async fn ready_harnesses(shared: &Shared) -> Vec<Harness> {
     .collect()
 }
 
+/// The user's `muse`, as it is once a sign-in that ends meanwhile has.
+pub(crate) async fn check_muse(shared: &Shared) -> HarnessCheck {
+    past_its_sign_in(shared, Harness::Muse, || look_at_muse(shared)).await
+}
+
 /// The user's `muse`: its version, and whether its own `account/read` says it
 /// is signed in, which spends no prompt. We never read its login.
-pub(crate) async fn check_muse(shared: &Shared) -> HarnessCheck {
+async fn look_at_muse(shared: &Shared) -> HarnessCheck {
     let oldest = ensemblr_muse::OLDEST_SUPPORTED;
     let Some(backend) = &shared.muse else {
         let check = missing(shared, Harness::Muse, oldest);

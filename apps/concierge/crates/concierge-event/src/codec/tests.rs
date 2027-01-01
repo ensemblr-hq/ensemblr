@@ -44,6 +44,7 @@ fn a_notice_survives_a_round_trip_through_json() {
             task: TaskId::from_uuid(Uuid::from_u128(1)),
             text: "MCP server ledger did not start".to_owned(),
             remedy,
+            cause: None,
         });
 
         assert_eq!(round_trip(&event), Some(event));
@@ -59,6 +60,7 @@ fn a_notice_with_a_remedy_from_a_newer_concierge_keeps_its_text_without_one() {
         remedy: Some(NoticeRemedy::Connectors {
             connectors: vec!["ledger".to_owned()],
         }),
+        cause: None,
     });
     let json = to_json(&StoredEvent::from_event(&event)).unwrap();
     assert!(json.contains(r#""to":"connectors""#), "{json}");
@@ -75,6 +77,7 @@ fn a_notice_with_a_remedy_from_a_newer_concierge_keeps_its_text_without_one() {
             task,
             text: "MCP server ledger did not start".to_owned(),
             remedy: None,
+            cause: None,
         }))
     );
 }
@@ -398,6 +401,7 @@ fn a_subagents_work_keeps_the_call_that_started_it_and_claudes_own_leaves_it_out
             failed: false,
             refused: false,
             subagent,
+            cause: None,
         }),
     ];
     let own = Event::Activity(TaskActivity::ToolCalled {
@@ -443,6 +447,7 @@ fn a_refused_call_survives_a_round_trip_and_one_from_before_refusals_reads_as_fa
         failed: true,
         refused: true,
         subagent: None,
+        cause: None,
     });
     let old: StoredEvent = from_json(
         r#"{"group":"activity","kind":"tool_finished","task":"00000000-0000-0000-0000-000000000001","call":"c","output":"no","failed":true}"#,

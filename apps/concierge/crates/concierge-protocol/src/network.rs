@@ -143,6 +143,7 @@ mod tests {
             remedy: Some(NoticeRemedy::NetworkSettings {
                 refused: vec!["mcp.linear.app".to_owned()],
             }),
+            cause: None,
         };
         let json = serde_json::to_value(&notice).unwrap();
         assert_eq!(
@@ -157,7 +158,8 @@ mod tests {
             old,
             EntryKind::Notice {
                 text: "Stopped.".to_owned(),
-                remedy: None
+                remedy: None,
+                cause: None,
             }
         );
     }

@@ -8,7 +8,7 @@
 //! reads at the pitch of one row; the usual room goes before and after the
 //! run.
 
-use super::model::{Entry, Line};
+use super::model::{Entry, InCard, Line};
 use crate::space;
 
 /// The room above the first line.
@@ -21,7 +21,8 @@ pub const TURN: f32 = space::PAGE;
 pub const BETWEEN: f32 = space::STACK;
 
 /// The room above `this`, which follows `before` (`None` for the first
-/// line).
+/// line). An opened ledger's rows hang from their head with no gap; words among
+/// them keep their room.
 #[must_use]
 pub fn gap_above(before: Option<&Line>, this: &Line) -> f32 {
     let Some(before) = before else {
@@ -33,8 +34,6 @@ pub fn gap_above(before: Option<&Line>, this: &Line) -> f32 {
     {
         return TURN;
     }
-    // An opened ledger's rows hang from their head with no gap; words
-    // among them keep their room.
     if this.step && (before.step || opens_ledger(&before.entry)) {
         return if is_words(&before.entry) || is_words(&this.entry) {
             BETWEEN
@@ -42,10 +41,7 @@ pub fn gap_above(before: Option<&Line>, this: &Line) -> f32 {
             0.
         };
     }
-    // Sub-agents started together share one frame.
-    if matches!(&before.entry, Entry::SubAgent(card) if card.stacked)
-        && matches!(this.entry, Entry::SubAgent(_))
-    {
+    if joins_card(before, this) {
         return 0.;
     }
     if before.compact && this.compact {
@@ -57,12 +53,26 @@ pub fn gap_above(before: Option<&Line>, this: &Line) -> f32 {
     BETWEEN
 }
 
+/// Whether `this` is a sub-agent's card in the frame of the one `before` is or
+/// ends: sub-agents started together share one.
+pub(super) fn joins_card(before: &Line, this: &Line) -> bool {
+    let goes_on = match &before.entry {
+        Entry::SubAgent(card) => card.stacked && !card.open,
+        _ => before.in_card == InCard::Last { stacked: true },
+    };
+    goes_on && matches!(this.entry, Entry::SubAgent(_))
+}
+
 /// Whether `entry` heads a ledger its steps hang from once opened.
 const fn opens_ledger(entry: &Entry) -> bool {
     matches!(entry, Entry::Work(_) | Entry::SubAgent(_))
 }
 
-/// Whether `entry` is words, the agent's or a command's, rather than a row.
+/// Whether `entry` is words, the agent's, a command's or a sub-agent's at its
+/// end, rather than a row.
 const fn is_words(entry: &Entry) -> bool {
-    matches!(entry, Entry::Answer(_) | Entry::Printed(_))
+    matches!(
+        entry,
+        Entry::Answer(_) | Entry::Printed(_) | Entry::SubAgentResult(_)
+    )
 }

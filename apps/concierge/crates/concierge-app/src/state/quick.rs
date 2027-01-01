@@ -21,6 +21,7 @@ use gpui::{AppContext as _, Context, Entity, EventEmitter, Subscription, Task};
 
 use crate::model::attachments::{Attachments, NO_FOLDERS_QUICK};
 use crate::model::draft::{Draft, DraftFor, took_edit};
+use crate::model::failure::CONTINUE;
 use crate::model::placement::Accounts;
 use crate::model::quick::{Answer, Phase};
 use crate::model::timeline::{Item, Timeline};
@@ -224,6 +225,22 @@ impl QuickPanelState {
         }
         self.save_when_busy_changes(cx);
         cx.notify();
+    }
+
+    /// Has the Chat pick up the turn that stopped. What the box holds stays.
+    pub(crate) fn continue_chat(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(chat) = self.chat.as_ref().map(|chat| chat.model.clone()) else {
+            return;
+        };
+        let number = questions(chat.read(cx).timeline()) + 1;
+        if chat.update(cx, |chat, cx| chat.send_unboxed(CONTINUE.to_owned(), cx)) {
+            self.phase = Phase::Asking;
+            self.question = Some(CONTINUE.to_owned());
+            self.asked_with = Vec::new();
+            self.error = None;
+            self.number = number;
+            self.refresh(cx);
+        }
     }
 
     /// Whether asking from the Quick panel is paused for this app's restart.

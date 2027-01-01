@@ -252,6 +252,18 @@ fn check(scene: Scene) -> SetupCheck {
     }
 }
 
+/// What the daemon says while a sign-in to Muse Code waits for the user and
+/// Claude Code is ready.
+pub(super) fn muse_signing_in() -> SetupCheck {
+    SetupCheck {
+        claude: ClaudeCheck {
+            status: ClaudeStatus::Ready,
+            ..claude_check(Scene::MuseSigningIn)
+        },
+        harnesses: vec![muse_check(Scene::MuseSigningIn)],
+    }
+}
+
 /// What the daemon found of Claude Code in `scene`. Returns that check.
 fn claude_check(scene: Scene) -> ClaudeCheck {
     let found = ClaudeCheck {

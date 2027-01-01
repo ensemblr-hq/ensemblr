@@ -237,6 +237,7 @@ fn activity(rng: &mut Rng) -> TaskActivity {
             failed: rng.chance(),
             refused: false,
             subagent: None,
+            cause: None,
         },
         _ => {
             let change = if rng.chance() {

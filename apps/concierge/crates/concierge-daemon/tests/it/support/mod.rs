@@ -1187,7 +1187,11 @@ pub(crate) async fn notices(client: &Client, task: TaskId) -> Vec<(String, Optio
         .entries
         .into_iter()
         .filter_map(|entry| match entry.kind {
-            EntryKind::Notice { text, remedy } => Some((text, remedy)),
+            EntryKind::Notice {
+                text,
+                remedy,
+                cause: None,
+            } => Some((text, remedy)),
             _ => None,
         })
         .collect()

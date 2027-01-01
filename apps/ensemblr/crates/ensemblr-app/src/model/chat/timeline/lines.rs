@@ -31,7 +31,7 @@ use std::path::{Path, PathBuf};
 use ensemblr_client::SessionDetail;
 use ensemblr_core::HarnessId;
 use ensemblr_core::timeline::TimelineSeq;
-use ensemblr_ui::timeline::{Entry, Id, Line};
+use ensemblr_ui::timeline::{Entry, Id, InCard, Line};
 use gpui::SharedString;
 
 pub(crate) use self::calls::input_text;
@@ -293,17 +293,19 @@ fn mark_latest(lines: &mut [Line]) {
 }
 
 /// Subagents started together share a frame: a card followed at once by
-/// another is stacked on it.
+/// another is stacked on it, and so is the last line of an opened one.
 fn stack_subagents(lines: &mut [Line]) {
     for at in 1..lines.len() {
         let next_is_card = lines
             .get(at)
             .is_some_and(|line| matches!(line.entry, Entry::SubAgent(_)) && !line.step);
-        if let Some(Line {
-            entry: Entry::SubAgent(card),
-            ..
-        }) = lines.get_mut(at - 1)
-        {
+        let Some(before) = lines.get_mut(at - 1) else {
+            continue;
+        };
+        if let InCard::Last { stacked } = &mut before.in_card {
+            *stacked = next_is_card;
+        }
+        if let Entry::SubAgent(card) = &mut before.entry {
             card.stacked = next_is_card;
         }
     }

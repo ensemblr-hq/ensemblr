@@ -50,14 +50,14 @@ for the work, then the answer.
 | Thinking | Ensemblr | One line: "Thought for 12s". One click opens its text in secondary, indented to the label. While it streams: the working mark and its last sentence. |
 | Tool call | Ensemblr | One 28 px line: the kind's icon, the verb in ink, the target in mono, the duration flush right. Running shows the working mark in the duration's place. Failed shows the triangle and the duration. Done carries no mark. The chevron shows only on hover or while open. One click opens the input and the first 2 KB of output on the sunken step, indented to the verb. The input is the command for a shell call, a compact −/+ diff for an edit or a write, the URL or query for web, and pretty JSON for MCP and anything else. Awaiting approval shows the diamond in the needs colour and "Waiting for you". In Ensemblr the path of a Read, Write or Edit (and an image read) is a quiet link. It is unchanged at rest, takes an underline in its own colour while the pointer is on its line, and turns link ink with a link-coloured underline when the pointer is on the path itself; it dims while pressed and is a keyboard stop of its own. Its tip says "Open in a tab", with the full path in mono under it when the line shows the path shortened. A click opens the file in a tab: its diff when a finished edit or write left a change the worktree still has, else the file as it is now. The rest of the line still opens and folds the call. A ranged Read opens its file at its first line. A right click on the line offers Open in Tab, Open Diff in Tab while the worktree has a change to the file, Copy Path and Show in Folder. Concierge leaves the path as text. |
 | Image read | both | A read whose file is called as a picture is (png, jpg, gif, webp, heic, bmp, tiff, svg), or whose result returned an image, on any Harness. Its line is a tool call's with the picture's icon, worded as the preset words a read. Opened, it shows the picture first, indented to the verb: as wide as the column allows and at most 320 tall, its shape kept, rounded on the surface step, its name and size in pixels muted under it. One click on the picture opens the file the agent read in a preview tab in Ensemblr, and in the system's viewer in Concierge. In Ensemblr the picture takes a thin ring in the link colour under the pointer and dims while pressed, as the path does; its tip says "Open in a tab" under the same rule as the path's. A right click on it offers Open in Tab, Open in Image Viewer, Show in Folder and Copy Path. The call's raw input and output wait under a small Details disclosure, folded until opened. A picture that can't show is a quiet placeholder with the file's name and why. |
-| Sub-agent | Ensemblr | A card on the surface step: its mark, what it was asked, its kind, "14 steps · 2m 11s", and a chevron. Cards that sit back to back share one frame, split by hairlines: the first rounds only its top corners, the last only its bottom ones, those between none, and each card's hover stays in its own band. An opened card ends the frame above its steps. Its steps are folded until it is opened; in Ensemblr they are open while it runs. Opened, it shows its steps as ledger lines, then its result as Markdown. A finished one's mark is the check in ink, not green. |
+| Sub-agent | Ensemblr | A card on the surface step: its mark, what it was asked, its kind, "14 steps · 2m 11s", and a chevron. Cards that sit back to back share one frame, split by hairlines: the first rounds only its top corners, the last only its bottom ones, those between none, and each card's hover stays in its own band. Its steps are folded until it is opened; in Ensemblr they are open while it runs. Opened, it shows its steps as ledger lines and then its end, all inside the card's frame, which goes on to the next card (ADR 0328). The end is its result as Markdown, or for one that failed the failure row: the sentence, what to do, the raw error under Details, and only the ways on that work from there. A finished one's mark is the check in ink, not green. |
 | Task list | Ensemblr | One line: "Tasks · 3 of 7 done". It stays open while its turn runs, and folds to the line when the turn ends. |
 | Approval card | both | The attention card (`rounded_xl`, border, surface, `shadow_sm`, an accent edge): the call in words ("Claude wants to run a command"), why it asks, the call's input in mono on the sunken step, then Details on the left and Deny, the lasting allow and the one-time allow on the right. |
 | Question card | Concierge | The card with its steps, options, Something else…, a note, a preview, then Decline, Back and the button that goes on. The row the keyboard is on takes the ink fill and edge. |
 | Approval or Question, resolved | Ensemblr | One line: the shield or the question mark, the outcome word in ink ("Allowed", "Denied", "Withdrawn"), and the tool and target, or the answer straight after the Question. |
 | Changes | both | What a turn made or changed, under its answer. Concierge shows files as tiles: pictures as thumbnails, the rest as file rows ("Created · CSV · 32 bytes"), each opening in one click. Ensemblr shows a diff summary: a head with the tally, the +/− and Restore, then one row of chips with each file's name, the biggest change first, and "9 more" for the rest. Shown whole, each file gets a row with its folder and +/−. Every chip and row opens its diff. One entry kind with two presentations, file tiles and diff rows. Tiles past the grid's first row fold away until the user shows them all (see "A turn's files" below). |
 | Notice | Ensemblr | A centred line of `SMALL` secondary text between two hairlines: context compacted, a message queued, "You stopped the turn". |
-| Failure | Ensemblr | The triangle, one sentence in `BODY` 500, a second line in secondary saying what happens next, and only the recoveries that failure earns, as small outline buttons. A rate limit counts down. It is announced as an alert. A stopped turn is a notice, not a failure. |
+| Failure | Ensemblr | The triangle, one sentence in `BODY` 500 that names the Harness and is the same in both apps (`failures::sentence`), a second line in secondary saying what happens next, the Harness's own words under a Details toggle that starts closed, and only the recoveries that failure earns, as small buttons. The first one on the newest failure is the primary button. A rate limit counts down. It is announced as an alert. A stopped turn is a notice, not a failure. |
 | Loading older | Ensemblr | Three flat bars at a line's height, with no shimmer. |
 
 ## A turn, live and settled
@@ -87,8 +87,9 @@ for the work, then the answer.
   Markdown), and Copy as plain text in its menu. The row is visible on the
   latest turn and shows on hover on earlier turns. The turn's Changes follow
   the actions.
-- **A turn that ends in a failure** folds like any other. Its work line
-  says why it failed, so the failure shows without opening it.
+- **A turn that ends in a failure** folds like any other. Its failure row
+  stays in view under the work line, which leaves the reason to it, so the
+  failure shows without opening anything and is said once.
 
 ## A turn's files
 
@@ -187,7 +188,9 @@ Drawing Concierge's history through it settled these points:
   line's hover ends at its head's right edge, never past the card or the
   work line it opened from.
 - Five entries join the sketch's. `Printed` is what a local command
-  printed, under its name. `SubAgentResult` is an opened card's report.
+  printed, under its name. `SubAgentResult` is an opened card's end: its
+  report, its `Failure`, or why there is nothing. A card's lines are built
+  with `as_card_step`, and `Line.in_card` says where each sits in the frame.
   `Work` is a settled turn's line and `Working` the working row, which also
   draws the quieter "at work on another Machine" row. `Slot` is a place the
   app fills itself; Concierge's Question card, which owns the keyboard,
@@ -203,6 +206,11 @@ Drawing Concierge's history through it settled these points:
   source. `Changes::Diff` lists files with their +/−.
 - A failure's recoveries and a refused prompt's ways out are the same
   `Recovery` buttons, handed to the app's `recover` callback.
+- `ensemblr_ui::failures` has what both apps say of a failure: the sentence,
+  the shared buttons' words, Details, the status pages and a failed agent's
+  row (`of_agent`). The line on what to do next, and the recoveries, are each
+  app's own table (`model::chat::failure` in Ensemblr, `model::failure` in
+  Concierge).
 - Copy as plain text is a small menu button beside Copy under the final
   answer. Both show on the newest answer and on hover on earlier ones, and
   their line is there either way, so the row keeps its height.
@@ -215,9 +223,8 @@ Drawing Concierge's history through it settled these points:
   the call counts, and the last call when it failed with nothing said
   after. `settle` applies it to an app's `Line`s, as Ensemblr will in
   climb 4. Concierge applies it to its daemon's items in `model::rows`,
-  which keeps only what is Concierge's own: why a turn failed from how
-  its daemon ended it, the failure notice the work line replaces, where a
-  Subagent card's steps go, and each turn's Outputs at its end. The rule's
+  which keeps only what is Concierge's own: where a Subagent card's steps
+  go, and each turn's Outputs at its end. The rule's
   tests are in `ensemblr-ui`, and Concierge's tests still pin its rows.
 
 ### Ensemblr on the timeline

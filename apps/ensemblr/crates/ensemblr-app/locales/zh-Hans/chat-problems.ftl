@@ -14,9 +14,6 @@ chat-problems-not-sent-yet = 尚未发送
 
 chat-problems-never-answered = 尚未回复。
 
-# The disclosure under a failure, a notice and a start block.
-chat-problems-details = 详情
-
 # The toggle of a running sign-in's output, apart from the failure's own Details.
 chat-problems-sign-in-output = 登录输出
 
@@ -210,8 +207,5 @@ chat-problems-continues-at = 将在 { $time } 继续
 chat-problems-afk-continues-at = 离开模式将在 { $time } 继续
 # A tooltip's addition while a Continue at reset is armed.
 chat-problems-tooltip-continues = 将在 { $time } 继续
-# The HTTP status line under a failure's detail. $status is the code.
-# Same as English.
-chat-problems-http-status = HTTP { $status }
 # The start block's second sentence. $ago is how long ago, such as "4 min ago".
 chat-problems-last-answered = 上次回复于 { $ago }。

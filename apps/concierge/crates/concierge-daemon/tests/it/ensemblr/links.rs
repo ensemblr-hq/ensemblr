@@ -265,7 +265,7 @@ async fn a_project_link_taken_away_stops_its_working_tasks_and_says_why() {
     let (history, _) = client.attach(task).await.unwrap();
     assert!(history.iter().any(|entry| matches!(
         &entry.kind,
-        EntryKind::Notice { text, remedy: Some(NoticeRemedy::Continue) }
+        EntryKind::Notice { text, remedy: Some(NoticeRemedy::Continue), cause: None }
             if text == "Claude stopped because the Task's linked Ensemblr Projects changed."
     )));
     assert_eq!(ensemblr.mint_scopes(), [scope(&["p-1"])]);

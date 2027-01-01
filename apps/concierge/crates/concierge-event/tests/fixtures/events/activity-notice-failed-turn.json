@@ -1,0 +1,1 @@
+{"group":"activity","kind":"notice","task":"00000000-0000-0000-0000-000000000001","text":"The turn failed: Claude is not signed in.","cause":{"failure":{"code":"not_signed_in"},"detail":"OAuth token refresh failed (400): invalid_grant","http_status":400}}

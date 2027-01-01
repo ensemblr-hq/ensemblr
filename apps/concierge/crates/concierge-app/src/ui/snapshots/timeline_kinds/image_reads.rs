@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use ensemblr_ui::timeline::read_pictures::{NO_FILE, TOO_LARGE};
 use ensemblr_ui::timeline::{
-    CallInput, CallState, Entry, ImageShown, Line, Picture, ReadImage, SubAgent, SubAgentResult,
-    ToolCall, ToolKind, WorkLine,
+    CallInput, CallState, Entry, ImageShown, InCard, Line, Picture, ReadImage, SubAgent,
+    SubAgentResult, ToolCall, ToolKind, WorkLine,
 };
 use gpui::RenderImage;
 use image::{Frame, RgbaImage};
@@ -179,17 +179,17 @@ pub(super) fn sub_agent_table() -> Vec<Line> {
         every_kind(&CallState::Done)
             .into_iter()
             .take(2)
-            .map(Line::as_step),
+            .map(|line| line.as_card_step(InCard::Inside)),
     );
     lines.push(
         line(
             "agent",
             Entry::SubAgentResult(SubAgentResult::Reported {
                 markdown: format!("Scores out of 10.\n\n{SCORES}").into(),
-                state: CallState::Done,
+                refused: false,
             }),
         )
-        .as_step(),
+        .as_card_step(InCard::Last { stacked: false }),
     );
     lines
 }
@@ -200,7 +200,15 @@ pub(super) fn nested(technical: bool) -> Vec<Line> {
     let card = agent("agent", "Council r1: Claude member", CallState::Running);
     let steps = || every_kind(&CallState::Done).into_iter().take(3);
     let mut lines = vec![card];
-    lines.extend(steps().map(Line::as_step));
+    lines.extend(
+        steps()
+            .zip([
+                InCard::Inside,
+                InCard::Inside,
+                InCard::Last { stacked: false },
+            ])
+            .map(|(line, place)| line.as_card_step(place)),
+    );
     lines.push(line(
         "work",
         Entry::Work(WorkLine {

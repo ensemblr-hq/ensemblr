@@ -19,6 +19,7 @@ mod agent;
 mod automation;
 mod connector;
 mod ensemblr;
+mod failure;
 mod files;
 mod folder;
 mod permission;
@@ -30,6 +31,7 @@ mod task;
 pub use automation::{StoredAutomation, StoredAutomationEvent, StoredRun, StoredRunOutcome};
 pub use connector::StoredConnectorChoices;
 pub use ensemblr::StoredEnsemblrProject;
+pub use failure::{StoredCancelledBy, StoredFailureCause, StoredLimit, StoredTurnFailure};
 pub use files::{
     StoredBlobRef, StoredFileContent, StoredFilesEvent, StoredProjectFile, StoredProjectFileRoot,
     StoredScratchFile,
@@ -248,6 +250,9 @@ pub enum StoredActivity {
         /// As in `Message`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         subagent: Option<String>,
+        /// Absent unless an agent's work failed, and before causes were kept.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cause: Option<StoredFailureCause>,
     },
     OutputRecorded {
         task: Uuid,
@@ -259,6 +264,9 @@ pub enum StoredActivity {
         text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         remedy: Option<StoredNoticeRemedy>,
+        /// Absent unless a turn failed, and before causes were kept.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cause: Option<StoredFailureCause>,
     },
     CommandOutput {
         task: Uuid,

@@ -125,20 +125,8 @@ chat-timeline-recovery-edit-prompt = Изменить промпт
 # A recovery's button. Case: Recovery::ChangePermissionMode
 chat-timeline-recovery-change-permission-mode = Изменить режим разрешений
 
-# A recovery's button. Case: Recovery::SignIn
-chat-timeline-recovery-sign-in = Войти
-
-# A recovery's button. Case: Recovery::SwitchModel
-chat-timeline-recovery-switch-model = Сменить модель
-
 # A recovery's button. Case: Recovery::NewSession
 chat-timeline-recovery-new-session = Новая сессия
-
-# A recovery's button. Case: Recovery::StatusPage
-chat-timeline-recovery-open-status-page = Открыть страницу статуса
-
-# A recovery's button. Case: Recovery::OpenDiagnostics
-chat-timeline-recovery-open-diagnostics = Открыть диагностику
 
 # A recovery's button. Case: Recovery::OpenSetup
 chat-timeline-recovery-open-setup = Открыть настройку
@@ -320,29 +308,6 @@ chat-timeline-outcome-replaced = заменено
 # The line of background work that ended. $kind is its kind and $outcome how it ended, as words.
 chat-timeline-background-ended = { $kind }: { $outcome }
 
-# A failed turn's sentence. $agent is the Session's Harness, or "The agent" when unknown.
-chat-timeline-failure-rate-limit = { $agent }: достигнут лимит запросов тарифа.
-chat-timeline-failure-billing = Аккаунт провайдера не может оплатить этот ход.
-chat-timeline-failure-refusal = Модель отказалась отвечать.
-# $status is the exit status of its process.
-chat-timeline-failure-crash-status = { $agent } остановился: его процесс завершился со статусом { $status }.
-chat-timeline-failure-crash-killed = { $agent } остановился: его процесс был принудительно завершён.
-chat-timeline-failure-disconnected = { $agent } потерял связь с провайдером.
-chat-timeline-failure-not-signed-in = { $agent }: вход не выполнен.
-chat-timeline-failure-other = Ход завершился сбоем.
-chat-timeline-failure-account-blocked = Провайдер { $agent } заблокировал этот аккаунт.
-chat-timeline-failure-provider-unavailable = Провайдер { $agent } недоступен.
-chat-timeline-failure-invalid-request = Провайдер отклонил запрос.
-chat-timeline-failure-model-unavailable = Модель недоступна для этого аккаунта.
-chat-timeline-failure-context-full = Диалог больше не помещается в контекстное окно модели.
-# The sentence for a turn that hit a limit.
-chat-timeline-limit-output = Модель достигла лимита вывода для этого хода.
-chat-timeline-limit-turns = { $agent }: достигнут лимит ходов.
-chat-timeline-limit-spend = { $agent }: достигнут лимит расходов на этот ход.
-chat-timeline-limit-attempts = { $agent }: попытки закончились.
-# The sentence for a turn that was cancelled.
-chat-timeline-cancelled-harness = { $agent } отменил ход.
-chat-timeline-cancelled-hook = Хук остановил ход.
 # The second line of a rate-limit row whose reset has passed. $time is a clock time.
 chat-timeline-reset-passed = Сброс был в { $time }.
 

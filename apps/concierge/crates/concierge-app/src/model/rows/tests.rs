@@ -8,7 +8,7 @@ use concierge_client::{Author, Entry, EntryId, EntryKind, PermissionPrompt, Turn
 use concierge_core::{MachineId, OutputChange};
 
 use super::{
-    Activity, Facts, Fold, History, OutputFile, Row, WorkSummary, activity, tally, turn_began,
+    Activity, Facts, Fold, History, OutputFile, Row, Step, WorkSummary, activity, tally, turn_began,
 };
 use crate::model::timeline::Timeline;
 
@@ -88,6 +88,7 @@ fn returns(call: &str, failed: bool) -> EntryKind {
         output: "ok".to_owned(),
         failed,
         refused: false,
+        cause: None,
     }
 }
 
@@ -134,10 +135,11 @@ fn shown(timeline: &Timeline, live: bool) -> Vec<Row> {
     rows_of(timeline, live, live, &[])
 }
 
+/// The row of the item at `item`, no part of a turn's work.
 fn item(item: usize) -> Row {
     Row::Item {
         item,
-        step: false,
+        step: Step::No,
         answer: false,
     }
 }
@@ -146,12 +148,13 @@ fn item(item: usize) -> Row {
 fn answer(item: usize) -> Row {
     Row::Item {
         item,
-        step: false,
+        step: Step::No,
         answer: true,
     }
 }
 
-fn tool(item: usize, step: bool) -> Row {
+/// The row of the finished call at `item`, a step of `step`.
+fn tool(item: usize, step: Step) -> Row {
     Row::Tool {
         item,
         done: true,
@@ -192,8 +195,8 @@ fn the_turn_claude_is_on_shows_every_step_and_that_it_is_working() {
         [
             item(0),
             item(1),
-            tool(2, false),
-            tool(3, false),
+            tool(2, Step::No),
+            tool(3, Step::No),
             item(4),
             Row::Working
         ]
@@ -213,11 +216,11 @@ fn an_opened_turn_shows_its_steps_under_its_row() {
         [
             Row::Item {
                 item: 1,
-                step: true,
+                step: Step::Work,
                 answer: false,
             },
-            tool(2, true),
-            tool(3, true),
+            tool(2, Step::Work),
+            tool(3, Step::Work),
             answer(4),
         ]
     );
@@ -251,7 +254,7 @@ fn an_earlier_turn_is_over_while_claude_works_on_the_next() {
                 item: 6,
                 done: false,
                 open: false,
-                step: false,
+                step: Step::No,
                 cut_off: false,
             },
             Row::Working,
@@ -301,11 +304,11 @@ fn claudes_last_words_stay_out_of_the_fold_when_a_tool_call_came_after_them() {
         [
             Row::Item {
                 item: 1,
-                step: true,
+                step: Step::Work,
                 answer: false,
             },
-            tool(2, true),
-            tool(4, true),
+            tool(2, Step::Work),
+            tool(4, Step::Work),
             answer(3),
         ]
     );
@@ -622,6 +625,7 @@ fn answered_questions_stay_in_view_when_the_turn_folds() {
     assert_eq!(rows.get(2..), Some(&[item(2), answer(4)][..]));
 }
 
+/// Withdrawn Questions leave a result and no Questions in the history.
 #[test]
 fn a_call_whose_questions_wait_hides_behind_their_card() {
     let mut timeline = timeline(vec![
@@ -630,7 +634,6 @@ fn a_call_whose_questions_wait_hides_behind_their_card() {
     ]);
     assert_eq!(shown(&timeline, true), [item(0), Row::Working]);
 
-    // Withdrawn: the call has a result and no Questions in the history.
     add(&mut timeline, 3, returns("q1", true));
     assert_eq!(
         shown(&timeline, true),
@@ -640,7 +643,7 @@ fn a_call_whose_questions_wait_hides_behind_their_card() {
                 item: 1,
                 done: true,
                 open: false,
-                step: false,
+                step: Step::No,
                 cut_off: false,
             },
             Row::Working,

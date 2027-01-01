@@ -372,7 +372,7 @@ fn render_stop(stop: Stop, mode: ThemeMode, path: &Path) {
             opened.hover_probed(&button);
             opened.cx.advance_clock(TIP_DELAY);
         }
-        Stop::Focused => focus_by_keyboard(&mut opened, &button),
+        Stop::Focused => focus_by_keyboard(&mut opened, &button, 0.),
     }
     opened.redraw();
     opened.save(path);
@@ -385,13 +385,15 @@ const TIP_DELAY: Duration = Duration::from_millis(600);
 const MOST_TABS: usize = 60;
 
 /// Moves the keyboard back from the window's last control, with Shift+Tab,
-/// until the button probed as `button` in `opened` shows that it has it.
+/// until the button probed as `button` in `opened` shows that it has it, in the
+/// button or within `room` pixels around it, where some draw their ring. A control
+/// that near with a ring of its own would end the search too soon.
 ///
 /// # Panics
 ///
 /// When no press reaches the button.
-fn focus_by_keyboard(opened: &mut Opened, button: &str) {
-    let at_rest = shown_at(opened, button);
+pub(super) fn focus_by_keyboard(opened: &mut Opened, button: &str, room: f32) {
+    let at_rest = shown_at(opened, button, room);
     let reached = (0..MOST_TABS).any(|_| {
         opened.in_window(|_, window, cx| {
             if window.focused(cx).is_none() {
@@ -399,16 +401,17 @@ fn focus_by_keyboard(opened: &mut Opened, button: &str) {
             }
             window.dispatch_keystroke(Keystroke::parse("shift-tab").unwrap(), cx);
         });
-        shown_at(opened, button) != at_rest
+        shown_at(opened, button, room) != at_rest
     });
     assert!(reached, "Shift+Tab never reached {button}");
 }
 
-/// What `opened` shows where the control probed as `name` is.
-fn shown_at(opened: &mut Opened, name: &str) -> RgbaImage {
+/// What `opened` shows where the control probed as `name` is, and `room` pixels
+/// around it.
+fn shown_at(opened: &mut Opened, name: &str, room: f32) -> RgbaImage {
     let frame = opened.cx.capture_screenshot(opened.window).unwrap();
     let width = opened.in_window(|_, window, _| f32::from(window.viewport_size().width));
-    let bounds = ensemblr_ui::probe::bounds(name).unwrap();
+    let bounds = ensemblr_ui::probe::bounds(name).unwrap().dilate(px(room));
     #[expect(
         clippy::cast_precision_loss,
         clippy::cast_possible_truncation,

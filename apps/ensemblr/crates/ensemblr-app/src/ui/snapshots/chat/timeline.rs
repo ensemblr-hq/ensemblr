@@ -44,6 +44,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("timeline-failures-codes-1", failure_scenes::codes_one),
         scene("timeline-failures-codes-2", failure_scenes::codes_two),
         scene("timeline-failures-codes-3", failure_scenes::codes_three),
+        scene("timeline-failures-codes-4", failure_scenes::codes_four),
         scene("timeline-failures-details", failure_scenes::details),
         scene("timeline-failure-signing-in", failure_scenes::signing_in),
         scene("timeline-notices-harness", failure_scenes::notices),
@@ -82,6 +83,9 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("timeline-rail-awake", rail_awake),
         scene("timeline-expanded-all", expanded_all),
         scene("timeline-subagents", subagents),
+        scene("timeline-subagent-failed-closed", subagent_failed_closed),
+        scene("timeline-subagent-failed-open", subagent_failed_open),
+        scene("timeline-subagent-failed-details", subagent_failed_details),
         scene("timeline-prompt-clamped", clamped),
         scene("timeline-prompt-expanded", expanded),
         scene("timeline-settled", settled),
@@ -465,6 +469,42 @@ fn subagents(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         )
     };
     scene(SessionState::Idle, chrome, window, cx, make, as_made)
+}
+
+/// The failed Subagent between two finished ones, with `open` toggled, in
+/// `chrome` and `window`, through `cx`.
+fn subagent_failed(
+    open: &'static [TimelineSeq],
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let make = move |cx: &mut App| {
+        timeline(
+            fixtures::failed_subagent(),
+            Vec::new(),
+            fixtures::idle_detail(),
+            open,
+            cx,
+        )
+    };
+    scene(SessionState::Idle, chrome, window, cx, make, as_made)
+}
+
+/// The failed Subagent's card shut.
+fn subagent_failed_closed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    subagent_failed(&[], chrome, window, cx)
+}
+
+/// The failed Subagent's card open, its Details shut.
+fn subagent_failed_open(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    subagent_failed(&[fixtures::FAILED_SUBAGENT.0], chrome, window, cx)
+}
+
+/// The failed Subagent's card and its Details open.
+fn subagent_failed_details(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    const OPEN: [TimelineSeq; 2] = [fixtures::FAILED_SUBAGENT.0, fixtures::FAILED_SUBAGENT.1];
+    subagent_failed(&OPEN, chrome, window, cx)
 }
 
 /// T8: a long prompt cut short, with its attachments.

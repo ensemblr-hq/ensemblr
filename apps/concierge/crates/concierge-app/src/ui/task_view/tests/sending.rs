@@ -187,6 +187,7 @@ fn the_continue_link_of_a_stopped_turn_sends_continue_and_then_goes(cx: &mut Tes
         EntryKind::Notice {
             text: "Claude stopped because the Task moved out of its Project.".to_owned(),
             remedy: Some(NoticeRemedy::Continue),
+            cause: None,
         },
     )];
     attach(&model, stopped, TaskStatus::Idle, cx);

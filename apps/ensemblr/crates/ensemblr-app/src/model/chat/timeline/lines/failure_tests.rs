@@ -9,8 +9,10 @@ use ensemblr_core::HarnessId;
 use ensemblr_core::failure::{ContinueBy, DetailSource, FailureDetail};
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::permission::RefuseReason;
-use ensemblr_core::timeline::{EntryKind, SessionNotice, TimelineSeq, TurnFailure};
-use ensemblr_ui::timeline::{ChoiceStyle, Entry, Failure, SLOT_ID};
+use ensemblr_core::timeline::{
+    EntryKind, SessionNotice, SubagentOutcome, TimelineSeq, TurnFailure,
+};
+use ensemblr_ui::timeline::{ChoiceStyle, Entry, Failure, InCard, SLOT_ID, SubAgentResult};
 
 use super::tests::{facts, row};
 use super::{Built, Facts, ResetFacts, Row, SignInFacts, build};
@@ -68,6 +70,75 @@ fn a_failure_with_a_detail_offers_it_closed_and_open_on_demand() {
     assert_eq!(shut.status.as_deref(), Some("HTTP 429"));
     let opened = failure_of(&lines(&rows, ResetFacts::default(), &[2]), 0);
     assert!(opened.detail.expect("a detail").open);
+}
+
+/// A Subagent's card at `seq`, which ended as `outcome` saying `said`.
+fn subagent_row(seq: u64, outcome: SubagentOutcome, said: &str) -> Row {
+    let call = format!("call-{seq}");
+    row(
+        entry(
+            seq,
+            1,
+            EntryKind::SubagentStarted {
+                call: call.clone(),
+                description: "Check the totals".to_owned(),
+            },
+        ),
+        vec![entry(
+            seq + 1,
+            1,
+            EntryKind::SubagentEnded {
+                call,
+                outcome,
+                summary: said.to_owned(),
+            },
+        )],
+    )
+}
+
+/// Its Details fold by the entry that ended it, so the card stays open.
+#[test]
+fn an_opened_failed_subagent_shows_the_failure_row_in_the_block_of_its_neighbours() {
+    let rows = [
+        subagent_row(2, SubagentOutcome::Completed, "Fine."),
+        subagent_row(4, SubagentOutcome::Failed, "API Error: 500"),
+        subagent_row(6, SubagentOutcome::Completed, "Fine."),
+    ];
+    let failure = |open: &[u64]| {
+        let built = lines(&rows, ResetFacts::default(), open);
+        assert_eq!(built.lines.len(), 4);
+        let line = built.lines[2].clone();
+        assert_eq!(line.in_card, InCard::Last { stacked: true });
+        let Entry::SubAgentResult(SubAgentResult::Failed(failure)) = line.entry else {
+            panic!("{line:?}");
+        };
+        *failure
+    };
+
+    let closed = failure(&[4]);
+    assert_eq!(closed.title, "Claude Code stopped with an error.");
+    assert!(closed.next.is_some());
+    assert_eq!(closed.recoveries, []);
+    let detail = closed.detail.unwrap();
+    assert_eq!(detail.text, ["API Error: 500"]);
+    assert!(!detail.open);
+    assert!(failure(&[4, 5]).detail.unwrap().open);
+}
+
+#[test]
+fn a_signed_out_pi_gets_its_command() {
+    let rows = [failure_row(2, TurnFailure::NotSignedIn, None)];
+    let detail = idle_detail();
+    let ignored: HashSet<PathBuf> = HashSet::new();
+    let built = build(
+        &rows,
+        &Facts {
+            agent: Some(HarnessId::Pi),
+            ..facts(&detail, &ignored)
+        },
+    );
+
+    assert_eq!(failure_of(&built, 0).command.as_deref(), Some("pi"));
 }
 
 #[test]

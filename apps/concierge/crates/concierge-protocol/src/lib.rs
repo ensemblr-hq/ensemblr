@@ -110,10 +110,10 @@ pub use storage::{
     TrashRefusal,
 };
 pub use task::{
-    Answer, AnswerId, Author, Collaborator, ContextWindowUsage, Entry, EntryId, EntryKind,
-    HeldMessage, HistoryCursor, HistoryPage, PermissionAnswer, PermissionPrompt, PromptAgent,
-    Resolution, RunningSubagent, Sharing, TaskInfo, TaskState, TaskStatus, TurnOutcome,
-    WaitingChange, turn_failed_notice,
+    Answer, AnswerId, Author, Collaborator, ContextWindowUsage, Entry, EntryCause, EntryId,
+    EntryKind, HeldMessage, HistoryCursor, HistoryPage, PermissionAnswer, PermissionPrompt,
+    PromptAgent, Resolution, RunningSubagent, Sharing, TaskInfo, TaskState, TaskStatus,
+    TurnOutcome, WaitingChange, failed_turn_message, turn_failed_notice,
 };
 
 pub use ensemblr_base::{

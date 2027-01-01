@@ -198,9 +198,6 @@ ui-timeline-draw-open-picture = Открыть в программе просм�
 # Small label over a sub-agent card's result when the sub-agent's call was refused; also over a tool line's refused result. Keep it to one word.
 ui-timeline-draw-refused = Отказано
 
-# Small label over a sub-agent card's result when the call failed. Keep it to one word.
-ui-timeline-draw-failed = Сбой
-
 # Small label over a sub-agent card's result when the call succeeded. Keep it to one word.
 ui-timeline-draw-result = Результат
 

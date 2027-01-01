@@ -22,11 +22,11 @@ use std::path::{Path, PathBuf};
 
 use concierge_client::Author;
 use concierge_core::OutputChange;
-use ensemblr_ui::timeline::{Part, fold as fold_parts};
+use ensemblr_ui::timeline::{InCard, Part, fold as fold_parts};
 
 use crate::model::subagents::{self, SubagentState, is_subagent_call};
 use crate::model::timeline::{
-    ASK_USER_QUESTION, Item, PendingMessage, Timeline, ToolCall, ToolResult, TurnEnd,
+    ASK_USER_QUESTION, Item, PendingMessage, Timeline, ToolCall, ToolResult,
 };
 use crate::model::tool_words::under_way;
 use crate::words::{tr, tr_with};
@@ -39,12 +39,13 @@ pub(crate) use prompts::rail_prompts;
 /// One row of the Task view's history.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Row {
-    /// The timeline's item at this index, a message or a notice, as it is.
+    /// The timeline's item at this index, a message, a notice or a failed
+    /// turn, as it is.
     Item {
         /// Its index in the timeline.
         item: usize,
-        /// Whether it is one of the steps of a finished turn's opened work.
-        step: bool,
+        /// What it is a step of.
+        step: Step,
         /// Whether it is Claude's answer: its last message in a turn that is
         /// over.
         answer: bool,
@@ -57,9 +58,8 @@ pub(crate) enum Row {
         done: bool,
         /// Whether the user opened it to see its input and result.
         open: bool,
-        /// Whether it is one of the steps of a finished turn's opened work,
-        /// or of an opened Subagent card.
-        step: bool,
+        /// What it is a step of.
+        step: Step,
         /// Whether its result will never come: its turn, or its Subagent,
         /// ended first.
         cut_off: bool,
@@ -78,13 +78,16 @@ pub(crate) enum Row {
         /// with it, which sits close under it.
         stacked: bool,
     },
-    /// The end of an opened Subagent card: its result, or a word on why
-    /// there is nothing to show.
+    /// The end of an opened Subagent card: its result, why it failed, or a
+    /// word on why there is nothing to show.
     SubagentEnd {
         /// The card's index in the timeline.
         item: usize,
         /// Where the Subagent is.
         state: SubagentState,
+        /// Whether the next row is another card of the Subagents started
+        /// with it, which its frame joins.
+        stacked: bool,
     },
     /// What a finished turn did before its answer, folded behind one row.
     Work {
@@ -137,6 +140,17 @@ pub(crate) enum Row {
     Asking,
 }
 
+/// The opened row another row is a step of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Step {
+    /// None: it stands on its own.
+    No,
+    /// A finished turn's work.
+    Work,
+    /// A Subagent's card, whose frame it sits in.
+    Card(InCard),
+}
+
 /// A file a turn created or changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct OutputFile {
@@ -182,10 +196,10 @@ pub(crate) struct WorkSummary {
     pub(crate) tools: usize,
     /// How long the turn took, in milliseconds, when its times are known.
     pub(crate) took: Option<u64>,
-    /// Why the turn failed, in a line, when a failure mattered: the turn
-    /// ended in an error, or Claude's last tool call failed and it said
-    /// nothing after. A call that failed on the way, which Claude got past,
-    /// or one that was refused, isn't one.
+    /// Why the turn came to nothing, in a line, when a failure mattered:
+    /// Claude's last tool call failed and it said nothing after. A call that
+    /// failed on the way, which Claude got past, or one that was refused,
+    /// isn't one; a turn that ended in an error has a row of its own.
     pub(crate) failure: Option<String>,
 }
 
@@ -414,11 +428,13 @@ fn turn_rows(
         .answer
         .and_then(|at| visible.get(at).copied())
         .filter(|_| finished);
-    let row =
-        |index: usize, step: bool| item_row(items, index, open, step, answer == Some(index), step);
+    let row = |index: usize, step: Step| {
+        let over = step == Step::Work;
+        item_row(items, index, open, step, answer == Some(index), over)
+    };
     let head = opener.then_some(Row::Item {
         item: turn.start,
-        step: false,
+        step: Step::No,
         answer: false,
     });
     if !finished || folded.work.is_empty() {
@@ -429,20 +445,13 @@ fn turn_rows(
     }
     let work = at(&folded.work);
     let failed_last = folded.failed_last.and_then(|at| visible.get(at).copied());
-    let failure = failure(timeline, turn.start, failed_last);
-    let notice = match timeline.turn_end(turn.start) {
-        Some(TurnEnd::Failed { notice, .. }) => *notice,
-        _ => None,
-    };
-    let shown: Vec<usize> = at(&folded.shown)
-        .into_iter()
-        .filter(|&index| Some(index) != notice)
-        .collect();
+    let failure = failure(timeline, turn.clone(), failed_last);
+    let shown = at(&folded.shown);
     let expanded = open.contains(&Fold::Turn(turn.start));
     let steps = work
         .iter()
         .filter(|_| expanded)
-        .map(|&index| row(index, true));
+        .map(|&index| row(index, Step::Work));
     head.into_iter()
         .chain([Row::Work {
             turn: turn.start,
@@ -455,8 +464,8 @@ fn turn_rows(
 }
 
 /// What the shared fold needs to know of `item`: Claude's words and whether
-/// they run long, a call and whether it failed, or a Subagent's card or
-/// answered Questions, which stay in view.
+/// they run long, a call and whether it failed, or a Subagent's card,
+/// answered Questions or the turn's failure, which stay in view.
 fn part(item: &Item) -> Part {
     match item {
         Item::Message {
@@ -468,7 +477,7 @@ fn part(item: &Item) -> Part {
         Item::Tool(tool) => Part::Call {
             failed: tool.result.as_ref().is_some_and(ToolResult::is_failure),
         },
-        Item::Questions(_) => Part::Kept,
+        Item::Questions(_) | Item::Failure(_) => Part::Kept,
         _ => Part::Other,
     }
 }
@@ -480,7 +489,7 @@ fn slot_rows(
     slots: &[usize],
     now: &Facts<'_>,
     open: &HashSet<Fold<'static>>,
-    row: &impl Fn(usize, bool) -> Row,
+    row: &impl Fn(usize, Step) -> Row,
 ) -> Vec<Row> {
     let timeline = now.timeline;
     let is_card = |index: usize| timeline.items().get(index).is_some_and(is_subagent_call);
@@ -492,21 +501,21 @@ fn slot_rows(
                 let followed = slots.get(n + 1).is_some_and(|&next| is_card(next));
                 card_rows(index, now, open, followed)
             } else {
-                vec![row(index, false)]
+                vec![row(index, Step::No)]
             }
         })
         .collect()
 }
 
 /// The row of the item at `index` of `items`: a tool call's, open when
-/// `open` holds its fold, or any other item's. `step` says it is a step of
-/// folded work, `answer` that it is the turn's answer, and `interrupted`
+/// `open` holds its fold, or any other item's. `step` says what it is a step
+/// of, `answer` that it is the turn's answer, and `interrupted`
 /// that a call with no result yet will never get one.
 fn item_row(
     items: &[Item],
     index: usize,
     open: &HashSet<Fold<'static>>,
-    step: bool,
+    step: Step,
     answer: bool,
     interrupted: bool,
 ) -> Row {
@@ -554,23 +563,34 @@ fn card_rows(
     }
     let steps = subagents::shown_steps(timeline, card);
     let interrupted = state != SubagentState::Running;
-    let step_rows = steps
-        .iter()
-        .map(|&index| item_row(items, index, open, true, false, interrupted));
-    let end = (call.result.is_some() || steps.is_empty())
-        .then_some(Row::SubagentEnd { item: card, state });
+    let ends = call.result.is_some() || steps.is_empty();
+    let step_rows = steps.iter().enumerate().map(|(n, &index)| {
+        let place = if ends || n + 1 < steps.len() {
+            InCard::Inside
+        } else {
+            InCard::Last { stacked: followed }
+        };
+        item_row(items, index, open, Step::Card(place), false, interrupted)
+    });
+    let end = ends.then_some(Row::SubagentEnd {
+        item: card,
+        state,
+        stacked: followed,
+    });
     std::iter::once(head).chain(step_rows).chain(end).collect()
 }
 
-/// Why the finished turn at `turn` failed, in a line, when a failure
-/// mattered: it ended in an error, or the call at `failed_last`, Claude's
-/// last, failed with nothing said after it. A turn the user stopped didn't
-/// fail.
-fn failure(timeline: &Timeline, turn: usize, failed_last: Option<usize>) -> Option<String> {
-    match timeline.turn_end(turn) {
-        Some(TurnEnd::Failed { reason, .. }) => return Some(one_line(reason)),
-        Some(TurnEnd::Interrupted) => return None,
-        None => {}
+/// Why the finished turn at `turn` came to nothing, in a line, when a failure
+/// mattered: the call at `failed_last`, Claude's last, failed with nothing said
+/// after it. A turn the user stopped didn't fail, and one that ended in an
+/// error says so in its own row, once.
+fn failure(timeline: &Timeline, turn: Range<usize>, failed_last: Option<usize>) -> Option<String> {
+    let said = timeline
+        .items()
+        .get(turn.clone())
+        .is_some_and(|items| items.iter().any(|item| matches!(item, Item::Failure(_))));
+    if said || timeline.was_interrupted(turn.start) {
+        return None;
     }
     let Some(Item::Tool(tool)) = timeline.items().get(failed_last?) else {
         return None;
@@ -623,7 +643,12 @@ fn summary(
         .count();
     let worked: Vec<u64> = turn
         .filter(|&index| timeline.owner(index).is_none())
-        .filter(|&index| !matches!(timeline.items().get(index), Some(Item::Notice { .. })))
+        .filter(|&index| {
+            !matches!(
+                timeline.items().get(index),
+                Some(Item::Notice { .. } | Item::Failure(_))
+            )
+        })
         .map(|index| timeline.stamp(index))
         .collect();
     let began = worked.first().copied().unwrap_or_default();

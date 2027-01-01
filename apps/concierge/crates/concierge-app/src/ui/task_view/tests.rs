@@ -18,7 +18,7 @@ use tempfile::TempDir;
 use tokio::runtime::Runtime;
 
 use super::{READING_WIDTH, TaskView};
-use crate::model::rows::{Fold, Row};
+use crate::model::rows::{Fold, Row, Step};
 use crate::model::selection::{Selection, SettingsSection};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
@@ -136,6 +136,7 @@ fn history(files: &Path) -> Vec<Entry> {
                 output: "ok".to_owned(),
                 failed: false,
                 refused: false,
+                cause: None,
             },
         ),
         entry(
@@ -273,7 +274,7 @@ fn a_turn_folds_its_work_once_claude_is_done_and_opens_on_a_click(cx: &mut TestA
         done[2],
         Row::Item {
             item: 2,
-            step: false,
+            step: Step::No,
             answer: true,
         }
     );
@@ -290,7 +291,7 @@ fn a_turn_folds_its_work_once_claude_is_done_and_opens_on_a_click(cx: &mut TestA
         opened[2],
         Row::Tool {
             item: 1,
-            step: true,
+            step: Step::Work,
             ..
         }
     ));
@@ -437,7 +438,16 @@ fn a_long_notice_wraps_inside_the_reading_width(cx: &mut TestAppContext) {
     ]
     .into_iter()
     .zip(1..)
-    .map(|((text, remedy), sequence)| entry(sequence, EntryKind::Notice { text, remedy }))
+    .map(|((text, remedy), sequence)| {
+        entry(
+            sequence,
+            EntryKind::Notice {
+                text,
+                remedy,
+                cause: None,
+            },
+        )
+    })
     .collect();
     attach(&model, notices, TaskStatus::Idle, cx);
     draw(cx);
@@ -462,6 +472,7 @@ fn a_notice_about_refused_hosts_links_to_the_network_section(cx: &mut TestAppCon
                 remedy: Some(NoticeRemedy::NetworkSettings {
                     refused: vec!["mcp.linear.app".to_owned()],
                 }),
+                cause: None,
             },
         ),
         entry(
@@ -469,6 +480,7 @@ fn a_notice_about_refused_hosts_links_to_the_network_section(cx: &mut TestAppCon
             EntryKind::Notice {
                 text: "Stopped.".to_owned(),
                 remedy: None,
+                cause: None,
             },
         ),
     ];
@@ -499,6 +511,7 @@ fn a_notice_about_a_connector_links_to_the_connectors_section(cx: &mut TestAppCo
             remedy: Some(NoticeRemedy::Connectors {
                 connectors: vec!["plugin:office:mailspring".to_owned()],
             }),
+            cause: None,
         },
     )];
     attach(&model, notices, TaskStatus::Idle, cx);
@@ -559,6 +572,7 @@ fn a_deleted_task_draws_its_own_screen_and_never_waits_to_attach(cx: &mut TestAp
 
 mod agents;
 mod copying;
+mod failures;
 mod file_grid;
 mod harness;
 mod mentions;
@@ -650,7 +664,7 @@ fn a_subagent_card_opens_on_a_click_and_the_header_counts_those_running(cx: &mut
             rows[2],
             Row::Tool {
                 item: 3,
-                step: true,
+                step: Step::Card(_),
                 cut_off: false,
                 ..
             }

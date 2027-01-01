@@ -71,7 +71,7 @@ fn toggling_twice_gives_the_rows_back() {
     for fold in [
         Fold::Turn(0),
         Fold::Call("call".into()),
-        Fold::ReadDetails("read".into()),
+        Fold::Details("read".into()),
         Fold::Message(0),
         Fold::Lines(0, std::path::PathBuf::from("/file").into()),
         Fold::Source(0, std::path::PathBuf::from("/file").into()),
@@ -206,7 +206,7 @@ fn a_history_read_again_starts_over_and_keeps_only_the_calls_opened() {
     let folds = [
         Fold::Turn(0),
         Fold::Call("call".into()),
-        Fold::ReadDetails("read".into()),
+        Fold::Details("read".into()),
         Fold::Message(0),
         Fold::Lines(0, std::path::PathBuf::from("/file").into()),
         Fold::Source(0, std::path::PathBuf::from("/file").into()),
@@ -223,7 +223,7 @@ fn a_history_read_again_starts_over_and_keeps_only_the_calls_opened() {
     for fold in folds {
         assert_eq!(
             history.is_open(&fold),
-            matches!(fold, Fold::Call(_) | Fold::ReadDetails(_))
+            matches!(fold, Fold::Call(_) | Fold::Details(_))
         );
     }
 }

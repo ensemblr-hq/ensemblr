@@ -2,11 +2,12 @@
 //! ended in an error, or Claude's last tool call failed and it said nothing
 //! after. A call Claude got past, or one that was refused, isn't one.
 
-use concierge_client::{Author, EntryKind, TurnOutcome, Update};
+use concierge_client::{Author, EntryCause, EntryKind, TurnOutcome, Update};
+use concierge_core::{FailureCause, TurnFailure};
 
 use super::{answer, calls, finish, item, returns, says, shown, timeline};
 use crate::model::rows::Row;
-use crate::model::timeline::Timeline;
+use crate::model::timeline::{Item, Timeline};
 
 /// The result of the call `call`: `output`, failed or refused as said.
 fn result(call: &str, output: &str, failed: bool, refused: bool) -> EntryKind {
@@ -15,6 +16,7 @@ fn result(call: &str, output: &str, failed: bool, refused: bool) -> EntryKind {
         output: output.to_owned(),
         failed,
         refused,
+        cause: None,
     }
 }
 
@@ -44,7 +46,7 @@ fn a_turn_claude_got_past_a_failed_call_in_calls_out_no_failure() {
 }
 
 #[test]
-fn a_turn_that_ended_in_an_error_says_why_and_its_notice_goes() {
+fn a_turn_that_ended_in_an_error_says_why_in_its_own_row_alone() {
     let mut timeline = timeline(vec![
         says(Author::User, "Sort my invoices"),
         calls("c1", "Bash"),
@@ -56,16 +58,28 @@ fn a_turn_that_ended_in_an_error_says_why_and_its_notice_goes() {
         },
     });
 
-    assert_eq!(
-        failure(&timeline).as_deref(),
-        Some("Claude took as many steps as it may.")
-    );
-    // The notice is the timeline's third item; the work row stands for it.
-    assert!(!shown(&timeline, false).contains(&item(2)));
+    assert_eq!(failure(&timeline), None);
+    assert_eq!(shown(&timeline, false).last(), Some(&item(2)));
 }
 
 #[test]
-fn a_turn_that_ended_in_an_error_without_tool_calls_keeps_its_notice() {
+fn a_failed_last_call_of_a_turn_that_ended_in_an_error_leaves_it_to_the_errors_row() {
+    let mut timeline = timeline(vec![
+        says(Author::User, "Clean up"),
+        calls("c1", "Bash"),
+        result("c1", "Exit code 1", true, false),
+    ]);
+    timeline.apply(Update::TurnFinished {
+        outcome: TurnOutcome::Failed {
+            message: "claude exited".to_owned(),
+        },
+    });
+
+    assert_eq!(failure(&timeline), None);
+}
+
+#[test]
+fn a_turn_that_ended_in_an_error_without_tool_calls_keeps_its_row() {
     let mut timeline = timeline(vec![says(Author::User, "Hi")]);
     timeline.apply(Update::TurnFinished {
         outcome: TurnOutcome::Failed {
@@ -148,13 +162,9 @@ fn a_long_reason_is_cut_to_one_short_line() {
     let mut timeline = timeline(vec![
         says(Author::User, "Go"),
         calls("c1", "Bash"),
-        returns("c1", false),
+        result("c1", &format!("{}\nmore", "x".repeat(300)), true, false),
     ]);
-    timeline.apply(Update::TurnFinished {
-        outcome: TurnOutcome::Failed {
-            message: format!("{}\nmore", "x".repeat(300)),
-        },
-    });
+    finish(&mut timeline);
 
     let failure = failure(&timeline).unwrap();
     assert!(failure.ends_with('…'), "{failure}");
@@ -162,7 +172,7 @@ fn a_long_reason_is_cut_to_one_short_line() {
 }
 
 #[test]
-fn only_the_turn_that_failed_says_so() {
+fn only_the_turn_that_failed_has_the_row() {
     let mut timeline = timeline(vec![
         says(Author::User, "First"),
         calls("c1", "Bash"),
@@ -179,15 +189,36 @@ fn only_the_turn_that_failed_says_so() {
         },
     });
 
-    let failures: Vec<Option<String>> = shown(&timeline, false)
-        .into_iter()
-        .filter_map(|row| match row {
-            Row::Work { summary, .. } => Some(summary.failure),
-            _ => None,
-        })
+    let failed: Vec<usize> = (0..timeline.items().len())
+        .filter(|&at| matches!(timeline.items().get(at), Some(Item::Failure(_))))
         .collect();
-    assert_eq!(
-        failures,
-        [None, Some("Claude reached its spending limit.".to_owned())]
-    );
+    assert_eq!(failed, [5]);
+    assert_eq!(shown(&timeline, false).last(), Some(&item(5)));
+}
+
+/// A turn whose answer says `text`, and the notice that it failed as `failure`,
+/// saying the same.
+fn said_twice(failure: TurnFailure, text: &str) -> Timeline {
+    timeline(vec![
+        says(Author::User, "Sort my invoices"),
+        says(Author::Claude, text),
+        EntryKind::Notice {
+            text: format!("The turn failed: {text}"),
+            remedy: None,
+            cause: Some(EntryCause {
+                cause: FailureCause::said(failure, text),
+                here: true,
+            }),
+        },
+    ])
+}
+
+#[test]
+fn an_error_an_older_concierge_kept_as_an_answer_too_is_said_once() {
+    let old = said_twice(TurnFailure::Other, "Login expired");
+    let refused = said_twice(TurnFailure::Refusal, "I can't help with that.");
+
+    assert_eq!(old.items().len(), 2);
+    assert!(matches!(old.items().last(), Some(Item::Failure(_))));
+    assert_eq!(refused.items().len(), 3);
 }

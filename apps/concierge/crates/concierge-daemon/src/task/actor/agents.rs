@@ -13,18 +13,19 @@
 //! The Task stays at work until then.
 
 mod asks;
+mod ends;
 mod relabel;
 mod stints;
 mod told;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::future::poll_fn;
 use std::mem;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::task::Poll;
 
-use concierge_core::{AccessLevel, Harness, Model, SessionId};
+use concierge_core::{AccessLevel, FailureCause, Harness, Model, SessionId};
 use concierge_protocol::{PromptAgent, RunningSubagent};
 use ensemblr_harness::{AssistantMessage, ContentBlock, Session, UserMessage};
 use serde_json::Value;
@@ -36,6 +37,7 @@ use super::subagents::Subagents;
 use super::{Actor, Signal, Slot, next_signal};
 use crate::agents::{Answer, SEND_TOOL, SERVER_NAME, START_TOOL};
 use crate::connectors::{self, Launched};
+use crate::task::failed::{Failed, Heard};
 use crate::task::launch::Given;
 use crate::task::outputs::Outputs;
 use crate::task::{AgentLine, Sandboxed};
@@ -59,6 +61,10 @@ pub(super) struct Agents {
     /// The calls that started a stint and haven't had their own result, which
     /// only says so.
     launching: HashSet<String>,
+    /// Why the agents whose Harness couldn't start failed, by the call that
+    /// began their stint. The Task's Harness writes that call's result, so the
+    /// cause waits here for it.
+    unstarted: HashMap<String, FailureCause>,
     /// The calls that wait for agents to end.
     waiting: Vec<Waiter>,
 }
@@ -127,8 +133,8 @@ enum Told {
 enum End {
     /// With this answer.
     Done(String),
-    /// With a failure, for this reason.
-    Failed(String),
+    /// With a failure.
+    Failed(Failed),
     /// Stopped by the user or the Task's agent.
     Stopped,
 }
@@ -144,6 +150,8 @@ struct Stint {
     messages: Vec<String>,
     /// Where the call that began the stint hears that it started.
     started: Option<oneshot::Sender<Answer>>,
+    /// What its Harness said of why its turn is failing, before the result.
+    heard: Heard,
     /// The last thing it said.
     said: Option<String>,
     /// What it answered before a message that came while it worked, oldest
@@ -381,11 +389,18 @@ impl Agents {
         launches
     }
 
+    /// Why the agent that `call` was to set to work couldn't start, when that is
+    /// what its result says. Told once.
+    pub(super) fn why_unstarted(&mut self, call: &str) -> Option<FailureCause> {
+        self.unstarted.remove(call)
+    }
+
     /// The process of the Task's own Harness is gone, and every call it made
     /// with it.
     pub(super) fn calls_over(&mut self) {
         self.calls.clear();
         self.launching.clear();
+        self.unstarted.clear();
         self.waiting.clear();
     }
 

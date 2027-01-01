@@ -51,6 +51,11 @@ pub(super) fn codes_three(chrome: Chrome, window: &mut Window, cx: &mut App) -> 
     idle(fixtures::codes_rows(2), &[], chrome, window, cx)
 }
 
+/// Codes sixteen to twenty, the general failure the last.
+pub(super) fn codes_four(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    idle(fixtures::codes_rows(3), &[], chrome, window, cx)
+}
+
 /// The first rows with Details open: the Harness's words and the status.
 pub(super) fn details(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     idle(

@@ -61,6 +61,7 @@ async fn a_killed_claude_fails_its_open_calls_and_says_the_turn_failed() {
         output: reason.to_owned(),
         failed: true,
         refused: false,
+        cause: None,
     }));
     assert_eq!(
         notices(&history),
@@ -117,6 +118,7 @@ async fn a_turn_a_dead_daemon_left_unfinished_is_recorded_cut_off_once() {
         output: "Concierge stopped before this step finished.".to_owned(),
         failed: true,
         refused: false,
+        cause: None,
     }));
     assert_eq!(
         notices(&history),

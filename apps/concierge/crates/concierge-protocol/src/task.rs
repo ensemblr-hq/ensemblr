@@ -4,8 +4,8 @@
 use std::path::PathBuf;
 
 use concierge_core::{
-    AccessLevel, AccountChoice, AccountId, ApprovalMode, AskReason, Grant, Harness, MachineId,
-    OutputChange, ProjectId, TaskId, ThinkingLevel,
+    AccessLevel, AccountChoice, AccountId, ApprovalMode, AskReason, FailureCause, Grant, Harness,
+    MachineId, OutputChange, ProjectId, TaskId, ThinkingLevel,
 };
 use serde::{Deserialize, Serialize};
 
@@ -435,6 +435,9 @@ pub enum EntryKind {
         /// didn't tell the two apart.
         #[serde(default)]
         refused: bool,
+        /// Why the agent the call set to work failed, when it did.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cause: Option<EntryCause>,
     },
     /// The Task created or changed a file.
     Output {
@@ -571,6 +574,9 @@ pub enum EntryKind {
         /// Where it sends the user to deal with it, if anywhere.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         remedy: Option<NoticeRemedy>,
+        /// Why the turn failed, when the notice says that one did.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cause: Option<EntryCause>,
     },
     /// What a slash command Claude Code runs itself printed, such as
     /// `/mcp` or `/context`. Not something Claude said.
@@ -585,6 +591,16 @@ pub enum EntryKind {
     Archived,
     /// The user brought the Task back from the archive.
     Unarchived,
+}
+
+/// Why a turn, or an agent the Task set to work, failed (ADR 0328).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntryCause {
+    /// What went wrong, and what the Harness said of it.
+    pub cause: FailureCause,
+    /// Whether it failed on this Machine, so that what fixes it, such as
+    /// signing in, is done here.
+    pub here: bool,
 }
 
 /// Who wrote a message.
@@ -715,5 +731,16 @@ pub enum TurnOutcome {
 /// that says the failure itself compares the two to say it once.
 #[must_use]
 pub fn turn_failed_notice(message: &str) -> String {
-    format!("The turn failed: {message}")
+    format!("{TURN_FAILED}{message}")
+}
+
+/// How a failed turn's notice starts.
+const TURN_FAILED: &str = "The turn failed: ";
+
+/// The message in `notice`, when it is one [`turn_failed_notice`] wrote.
+/// History written before causes were kept says only by these words that a
+/// turn failed.
+#[must_use]
+pub fn failed_turn_message(notice: &str) -> Option<&str> {
+    notice.strip_prefix(TURN_FAILED)
 }

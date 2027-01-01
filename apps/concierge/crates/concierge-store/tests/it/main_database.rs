@@ -260,10 +260,15 @@ fn a_database_main_wrote_opens_unchanged_replays_the_same_and_keeps_working() {
     );
 }
 
-/// The fixtures of event kinds `main` didn't have yet, so never wrote.
-const NEWER_THAN_MAIN: [&str; 5] = [
+/// The fixtures of event kinds and fields `main` didn't have yet, so never
+/// wrote.
+const NEWER_THAN_MAIN: [&str; 9] = [
     "activity-agent-started",
     "activity-agent-started-default-model",
+    "activity-notice-failed-turn",
+    "activity-notice-failed-turn-limit",
+    "activity-notice-failed-turn-rate-limit",
+    "activity-tool-finished-failed-agent",
     "project-ensemblr-projects-set",
     "project-ensemblr-projects-set-empty",
     "task-ensemblr-projects-set",

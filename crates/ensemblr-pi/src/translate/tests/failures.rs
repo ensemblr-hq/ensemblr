@@ -140,6 +140,46 @@ fn retry_exhaustion_preserves_rate_limit_classification() {
     ));
 }
 
+/// Ends a turn with Pi's `error`, at once or, when `retried`, after its own
+/// retries gave up. Returns the kind the driver gave the failure.
+fn kind_of(error: &str, retried: bool) -> Option<FailureKind> {
+    let gave_up = json!({"type": "auto_retry_end", "success": false, "finalError": error});
+    let records: Vec<Value> = [json!({"type": "agent_start"}), answer("error", Some(error))]
+        .into_iter()
+        .chain(retried.then_some(gave_up))
+        .chain([json!({"type": "agent_settled", "aborted": false})])
+        .collect();
+    events(&mut translator(), &records)
+        .events
+        .iter()
+        .find_map(|event| match event {
+            Event::Failure(failure) => Some(failure.kind),
+            _ => None,
+        })
+}
+
+/// A provider that won't renew a sign-in answers 400, not 401 (PS-532).
+#[test]
+fn an_expired_sign_in_is_not_signed_in_with_and_without_retries() {
+    let error = "OAuth refresh failed for openai: OpenAI OAuth token request failed (400): \
+                 { \"error\": \"invalid_grant\" }";
+
+    for retried in [false, true] {
+        assert_eq!(kind_of(error, retried), Some(FailureKind::NotSignedIn));
+    }
+}
+
+#[test]
+fn an_unrelated_400_and_a_renewal_without_a_network_are_not_sign_in_problems() {
+    for error in [
+        "400 Bad Request: { \"error\": \"unsupported parameter: top_k\" }",
+        "OAuth refresh failed for openai: fetch failed",
+    ] {
+        assert_eq!(kind_of(error, false), Some(FailureKind::Other));
+        assert_eq!(kind_of(error, true), Some(FailureKind::ProviderUnavailable));
+    }
+}
+
 /// An earlier context error still classifies when overflow compaction fails without a new answer.
 #[test]
 fn overflow_compaction_failure_reports_progress_and_context_full() {

@@ -69,9 +69,11 @@ Drop files on the panel, or paste files or a picture into the box. Each one show
 
 ### Read the answer
 
-The panel grows to show the answer as it streams in. It shows your question, a line saying what the agent is doing ("Claude is thinking…", or how many tool calls it made), the answer with its copy control, and a notice if the turn failed or was stopped. A longer answer scrolls inside the panel. The output of a Subagent isn't shown; the panel shows the agent's own answer.
+The panel grows to show the answer as it streams in. It shows your question, a line saying what the agent is doing ("Claude is thinking…", or how many tool calls it made), the answer with its copy control, and a notice if the turn was stopped. A failed turn says what went wrong and what to do, as in the Main window, with the error under **Details**. **Sign in** and **Open diagnostics** go on in the Main window. A longer answer scrolls inside the panel. The output of a Subagent isn't shown; the panel shows the agent's own answer.
 
 ![The Quick panel showing a question and Claude is thinking…](images/quick-panel-thinking.png)
+
+![The Quick panel after a failed turn: Claude Code isn't signed in, or its sign-in has expired, with Details and a Sign in button](images/quick-panel-failed.png)
 
 ![The Quick panel with a notice that Claude stopped because the Task moved out of its Project](images/quick-panel-stopped.png)
 

@@ -125,20 +125,8 @@ chat-timeline-recovery-edit-prompt = 编辑提示词
 # A recovery's button. Case: Recovery::ChangePermissionMode
 chat-timeline-recovery-change-permission-mode = 更改权限模式
 
-# A recovery's button. Case: Recovery::SignIn
-chat-timeline-recovery-sign-in = 登录
-
-# A recovery's button. Case: Recovery::SwitchModel
-chat-timeline-recovery-switch-model = 切换模型
-
 # A recovery's button. Case: Recovery::NewSession
 chat-timeline-recovery-new-session = 新建会话
-
-# A recovery's button. Case: Recovery::StatusPage
-chat-timeline-recovery-open-status-page = 打开状态页面
-
-# A recovery's button. Case: Recovery::OpenDiagnostics
-chat-timeline-recovery-open-diagnostics = 打开诊断
 
 # A recovery's button. Case: Recovery::OpenSetup
 chat-timeline-recovery-open-setup = 打开智能体程序设置
@@ -290,29 +278,6 @@ chat-timeline-outcome-replaced = 已替换
 # The line of background work that ended. $kind is its kind and $outcome how it ended, as words.
 chat-timeline-background-ended = { $kind } · { $outcome }
 
-# A failed turn's sentence. $agent is the Session's Harness, or "The agent" when unknown.
-chat-timeline-failure-rate-limit = { $agent } 已达到套餐的速率上限。
-chat-timeline-failure-billing = 服务提供方的账户无法支付本轮费用。
-chat-timeline-failure-refusal = 模型拒绝回答。
-# $status is the exit status of its process.
-chat-timeline-failure-crash-status = { $agent } 已停止，进程退出状态为 { $status }。
-chat-timeline-failure-crash-killed = { $agent } 已停止，进程被终止。
-chat-timeline-failure-disconnected = { $agent } 与服务提供方失去连接。
-chat-timeline-failure-not-signed-in = { $agent } 尚未登录。
-chat-timeline-failure-other = 本轮失败。
-chat-timeline-failure-account-blocked = { $agent } 的服务提供方已封锁此账户。
-chat-timeline-failure-provider-unavailable = { $agent } 的服务提供方不可用。
-chat-timeline-failure-invalid-request = 服务提供方拒绝了请求。
-chat-timeline-failure-model-unavailable = 此账户无法使用该模型。
-chat-timeline-failure-context-full = 会话长度已超出模型的上下文窗口。
-# The sentence for a turn that hit a limit.
-chat-timeline-limit-output = 模型已达到本轮的输出上限。
-chat-timeline-limit-turns = { $agent } 已达到轮次上限。
-chat-timeline-limit-spend = { $agent } 已达到本轮的支出上限。
-chat-timeline-limit-attempts = { $agent } 已用完重试次数。
-# The sentence for a turn that was cancelled.
-chat-timeline-cancelled-harness = { $agent } 取消了本轮。
-chat-timeline-cancelled-hook = 钩子停止了本轮。
 # The second line of a rate-limit row whose reset has passed. $time is a clock time.
 chat-timeline-reset-passed = 限额已于 { $time } 重置。
 

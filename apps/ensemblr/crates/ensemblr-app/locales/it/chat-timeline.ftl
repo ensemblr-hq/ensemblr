@@ -125,20 +125,8 @@ chat-timeline-recovery-edit-prompt = Modifica prompt
 # A recovery's button. Case: Recovery::ChangePermissionMode
 chat-timeline-recovery-change-permission-mode = Cambia modalità di autorizzazione
 
-# A recovery's button. Case: Recovery::SignIn
-chat-timeline-recovery-sign-in = Accedi
-
-# A recovery's button. Case: Recovery::SwitchModel
-chat-timeline-recovery-switch-model = Cambia modello
-
 # A recovery's button. Case: Recovery::NewSession
 chat-timeline-recovery-new-session = Nuova sessione
-
-# A recovery's button. Case: Recovery::StatusPage
-chat-timeline-recovery-open-status-page = Apri la pagina di stato
-
-# A recovery's button. Case: Recovery::OpenDiagnostics
-chat-timeline-recovery-open-diagnostics = Apri Diagnostica
 
 # A recovery's button. Case: Recovery::OpenSetup
 chat-timeline-recovery-open-setup = Apri Configurazione
@@ -315,29 +303,6 @@ chat-timeline-outcome-replaced = sostituzione
 # The line of background work that ended. $kind is its kind and $outcome how it ended, as words.
 chat-timeline-background-ended = { $kind }: { $outcome }
 
-# A failed turn's sentence. $agent is the Session's Harness, or "The agent" when unknown.
-chat-timeline-failure-rate-limit = { $agent } ha raggiunto il limite di richieste del suo piano.
-chat-timeline-failure-billing = L’account del provider non può pagare questo turno.
-chat-timeline-failure-refusal = Il modello ha rifiutato di rispondere.
-# $status is the exit status of its process.
-chat-timeline-failure-crash-status = { $agent } si è fermato. Il processo si è chiuso con codice { $status }.
-chat-timeline-failure-crash-killed = { $agent } si è fermato. Il processo è stato terminato.
-chat-timeline-failure-disconnected = { $agent } ha perso la connessione al provider.
-chat-timeline-failure-not-signed-in = { $agent } non ha effettuato l’accesso.
-chat-timeline-failure-other = Il turno non è riuscito.
-chat-timeline-failure-account-blocked = Il provider di { $agent } ha bloccato questo account.
-chat-timeline-failure-provider-unavailable = Il provider di { $agent } non è disponibile.
-chat-timeline-failure-invalid-request = Il provider ha rifiutato la richiesta.
-chat-timeline-failure-model-unavailable = Il modello non è disponibile per questo account.
-chat-timeline-failure-context-full = La conversazione supera la finestra di contesto del modello.
-# The sentence for a turn that hit a limit.
-chat-timeline-limit-output = Il modello ha raggiunto il limite di output per questo turno.
-chat-timeline-limit-turns = { $agent } ha raggiunto il limite di turni.
-chat-timeline-limit-spend = { $agent } ha raggiunto il limite di spesa per questo turno.
-chat-timeline-limit-attempts = { $agent } ha esaurito i tentativi.
-# The sentence for a turn that was cancelled.
-chat-timeline-cancelled-harness = { $agent } ha annullato il turno.
-chat-timeline-cancelled-hook = Un hook ha fermato il turno.
 # The second line of a rate-limit row whose reset has passed. $time is a clock time.
 chat-timeline-reset-passed = Il limite si è ripristinato alle { $time }.
 
