@@ -36,7 +36,7 @@ use gpui::SharedString;
 
 pub(crate) use self::calls::input_text;
 pub(crate) use self::entries::{attachment as prompt_file, inline as token_ranges};
-pub(crate) use self::live::{LiveBlock, UnderWay, live_lines};
+pub(crate) use self::live::{LiveBlock, RunningCall, UnderWay, live_lines};
 pub(crate) use self::turns::edited;
 
 use super::Row;
@@ -123,6 +123,8 @@ pub(crate) struct Facts<'a> {
     /// The edited files git leaves out of the worktree, as the calls name
     /// them: no diff summary lists them.
     pub(crate) ignored: &'a HashSet<PathBuf>,
+    /// The calls whose move to the background waits for the daemon's answer.
+    pub(crate) moves: &'a HashSet<String>,
     /// The Session's armed Continue at reset, and why the daemon last
     /// refused the switch.
     pub(crate) resets: ResetFacts<'a>,

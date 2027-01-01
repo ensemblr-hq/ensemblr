@@ -17,7 +17,7 @@ use ensemblr_ui::file_icon::Glyph;
 use ensemblr_ui::timeline::{
     Answer, Approval, ApprovalOutcome, Attachment, CallState, ChoiceStyle, ContinueSwitch, Detail,
     Entry, Failure, InCard, Line, MenuChoice, Notice, Prompt, PromptState, Recovery, Stored,
-    SubAgent, SubAgentResult, TaskItem, TaskList, TaskState, Thinking,
+    SubAgent, SubAgentResult, TaskItem, TaskList, TaskState, Thinking, ToBackground,
 };
 use gpui::SharedString;
 use gpui::assets::IconName;
@@ -431,7 +431,34 @@ fn tool_call(
     let line = calls::name_worktree(line, call, output, facts.store);
     match approval {
         Some((CallState::AwaitingApproval, asked)) => waiting(line, *asked, facts),
-        _ => line,
+        _ => movable(line, entry, facts),
+    }
+}
+
+/// `line` of the call `entry`, offering to move its command to the background
+/// while it runs and the Harness says it holds the turn, as `facts` tell.
+fn movable(
+    line: ensemblr_ui::timeline::ToolCall,
+    entry: &TimelineEntry,
+    facts: &Facts<'_>,
+) -> ensemblr_ui::timeline::ToolCall {
+    let EntryKind::ToolCall { call, .. } = &entry.kind else {
+        return line;
+    };
+    let held = facts.detail.is_some_and(|detail| {
+        !detail.activity.stale && detail.activity.foreground_calls.contains(call)
+    });
+    if line.state != CallState::Running || !held {
+        return line;
+    }
+    let to_background = if facts.moves.contains(call) {
+        ToBackground::Asked
+    } else {
+        ToBackground::Offered
+    };
+    ensemblr_ui::timeline::ToolCall {
+        to_background,
+        ..line
     }
 }
 
@@ -577,6 +604,7 @@ fn step_line(
     let open = facts.open(step.seq, false);
     let line = calls::call((tool, input), status, output, open, facts.root);
     let line = calls::name_worktree(line, (tool, input), output, facts.store);
+    let line = movable(line, step, facts);
     Some(
         Line::new(
             Source::Entry(step.seq).id(step.seq.0.to_string()),

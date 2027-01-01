@@ -458,6 +458,14 @@ async fn activity_requests(shared: &Shared, request: Request) -> Result<Response
             .await?;
             Ok(Response::Done)
         }
+        Request::MoveToBackground { session, call } => {
+            let commands = activity_target(shared, session)?;
+            command(session, &commands, |done| {
+                Command::Activity(actor::activity::ActivityCommand::Move { call, done })
+            })
+            .await?;
+            Ok(Response::Done)
+        }
         Request::ReadBackgroundOutput { session, task, run } => {
             let commands = activity_target(shared, session)?;
             command(session, &commands, |done| {

@@ -2,6 +2,8 @@
 
 Amended by ADR 0247: a user's Stop holds until the next message, so no run the Harness starts by itself goes on after it. Background work still survives Stop.
 
+Amended by ADR 0329: the user can move a shell command that holds the turn to the background.
+
 Builds on ADR 0105, 0121 and 0203. Claude Code's background tasks and Codex's background terminals outlive a turn, and both Harnesses keep a `/goal`. Until now the daemon dropped the events that describe them, so the app showed a Session as idle while work ran, and the user had no way to read, stop or set any of it.
 
 ## Decision

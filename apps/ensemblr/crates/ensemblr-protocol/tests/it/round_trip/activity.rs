@@ -42,10 +42,12 @@ pub(super) fn activity() -> SessionActivity {
             },
             stop_problem: Some(StopProblem::OutcomeUnknown),
         }],
+        foreground_calls: vec!["call-2".to_owned()],
         capabilities: SessionCapabilities {
             goal_budget: true,
             goal: GoalCapability::Native,
             stop_background: true,
+            move_to_background: true,
             read_output: true,
             interrupt_spares_background: true,
         },
@@ -84,6 +86,7 @@ fn activity_change_round_trips_with_the_goal_task_and_capabilities() {
     assert_eq!(json["background"][0]["status"], "stopping");
     assert_eq!(json["background"][0]["stop_problem"], "outcome_unknown");
     assert_eq!(json["background"][0]["usage"]["duration_ms"], 300);
+    assert_eq!(json["foreground_calls"], json!(["call-2"]));
     assert_eq!(json["capabilities"]["goal"], "native");
     assert_eq!(
         serde_json::from_value::<SessionChange>(json).unwrap(),
@@ -101,6 +104,14 @@ fn activity_requests_and_output_use_the_protocol_type_tag() {
         },
         "type",
         "stop_background",
+    );
+    round_trip(
+        &Request::MoveToBackground {
+            session: session(),
+            call: "call-2".to_owned(),
+        },
+        "type",
+        "move_to_background",
     );
     round_trip(
         &Request::ReadBackgroundOutput {

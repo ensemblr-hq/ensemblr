@@ -1,6 +1,6 @@
 //! Plain data for the Session feed and its activity popover.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use ensemblr_client::{BackgroundOutput, Failure, GoalStatus};
 
@@ -36,6 +36,9 @@ pub(crate) struct ActivityUi {
     pub(crate) goal_pending: bool,
     pub(crate) goal_failure: Option<Failure>,
     pub(crate) stops: BTreeMap<String, StopRequest>,
+    /// The calls the user asked to move to the background, until the daemon
+    /// answers.
+    pub(crate) moves: HashSet<String>,
 }
 
 /// Whether the native Harness can pause a goal in `status`.

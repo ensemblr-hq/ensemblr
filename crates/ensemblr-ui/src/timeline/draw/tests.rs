@@ -288,6 +288,60 @@ fn only_a_running_sub_agent_that_can_be_stopped_has_a_stop_and_it_opens_nothing(
     assert!(toggled.borrow().is_empty());
 }
 
+/// The button of a running command moves it, by pointer and by keyboard, and
+/// leaves its line folded. One already asked about takes no second press.
+#[gpui::test]
+fn only_a_running_command_that_offers_it_moves_to_the_background(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let toggled: Rc<RefCell<Vec<Id>>> = Rc::default();
+    let moved: Rc<RefCell<Vec<Id>>> = Rc::default();
+    let (opens, sent) = (Rc::clone(&toggled), Rc::clone(&moved));
+    let actions = Actions {
+        toggle: Some(Rc::new(move |id, _, _| opens.borrow_mut().push(id.clone()))),
+        to_background: Some(Rc::new(move |id, _, _| sent.borrow_mut().push(id.clone()))),
+        ..Actions::default()
+    };
+    let shell = |key: &str, state: CallState, to_background: ToBackground| {
+        let call = ToolCall {
+            state,
+            to_background,
+            ..ToolCall::new(ToolKind::Shell, "Bash")
+        };
+        line(key, Entry::Tool(call))
+    };
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|_| Rows {
+            column: Column::new(Preset::ensemblr(), actions),
+            lines: vec![
+                shell("held", CallState::Running, ToBackground::Offered),
+                shell("asked", CallState::Running, ToBackground::Asked),
+                shell("quick", CallState::Running, ToBackground::No),
+                shell("done", CallState::Done, ToBackground::Offered),
+            ],
+        });
+        Root::new(view, window, cx)
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("to-background-quick").is_none());
+    assert!(cx.debug_bounds("to-background-done").is_none());
+
+    for key in ["to-background-held", "to-background-asked"] {
+        let button = cx.debug_bounds(key).unwrap();
+        cx.simulate_click(button.center(), Modifiers::default());
+    }
+    assert_eq!(*moved.borrow(), [Id::new(SharedString::from("held"), 7)]);
+    assert!(toggled.borrow().is_empty());
+
+    cx.update(Window::blur);
+    for _ in ["its line", "its button"] {
+        cx.run_until_parked();
+        cx.update(Window::focus_next);
+    }
+    crate::test_support::press("enter", cx);
+    assert_eq!(moved.borrow().len(), 2);
+    assert!(toggled.borrow().is_empty());
+}
+
 /// Three sub-agents started together, the failed one in the middle opened.
 #[gpui::test]
 fn an_opened_failed_sub_agent_stays_in_one_block_with_its_neighbours(cx: &mut TestAppContext) {

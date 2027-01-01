@@ -34,6 +34,20 @@ impl Client {
             .await
     }
 
+    /// Asks `session` to move the shell command the tool call `call` runs to the
+    /// background. Success means it moved, or had already ended or moved.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn move_to_background(
+        &self,
+        session: SessionId,
+        call: String,
+    ) -> Result<(), ClientError> {
+        self.done(Request::MoveToBackground { session, call }).await
+    }
+
     /// Returns the retained output tail for `task` in `session` with the given `run` token.
     ///
     /// # Errors

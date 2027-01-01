@@ -49,8 +49,22 @@ pub struct ToolCall {
     /// ([`super::super::image_read`]): its line shows the image icon and
     /// opens to the picture.
     pub image: Option<ReadImage>,
+    /// Whether its command can go to the background while it runs.
+    pub to_background: ToBackground,
     /// Whether the user opened it.
     pub open: bool,
+}
+
+/// Whether a running call offers to move its command to the background.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ToBackground {
+    /// It doesn't.
+    #[default]
+    No,
+    /// The user can move it.
+    Offered,
+    /// The user asked, and the answer is on its way.
+    Asked,
 }
 
 /// How much of a call's output an opened line shows, in bytes.
@@ -85,6 +99,7 @@ impl ToolCall {
             file: None,
             line: None,
             image: None,
+            to_background: ToBackground::No,
             open: false,
         }
     }

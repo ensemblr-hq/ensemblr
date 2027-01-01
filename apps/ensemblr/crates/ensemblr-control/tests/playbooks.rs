@@ -450,3 +450,23 @@ fn a_playbook_says_which_memory_its_caller_has() {
         );
     }
 }
+
+/// A root may end its turn on a background command, which starts the next one.
+/// A sub-agent's ended turn is its report, so it waits instead.
+#[test]
+fn each_audience_is_told_how_to_wait_for_a_command() {
+    const ROOT: &str = "a new turn starts with its notice";
+    const SUB_AGENT: &str = "Run a command you have to wait for in the foreground.";
+    for audience in audiences() {
+        let text = instructions(&audience, Spelling::Bare);
+        let root = audience.kind == AudienceKind::Root;
+        let descendant = matches!(audience.kind, AudienceKind::Manager | AudienceKind::Leaf);
+        assert_eq!(text.contains(ROOT), root, "{audience:?}");
+        assert_eq!(text.contains(SUB_AGENT), descendant, "{audience:?}");
+        assert_eq!(
+            text.contains("Don't end your turn to wait for it"),
+            descendant,
+            "{audience:?}"
+        );
+    }
+}

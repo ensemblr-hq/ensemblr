@@ -253,10 +253,6 @@ impl SessionState {
 
 /// One change to a Session, for its subscribers. A frame carries a list
 /// of them, in order; consecutive appends to one block arrive merged.
-#[expect(
-    clippy::large_enum_variant,
-    reason = "the summary variant is the rare one and boxing it would change every constructor"
-)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SessionChange {

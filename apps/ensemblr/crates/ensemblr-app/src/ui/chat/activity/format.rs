@@ -293,6 +293,7 @@ mod tests {
         goal_budget: true,
         goal: GoalCapability::Native,
         stop_background: true,
+        move_to_background: false,
         read_output: true,
         interrupt_spares_background: true,
     };

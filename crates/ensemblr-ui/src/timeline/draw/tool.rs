@@ -8,17 +8,21 @@ use std::path::PathBuf;
 use crate::tooltip::{Tip, Tipped as _};
 use gpui::{
     AnyElement, App, Div, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, div,
+    StatefulInteractiveElement as _, Styled as _, div, px,
 };
+use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use crate::focus::Reach as _;
+use crate::parts::Dense as _;
 use crate::probe::Probe as _;
 
 use super::{Column, frame, read_image, tool_detail};
 use crate::status_mark::{self as marks, Shape, Tone};
 use crate::timeline::actions::{FilePlace, OpenTab, TabShown};
-use crate::timeline::model::{CallState, ChatTab, Id, RichResult, ToolCall, ToolKind};
+use crate::timeline::model::{
+    CallState, ChatTab, Id, RichResult, ToBackground, ToolCall, ToolKind,
+};
 use crate::timeline::preset::{RichResults, ToolLine};
 use crate::timeline::words;
 use crate::words::msg;
@@ -38,8 +42,12 @@ pub(super) fn call(column: &Column, id: &Id, call: &ToolCall, cx: &mut App) -> A
         .child(frame::icon(icon_of(call), cx))
         .child(words_of(column, id, call, cx))
         .children(counts(column, call, cx))
-        .child(end(column, call, cx))
-        .child(frame::chevron(call.open, cx));
+        .child(
+            to_background(column, id, call)
+                .unwrap_or_else(|| end(column, call, cx).into_any_element()),
+        )
+        .child(frame::chevron(call.open, cx))
+        .probe(format!("tool-{}", id.key));
     let linked = path_link_of(column, call).is_some();
     if let Some(full) = call.target_full.clone().filter(|_| !linked) {
         line = line.tip(Tip::code(full));
@@ -279,6 +287,43 @@ fn counts(column: &Column, call: &ToolCall, cx: &App) -> Option<Div> {
     }
     let (added, removed) = call.counts.filter(|_| column.preset.edit_counts)?;
     Some(frame::plus_minus(added, removed, cx))
+}
+
+/// The room a dense button keeps on either side of its label.
+const LABEL_INSET: f32 = crate::space::INLINE;
+
+/// The button that moves the command of `call` at `id` to the background,
+/// through `column`'s action: none unless the call runs and offers it. It
+/// stands where the line's end would, its label in the column the durations
+/// end in, doesn't open the line, and is off from the press until the app has
+/// an answer.
+fn to_background(column: &Column, id: &Id, call: &ToolCall) -> Option<AnyElement> {
+    let act =
+        column.actions.to_background.clone().filter(|_| {
+            call.state == CallState::Running && call.to_background != ToBackground::No
+        })?;
+    let (key, line) = (format!("to-background-{}", id.key), id.clone());
+    let button = Button::new(frame::element_id("to-background", id))
+        .ghost()
+        .dense()
+        .label(words::MOVE_TO_BACKGROUND)
+        .loading(call.to_background == ToBackground::Asked)
+        .tip(words::MOVE_TO_BACKGROUND_TIP)
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            act(&line, window, cx);
+        });
+    let probed = key.clone();
+    Some(
+        div()
+            .debug_selector(move || key)
+            .relative()
+            .flex_none()
+            .mr(px(-LABEL_INSET))
+            .child(button)
+            .probe(probed)
+            .into_any_element(),
+    )
 }
 
 /// The line's end: its mark where it has one, then its duration.

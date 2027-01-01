@@ -19,6 +19,7 @@ pub(super) use ops::ClearReply;
 use ops::OutputReads;
 pub(in crate::sessions) use ops::{bypasses_send_check, goal_args};
 
+mod foreground;
 mod ops;
 
 /// How long an uncertain stop suppresses a deliberate retry without a snapshot.
@@ -85,8 +86,20 @@ impl Activity {
             .any(|row| row.task.status != BackgroundStatus::Paused)
     }
 
-    /// Folds `event` at `now` and returns its publication policy.
+    /// Folds `event` at `now`, then lists the calls that hold the turn again.
+    /// Returns when to publish the view.
     fn observe(&mut self, event: &Event, now: Instant) -> Update {
+        let update = self.fold(event, now);
+        self.forget_returned(event);
+        if self.list_foreground() {
+            Update::Immediate
+        } else {
+            update
+        }
+    }
+
+    /// Folds `event` at `now` and returns its publication policy.
+    fn fold(&mut self, event: &Event, now: Instant) -> Update {
         let update = match event {
             Event::Background(event) => self.background(event),
             Event::Assistant(message) if message.error == Some(AssistantError::Disconnected) => {

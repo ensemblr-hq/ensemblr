@@ -251,6 +251,9 @@ pub struct SessionCapabilities {
     pub goal_budget: bool,
     /// The Harness can stop background tasks individually.
     pub stop_background: bool,
+    /// The Harness can move a shell command that holds the turn to the background.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub move_to_background: bool,
     /// The Harness can return background output tails.
     pub read_output: bool,
     /// Interrupting the turn leaves background work running.
@@ -260,7 +263,7 @@ pub struct SessionCapabilities {
 #[cfg(all(test, feature = "serde"))]
 mod tests {
     #[test]
-    fn old_capabilities_keep_goal_budgets_disabled() {
+    fn old_capabilities_keep_later_operations_disabled() {
         let caps: super::SessionCapabilities = serde_json::from_value(serde_json::json!({
             "goal": "native",
             "stop_background": true,
@@ -269,5 +272,6 @@ mod tests {
         }))
         .unwrap();
         assert!(!caps.goal_budget);
+        assert!(!caps.move_to_background);
     }
 }

@@ -9,6 +9,7 @@ mod codex_mcp;
 mod stop_holds;
 
 mod clear;
+mod moves;
 mod plan_calls;
 
 use crate::support::PATIENCE;
@@ -129,6 +130,19 @@ while IFS= read -r line; do
                 printf '{"type":"control_response","response":{"request_id":"%s","subtype":"success","response":{}}}\n' "$id"
                 wait
                 exit 0
+            fi ;;
+        *'"subtype":"background_tasks"'*)
+            printf '%s\n' "$line" >>"$here/moves"
+            if [ -f "$here/refuse-move" ]; then
+                id=$(printf '%s' "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
+                printf '{"type":"control_response","response":{"request_id":"%s","subtype":"error","error":"not now"}}\n' "$id"
+                continue
+            fi
+            if [ -f "$here/moved-events" ]; then
+                cat "$here/moved-events"
+                reply='{"backgrounded":true}'
+            else
+                reply='{"backgrounded":false}'
             fi ;;
         *'"subtype":"stop_task"'*)
             echo stop >>"$here/stops"

@@ -327,24 +327,48 @@ pub(crate) fn activity(timeline: &Timeline, live: bool) -> Activity {
     if timeline.partial().is_some() {
         return Activity::Writing;
     }
-    let items = timeline.items();
-    let start = live_turn(timeline).unwrap_or_default();
-    let running: Vec<&ToolCall> = (start..items.len())
-        .filter(|&index| timeline.owner(index).is_none())
-        .filter_map(|index| match items.get(index) {
-            Some(Item::Tool(tool)) if tool.result.is_none() && !tool.is_subagent() => Some(tool),
-            _ => None,
-        })
-        .collect();
+    let running = running_calls(timeline);
     let subagents = timeline.running().len();
     match running.last() {
-        Some(tool) => Activity::Running {
+        Some((_, tool)) => Activity::Running {
             tool: tool.tool.clone(),
             count: running.len(),
         },
         None if subagents > 0 => Activity::Subagents { count: subagents },
         None => Activity::Thinking,
     }
+}
+
+/// The calls of the turn Claude is on that haven't finished, in the order it
+/// made them, each with its place in `timeline`. Subagents don't count, nor do
+/// the calls they make.
+fn running_calls(timeline: &Timeline) -> Vec<(usize, &ToolCall)> {
+    let items = timeline.items();
+    let start = live_turn(timeline).unwrap_or_default();
+    (start..items.len())
+        .filter(|&index| timeline.owner(index).is_none())
+        .filter_map(|index| match items.get(index) {
+            Some(Item::Tool(tool)) if tool.result.is_none() && !tool.is_subagent() => {
+                Some((index, tool))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// When what `activity` says began, in milliseconds since the Unix epoch: the
+/// first of the tools that run while it names them, else the turn Claude is on
+/// in `timeline`. `None` when that isn't known.
+pub(crate) fn activity_began(timeline: &Timeline, activity: &Activity) -> Option<u64> {
+    let first = matches!(activity, Activity::Running { .. })
+        .then(|| {
+            running_calls(timeline)
+                .first()
+                .map(|(index, _)| timeline.stamp(*index))
+        })
+        .flatten()
+        .filter(|began| *began > 0);
+    first.or_else(|| turn_began(timeline))
 }
 
 /// When the turn Claude is on began, in milliseconds since the Unix epoch:

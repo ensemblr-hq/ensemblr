@@ -228,6 +228,7 @@ impl TimelineView {
             shown_changes: timeline.shown_changes(),
             branch: timeline.branch(),
             ignored: self.ignored.files(),
+            moves: &timeline.activity_ui().moves,
             resets: resets::facts(timeline, cx),
         };
         let mut built = lines::build(timeline.rows(), &facts);

@@ -25,7 +25,7 @@ pub use self::changes::{
 };
 pub use self::tool::{
     CallInput, CallState, ChatTab, ControlIcon, ImageShown, OUTPUT_HEAD, ReadImage, RichResult,
-    TestRun, ToolCall, ToolKind, cut,
+    TestRun, ToBackground, ToolCall, ToolKind, cut,
 };
 
 /// Who a line is, to the app and to GPUI.

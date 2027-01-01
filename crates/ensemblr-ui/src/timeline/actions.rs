@@ -155,6 +155,8 @@ pub struct Actions {
     pub restore: Option<OnLine>,
     /// Stops a running sub-agent whose card says it can be stopped.
     pub stop: Option<OnLine>,
+    /// Moves the command of a running call that offers it to the background.
+    pub to_background: Option<OnLine>,
     /// Follows a notice's link.
     pub act: Option<OnLine>,
     /// Takes a recovery: a failure's, or a refused prompt's.
@@ -195,6 +197,7 @@ impl fmt::Debug for Actions {
             .field("details", &on(self.details.is_some()))
             .field("copy", &on(self.copy.is_some()))
             .field("stop", &on(self.stop.is_some()))
+            .field("to_background", &on(self.to_background.is_some()))
             .field("recover", &on(self.recover.is_some()))
             .field("answer", &on(self.answer.is_some()))
             .field("file", &on(self.file.is_some()))

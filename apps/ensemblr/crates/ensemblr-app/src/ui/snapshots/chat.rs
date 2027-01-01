@@ -11,6 +11,7 @@ mod code_themes;
 pub(super) mod composer;
 pub(crate) mod fixtures;
 mod harness_errors;
+pub(super) mod move_command;
 mod picker;
 pub(super) mod rich;
 mod tabs;

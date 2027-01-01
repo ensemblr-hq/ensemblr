@@ -29,6 +29,7 @@ use crate::model::chat::failure::{Recovery, mode_of_id};
 use crate::model::chat::timeline::lines::Source;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::state::review::Preview;
+use crate::state::toast;
 use crate::ui::agent::files::{self, RestorePoint};
 use crate::ui::chat::view::{ChatTabsView, send_recover};
 
@@ -64,6 +65,7 @@ pub(super) fn column(
                 Some(Recovery::Retry | Recovery::Continue)
             ) && row::app(cx).is_some_and(|app| app.read(cx).update_restart_pending(cx))
         })),
+        to_background: Some(on(timeline, to_background)),
         act: Some(open_connectors(view)),
         file: Some(file(timeline)),
         open_tab: Some(Rc::new(move |_, path, shown, window, cx| {
@@ -119,6 +121,36 @@ fn on(timeline: &WeakEntity<SessionTimeline>, act: Act) -> OnLine {
             act(&timeline, id, window, cx);
         }
     })
+}
+
+/// Moves the command of the call at `id` to the background. A refusal shows as
+/// a toast in `window`.
+fn to_background(
+    timeline: &gpui::Entity<SessionTimeline>,
+    id: &Id,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let Some(Source::Entry(seq)) = Source::of(id) else {
+        return;
+    };
+    let call = row::call_of(timeline.read(cx), seq).and_then(|entry| match &entry.kind {
+        EntryKind::ToolCall { call, .. } => Some(call.clone()),
+        _ => None,
+    });
+    let asked = call.and_then(|call| {
+        timeline.update(cx, |timeline, cx| timeline.move_to_background(&call, cx))
+    });
+    let Some(asked) = asked else {
+        return;
+    };
+    let window = window.window_handle();
+    cx.spawn(async move |cx| {
+        if let Some(error) = asked.await {
+            cx.update(|cx| toast::push(window, toast::refusal(&error), cx));
+        }
+    })
+    .detach();
 }
 
 /// Opens or folds what the line shows: an entry, or a settled turn's work.

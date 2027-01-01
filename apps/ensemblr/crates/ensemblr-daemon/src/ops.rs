@@ -124,6 +124,7 @@ async fn route(shared: &Arc<Shared>, request: Request) -> Result<Response, Failu
         | Request::SendMessage { .. }
         | Request::InterruptSession { .. }
         | Request::StopBackground { .. }
+        | Request::MoveToBackground { .. }
         | Request::ReadBackgroundOutput { .. }
         | Request::ChangeGoal { .. }
         | Request::CloseSession { .. }

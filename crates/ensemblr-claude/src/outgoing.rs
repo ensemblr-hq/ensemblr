@@ -73,6 +73,8 @@ pub(crate) enum Request {
     /// Stops work Claude Code runs beside the conversation, such as a
     /// Subagent, by the id it started under.
     StopBackground(String),
+    /// Moves the foreground command of this tool call to the background.
+    MoveToBackground(String),
     /// Reads the output tail for one background shell or Monitor.
     BackgroundOutput(String),
     /// Asks which MCP servers the session loaded, how each is reached,
@@ -127,6 +129,10 @@ pub(crate) fn user_message(text: &str) -> String {
 /// `{"mcpServers": [...]}` (see `crate::mcp_status`). In 2.1.304,
 /// `getSettings` returns merged settings and the `applied` model and
 /// effort for the next request (see `crate::tracker`).
+///
+/// Claude Code 2.1.358 answers `background_tasks` for one `tool_use_id` with
+/// `{"backgrounded": bool}`: whether it found that call in the foreground.
+/// Without the id it moves every foreground task, as Ctrl+B does.
 pub(crate) fn control_request(request_id: &str, request: Request) -> String {
     let body = match request {
         Request::Initialize {
@@ -157,6 +163,9 @@ pub(crate) fn control_request(request_id: &str, request: Request) -> String {
         }),
         Request::BackgroundOutput(id) => json!({"subtype": "get_task_output", "task_id": id}),
         Request::StopBackground(id) => json!({"subtype": "stop_task", "task_id": id}),
+        Request::MoveToBackground(call) => {
+            json!({"subtype": "background_tasks", "tool_use_id": call})
+        }
         Request::McpStatus => json!({"subtype": "mcp_status"}),
         Request::GetSettings => json!({"subtype": "get_settings"}),
     };
@@ -325,6 +334,20 @@ mod tests {
             lines += 1;
         }
         assert_eq!(lines, 9);
+    }
+
+    #[test]
+    fn a_move_names_the_call_it_is_for() {
+        let request: Value = serde_json::from_str(&control_request(
+            "concierge-7",
+            Request::MoveToBackground("toolu_1".to_owned()),
+        ))
+        .unwrap();
+
+        assert_eq!(
+            request["request"],
+            serde_json::json!({"subtype": "background_tasks", "tool_use_id": "toolu_1"})
+        );
     }
 
     #[test]

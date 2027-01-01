@@ -24,10 +24,12 @@ const OUTPUT_INTERVAL: Duration = Duration::from_secs(1);
 static EMPTY: Activity = Activity {
     goal: None,
     background: Vec::new(),
+    foreground_calls: Vec::new(),
     capabilities: SessionCapabilities {
         goal_budget: false,
         goal: GoalCapability::None,
         stop_background: false,
+        move_to_background: false,
         read_output: false,
         interrupt_spares_background: false,
     },
@@ -184,6 +186,41 @@ impl SessionTimeline {
         .detach();
     }
 
+    /// Asks the daemon to move the command of the tool call `call` to the
+    /// background, while the Harness still runs it in the foreground. Returns
+    /// the wait for the refusal, if one comes, or `None` when nothing was asked.
+    pub(crate) fn move_to_background(
+        &mut self,
+        call: &str,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<Task<Option<ClientError>>> {
+        if self.activity().stale
+            || !self
+                .activity()
+                .foreground_calls
+                .iter()
+                .any(|held| held == call)
+            || self.activity.ui.moves.contains(call)
+        {
+            return None;
+        }
+        let (client, io) = (self.client.clone()?, self.io.as_ref()?);
+        let (session, call, request) = (self.session, call.to_owned(), call.to_owned());
+        let moving = io.run(async move { client.move_to_background(session, request).await });
+        self.activity.ui.moves.insert(call.clone());
+        self.bump();
+        cx.notify();
+        Some(cx.spawn(async move |this, cx| {
+            let refused = moving.await.and_then(Result::err);
+            let _closed = this.update(cx, |timeline, cx| {
+                timeline.activity.ui.moves.remove(&call);
+                timeline.bump();
+                cx.notify();
+            });
+            refused
+        }))
+    }
+
     /// Records a refused stop if the same task is still awaiting its reply.
     fn finish_stop(&mut self, task: &str, run: &str, result: Result<(), Failure>) {
         if let Err(failure) = result
@@ -302,6 +339,7 @@ impl SessionTimeline {
             detail.activity.stale = true;
         }
         self.activity_brief.stale = true;
+        self.bump();
     }
 
     /// Finds one live task by the Session-scoped `id`.
