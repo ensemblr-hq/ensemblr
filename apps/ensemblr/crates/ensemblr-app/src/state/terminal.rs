@@ -623,8 +623,8 @@ mod tests {
     /// Checks that a first open dropped once returns a frame at the latest fit without input.
     #[tokio::test]
     async fn a_dropped_first_terminal_open_recovers_at_the_latest_size() {
+        use crate::state::fake_daemon::{FakeDaemon, PATIENCE, gate};
         use std::sync::atomic::{AtomicUsize, Ordering};
-        use crate::state::fake_daemon::{FakeDaemon, gate, PATIENCE};
 
         let (release, hold) = gate();
         let (entered, waiting) = std_mpsc::channel();
@@ -639,17 +639,27 @@ mod tests {
                 selection: None, scroll: ScrollView::default(), modes: Modes::default(),
             }}})
         });
-        let client = Client::connect(fake.socket(), "terminal retry").await.unwrap();
+        let client = Client::connect(fake.socket(), "terminal retry")
+            .await
+            .unwrap();
         let (sizes, fit) = watch::channel(fit(80));
         let (sender, mut frames) = mpsc::unbounded_channel();
         let terminal = TerminalId::from_uuid(uuid::Uuid::from_u128(88));
         let task = tokio::spawn(follow_frames(client, terminal, fit, sender));
-        tokio::task::spawn_blocking(move || waiting.recv_timeout(PATIENCE).unwrap()).await.unwrap();
+        tokio::task::spawn_blocking(move || waiting.recv_timeout(PATIENCE).unwrap())
+            .await
+            .unwrap();
         fake.drop_connections();
         sizes.send(super::tests::fit(120)).unwrap();
         release.send(()).unwrap();
-        let frame = tokio::time::timeout(PATIENCE, frames.recv()).await.unwrap().unwrap();
-        assert!(matches!(frame, super::Feed::Frame(_)), "a frame, not a final failure");
+        let frame = tokio::time::timeout(PATIENCE, frames.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            matches!(frame, super::Feed::Frame(_)),
+            "a frame, not a final failure"
+        );
         let requests = fake.requests("terminal");
         assert_eq!(requests.len(), 2);
         assert_eq!(requests[1]["size"]["cols"], 120);
@@ -660,7 +670,7 @@ mod tests {
     /// Checks that closing a terminal receiver cancels a held first open before any reply.
     #[tokio::test]
     async fn closing_the_terminal_cancels_its_pending_first_open() {
-        use crate::state::fake_daemon::{FakeDaemon, gate, PATIENCE};
+        use crate::state::fake_daemon::{FakeDaemon, PATIENCE, gate};
 
         let (release, hold) = gate();
         let (entered, waiting) = std_mpsc::channel();
@@ -669,12 +679,16 @@ mod tests {
             hold();
             fake_daemon::done()
         });
-        let client = Client::connect(fake.socket(), "cancel terminal open").await.unwrap();
+        let client = Client::connect(fake.socket(), "cancel terminal open")
+            .await
+            .unwrap();
         let (_sizes, fit) = watch::channel(fit(80));
         let (sender, frames) = mpsc::unbounded_channel();
         let terminal = TerminalId::from_uuid(uuid::Uuid::from_u128(89));
         let task = tokio::spawn(follow_frames(client, terminal, fit, sender));
-        tokio::task::spawn_blocking(move || waiting.recv_timeout(PATIENCE).unwrap()).await.unwrap();
+        tokio::task::spawn_blocking(move || waiting.recv_timeout(PATIENCE).unwrap())
+            .await
+            .unwrap();
         drop(frames);
         tokio::time::timeout(PATIENCE, task).await.unwrap().unwrap();
         assert_eq!(fake.requests("terminal").len(), 1);

@@ -42,23 +42,39 @@ where
 
 #[cfg(test)]
 mod tests {
+    use super::{RETRY_FIRST, retried};
+    use ensemblr_client::ClientError;
     use std::cell::{Cell, RefCell};
     use std::time::Duration;
-    use ensemblr_client::ClientError;
-    use super::{retried, RETRY_FIRST};
 
     /// Checks the retry schedule without real time and returns the first permanent error once.
     #[tokio::test(start_paused = true)]
     async fn transient_reads_retry_with_at_most_two_seconds_between_tries() {
         let attempts = Cell::new(0);
         let waits = RefCell::new(Vec::new());
-        let result = retried(|| {
-            attempts.set(attempts.get() + 1);
-            let error = if attempts.get() < 4 { ClientError::Disconnected } else { ClientError::Unexpected };
-            async move { Err::<(), _>(error) }
-        }, RETRY_FIRST, |_, wait| waits.borrow_mut().push(wait)).await;
+        let result = retried(
+            || {
+                attempts.set(attempts.get() + 1);
+                let error = if attempts.get() < 4 {
+                    ClientError::Disconnected
+                } else {
+                    ClientError::Unexpected
+                };
+                async move { Err::<(), _>(error) }
+            },
+            RETRY_FIRST,
+            |_, wait| waits.borrow_mut().push(wait),
+        )
+        .await;
         assert!(matches!(result, Err(ClientError::Unexpected)));
         assert_eq!(attempts.get(), 4);
-        assert_eq!(*waits.borrow(), [Duration::from_secs(1), Duration::from_secs(2), Duration::from_secs(2)]);
+        assert_eq!(
+            *waits.borrow(),
+            [
+                Duration::from_secs(1),
+                Duration::from_secs(2),
+                Duration::from_secs(2)
+            ]
+        );
     }
 }

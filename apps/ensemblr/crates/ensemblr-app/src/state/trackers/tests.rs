@@ -25,7 +25,7 @@ fn the_backlog_is_followed_when_its_first_subscription_is_dropped() {
             "type": "integrations", "integrations": "trackers",
             "issues": [], "freshness": [],
         }}),
-        |client, sender| super::follow_trackers(client, sender),
+        super::follow_trackers,
     );
     assert!(matches!(first, Some(super::Fed::Event(_))));
 }

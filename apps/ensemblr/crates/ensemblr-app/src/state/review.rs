@@ -33,7 +33,9 @@ pub(crate) mod worktrees;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use ensemblr_client::{ChangeList, ChecksView, ChecksWant, CommitInfo, FileRef, ReviewView};
+use ensemblr_client::{
+    ChangeList, ChecksView, ChecksWant, Client, CommitInfo, FileRef, ReviewView,
+};
 use ensemblr_core::review::DiffSource;
 use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::comment::Document;
@@ -267,6 +269,8 @@ struct Follows {
     files: Option<(Option<WorktreeId>, Task<()>)>,
     review: Option<Task<()>>,
     checks: Option<ChecksFollow>,
+    /// The client these feeds were opened on.
+    client: Option<Client>,
 }
 
 /// The Checks feed's task and the want it opens and reopens with, shared
@@ -688,7 +692,7 @@ impl ReviewState {
         let moved = self.visibility_sent.is_some_and(|(shown, _, env)| {
             shown == Some(workspace) && env != self.app.read(cx).key(workspace).env
         });
-        if moved {
+        if moved || self.client_replaced(workspace, cx) {
             return true;
         }
         if self.draft_left_behind(workspace, cx) || self.picked_worktree_gone(workspace, cx) {
@@ -711,11 +715,20 @@ impl ReviewState {
             .map_or_else(|| wants(&PanelView::default()), wants)
     }
 
+    /// Returns whether the Environment that holds `workspace`, read through
+    /// `cx`, has a client other than the one the feeds were opened on.
+    fn client_replaced(&self, workspace: WorkspaceId, cx: &App) -> bool {
+        let now = self.app.read(cx).client_of_workspace(workspace);
+        let held = self.follows.client.as_ref();
+        held.zip(now).is_some_and(|(held, now)| !held.same(now))
+    }
+
     /// Starts and stops the feeds for what shows now: Changes and Review
     /// and Checks while a Workspace shows: the status band shows on every
     /// tab, and in the chat tab strip while the panel is closed. It drops a
     /// pull request draft the shown Workspace left on another branch. `cx`
-    /// reads the app's state and runs the feeds.
+    /// reads the app's state and runs the feeds. An Environment's new client
+    /// gets new feeds, and is told again what shows.
     fn reconcile(&mut self, cx: &mut Context<'_, Self>) {
         let workspace = Self::shown_workspace(self.app.read(cx));
         if workspace != self.shown.workspace {
@@ -739,10 +752,19 @@ impl ReviewState {
             self.drafts.retain(|id, _| kept(id));
             cx.notify();
         }
+        if let Some(at) = workspace.filter(|at| self.client_replaced(*at, cx)) {
+            let env = self.app.read(cx).key(at).env;
+            self.follows = Follows::default();
+            self.visibility_sent = self.visibility_sent.filter(|(.., told)| *told != env);
+            cx.notify();
+        }
         self.report_visibility(cx);
         let Some(workspace) = workspace else {
             return;
         };
+        if let Some(client) = self.app.read(cx).client_of_workspace(workspace) {
+            self.follows.client = Some(client.clone());
+        }
         if self.drop_left_draft(workspace, cx) {
             cx.notify();
         }

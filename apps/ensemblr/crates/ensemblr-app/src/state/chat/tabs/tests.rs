@@ -5,21 +5,30 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use ensemblr_client::{SessionState, SessionSummary, WorkspacesEvent};
+use ensemblr_client::{FileRef, SessionState, SessionSummary, SocketDial, WorkspacesEvent};
 use ensemblr_core::message::Message;
-use ensemblr_core::{HarnessId, Lifecycle, SessionId};
+use ensemblr_core::terminal::TerminalKind;
+use ensemblr_core::{HarnessId, Lifecycle, RepoPath, SessionId};
 use gpui::{AppContext as _, Entity, TestAppContext};
+use serde_json::json;
 
 use super::TabsModel;
 use crate::command::failures::FailureCommand;
 use crate::model::chat::TabKey;
 use crate::model::chat::draft::Draft;
+use crate::model::dock::testing::{facts, terminal};
 use crate::model::workspaces::testing::{project, workspace, workspace_id};
-use crate::state::app::tests::{remote, remote_session};
+use crate::state::app::tests::{Remote, remote, remote_session};
 use crate::state::app::{AppState, Feed};
 use crate::state::chat::composer::ComposerEvent;
 use crate::state::chat::timeline::tests::{feed, view};
+use crate::state::dock::DockState;
 use crate::state::environments::Slot;
+use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
+use crate::state::layout::Layout;
+use crate::state::review::code_doc::CodeDoc;
+use crate::state::review::{Preview, ReviewState};
+use crate::ui::dock::DockView;
 
 #[gpui::test]
 fn tabs_rekeyed_to_a_remade_workspace_still_answer_for_its_commands(cx: &mut TestAppContext) {
@@ -259,4 +268,271 @@ fn a_workspace_that_closed_opens_again_on_the_same_tab(cx: &mut TestAppContext) 
         );
         assert_eq!(tabs.read_with(cx, |tabs, _| tabs.order().to_vec()), order);
     }
+}
+
+/// Gives the other Environment of `remote` a route to a second fake daemon
+/// holding the same Workspace and Session, the first one still up, and waits
+/// until `cx`'s app follows it.
+///
+/// Returns the second daemon.
+fn redial(remote: &Remote, cx: &mut TestAppContext) -> FakeDaemon {
+    let next = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("subscribe_workspaces") => {
+            let mut answer = subscribed(
+                &json!([project(1, "ensemblr")]),
+                &json!([workspace(2, 1, "Theirs")]),
+            );
+            answer["ok"]["sessions"] = json!([SessionSummary::new(
+                remote_session(),
+                workspace_id(2),
+                HarnessId::ClaudeCode,
+                None,
+                SessionState::Idle,
+            )]);
+            answer
+        }
+        _ => done(),
+    });
+    let route = std::sync::Arc::new(SocketDial {
+        socket: next.socket().to_path_buf(),
+    });
+    remote.app.update(cx, |app, cx| {
+        app.environments.others[0].dial = Some(route);
+        app.reconnect_environment(Slot::Other(0), cx);
+    });
+    wait_until(cx, |cx| {
+        remote
+            .app
+            .read_with(cx, |app, _| app.holder_ready(workspace_id(2)))
+    });
+    next
+}
+
+/// Whether `daemon` was asked to follow the review of a Workspace.
+fn reviewed(daemon: &FakeDaemon) -> bool {
+    daemon
+        .requests("review")
+        .iter()
+        .any(|request| request.to_string().contains("subscribe_review"))
+}
+
+/// Checks through `cx` that the open transcript is read from the new daemon,
+/// its tab and unsent text kept.
+#[gpui::test]
+fn an_open_transcript_follows_the_environments_new_client(cx: &mut TestAppContext) {
+    let remote = remote(cx);
+    let tabs = cx.new(|cx| TabsModel::new(workspace_id(2), remote.app.clone(), cx));
+    tabs.update(cx, |tabs, cx| {
+        tabs.activate(TabKey::Session(remote_session()), cx);
+    });
+    wait_until(cx, |_| {
+        !remote.other.requests("subscribe_session").is_empty()
+    });
+
+    remote.app.update(cx, |app, _| {
+        let draft = Draft {
+            message: Message::text("not sent yet"),
+            ..Draft::default()
+        };
+        app.chat_mut()
+            .drafts
+            .insert(TabKey::Session(remote_session()), draft);
+    });
+    let before = in_front(&tabs, cx);
+    let shown = |cx: &mut TestAppContext| {
+        tabs.read_with(cx, |tabs, _| tabs.timeline().map(Entity::entity_id))
+    };
+    let timeline = shown(cx);
+
+    let next = redial(&remote, cx);
+
+    wait_until(cx, |_| !next.requests("subscribe_session").is_empty());
+    assert_eq!(next.requests("subscribe_session").len(), 1);
+    assert_eq!(in_front(&tabs, cx), before, "the same tab and unsent text");
+    assert_eq!(shown(cx), timeline, "the same transcript");
+}
+
+/// Checks through `cx` that the review feeds open on the new daemon.
+#[gpui::test]
+fn the_review_panel_follows_the_environments_new_client(cx: &mut TestAppContext) {
+    let remote = remote(cx);
+    let _review = cx.new(|cx| ReviewState::new(remote.app.clone(), cx));
+    remote
+        .app
+        .update(cx, |app, cx| app.select(workspace_id(2), cx));
+    wait_until(cx, |_| reviewed(&remote.other));
+
+    let next = redial(&remote, cx);
+
+    wait_until(cx, |_| reviewed(&next));
+}
+
+/// Checks through `cx` that the dock follows the same terminal anew.
+#[gpui::test]
+fn the_dock_follows_the_environments_new_client(cx: &mut TestAppContext) {
+    let remote = remote(cx);
+    cx.update(gpui_component::init);
+    cx.update(ensemblr_ui::theme::init);
+    let window = cx.add_window(|window, cx| {
+        let body = cx.new(|_| gpui::Empty);
+        gpui::base::Root::new(body, window, cx)
+    });
+    let layout = cx.new(|_| Layout::in_memory());
+    remote
+        .app
+        .update(cx, |app, cx| app.select(workspace_id(2), cx));
+    layout.update(cx, |layout, cx| {
+        layout.update(|saved| saved.set_dock_open(workspace_id(2), true), cx);
+    });
+    let shell = terminal(3, TerminalKind::Shell { ordinal: 1 });
+    remote.app.update(cx, |app, cx| {
+        app.set_dock(Some(facts(workspace_id(2), vec![shell])), cx);
+    });
+    let dock =
+        cx.new(|cx| DockState::new(remote.app.clone(), layout.clone(), Some(window.into()), cx));
+    let shown =
+        |cx: &mut TestAppContext| dock.read_with(cx, |dock, _| dock.shown().map(Entity::entity_id));
+    let before = shown(cx).expect("the Shell on screen");
+
+    let terminal = |cx: &mut TestAppContext| {
+        dock.read_with(cx, |dock, cx| {
+            dock.shown().map(|model| model.read(cx).terminal())
+        })
+    };
+    let which = terminal(cx);
+
+    let _next = redial(&remote, cx);
+    cx.run_until_parked();
+
+    assert_ne!(shown(cx).expect("the Shell still on screen"), before);
+    assert_eq!(terminal(cx), which, "the same terminal");
+}
+
+/// Checks through `cx` that the terminal in use keeps the keyboard.
+///
+/// The own Environment is Ready first: with none Ready the dock hides its
+/// terminal while the other one redials.
+#[gpui::test]
+fn a_focused_terminal_keeps_the_keyboard_on_the_environments_new_client(cx: &mut TestAppContext) {
+    let remote = remote(cx);
+    cx.update(gpui_component::init);
+    cx.update(ensemblr_ui::theme::init);
+    let window = cx.add_window(|window, cx| {
+        let body = cx.new(|_| gpui::Empty);
+        gpui::base::Root::new(body, window, cx)
+    });
+    let layout = cx.new(|_| Layout::in_memory());
+    remote
+        .app
+        .update(cx, |app, cx| app.select(workspace_id(2), cx));
+    layout.update(cx, |layout, cx| {
+        layout.update(|saved| saved.set_dock_open(workspace_id(2), true), cx);
+    });
+    let shell = terminal(3, TerminalKind::Shell { ordinal: 1 });
+    remote.app.update(cx, |app, cx| {
+        app.set_dock(Some(facts(workspace_id(2), vec![shell])), cx);
+    });
+    let view = window
+        .update(cx, |_, window, cx| {
+            cx.new(|cx| DockView::new(remote.app.clone(), layout.clone(), window, cx))
+        })
+        .unwrap();
+    let on_screen = |cx: &mut TestAppContext| {
+        view.read_with(cx, |view, _| view.terminal().cloned())
+            .expect("the Shell on screen")
+    };
+    let before = on_screen(cx);
+    window
+        .update(cx, |_, window, cx| {
+            before.update(cx, |terminal, cx| terminal.focus(window, cx));
+        })
+        .unwrap();
+    assert!(
+        window
+            .update(cx, |_, window, cx| before.read(cx).is_focused(window))
+            .unwrap(),
+        "the keyboard starts in the terminal"
+    );
+    wait_until(cx, |cx| {
+        remote
+            .app
+            .read_with(cx, |app, _| app.environments.own.is_ready())
+    });
+
+    let _next = redial(&remote, cx);
+    cx.run_until_parked();
+
+    let after = on_screen(cx);
+    assert_ne!(after, before);
+    let focused = window.update(cx, |_, window, cx| after.read(cx).is_focused(window));
+    assert!(focused.unwrap(), "the keyboard stays with the terminal");
+}
+
+/// Checks through `cx` that feeds and a document move to the next client after
+/// a spell with none.
+#[gpui::test]
+fn a_spell_with_no_client_still_moves_the_open_reads_to_the_next(cx: &mut TestAppContext) {
+    let remote = remote(cx);
+    cx.update(gpui_component::init);
+    cx.update(ensemblr_ui::theme::init);
+    let layout = cx.new(|_| Layout::in_memory());
+    let review =
+        cx.new(|cx| ReviewState::new(remote.app.clone(), cx).laid_out_by(layout.clone(), cx));
+    remote
+        .app
+        .update(cx, |app, cx| app.select(workspace_id(2), cx));
+    let preview = Preview::File {
+        worktree: None,
+        workspace: workspace_id(2),
+        file: FileRef::Workspace {
+            path: RepoPath::parse("redialled.rs").unwrap(),
+        },
+    };
+    let _doc = cx.new(|cx| CodeDoc::new(review.clone(), preview, cx));
+    wait_until(cx, |_| reviewed(&remote.other) && read(&remote.other));
+    remote.app.update(cx, |app, cx| {
+        app.environments.others[0].client = None;
+        cx.notify();
+    });
+    layout.update(cx, |_, cx| cx.notify());
+    review.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+
+    let next = redial(&remote, cx);
+
+    wait_until(cx, |_| reviewed(&next));
+    wait_until(cx, |_| read(&next));
+}
+
+/// Whether `daemon` was asked about the file `redialled.rs`.
+fn read(daemon: &FakeDaemon) -> bool {
+    daemon
+        .requests("review")
+        .iter()
+        .any(|request| request.to_string().contains("redialled.rs"))
+}
+
+/// Checks through `cx` that an open document reads from the new daemon.
+#[gpui::test]
+fn an_open_code_document_reads_through_the_environments_new_client(cx: &mut TestAppContext) {
+    let remote = remote(cx);
+    cx.update(gpui_component::init);
+    cx.update(ensemblr_ui::theme::init);
+    let review = cx.new(|cx| ReviewState::new(remote.app.clone(), cx));
+    remote
+        .app
+        .update(cx, |app, cx| app.select(workspace_id(2), cx));
+    let preview = Preview::File {
+        worktree: None,
+        workspace: workspace_id(2),
+        file: FileRef::Workspace {
+            path: RepoPath::parse("redialled.rs").unwrap(),
+        },
+    };
+    let _doc = cx.new(|cx| CodeDoc::new(review.clone(), preview, cx));
+    wait_until(cx, |_| read(&remote.other));
+
+    let next = redial(&remote, cx);
+
+    wait_until(cx, |_| read(&next));
 }

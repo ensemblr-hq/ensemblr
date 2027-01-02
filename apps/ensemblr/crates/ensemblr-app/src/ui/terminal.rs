@@ -136,6 +136,11 @@ impl TerminalView {
         &self.model
     }
 
+    /// Returns whether it has the keyboard of `window`.
+    pub(crate) fn is_focused(&self, window: &Window) -> bool {
+        self.focus.is_focused(window)
+    }
+
     /// Gives it the keyboard, when it takes typing.
     pub(crate) fn focus(&self, window: &mut Window, cx: &mut App) {
         if self.model.read(cx).takes_input() {

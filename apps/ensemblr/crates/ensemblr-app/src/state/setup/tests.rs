@@ -17,13 +17,13 @@ use serde_json::json;
 
 use crate::model::dock::DockTab;
 use crate::model::onboarding::testing::none_ready;
-use crate::state::fake_daemon::retry::first_after_a_drop;
 use crate::model::settings::{Pane, Route};
 use crate::model::setup::{GIT_POLL, RECHECK_LIMIT, TERMINAL_POLL};
 use crate::model::workspaces::testing::{project, workspace, workspace_id};
 use crate::model::{Connection, View};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
+use crate::state::fake_daemon::retry::first_after_a_drop;
 use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until, wait_until_window};
 use crate::state::layout::Layout;
 use crate::state::prefs::Prefs;

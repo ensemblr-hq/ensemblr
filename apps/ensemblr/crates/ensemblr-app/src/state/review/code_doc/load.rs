@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use ensemblr_client::{
-    BlobPlace, ClientError, ConflictKind, FileDiff, FileRef, TextAnswer, TextMeta, TextRef,
+    BlobPlace, Client, ClientError, ConflictKind, FileDiff, FileRef, TextAnswer, TextMeta, TextRef,
 };
 use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::{ChangedFile, ContentHash, DiffSource};
@@ -19,16 +19,20 @@ use crate::model::review::diff_rows;
 use crate::model::review::language;
 use crate::model::review::markdown_doc;
 use crate::model::review::text::Lines;
-use crate::state::blobs::Blobs;
+use crate::state::blobs::{BlobError, Blobs};
+use crate::state::retry::{RETRY_FIRST, retried};
 use crate::state::review::Preview;
 use crate::state::review::highlight::{self, HighlightCache, Key, Look};
 use crate::state::review::text_cache::TextCache;
 use crate::strings::failures;
 
 impl CodeDoc {
-    /// Reads what the preview names.
+    /// Reads what the preview names, in place of a read on its way, through
+    /// the client `cx`, the document's context, reaches. Returns nothing: the
+    /// answer lands in the document. A first read that fails for good shows
+    /// the failure; a read again that does keeps what shows.
     pub(super) fn load(&mut self, cx: &mut Context<'_, Self>) {
-        let workspace = Some(self.workspace());
+        self.marking = None;
         let preview = self.preview.clone();
         let have = match self.path() {
             Some(path) if !self.retried => self.held(path, cx),
@@ -36,15 +40,20 @@ impl CodeDoc {
         };
         let blobs = Blobs::get(cx);
         let worktree = preview.worktree();
-        // A read again that fails keeps what shows.
         let again = matches!(self.content, Content::Diff { .. } | Content::File { .. });
-        let read = self.review.update(cx, |review, cx| {
-            review.call_in(
-                workspace,
-                move |client, workspace| read(client, workspace, worktree, preview, have, blobs),
-                cx,
-            )
-        });
+        let read = self.read_through_drops(
+            move |client, workspace| {
+                read(
+                    client,
+                    workspace,
+                    worktree,
+                    preview.clone(),
+                    have.clone(),
+                    blobs.clone(),
+                )
+            },
+            cx,
+        );
         self.reading = Some(cx.spawn(async move |this, cx| {
             let read = read.await;
             let _gone = this.update(cx, |doc, cx| match read {
@@ -190,26 +199,71 @@ impl CodeDoc {
         self.receive(content, cx);
     }
 
-    /// Reads a conflict's worktree file with its markers, for File mode.
+    /// Runs `work`, a read of the document's Workspace, again while it fails
+    /// in a way waiting can fix. It takes the review's client from `cx`.
+    /// Returns the answer; dropping the returned future ends the tries.
+    ///
+    /// # Errors
+    ///
+    /// The first failure waiting won't fix, or [`ClientError::Disconnected`]
+    /// when the Workspace has no client.
+    fn read_through_drops<T, F, W>(
+        &self,
+        work: W,
+        cx: &Context<'_, Self>,
+    ) -> impl Future<Output = Result<T, ClientError>> + use<T, F, W>
+    where
+        W: Fn(Client, WorkspaceId) -> F + Send + Sync + 'static,
+        T: Send + 'static,
+        F: Future<Output = Result<T, ClientError>> + Send + 'static,
+    {
+        let workspace = self.workspace();
+        let app = self.review.read(cx).app.read(cx);
+        let answers = app
+            .client_of_workspace(workspace)
+            .cloned()
+            .zip(app.io())
+            .map(|(client, io)| {
+                io.forward(move |sender| async move {
+                    let open = || work(client.clone(), workspace);
+                    let answer = retried(open, RETRY_FIRST, |error, _| {
+                        tracing::debug!(%error, "a document didn't read; trying again");
+                    })
+                    .await;
+                    let _gone = sender.send(answer);
+                })
+            });
+        async move {
+            match answers {
+                Some(mut answers) => answers.recv().await,
+                None => None,
+            }
+            .unwrap_or(Err(ClientError::Disconnected))
+        }
+    }
+
+    /// Reads a conflict's worktree file with its markers, for File mode:
+    /// `hash` is its content and `cx` the document's context. Returns nothing:
+    /// the text lands in the document while it still shows that conflict.
     fn read_markers(&mut self, hash: ContentHash, cx: &mut Context<'_, Self>) {
         if let Some(text) = TextCache::get(hash, cx) {
             self.markers = Some(Lines::new(text));
             return;
         }
-        let workspace = Some(self.workspace());
-        let read = self.review.update(cx, |review, cx| {
-            review.call_in(
-                workspace,
-                move |client, workspace| async move {
-                    client.read_text(workspace, TextRef::Blob { hash }).await
-                },
-                cx,
-            )
-        });
-        self.tasks.push(cx.spawn(async move |this, cx| {
+        let read = self.read_through_drops(
+            move |client, workspace| async move {
+                client.read_text(workspace, TextRef::Blob { hash }).await
+            },
+            cx,
+        );
+        self.marking = Some(cx.spawn(async move |this, cx| {
             let Ok(answer) = read.await else { return };
             let _gone = this.update(cx, |doc, cx| {
-                if let Some(text) = answer.text {
+                let wanted = matches!(
+                    doc.content,
+                    Content::Diff { markers: Some(current), .. } if current == hash
+                );
+                if let Some(text) = answer.text.filter(|_| wanted) {
                     let text: Arc<str> = Arc::from(text);
                     TextCache::put(hash, Arc::clone(&text), cx);
                     doc.markers = Some(Lines::new(text));
@@ -341,7 +395,7 @@ enum Read {
 /// Reads `preview` in `workspace`, or in its Child worktree `worktree`,
 /// leaving out the texts in `have`.
 async fn read(
-    client: ensemblr_client::Client,
+    client: Client,
     workspace: WorkspaceId,
     worktree: Option<WorktreeId>,
     preview: Preview,
@@ -367,9 +421,16 @@ async fn read(
 
 /// A file's diff, with the picture to draw for a changed image.
 ///
-/// Only the worktree's side is a file to draw; a commit's is a blob.
+/// Only the worktree's side is a file to draw; a commit's is a blob. The diff
+/// is `source`'s of `path` in `worktree` of `workspace`, read through `client`
+/// without the texts in `have`; `blobs` keeps the picture. Returns the read.
+///
+/// # Errors
+///
+/// A [`ClientError`] when the diff can't be read, or its picture's fetch was
+/// lost.
 async fn read_diff(
-    client: &ensemblr_client::Client,
+    client: &Client,
     workspace: WorkspaceId,
     worktree: Option<WorktreeId>,
     source: DiffSource,
@@ -384,8 +445,8 @@ async fn read_diff(
     let drawable = !commit && pictured(&path, &diff.new);
     let picture = if drawable {
         let file = FileRef::Workspace { path: path.clone() };
-        match resolved(client, workspace, worktree, &path).await {
-            Some(own) => localised(blobs, client, workspace, worktree, file, own).await,
+        match resolved(client, workspace, worktree, &path).await? {
+            Some(own) => localised(blobs, client, workspace, worktree, file, own).await?,
             None => Picture::Unfetched,
         }
     } else {
@@ -415,9 +476,15 @@ fn workspace_path_where(file: &FileRef, test: fn(&str) -> bool) -> Option<RepoPa
 /// A picture is drawn from where it is on this Machine: asked as a path the
 /// daemon resolves, it answers with that too. Its bytes come from the
 /// daemon's Machine, as the file it asked about: the worktree's, or the
-/// outside one.
+/// outside one. `client` reaches the daemon, `file` is what to read and
+/// `blobs` keeps the pictures. Returns the read.
+///
+/// # Errors
+///
+/// A [`ClientError`] when the text can't be read, or a picture's fetch was
+/// lost.
 async fn read_file(
-    client: &ensemblr_client::Client,
+    client: &Client,
     workspace: WorkspaceId,
     worktree: Option<WorktreeId>,
     file: FileRef,
@@ -443,16 +510,16 @@ async fn read_file(
         .read_text_in(workspace, worktree, TextRef::File { file })
         .await?;
     let picture = match answer.resolved.clone().filter(|_| image) {
-        Some(own) => localised(blobs, client, workspace, worktree, pictured, own).await,
+        Some(own) => localised(blobs, client, workspace, worktree, pictured, own).await?,
         None if image => Picture::Unfetched,
         None => Picture::None,
     };
     let root = match markdown {
         Some(path) if client.socket().is_none() => {
             let body = answer.text.as_deref().unwrap_or_default();
-            Some(mirrored(blobs, client, workspace, worktree, &path, body).await)
+            Some(mirrored(blobs, client, workspace, worktree, &path, body).await?)
         }
-        Some(path) => root_of(client, workspace, worktree, &path).await,
+        Some(path) => root_of(client, workspace, worktree, &path).await?,
         None => None,
     };
     Ok(Read::File {
@@ -470,25 +537,32 @@ fn pictured(path: &RepoPath, new: &TextMeta) -> bool {
 
 /// The picture `file` of `worktree`, as the daemon reads it, as a file on
 /// this Machine: the daemon's own path `own` when it shares this disk, else
-/// the bytes read through `BlobPlace`.
+/// the bytes read through `BlobPlace`. `blobs` keeps them and `client` reaches
+/// the daemon that holds `workspace`. Returns the picture, unfetched when it
+/// can't be had.
+///
+/// # Errors
+///
+/// [`ClientError::Disconnected`] when the fetch was lost and may go again.
 async fn localised(
     blobs: &Blobs,
-    client: &ensemblr_client::Client,
+    client: &Client,
     workspace: WorkspaceId,
     worktree: Option<WorktreeId>,
     file: FileRef,
     own: PathBuf,
-) -> Picture {
+) -> Result<Picture, ClientError> {
     let place = BlobPlace::WorkspaceFile {
         workspace,
         worktree,
         file,
     };
     match blobs.local(client, own, place).await {
-        Ok(path) => Picture::Drawn(path),
+        Ok(path) => Ok(Picture::Drawn(path)),
+        Err(BlobError::Dropped(_)) => Err(ClientError::Disconnected),
         Err(error) => {
             tracing::warn!(%error, "couldn't fetch a picture of the worktree");
-            Picture::Unfetched
+            Ok(Picture::Unfetched)
         }
     }
 }
@@ -496,15 +570,24 @@ async fn localised(
 /// For a document of `worktree` on another Machine: fetches the images its
 /// `body` names and lays them out under a folder here, one per worktree, as
 /// they are there, so the preview, which draws a path under a root, draws
-/// them. Returns that folder.
+/// them. `blobs` keeps the bytes, `client` reaches the daemon that holds
+/// `workspace`, and `document` is where `body` is. Returns that folder.
+///
+/// Past [`MOST_MIRRORED_BYTES`] the text shows and the images left stay
+/// undrawn. An image that can't be had, a deleted one say, keeps no link to its
+/// last copy.
+///
+/// # Errors
+///
+/// [`ClientError::Disconnected`] when a fetch was lost and may go again.
 async fn mirrored(
     blobs: &Blobs,
-    client: &ensemblr_client::Client,
+    client: &Client,
     workspace: WorkspaceId,
     worktree: Option<WorktreeId>,
     document: &RepoPath,
     body: &str,
-) -> PathBuf {
+) -> Result<PathBuf, ClientError> {
     let tree = worktree.map_or_else(
         || workspace.to_string(),
         |child| format!("{workspace}-{child}"),
@@ -513,7 +596,6 @@ async fn mirrored(
     // shortcut: fetched one after another, at most `images_of`'s cap, before the text shows; fetch them concurrently, text first, when Fleet previews of image-heavy documents feel slow
     let mut fetched: u64 = 0;
     for image in markdown_doc::images_of(body, document) {
-        // Past the allowance the text shows; the images left stay undrawn.
         if fetched >= MOST_MIRRORED_BYTES {
             break;
         }
@@ -521,9 +603,8 @@ async fn mirrored(
             path: image.clone(),
         };
         let Picture::Drawn(local) =
-            localised(blobs, client, workspace, worktree, file, PathBuf::new()).await
+            localised(blobs, client, workspace, worktree, file, PathBuf::new()).await?
         else {
-            // A deleted image keeps no link to its last copy.
             let _gone = std::fs::remove_file(root.join(image.as_str()));
             continue;
         };
@@ -532,7 +613,7 @@ async fn mirrored(
             tracing::warn!(%error, "couldn't lay out a Markdown image");
         }
     }
-    root
+    Ok(root)
 }
 
 /// What one Fleet preview fetches of its images before it shows its text:
@@ -540,37 +621,52 @@ async fn mirrored(
 const MOST_MIRRORED_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Where `path` of `worktree` (`None`: the root worktree) is on this
-/// Machine, asked as a path the daemon resolves.
+/// Machine, asked through `client` of `workspace` as a path the daemon
+/// resolves. Returns it, or `None` when the daemon can't say.
+///
+/// # Errors
+///
+/// A [`ClientError`] waiting can fix.
 async fn resolved(
-    client: &ensemblr_client::Client,
+    client: &Client,
     workspace: WorkspaceId,
     worktree: Option<WorktreeId>,
     path: &RepoPath,
-) -> Option<PathBuf> {
+) -> Result<Option<PathBuf>, ClientError> {
     let file = FileRef::External {
         path: PathBuf::from(path.as_str()),
     };
-    let answer = client
+    match client
         .read_text_in(workspace, worktree, TextRef::File { file })
         .await
-        .ok()?;
-    answer.resolved
+    {
+        Ok(answer) => Ok(answer.resolved),
+        Err(error) if error.is_transient() => Err(error),
+        Err(_) => Ok(None),
+    }
 }
 
 /// Where `worktree` (`None`: the root) is on this Machine: the document's
-/// own path less its repository path.
+/// own path less its repository path `path`, asked through `client` of
+/// `workspace`. Returns it, or `None` when the daemon can't say.
+///
+/// # Errors
+///
+/// A [`ClientError`] waiting can fix.
 async fn root_of(
-    client: &ensemblr_client::Client,
+    client: &Client,
     workspace: WorkspaceId,
     worktree: Option<WorktreeId>,
     path: &RepoPath,
-) -> Option<PathBuf> {
+) -> Result<Option<PathBuf>, ClientError> {
     let resolved = resolved(client, workspace, worktree, path).await?;
-    let mut root = resolved.as_path();
-    for _ in path.as_str().split('/') {
-        root = root.parent()?;
-    }
-    Some(root.to_path_buf())
+    Ok(resolved.and_then(|resolved| {
+        let mut root = resolved.as_path();
+        for _ in path.as_str().split('/') {
+            root = root.parent()?;
+        }
+        Some(root.to_path_buf())
+    }))
 }
 
 /// Whether the texts `listed` for a file differ from the ones `shown`,

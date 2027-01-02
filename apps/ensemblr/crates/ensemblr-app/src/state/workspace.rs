@@ -157,9 +157,15 @@ async fn follow_detail(
 /// Sends the initial detail and subsequent changes from `client` for `workspace` to `sender`.
 /// Returns when the receiver closes or a permanent failure ends the feed.
 async fn pump(client: &Client, workspace: WorkspaceId, sender: &UnboundedSender<DetailFeed>) {
-    let mut subscription = match retried(|| client.subscribe_workspace(workspace), RETRY_FIRST, |error, _| {
-        tracing::debug!(%error, "the Workspace detail will try again");
-    }).await {
+    let mut subscription = match retried(
+        || client.subscribe_workspace(workspace),
+        RETRY_FIRST,
+        |error, _| {
+            tracing::debug!(%error, "the Workspace detail will try again");
+        },
+    )
+    .await
+    {
         Ok(subscription) => subscription,
         Err(error) => {
             let _gone = sender.send(DetailFeed::Failed(error));
@@ -192,8 +198,8 @@ async fn pump(client: &Client, workspace: WorkspaceId, sender: &UnboundedSender<
 #[cfg(test)]
 mod recovery_tests {
     use super::*;
-    use crate::state::fake_daemon::{FakeDaemon, gate, PATIENCE};
     use crate::model::workspaces::testing::{workspace, workspace_id};
+    use crate::state::fake_daemon::{FakeDaemon, PATIENCE, gate};
     use serde_json::json;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -216,14 +222,24 @@ mod recovery_tests {
                 watch: ensemblr_client::WatchState::default(), dock: ensemblr_client::Dock::default(),
             }}})
         });
-        let client = Client::connect(fake.socket(), "workspace retry").await.unwrap();
+        let client = Client::connect(fake.socket(), "workspace retry")
+            .await
+            .unwrap();
         let (sender, mut details) = tokio::sync::mpsc::unbounded_channel();
         let task = tokio::spawn(follow_detail(client, workspace_id(2), sender));
-        tokio::task::spawn_blocking(move || waiting.recv_timeout(PATIENCE).unwrap()).await.unwrap();
+        tokio::task::spawn_blocking(move || waiting.recv_timeout(PATIENCE).unwrap())
+            .await
+            .unwrap();
         fake.drop_connections();
         release.send(()).unwrap();
-        let detail = tokio::time::timeout(PATIENCE, details.recv()).await.unwrap().unwrap();
-        assert!(matches!(detail, DetailFeed::Detail(_)), "a detail, not a final failure");
+        let detail = tokio::time::timeout(PATIENCE, details.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            matches!(detail, DetailFeed::Detail(_)),
+            "a detail, not a final failure"
+        );
         assert_eq!(fake.requests("subscribe_workspace").len(), 2);
         drop(details);
         tokio::time::timeout(PATIENCE, task).await.unwrap().unwrap();

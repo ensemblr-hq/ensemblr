@@ -177,9 +177,15 @@ async fn follow(client: Client, session: SessionId, sender: UnboundedSender<Time
 /// Sends the initial view and subsequent events from `client` for `session` to `sender`.
 /// Returns when the receiver closes or a permanent failure ends the feed.
 async fn pump(client: &Client, session: SessionId, sender: &UnboundedSender<TimelineFeed>) {
-    let mut subscription = match retried(|| client.subscribe_session(session), RETRY_FIRST, |error, _| {
-        tracing::debug!(%error, "the Session feed will try again");
-    }).await {
+    let mut subscription = match retried(
+        || client.subscribe_session(session),
+        RETRY_FIRST,
+        |error, _| {
+            tracing::debug!(%error, "the Session feed will try again");
+        },
+    )
+    .await
+    {
         Ok(subscription) => subscription,
         Err(error) => {
             let _gone = sender.send(TimelineFeed::Failed(error));

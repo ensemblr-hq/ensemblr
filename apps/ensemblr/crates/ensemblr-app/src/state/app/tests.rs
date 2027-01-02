@@ -799,17 +799,20 @@ fn closing_a_remote_sessions_tab_closes_it_in_the_environment_that_holds_it(
 /// Verifies through `cx` that a dropped first Session read fills the same tab and keeps its draft.
 #[gpui::test]
 fn a_dropped_first_session_open_recovers_without_an_update(cx: &mut TestAppContext) {
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use crate::model::chat::{TabKey, draft::Draft};
     use crate::state::chat::tabs::TabsModel;
     use crate::state::fake_daemon::gate;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     FakeDaemon::allow(cx);
     let (release, hold) = gate();
     let tries = AtomicUsize::new(0);
     let session = ensemblr_client::SessionSummary::new(
-        remote_session(), workspace_id(2), ensemblr_core::HarnessId::ClaudeCode,
-        None, ensemblr_client::SessionState::Idle,
+        remote_session(),
+        workspace_id(2),
+        ensemblr_core::HarnessId::ClaudeCode,
+        None,
+        ensemblr_client::SessionState::Idle,
     );
     let fake = FakeDaemon::concurrent(move |request| match request["type"].as_str() {
         Some("subscribe_workspaces") => {
@@ -818,7 +821,9 @@ fn a_dropped_first_session_open_recovers_without_an_update(cx: &mut TestAppConte
             answer
         }
         Some("subscribe_session") => {
-            if tries.fetch_add(1, Ordering::SeqCst) == 0 { hold(); }
+            if tries.fetch_add(1, Ordering::SeqCst) == 0 {
+                hold();
+            }
             json!({"ok": {"type": "session_subscribed", "view": {
                 "summary": session, "detail": ensemblr_client::SessionDetail::default(),
                 "entries": [crate::state::chat::timeline::tests::text(1, "Recovered")],
@@ -830,12 +835,20 @@ fn a_dropped_first_session_open_recovers_without_an_update(cx: &mut TestAppConte
     let runtime = runtime::start().unwrap();
     let io = Io::new(runtime.handle().clone());
     let app = cx.new(|cx| AppState::connect(&io, places(fake.socket()), cx));
-    wait_until(cx, |cx| app.read_with(cx, |app, _| app.store().sessions.contains_key(&remote_session())));
+    wait_until(cx, |cx| {
+        app.read_with(cx, |app, _| {
+            app.store().sessions.contains_key(&remote_session())
+        })
+    });
     let key = TabKey::Session(remote_session());
     app.update(cx, |app, _| {
-        app.chat_mut().drafts.insert(key, Draft {
-            message: ensemblr_core::message::Message::text("Unsent"), ..Draft::default()
-        });
+        app.chat_mut().drafts.insert(
+            key,
+            Draft {
+                message: ensemblr_core::message::Message::text("Unsent"),
+                ..Draft::default()
+            },
+        );
     });
     let tabs = cx.new(|cx| TabsModel::new(workspace_id(2), app.clone(), cx));
     tabs.update(cx, |tabs, cx| tabs.activate(key, cx));
@@ -843,17 +856,24 @@ fn a_dropped_first_session_open_recovers_without_an_update(cx: &mut TestAppConte
     wait_until(cx, |_| !fake.requests("subscribe_session").is_empty());
     fake.drop_connections();
     release.send(()).unwrap();
-    wait_until(cx, |cx| timeline.read_with(cx, |timeline, _| !timeline.rows().is_empty()));
+    wait_until(cx, |cx| {
+        timeline.read_with(cx, |timeline, _| !timeline.rows().is_empty())
+    });
     timeline.read_with(cx, |timeline, _| {
         assert_eq!(timeline.rows().len(), 1);
-        assert!(matches!(&timeline.rows()[0], crate::model::chat::timeline::Row::Entry(row)
+        assert!(
+            matches!(&timeline.rows()[0], crate::model::chat::timeline::Row::Entry(row)
             if row.entry.seq.0 == 1 && matches!(&row.entry.kind,
-                ensemblr_core::timeline::EntryKind::Text { text, .. } if text == "Recovered")));
+                ensemblr_core::timeline::EntryKind::Text { text, .. } if text == "Recovered"))
+        );
     });
     tabs.read_with(cx, |tabs, cx| {
         assert_eq!(tabs.active(), Some(key));
         assert_eq!(tabs.timeline().unwrap().entity_id(), timeline.entity_id());
-        assert_eq!(tabs.composer().unwrap().read(cx).draft(cx).message.text, "Unsent");
+        assert_eq!(
+            tabs.composer().unwrap().read(cx).draft(cx).message.text,
+            "Unsent"
+        );
     });
     assert!(fake.requests("subscribe_workspaces").len() >= 2);
     assert_eq!(fake.requests("subscribe_session").len(), 2);

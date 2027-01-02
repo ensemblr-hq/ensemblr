@@ -15,7 +15,9 @@ use crate::model::View;
 use crate::model::workspaces::Store;
 use crate::model::workspaces::testing::{workspace, workspace_id};
 use crate::state::app::Feed;
-use crate::state::fake_daemon::{FakeDaemon, wait_until};
+use crate::state::fake_daemon::{FakeDaemon, gate, wait_until};
+use crate::ui::chat::view::tests::{connected, fake};
+use serde_json::json;
 
 /// Checks that leaving a preview discards its reveal before a document can consume it.
 #[gpui::test]
@@ -182,4 +184,71 @@ fn comments_go_only_on_the_sides_the_daemon_anchors_to() {
         file: FileRef::Workspace { path },
     };
     assert!(file.anchors(Side::New) && !file.anchors(Side::Old));
+}
+
+#[gpui::test]
+fn listings_and_commits_dropped_with_the_connection_are_listed_again(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let (release_commits, hold_commits) = gate();
+    let (release_listing, hold_listing) = gate();
+    let first_commits = std::sync::atomic::AtomicBool::new(true);
+    let first_listing = std::sync::atomic::AtomicBool::new(true);
+    let fake = fake(Vec::new(), move |request| {
+        let response = match request["review"].as_str()? {
+            "subscribe_changes" => json!({"review": "changes_subscribed",
+            "list": ensemblr_client::ChangeList {
+                source: DiffSource::AllChanges,
+                base: None,
+                files: Vec::new(),
+                totals: ensemblr_client::ChangeTotals::default(),
+                viewed: Vec::new(),
+                operation: None,
+                degraded: None,
+            }}),
+            "subscribe_files" => json!({"review": "files_subscribed"}),
+            "list_commits" => {
+                if first_commits.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                    hold_commits();
+                }
+                json!({"review": "commits", "commits": [{
+                    "id": "0101010101010101010101010101010101010101",
+                    "subject": "one", "author": "a", "at": 0}]})
+            }
+            "list_directory" => {
+                if first_listing.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                    hold_listing();
+                }
+                json!({"review": "directory", "listing": {"dir": null,
+                    "entries": [{"name": "a.rs", "kind": "file", "ignored": false}],
+                    "more": 0}})
+            }
+            _ => return None,
+        };
+        let mut response = response;
+        response["type"] = json!("review");
+        Some(json!({ "ok": response }))
+    });
+    let (app, _runtime) = connected(&fake, 0, cx);
+    let layout = cx.new(|_| crate::state::layout::Layout::in_memory());
+    let review = cx.new(|cx| ReviewState::new(app, cx).laid_out_by(layout, cx));
+    let asked = |what: &str| {
+        fake.requests("review")
+            .iter()
+            .any(|request| request["review"] == what)
+    };
+    review.update(cx, |review, cx| {
+        review.show_tab(super::PanelTab::AllFiles, gpui::px(1400.), cx);
+    });
+    wait_until(cx, |_| asked("list_commits"));
+    fake.drop_connections();
+    release_commits.send(()).unwrap();
+    wait_until(cx, |_| asked("list_directory"));
+    fake.drop_connections();
+    release_listing.send(()).unwrap();
+
+    wait_until(cx, |cx| {
+        review.read_with(cx, |review, _| {
+            !review.shown().commits.is_empty() && !review.view().tree.rows().is_empty()
+        })
+    });
 }
