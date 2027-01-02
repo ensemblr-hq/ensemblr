@@ -20,7 +20,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::oneshot;
 
 use crate::state::app::AppState;
-use crate::state::review::follow::retried;
+use crate::state::retry::retried;
 
 /// An agent asked the app to bring something forward.
 #[derive(Debug, Clone, PartialEq, Eq)]

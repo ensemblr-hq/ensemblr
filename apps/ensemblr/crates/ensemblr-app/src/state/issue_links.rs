@@ -15,7 +15,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::state::app::AppState;
 use crate::state::ask::said;
-use crate::state::review::follow::{RETRY_FIRST, retried};
+use crate::state::retry::{RETRY_FIRST, retried};
 
 /// What the pane shows in a snapshot, which asks no daemon; `None` before it
 /// has answered.

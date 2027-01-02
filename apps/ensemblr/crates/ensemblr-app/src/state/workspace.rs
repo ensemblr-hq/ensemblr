@@ -13,6 +13,7 @@ use gpui::{Context, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::runtime::Io;
+use crate::state::retry::{RETRY_FIRST, retried};
 
 /// What a detail pump hands the model.
 #[derive(Debug)]
@@ -153,8 +154,12 @@ async fn follow_detail(
     }
 }
 
+/// Sends the initial detail and subsequent changes from `client` for `workspace` to `sender`.
+/// Returns when the receiver closes or a permanent failure ends the feed.
 async fn pump(client: &Client, workspace: WorkspaceId, sender: &UnboundedSender<DetailFeed>) {
-    let mut subscription = match client.subscribe_workspace(workspace).await {
+    let mut subscription = match retried(|| client.subscribe_workspace(workspace), RETRY_FIRST, |error, _| {
+        tracing::debug!(%error, "the Workspace detail will try again");
+    }).await {
         Ok(subscription) => subscription,
         Err(error) => {
             let _gone = sender.send(DetailFeed::Failed(error));
@@ -181,5 +186,46 @@ async fn pump(client: &Client, workspace: WorkspaceId, sender: &UnboundedSender<
         if sender.send(feed).is_err() || failed {
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+    use crate::state::fake_daemon::{FakeDaemon, gate, PATIENCE};
+    use crate::model::workspaces::testing::{workspace, workspace_id};
+    use serde_json::json;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// Checks that one dropped first detail read returns its snapshot without updates.
+    #[tokio::test]
+    async fn a_dropped_first_workspace_open_recovers_without_an_update() {
+        let (release, hold) = gate();
+        let (entered, waiting) = std::sync::mpsc::channel();
+        let tries = AtomicUsize::new(0);
+        let fake = FakeDaemon::concurrent(move |_| {
+            if tries.fetch_add(1, Ordering::SeqCst) == 0 {
+                entered.send(()).unwrap();
+                hold();
+            }
+            json!({"ok": {"type": "workspace_subscribed", "detail": WorkspaceDetail {
+                summary: workspace(2, 1, "Remote"), path: "/remote".into(), port: 0,
+                source: ensemblr_core::Source::DefaultBranch,
+                settings: ensemblr_core::settings::RepoSettings::default(),
+                settings_diagnostics: Vec::new(), files: Vec::new(),
+                watch: ensemblr_client::WatchState::default(), dock: ensemblr_client::Dock::default(),
+            }}})
+        });
+        let client = Client::connect(fake.socket(), "workspace retry").await.unwrap();
+        let (sender, mut details) = tokio::sync::mpsc::unbounded_channel();
+        let task = tokio::spawn(follow_detail(client, workspace_id(2), sender));
+        tokio::task::spawn_blocking(move || waiting.recv_timeout(PATIENCE).unwrap()).await.unwrap();
+        fake.drop_connections();
+        release.send(()).unwrap();
+        let detail = tokio::time::timeout(PATIENCE, details.recv()).await.unwrap().unwrap();
+        assert!(matches!(detail, DetailFeed::Detail(_)), "a detail, not a final failure");
+        assert_eq!(fake.requests("subscribe_workspace").len(), 2);
+        drop(details);
+        tokio::time::timeout(PATIENCE, task).await.unwrap().unwrap();
     }
 }

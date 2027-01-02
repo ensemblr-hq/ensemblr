@@ -16,16 +16,10 @@ use tokio::sync::mpsc::UnboundedSender;
 use super::{ChecksFollow, PanelTab, PanelView, ReviewState, current_want};
 use crate::model::review::files::PAGE;
 use crate::runtime::Io;
+use crate::state::retry::{RETRY_FIRST, retried};
 
 /// The most commits the source menu lists.
 const COMMITS: u32 = 50;
-
-/// The pause before a feed that failed to open, in a way waiting can fix,
-/// is opened again; it doubles up to [`RETRY_MOST`].
-pub(crate) const RETRY_FIRST: Duration = Duration::from_secs(1);
-
-/// The longest pause between two tries.
-const RETRY_MOST: Duration = Duration::from_secs(30);
 
 /// What a pump hands the state.
 enum Got<T> {
@@ -369,34 +363,6 @@ where
         let _gone = sender.send(Got::Failed(error));
     })
     .ok()
-}
-
-/// Calls `open` until it succeeds, trying again while it fails in a way
-/// waiting can fix (a route or a connection that dropped), after a pause that
-/// starts at `pause` and doubles up to [`RETRY_MOST`]. `retrying` hears each
-/// such failure and the pause that follows it.
-///
-/// # Errors
-///
-/// The first failure waiting won't fix.
-pub(crate) async fn retried<V, F>(
-    open: impl Fn() -> F,
-    mut pause: Duration,
-    retrying: impl Fn(&ClientError, Duration),
-) -> Result<V, ClientError>
-where
-    F: Future<Output = Result<V, ClientError>>,
-{
-    loop {
-        match open().await {
-            Err(error) if error.is_transient() => {
-                retrying(&error, pause);
-                tokio::time::sleep(pause).await;
-                pause = (pause * 2).min(RETRY_MOST);
-            }
-            done => return done,
-        }
-    }
 }
 
 #[cfg(test)]

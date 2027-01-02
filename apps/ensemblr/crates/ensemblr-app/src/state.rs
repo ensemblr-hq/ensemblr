@@ -44,6 +44,7 @@ pub(crate) mod prefs;
 pub(crate) mod refresh;
 pub(crate) mod repo_settings;
 pub(crate) mod review;
+pub(crate) mod retry;
 pub(crate) mod secrets;
 pub(crate) mod setup;
 pub(crate) mod shared;
