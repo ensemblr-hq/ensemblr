@@ -43,17 +43,22 @@ pub fn slept() -> Duration {
     counting.saturating_sub(started.elapsed())
 }
 
-/// A pause of `pause` that a wake cuts short. Returns whether the Machine
-/// slept during it, which is noticed within a second of the wake. Needs a
-/// tokio runtime with timers.
-pub async fn rest(pause: Duration) -> bool {
-    rest_by(pause, slept).await
+/// A pause of `pause` that a wake cuts short, after an attempt that started
+/// when [`slept`] said `since`. Returns whether the Machine slept since then,
+/// which ends the pause at once for a sleep that fell into the attempt and
+/// within a second of the wake for one during the pause. Needs a tokio runtime
+/// with timers.
+pub async fn rest(pause: Duration, since: Duration) -> bool {
+    rest_by(pause, since, slept).await
 }
 
 /// [`rest`] on the clock `slept`.
-async fn rest_by(pause: Duration, slept: impl Fn() -> Duration) -> bool {
+async fn rest_by(pause: Duration, since: Duration, slept: impl Fn() -> Duration) -> bool {
     let mut left = pause;
     let mut seen = slept();
+    if seen.saturating_sub(since) >= SLEEP {
+        return true;
+    }
     while !left.is_zero() {
         let step = left.min(STEP);
         tokio::time::sleep(step).await;
@@ -91,7 +96,7 @@ mod tests {
     async fn a_rest_runs_in_full_while_the_two_clocks_only_drift() {
         let slept = Cell::new(Duration::ZERO);
         let started = Instant::now();
-        let woke = rest_by(PAUSE, || {
+        let woke = rest_by(PAUSE, Duration::ZERO, || {
             slept.set(slept.get() + Duration::from_millis(3));
             slept.get()
         })
@@ -110,9 +115,22 @@ mod tests {
             slept.set(Duration::from_mins(2));
         };
 
-        let (woke, ()) = tokio::join!(rest_by(PAUSE, || slept.get()), sleeping);
+        let (woke, ()) = tokio::join!(
+            rest_by(PAUSE, Duration::ZERO, || slept.get()),
+            sleeping
+        );
 
         assert!(woke);
         assert_eq!(started.elapsed(), Duration::from_secs(4));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_sleep_during_the_attempt_before_ends_the_rest_at_once() {
+        let started = Instant::now();
+
+        let woke = rest_by(PAUSE, Duration::ZERO, || Duration::from_mins(2)).await;
+
+        assert!(woke);
+        assert_eq!(started.elapsed(), Duration::ZERO);
     }
 }
