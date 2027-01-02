@@ -501,7 +501,7 @@ async fn pump(client: ensemblr_client::Client, sender: UnboundedSender<SetupRepo
     let opened = retried(
         || client.subscribe_setup(),
         RETRY_FIRST,
-        |error, _| tracing::debug!(%error, "the setup checks are asked for again"),
+        |error| tracing::debug!(%error, "the setup checks are asked for again"),
     )
     .await;
     let Ok(mut subscription) = opened else {

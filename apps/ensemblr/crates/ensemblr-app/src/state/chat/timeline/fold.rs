@@ -16,8 +16,10 @@ use crate::model::chat::timeline::window::{CAP, Edge, RowOp, Window};
 use crate::state::chat::render_cache;
 
 impl SessionTimeline {
-    /// The feed's view: the Session as it is now. One that continues the
-    /// window adds what is new; one that doesn't starts it over.
+    /// Takes in the feed's `view`: the Session as it is now. One that
+    /// continues the window adds what is new; one that doesn't starts it over.
+    /// A page that couldn't be read before it may be asked for again. `cx`
+    /// makes the live blocks' text views.
     pub(super) fn take_view(&mut self, view: SessionView, cx: &mut Context<'_, Self>) {
         let SessionView {
             summary,
@@ -27,6 +29,7 @@ impl SessionTimeline {
             earlier,
         } = view;
         let opened = self.opened();
+        self.stalled = false;
         self.activity_brief = summary.activity.clone();
         self.summary = Some(summary);
         self.take_activity(&detail.activity, cx);

@@ -355,7 +355,7 @@ async fn opened<V, T, F>(
 where
     F: Future<Output = Result<V, ClientError>>,
 {
-    retried(open, pause, |error, _| {
+    retried(open, pause, |error| {
         tracing::debug!(%error, "a review feed didn't open; trying again");
     })
     .await

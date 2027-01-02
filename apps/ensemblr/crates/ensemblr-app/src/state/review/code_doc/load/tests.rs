@@ -9,6 +9,7 @@ use serde_json::json;
 use sha2::Digest as _;
 
 use super::{moved, pictured, read_file, retries};
+use crate::model::review::text::Lines;
 use crate::model::workspaces::testing::workspace_id;
 use crate::state::blobs::Blobs;
 use crate::state::fake_daemon::{FakeDaemon, PATIENCE, gate, wait_until};
@@ -296,6 +297,32 @@ fn a_conflicts_markers_dropped_with_the_connection_are_read_again(cx: &mut TestA
     });
 }
 
+#[gpui::test]
+fn the_last_contents_markers_are_not_kept_for_the_next(cx: &mut TestAppContext) {
+    let preview = Preview::File {
+        workspace: workspace_id(1),
+        worktree: None,
+        file: FileRef::Workspace {
+            path: RepoPath::parse("a.rs").unwrap(),
+        },
+    };
+    let (_fake, _runtime, doc) = opened_through_a_drop(
+        preview,
+        |request| request["review"] == "read_text",
+        |request| (request["review"] == "read_text").then(|| text_answer("fn a")),
+        cx,
+    );
+    wait_until(cx, |cx| {
+        doc.read_with(cx, |doc, _| matches!(doc.content(), Content::File { .. }))
+    });
+
+    doc.update(cx, |doc, cx| {
+        doc.markers = Some(Lines::new("<<<<<<< ours".into()));
+        doc.receive(Content::Loading, cx);
+        assert!(doc.markers.is_none());
+    });
+}
+
 /// Returns a preview of the worktree file at `path`.
 fn file_preview(path: &str) -> Preview {
     Preview::File {
@@ -399,7 +426,7 @@ fn read_remote_through_a_drop(
             };
             read_file(&client, workspace_id(1), None, file, &blobs)
         };
-        retried(open, RETRY_FIRST, |_, _| {}).await
+        retried(open, RETRY_FIRST, |_| {}).await
     });
     first_stat.recv_timeout(PATIENCE).unwrap();
     fake.drop_connections();

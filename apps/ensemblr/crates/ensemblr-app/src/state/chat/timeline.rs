@@ -63,6 +63,7 @@ use crate::model::chat::timeline::live::LiveTail;
 use crate::model::chat::timeline::window::{NEAR, Window};
 use crate::runtime::Io;
 use crate::state::blobs::Blobs;
+use crate::state::retry::route_failed;
 use ensemblr_ui::highlight::HighlightCache;
 
 /// How far past the viewport the list lays rows out, each side.
@@ -391,7 +392,8 @@ impl SessionTimeline {
         }
     }
 
-    /// Folds `feed` from the subscription or a page and updates this timeline in `cx`.
+    /// Folds `feed` from the subscription or a page and updates this timeline
+    /// in `cx`. A follow its route ended is kept: it opens again by itself.
     pub(crate) fn receive(&mut self, feed: TimelineFeed, cx: &mut Context<'_, Self>) {
         self.read_prompts_for(&feed, cx);
         match feed {
@@ -400,7 +402,9 @@ impl SessionTimeline {
             TimelineFeed::Page(page) => self.take_page(page),
             TimelineFeed::Failed(error) => {
                 tracing::warn!(%error, session = %self.session, "the timeline stopped following");
-                self.follow = None;
+                if !route_failed(&error) {
+                    self.follow = None;
+                }
                 self.activity_disconnected();
             }
             TimelineFeed::PageFailed(error) => {

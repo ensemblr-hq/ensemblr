@@ -226,7 +226,7 @@ impl CodeDoc {
             .map(|(client, io)| {
                 io.forward(move |sender| async move {
                     let open = || work(client.clone(), workspace);
-                    let answer = retried(open, RETRY_FIRST, |error, _| {
+                    let answer = retried(open, RETRY_FIRST, |error| {
                         tracing::debug!(%error, "a document didn't read; trying again");
                     })
                     .await;
@@ -259,11 +259,7 @@ impl CodeDoc {
         self.marking = Some(cx.spawn(async move |this, cx| {
             let Ok(answer) = read.await else { return };
             let _gone = this.update(cx, |doc, cx| {
-                let wanted = matches!(
-                    doc.content,
-                    Content::Diff { markers: Some(current), .. } if current == hash
-                );
-                if let Some(text) = answer.text.filter(|_| wanted) {
+                if let Some(text) = answer.text {
                     let text: Arc<str> = Arc::from(text);
                     TextCache::put(hash, Arc::clone(&text), cx);
                     doc.markers = Some(Lines::new(text));
@@ -275,9 +271,11 @@ impl CodeDoc {
 
     /// Shows `content`: its colours start, its rows lay out. The last
     /// content's colourings are dropped, as they would style this text with
-    /// its runs, and the rows lay out again whatever else held still.
+    /// its runs, as are its conflict markers, and the rows lay out again
+    /// whatever else held still. `cx` is the document's context.
     pub(crate) fn receive(&mut self, content: Content, cx: &mut Context<'_, Self>) {
         self.preview_body.take();
+        self.markers = None;
         if let Content::Diff {
             markers: Some(hash),
             ..

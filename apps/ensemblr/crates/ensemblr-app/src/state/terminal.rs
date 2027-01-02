@@ -19,7 +19,7 @@ use crate::model::terminal::Screen;
 #[cfg(any(test, feature = "ui-snapshots"))]
 use crate::model::terminal::fixtures::Output;
 use crate::runtime::Io;
-use crate::state::retry::{RETRY_FIRST, retried};
+use crate::state::retry::{RETRY_FIRST, retried, route_failed};
 use crate::strings::failures;
 
 /// What the terminal is shown at: its grid, a cell, the colours.
@@ -346,6 +346,8 @@ impl TerminalModel {
         async move { answered.await.ok().flatten() }
     }
 
+    /// Takes in `batch`, what the daemon's lanes sent, and notifies `cx`. A
+    /// follow its route ended is kept: it opens again by itself.
     fn receive(&mut self, batch: Vec<Feed>, cx: &mut Context<'_, Self>) {
         for feed in batch {
             match feed {
@@ -359,7 +361,9 @@ impl TerminalModel {
                 }
                 Feed::Ended(error) => {
                     tracing::debug!(%error, terminal = %self.terminal, "the terminal's frames ended");
-                    self.ended_following();
+                    if !route_failed(&error) {
+                        self.ended_following();
+                    }
                 }
                 Feed::Refused(error) => self.say(&error, cx),
             }
@@ -384,41 +388,67 @@ impl TerminalModel {
     }
 }
 
-/// Follows `terminal`'s frames until nobody listens or it is stopped,
-/// subscribing again at the latest fit after a dropped connection. A fit
-/// that changes while a reopen is still retrying cancels it (the
-/// subscription's `next` is cancel safe) and starts over at the new fit.
+/// Follows `terminal`'s frames from `client` into `sender`, at the latest of
+/// `fit`, until nobody listens, it is stopped or the daemon refused. Frames
+/// their route ended open again once `client` connects anew or the fit
+/// changes.
 async fn follow_frames(
     client: Client,
     terminal: TerminalId,
     mut fit: watch::Receiver<Fit>,
     sender: mpsc::UnboundedSender<Feed>,
 ) {
+    let mut connections = client.connections();
+    loop {
+        connections.mark_unchanged();
+        let Some(error) = frames(&client, terminal, &mut fit, &sender).await else {
+            return;
+        };
+        let lost = route_failed(&error);
+        if sender.send(Feed::Ended(error)).is_err() || !lost {
+            return;
+        }
+        tokio::select! {
+            () = sender.closed() => return,
+            Ok(()) = connections.changed() => {}
+            Ok(()) = fit.changed() => {}
+        }
+    }
+}
+
+/// Runs one subscription to `terminal`'s frames, subscribing again at the
+/// latest fit after a dropped connection. A fit that changes while a reopen is
+/// still retrying cancels it (the subscription's `next` is cancel safe) and
+/// starts over at the new fit. Returns the error that ended it, or `None` once
+/// nobody listens.
+async fn frames(
+    client: &Client,
+    terminal: TerminalId,
+    fit: &mut watch::Receiver<Fit>,
+    sender: &mpsc::UnboundedSender<Feed>,
+) -> Option<ClientError> {
     let subscribed = tokio::select! {
-        () = sender.closed() => return,
+        () = sender.closed() => return None,
         subscribed = retried(|| {
             let first = *fit.borrow();
             client.subscribe_terminal(terminal, first.size, first.cell, Some(first.palette))
-        }, RETRY_FIRST, |error, _| {
+        }, RETRY_FIRST, |error| {
             tracing::debug!(%error, "the terminal frames will try again");
         }) => subscribed,
     };
     let mut subscription = match subscribed {
         Ok(subscription) => subscription,
-        Err(error) => {
-            let _gone = sender.send(Feed::Ended(error));
-            return;
-        }
+        Err(error) => return Some(error),
     };
     if sender
         .send(Feed::Frame(Box::new(subscription.first().clone())))
         .is_err()
     {
-        return;
+        return None;
     }
     loop {
         let event = tokio::select! {
-            () = sender.closed() => return,
+            () = sender.closed() => return None,
             Ok(()) = fit.changed() => {
                 let now = *fit.borrow_and_update();
                 subscription.remember(now.size, now.cell, Some(now.palette));
@@ -431,13 +461,10 @@ async fn follow_frames(
                 Feed::Frame(frame)
             }
             Ok(TerminalEvent::Disconnected) => continue,
-            Err(error) => {
-                let _gone = sender.send(Feed::Ended(error));
-                return;
-            }
+            Err(error) => return Some(error),
         };
         if sender.send(feed).is_err() {
-            return;
+            return None;
         }
     }
 }
@@ -902,5 +929,41 @@ mod tests {
         let _removed = std::fs::remove_file(&path);
 
         assert_eq!(second, serde_json::to_value(fit(100).size).expect("a size"));
+    }
+
+    #[gpui::test]
+    fn frames_turned_away_at_the_route_are_followed_again_once_the_client_connects_again(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use gpui::{AppContext as _, VisualContext as _};
+
+        use super::TerminalModel;
+        use crate::model::dock::testing::terminal_id;
+        use crate::runtime::Io;
+        use crate::state::fake_daemon::{FakeDaemon, Unadmitted, wait_until};
+
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let fake = FakeDaemon::concurrent(|_| json!({"err": {"code": "internal"}}));
+        FakeDaemon::allow(cx);
+        let route = Unadmitted::new(fake.socket());
+        let client = runtime
+            .block_on(Client::dial(route.clone(), "terminal lost"))
+            .unwrap();
+        let window = cx.add_empty_window().window_handle();
+        let io = Io::new(runtime.handle().clone());
+        let model = cx
+            .new(|cx| TerminalModel::new(terminal_id(3), true, client.clone(), io, window, cx));
+        route.turn_away_once();
+        fake.drop_connections();
+        model.update(cx, |model, _| model.fit(fit(80)));
+        wait_until(cx, |_| route.turned_away());
+        let before = fake.frames().len();
+
+        let _answer = runtime.block_on(client.status());
+
+        wait_until(cx, |cx| {
+            fake.frames().len() > before + 1
+                && model.read_with(cx, |model, _| !model.is_subscribed())
+        });
     }
 }

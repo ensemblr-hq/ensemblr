@@ -372,14 +372,14 @@ async fn follow_control(client: Client, sender: UnboundedSender<ControlEvent>) {
 }
 
 /// Returns `client`'s control subscription, trying again while the
-/// connection is only down (a pause that doubles, up to 30 s); `None` on an
-/// error that won't pass.
+/// connection is only down (on [`retried`]'s schedule); `None` on an error
+/// that won't pass.
 async fn subscribe(client: &Client) -> Option<ControlFeed> {
     retried(
         || client.subscribe_control(),
         Duration::from_millis(500),
-        |error, pause| {
-            tracing::debug!(%error, ?pause, "the control layer is out of reach; trying again");
+        |error| {
+            tracing::debug!(%error, "the control layer is out of reach; trying again");
         },
     )
     .await

@@ -308,7 +308,7 @@ async fn pump(client: Client, answers: UnboundedSender<Answer>) {
         let _gone = answers.send(Err(said(error)));
     };
     let open = || client.subscribe_memory();
-    let mut feed = match retried(open, RETRY_FIRST, |error, _| failed(error)).await {
+    let mut feed = match retried(open, RETRY_FIRST, failed).await {
         Ok(feed) => feed,
         Err(error) => return failed(&error),
     };

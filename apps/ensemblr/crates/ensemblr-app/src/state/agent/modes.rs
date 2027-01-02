@@ -581,7 +581,7 @@ async fn pump(client: &Client, sender: &UnboundedSender<Vec<JobView>>) {
     let opened = retried(
         || client.subscribe_queue(),
         RETRY_FIRST,
-        |error, _| tracing::debug!(%error, "the compute queue is asked for again"),
+        |error| tracing::debug!(%error, "the compute queue is asked for again"),
     )
     .await;
     let mut feed = match opened {

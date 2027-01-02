@@ -6,7 +6,7 @@
 #[cfg(feature = "bench")]
 use std::time::Instant;
 
-use ensemblr_client::{Client, SessionEvent};
+use ensemblr_client::{Client, ClientError, SessionEvent};
 use ensemblr_core::SessionId;
 use ensemblr_core::timeline::TimelineSeq;
 use gpui::{Context, px};
@@ -14,7 +14,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use super::{Asked, SessionTimeline, TimelineFeed};
 use crate::model::chat::timeline::window::PAGE;
-use crate::state::retry::{RETRY_FIRST, retried};
+use crate::state::retry::{RETRY_FIRST, retried, route_failed};
 
 impl SessionTimeline {
     /// Follows the Session through the client, unless it does or has none.
@@ -174,27 +174,49 @@ async fn follow(client: Client, session: SessionId, sender: UnboundedSender<Time
     }
 }
 
-/// Sends the initial view and subsequent events from `client` for `session` to `sender`.
-/// Returns when the receiver closes or a permanent failure ends the feed.
+/// Sends the Session's feed from `client` for `session` to `sender`. Returns
+/// when the receiver closes or the daemon refused for good. A feed its route
+/// ended opens again once `client` connects anew.
 async fn pump(client: &Client, session: SessionId, sender: &UnboundedSender<TimelineFeed>) {
+    let mut connections = client.connections();
+    loop {
+        connections.mark_unchanged();
+        let Some(error) = followed(client, session, sender).await else {
+            return;
+        };
+        let lost = route_failed(&error);
+        if sender.send(TimelineFeed::Failed(error)).is_err()
+            || !lost
+            || connections.changed().await.is_err()
+        {
+            return;
+        }
+    }
+}
+
+/// Runs one subscription of `client` to `session`, sending its view and what
+/// follows to `sender`. Returns the error that ended it, or `None` once nobody
+/// listens.
+async fn followed(
+    client: &Client,
+    session: SessionId,
+    sender: &UnboundedSender<TimelineFeed>,
+) -> Option<ClientError> {
     let mut subscription = match retried(
         || client.subscribe_session(session),
         RETRY_FIRST,
-        |error, _| {
+        |error| {
             tracing::debug!(%error, "the Session feed will try again");
         },
     )
     .await
     {
         Ok(subscription) => subscription,
-        Err(error) => {
-            let _gone = sender.send(TimelineFeed::Failed(error));
-            return;
-        }
+        Err(error) => return Some(error),
     };
     let view = Box::new(subscription.view().clone());
     if sender.send(TimelineFeed::View(view)).is_err() {
-        return;
+        return None;
     }
     loop {
         let feed = match subscription.next().await {
@@ -203,13 +225,10 @@ async fn pump(client: &Client, session: SessionId, sender: &UnboundedSender<Time
                 TimelineFeed::View(view)
             }
             Ok(SessionEvent::Disconnected) => continue,
-            Err(error) => {
-                let _gone = sender.send(TimelineFeed::Failed(error));
-                return;
-            }
+            Err(error) => return Some(error),
         };
         if sender.send(feed).is_err() {
-            return;
+            return None;
         }
     }
 }

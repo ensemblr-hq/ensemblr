@@ -465,10 +465,12 @@ mod tests {
             })
         }
 
+        /// A name for errors and logs.
         fn describe(&self) -> String {
             "scripted".to_owned()
         }
 
+        /// Whether the script says the daemon can go silent.
         fn can_go_silent(&self) -> bool {
             self.silent
         }

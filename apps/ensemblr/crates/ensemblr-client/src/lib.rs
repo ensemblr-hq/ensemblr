@@ -77,6 +77,7 @@ pub use dial::{
     SshDial, SshTarget, TunnelFailure, WebHost, Writer, ssh_control_dir, web_host,
 };
 pub use ensemblr_protocol::SavedSummary;
+pub use ensemblr_socket::retry_from;
 pub use ensemblr_protocol::pipe::{self, Banner};
 pub use ensemblr_protocol::start::StartRefusal;
 #[cfg(feature = "test-support")]

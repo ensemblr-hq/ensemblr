@@ -353,7 +353,7 @@ async fn pump(client: &Client, sender: &UnboundedSender<Fed>) {
     let opened = retried(
         || client.subscribe_trackers(),
         RETRY_FIRST,
-        |error, _| tracing::debug!(%error, "the Backlog is asked for again"),
+        |error| tracing::debug!(%error, "the Backlog is asked for again"),
     )
     .await;
     let mut feed = match opened {

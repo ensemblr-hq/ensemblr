@@ -9,6 +9,7 @@ use ensemblr_protocol::{
     BranchInfo, DaemonStatus, IssueInfo, NewWorkspace, Notice, ProjectInfo, PullRequestInfo,
     Request, Response, WorkspaceDetail, WorkspaceSummary,
 };
+use tokio::sync::watch;
 
 use crate::connection::Connection;
 use crate::dial::{Dial, SocketDial};
@@ -30,6 +31,8 @@ struct Inner {
     socket: Option<PathBuf>,
     name: String,
     connection: tokio::sync::Mutex<Option<Arc<Connection>>>,
+    /// Told each time a connection opens.
+    opened: watch::Sender<()>,
 }
 
 impl Client {
@@ -123,6 +126,7 @@ impl Client {
             socket,
             name,
             connection: tokio::sync::Mutex::default(),
+            opened: watch::Sender::new(()),
         };
         let client = Self {
             pinned: None,
@@ -130,6 +134,14 @@ impl Client {
         };
         let _open = client.connection().await?;
         Ok(client)
+    }
+
+    /// Tells each connection this client or a clone opens from here on. A
+    /// feed that ended because its route failed waits on it for the daemon to
+    /// be in reach again (ADR 0334).
+    #[must_use]
+    pub fn connections(&self) -> watch::Receiver<()> {
+        self.inner.opened.subscribe()
     }
 
     /// The socket this client connects to; `None` when its route isn't one.
@@ -613,7 +625,9 @@ impl Client {
             ensemblr_protocol::places::check_socket(socket)?;
         }
         let opened = Connection::open(self.inner.route.as_ref(), &self.inner.name).await?;
-        Ok(Arc::clone(slot.insert(Arc::new(opened))))
+        let opened = Arc::clone(slot.insert(Arc::new(opened)));
+        self.inner.opened.send_replace(());
+        Ok(opened)
     }
 
     pub(crate) async fn request(&self, request: Request) -> Result<Response, ClientError> {

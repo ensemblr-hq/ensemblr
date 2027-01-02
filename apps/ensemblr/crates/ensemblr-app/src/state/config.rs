@@ -575,7 +575,7 @@ async fn pump(client: Client, sender: UnboundedSender<Feed>) {
     let opened = retried(
         || client.subscribe_config(),
         RETRY_FIRST,
-        |error, _| tracing::debug!(%error, "config.json is asked for again"),
+        |error| tracing::debug!(%error, "config.json is asked for again"),
     )
     .await;
     let mut subscription = match opened {
