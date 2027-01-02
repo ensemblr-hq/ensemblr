@@ -3,9 +3,7 @@ use std::sync::mpsc as std_mpsc;
 use std::time::Duration;
 
 use ensemblr_client::Client;
-use ensemblr_core::terminal::{
-    CellPx, Frame, GridSize, Modes, Palette, ScrollView, TerminalId,
-};
+use ensemblr_core::terminal::{CellPx, Frame, GridSize, Modes, Palette, ScrollView, TerminalId};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
 
@@ -262,8 +260,7 @@ fn a_refused_subscription_keeps_its_fit_so_the_next_paint_does_not_retry(
     use crate::model::dock::testing::terminal_id;
     use crate::model::terminal::fixtures;
 
-    let model =
-        cx.new(|_| TerminalModel::offline(terminal_id(3), true, fixtures::fresh_shell()));
+    let model = cx.new(|_| TerminalModel::offline(terminal_id(3), true, fixtures::fresh_shell()));
     model.update(cx, |model, cx| {
         model.fit(fit(80));
         model.receive(
@@ -366,8 +363,7 @@ fn frames_turned_away_at_the_route_are_followed_again_once_the_client_connects_a
     let _answer = runtime.block_on(client.status());
 
     wait_until(cx, |cx| {
-        fake.frames().len() > before + 1
-            && model.read_with(cx, |model, _| !model.is_subscribed())
+        fake.frames().len() > before + 1 && model.read_with(cx, |model, _| !model.is_subscribed())
     });
 }
 

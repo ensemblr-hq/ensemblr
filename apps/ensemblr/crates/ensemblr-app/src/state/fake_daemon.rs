@@ -26,6 +26,7 @@ pub(crate) struct Unadmitted {
     socket: std::path::PathBuf,
     turning_away: std::sync::atomic::AtomicBool,
     turned_away: std::sync::atomic::AtomicBool,
+    shut: std::sync::atomic::AtomicBool,
 }
 
 #[cfg(test)]
@@ -36,6 +37,7 @@ impl Unadmitted {
             socket: socket.into(),
             turning_away: std::sync::atomic::AtomicBool::default(),
             turned_away: std::sync::atomic::AtomicBool::default(),
+            shut: std::sync::atomic::AtomicBool::default(),
         })
     }
 
@@ -43,6 +45,11 @@ impl Unadmitted {
     pub(crate) fn turn_away_once(&self) {
         self.turning_away
             .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Turns every dial from now on away.
+    pub(crate) fn shut(&self) {
+        self.shut.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// Whether a dial was turned away.
@@ -56,10 +63,10 @@ impl ensemblr_client::Dial for Unadmitted {
     /// Connects to the socket, unless this dial is the one to turn away.
     fn dial(&self) -> ensemblr_client::Dialing<'_> {
         Box::pin(async move {
-            if self
+            let once = self
                 .turning_away
-                .swap(false, std::sync::atomic::Ordering::SeqCst)
-            {
+                .swap(false, std::sync::atomic::Ordering::SeqCst);
+            if once || self.shut.load(std::sync::atomic::Ordering::SeqCst) {
                 self.turned_away
                     .store(true, std::sync::atomic::Ordering::SeqCst);
                 return Err(ensemblr_client::DialError::Fleet {
