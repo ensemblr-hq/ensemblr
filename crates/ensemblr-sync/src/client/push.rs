@@ -269,7 +269,10 @@ mod tests {
 
         let after = given_up_after(&mut socket).await;
 
-        assert!(after.abs_diff(SILENCE_LIMIT) < Duration::from_secs(1), "{after:?}");
+        assert!(
+            after.abs_diff(SILENCE_LIMIT) < Duration::from_secs(1),
+            "{after:?}"
+        );
     }
 
     #[tokio::test]
@@ -291,6 +294,9 @@ mod tests {
         assert!(matches!(socket.next().await, Some(Ok(Push::SignedOut))));
         let after = given_up_after(&mut socket).await;
 
-        assert!(after.abs_diff(SILENCE_LIMIT) < Duration::from_secs(1), "{after:?}");
+        assert!(
+            after.abs_diff(SILENCE_LIMIT) < Duration::from_secs(1),
+            "{after:?}"
+        );
     }
 }

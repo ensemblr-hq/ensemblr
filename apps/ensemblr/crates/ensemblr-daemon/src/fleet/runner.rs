@@ -124,6 +124,10 @@ impl Runner {
     }
 
     /// [`awake::slept`], with the sleep a test adds.
+    #[cfg_attr(
+        not(test),
+        expect(clippy::unused_self, reason = "a test's sleep is kept on self")
+    )]
     fn slept(&self) -> Duration {
         let slept = awake::slept();
         #[cfg(test)]
