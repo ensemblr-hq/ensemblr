@@ -156,6 +156,9 @@ pub(crate) struct AppState {
     /// The Environment of the selected Workspace while it is away, and the
     /// wait that then closes the Workspace (`app/away`).
     away: Option<(ensemblr_core::EnvironmentId, Task<()>)>,
+    /// A test's reading of how long this computer slept, in place of
+    /// `ensemblr_host::awake::slept`.
+    slept: Option<fn() -> std::time::Duration>,
     /// Every Workspace's chat tabs and drafts (phase 8).
     chat: ChatTabs,
     /// Weak references to Workspace tabs for command availability.

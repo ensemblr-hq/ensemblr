@@ -662,7 +662,7 @@ mod tests {
         });
 
         cx.executor()
-            .advance_clock(std::time::Duration::from_secs(10));
+            .advance_clock(std::time::Duration::from_secs(30));
         cx.run_until_parked();
 
         assert_eq!(app.read_with(cx, |app, _| app.selected()), None);

@@ -7,6 +7,7 @@
 use std::time::Duration;
 
 use ensemblr_core::EnvironmentId;
+use ensemblr_host::awake::SLEEP;
 use gpui::Context;
 
 use super::AppState;
@@ -21,6 +22,12 @@ impl AppState {
     /// away, and ends it once the Environment is back or another's Workspace
     /// is open. This computer's own Workspaces never wait: they stay while its
     /// daemon restarts. `cx` runs the wait.
+    ///
+    /// # Remarks
+    ///
+    /// The timer stands still while this computer sleeps, so a wait it slept
+    /// during starts over: otherwise short waits between sleeps add up and
+    /// close a Workspace the network never had the time to bring back.
     pub(in crate::state) fn watch_away(&mut self, cx: &mut Context<'_, Self>) {
         let away = self.selected.map(|open| open.env).filter(|env| {
             *env != self.environments.own_key()
@@ -32,9 +39,16 @@ impl AppState {
         if away == self.away.as_ref().map(|(env, _)| *env) {
             return;
         }
+        let slept = self.slept.unwrap_or(ensemblr_host::awake::slept);
         self.away = away.map(|env| {
             let wait = cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(AWAY_WAIT).await;
+                loop {
+                    let since = slept();
+                    cx.background_executor().timer(AWAY_WAIT).await;
+                    if slept().saturating_sub(since) < SLEEP {
+                        break;
+                    }
+                }
                 let _gone = this.update(cx, |app, cx| app.close_away(env, cx));
             });
             (env, wait)
@@ -57,6 +71,8 @@ impl AppState {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
     use ensemblr_client::{ClientError, WorkspacesEvent};
     use ensemblr_core::{Lifecycle, WorkspaceId};
     use gpui::{AppContext as _, Entity, TestAppContext};
@@ -130,6 +146,30 @@ mod tests {
             (None, View::Workspace),
             "the welcome screen shows"
         );
+    }
+
+    /// How long the test below says this computer slept, in seconds.
+    static SLEPT: AtomicU64 = AtomicU64::new(0);
+
+    /// The reading of [`SLEPT`], in place of the computer's own.
+    fn slept() -> Duration {
+        Duration::from_secs(SLEPT.load(Ordering::SeqCst))
+    }
+
+    #[gpui::test]
+    fn a_sleep_during_the_wait_starts_the_thirty_seconds_over(cx: &mut TestAppContext) {
+        let app = opened(theirs(), cx);
+        app.update(cx, |app, _| app.slept = Some(slept));
+
+        feed(&app, STUDIO, Feed::Event(WorkspacesEvent::Disconnected), cx);
+        pass(29, cx);
+        SLEPT.fetch_add(600, Ordering::SeqCst);
+        pass(1, cx);
+        pass(29, cx);
+        assert_eq!(shown(&app, cx), (Some(theirs()), View::Workspace));
+
+        pass(1, cx);
+        assert_eq!(shown(&app, cx), (None, View::Workspace));
     }
 
     #[gpui::test]
