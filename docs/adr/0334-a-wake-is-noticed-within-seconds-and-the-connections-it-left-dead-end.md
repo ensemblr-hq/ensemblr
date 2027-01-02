@@ -18,7 +18,7 @@ The clock that tokio's timers run on stops while a Machine sleeps, on macOS and 
 
 **Concierge's push socket does the same.** After a wake it pings at once and gives the Sync server 5 seconds instead of 75. A push socket that opens also ends the wait the sync engine was in after a failed round.
 
-**Views come back by themselves.** A first open that fails asks again while the Machine is away: a chat transcript, a Workspace's detail, a terminal, `config.json`, the setup checks, the Backlog, the compute queue and a document's reads. A transcript, detail or terminal whose feed a failed route ended, which a timer can't fix, opens again when the same client next connects. An Environment that gets a new client takes its open views with it. A refusal by the daemon stays final.
+**Views come back by themselves.** A first open that fails asks again while the Machine is away: a chat transcript, a Workspace's detail, a terminal, `config.json`, the setup checks, the Backlog, the compute queue and a document's reads. A transcript or detail whose feed a failed route ended, which a timer can't fix, opens again when the same client next connects; a terminal in that state starts again when it is resized or shown again. An Environment that gets a new client takes its open views with it. A refusal by the daemon stays final.
 
 ## Considered options
 
