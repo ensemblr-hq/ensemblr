@@ -25,14 +25,20 @@ const KEEP_DAYS: u64 = 7;
 pub(crate) enum BlobError {
     /// The Environment refused or couldn't be asked.
     Daemon(String),
+    /// The ask was lost in a way waiting can fix: the connection or route
+    /// dropped.
+    Dropped(String),
     /// The bytes couldn't be kept on this Machine.
     Cache(String),
 }
 
 impl fmt::Display for BlobError {
+    /// Writes this failure to `out`, returning the formatter's result.
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Daemon(why) => write!(out, "the Environment couldn't give the file: {why}"),
+            Self::Daemon(why) | Self::Dropped(why) => {
+                write!(out, "the Environment couldn't give the file: {why}")
+            }
             Self::Cache(why) => write!(out, "the file couldn't be kept on this Machine: {why}"),
         }
     }
@@ -41,8 +47,13 @@ impl fmt::Display for BlobError {
 impl std::error::Error for BlobError {}
 
 impl From<ClientError> for BlobError {
+    /// Returns `error` as a blob's, a transient one kept apart.
     fn from(error: ClientError) -> Self {
-        Self::Daemon(error.to_string())
+        if error.is_transient() {
+            Self::Dropped(error.to_string())
+        } else {
+            Self::Daemon(error.to_string())
+        }
     }
 }
 

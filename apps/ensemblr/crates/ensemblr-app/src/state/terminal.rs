@@ -19,6 +19,7 @@ use crate::model::terminal::Screen;
 #[cfg(any(test, feature = "ui-snapshots"))]
 use crate::model::terminal::fixtures::Output;
 use crate::runtime::Io;
+use crate::state::retry::{RETRY_FIRST, retried};
 use crate::strings::failures;
 
 /// What the terminal is shown at: its grid, a cell, the colours.
@@ -393,10 +394,15 @@ async fn follow_frames(
     mut fit: watch::Receiver<Fit>,
     sender: mpsc::UnboundedSender<Feed>,
 ) {
-    let first = *fit.borrow_and_update();
-    let subscribed = client
-        .subscribe_terminal(terminal, first.size, first.cell, Some(first.palette))
-        .await;
+    let subscribed = tokio::select! {
+        () = sender.closed() => return,
+        subscribed = retried(|| {
+            let first = *fit.borrow();
+            client.subscribe_terminal(terminal, first.size, first.cell, Some(first.palette))
+        }, RETRY_FIRST, |error, _| {
+            tracing::debug!(%error, "the terminal frames will try again");
+        }) => subscribed,
+    };
     let mut subscription = match subscribed {
         Ok(subscription) => subscription,
         Err(error) => {
@@ -414,7 +420,6 @@ async fn follow_frames(
         let event = tokio::select! {
             () = sender.closed() => return,
             Ok(()) = fit.changed() => {
-                // A reopen still retrying starts over at the newer fit.
                 let now = *fit.borrow_and_update();
                 subscription.remember(now.size, now.cell, Some(now.palette));
                 continue;
@@ -576,6 +581,7 @@ mod tests {
     use super::{Fit, follow_frames};
     use crate::state::fake_daemon;
 
+    /// Returns a terminal fit with `cols` columns and the test palette.
     fn fit(cols: u16) -> Fit {
         Fit {
             size: GridSize { cols, rows: 24 },
@@ -612,6 +618,81 @@ mod tests {
         }});
         let (stream, request) = fake_daemon::serve_subscribe(listener, &outcome)?;
         Some((stream, request["request"]["size"].clone()))
+    }
+
+    /// Checks that a first open dropped once returns a frame at the latest fit without input.
+    #[tokio::test]
+    async fn a_dropped_first_terminal_open_recovers_at_the_latest_size() {
+        use crate::state::fake_daemon::{FakeDaemon, PATIENCE, gate};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let (release, hold) = gate();
+        let (entered, waiting) = std_mpsc::channel();
+        let tries = AtomicUsize::new(0);
+        let fake = FakeDaemon::concurrent(move |_| {
+            if tries.fetch_add(1, Ordering::SeqCst) == 0 {
+                entered.send(()).unwrap();
+                hold();
+            }
+            json!({"ok": {"type": "terminal", "answer": "subscribed", "frame": Frame {
+                size: fit(120).size, full: true, rows: Vec::new(), cursor: None,
+                selection: None, scroll: ScrollView::default(), modes: Modes::default(),
+            }}})
+        });
+        let client = Client::connect(fake.socket(), "terminal retry")
+            .await
+            .unwrap();
+        let (sizes, fit) = watch::channel(fit(80));
+        let (sender, mut frames) = mpsc::unbounded_channel();
+        let terminal = TerminalId::from_uuid(uuid::Uuid::from_u128(88));
+        let task = tokio::spawn(follow_frames(client, terminal, fit, sender));
+        tokio::task::spawn_blocking(move || waiting.recv_timeout(PATIENCE).unwrap())
+            .await
+            .unwrap();
+        fake.drop_connections();
+        sizes.send(super::tests::fit(120)).unwrap();
+        release.send(()).unwrap();
+        let frame = tokio::time::timeout(PATIENCE, frames.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            matches!(frame, super::Feed::Frame(_)),
+            "a frame, not a final failure"
+        );
+        let requests = fake.requests("terminal");
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[1]["size"]["cols"], 120);
+        drop(frames);
+        tokio::time::timeout(PATIENCE, task).await.unwrap().unwrap();
+    }
+
+    /// Checks that closing a terminal receiver cancels a held first open before any reply.
+    #[tokio::test]
+    async fn closing_the_terminal_cancels_its_pending_first_open() {
+        use crate::state::fake_daemon::{FakeDaemon, PATIENCE, gate};
+
+        let (release, hold) = gate();
+        let (entered, waiting) = std_mpsc::channel();
+        let fake = FakeDaemon::concurrent(move |_| {
+            entered.send(()).unwrap();
+            hold();
+            fake_daemon::done()
+        });
+        let client = Client::connect(fake.socket(), "cancel terminal open")
+            .await
+            .unwrap();
+        let (_sizes, fit) = watch::channel(fit(80));
+        let (sender, frames) = mpsc::unbounded_channel();
+        let terminal = TerminalId::from_uuid(uuid::Uuid::from_u128(89));
+        let task = tokio::spawn(follow_frames(client, terminal, fit, sender));
+        tokio::task::spawn_blocking(move || waiting.recv_timeout(PATIENCE).unwrap())
+            .await
+            .unwrap();
+        drop(frames);
+        tokio::time::timeout(PATIENCE, task).await.unwrap().unwrap();
+        assert_eq!(fake.requests("terminal").len(), 1);
+        release.send(()).unwrap();
     }
 
     #[test]

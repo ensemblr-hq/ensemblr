@@ -15,7 +15,7 @@ use crate::model::memory::place_of;
 use crate::state::app::AppState;
 use crate::state::ask::said;
 use crate::state::environments::Slot;
-use crate::state::review::follow::{RETRY_FIRST, retried};
+use crate::state::retry::{RETRY_FIRST, retried};
 use crate::strings::memory::UNANSWERED;
 
 /// What the pane shows in a snapshot, which asks no daemon: the list, `None`

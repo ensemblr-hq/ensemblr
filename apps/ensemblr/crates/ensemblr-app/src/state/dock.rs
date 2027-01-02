@@ -62,6 +62,8 @@ pub(crate) struct DockState {
     following: Option<(WorkspaceId, Subscription)>,
     /// The terminal on screen.
     shown: Option<Entity<TerminalModel>>,
+    /// The client [`Self::shown`] follows its terminal on.
+    client: Option<Client>,
     /// The Workspace a Shell was started in for its default Terminal tab.
     starting: Option<WorkspaceId>,
     /// The selected Workspace's Shells when last seen, so losing the last
@@ -95,7 +97,8 @@ impl std::fmt::Debug for DockState {
 
 impl DockState {
     /// The dock of `app`'s Workspace on screen, laid out by `layout`, its
-    /// refusals said in `window`.
+    /// refusals said in `window`. Returns it in step with both; `cx` is its
+    /// own.
     pub(crate) fn new(
         app: Entity<AppState>,
         layout: Entity<Layout>,
@@ -112,6 +115,7 @@ impl DockState {
             window,
             following: None,
             shown: None,
+            client: None,
             starting: None,
             shells: None,
             focus_next: false,
@@ -173,15 +177,18 @@ impl DockState {
         self::start(&app, &layout, workspace, start, After::Show, window, cx);
     }
 
-    /// Follows what decides the terminal on screen, and swaps it when it
-    /// changed: the old one's subscription ends and its screen goes.
+    /// Follows what decides the terminal on screen, and swaps it when it, or
+    /// its Environment's client, changed: the old one's subscription ends and
+    /// its screen goes. `cx` is the dock's.
+    ///
+    /// A Workspace that has a Shell never gets one by itself again: the
+    /// default tab showing after `exit` closed the last mustn't start another.
+    /// The same terminal on the same client is only told whether its program
+    /// has ended since (W.7).
     fn sync(&mut self, cx: &mut Context<'_, Self>) {
         if !self.offline {
             self.follow(cx);
         }
-        // A Workspace that has a Shell never gets one by itself again: the
-        // default tab showing after `exit` closed the last mustn't start
-        // another.
         let with_shell = self.app.read(cx).dock().and_then(|facts| {
             let any = facts
                 .dock
@@ -211,8 +218,14 @@ impl DockState {
             self.start_shell(workspace, cx);
         }
         let current = self.shown.as_ref().map(|shown| shown.read(cx).terminal());
-        if current == wanted.map(|wanted| wanted.terminal) {
-            // The same terminal; its program may have ended since (W.7).
+        let app = self.app.read(cx);
+        let client = app
+            .selected()
+            .and_then(|workspace| app.client_of_workspace(workspace))
+            .cloned();
+        let held = self.client.as_ref().zip(client.as_ref());
+        let replaced = held.is_some_and(|(held, now)| !held.same(now));
+        if !replaced && current == wanted.map(|wanted| wanted.terminal) {
             if let (Some(shown), Some(wanted)) = (&self.shown, wanted) {
                 shown.update(cx, |model, cx| {
                     if model.set_ended(wanted.ended) {
@@ -230,6 +243,7 @@ impl DockState {
             model.update(cx, |model, _| model.set_ended(wanted.ended));
             Some(model)
         });
+        self.client = client;
         cx.notify();
     }
 

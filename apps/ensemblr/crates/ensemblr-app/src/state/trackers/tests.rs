@@ -6,6 +6,7 @@ use ensemblr_core::integrations::{KaneoOrganizationId, TrackerKey};
 use gpui::AppContext as _;
 
 use super::fold_created;
+use crate::state::fake_daemon::retry::first_after_a_drop;
 
 fn env(n: u128) -> EnvironmentId {
     EnvironmentId::from_uuid(uuid::Uuid::from_u128(n))
@@ -15,6 +16,19 @@ use crate::model::environment::ProjectAt;
 use crate::model::workspaces::Everything;
 use crate::model::workspaces::testing::{project, project_id, workspace, workspace_id};
 use crate::state::app::{AppState, Ask, Feed};
+
+/// Checks that Backlog receives its snapshot after its first subscription drops.
+#[test]
+fn the_backlog_is_followed_when_its_first_subscription_is_dropped() {
+    let first = first_after_a_drop(
+        serde_json::json!({"ok": {
+            "type": "integrations", "integrations": "trackers",
+            "issues": [], "freshness": [],
+        }}),
+        super::follow_trackers,
+    );
+    assert!(matches!(first, Some(super::Fed::Event(_))));
+}
 
 #[gpui::test]
 fn a_created_workspace_of_another_environment_is_selected_under_that_environment(

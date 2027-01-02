@@ -445,6 +445,7 @@ impl TabsModel {
             self.show_echoes(cx);
             return;
         }
+        self.follow_client(cx);
         let (order, remembered, arrived) = {
             let app = self.app.read(cx);
             let order = tabs::order(app.store(), app.chat(), self.workspace);
@@ -489,6 +490,34 @@ impl TabsModel {
         self.clear_unread(cx);
         self.take_back(cx);
         self.show_echoes(cx);
+    }
+
+    /// Moves the open transcript to its Environment's client once that one
+    /// is made anew: the old one may still answer, over a route left behind.
+    /// `cx` is the tabs'.
+    fn follow_client(&mut self, cx: &mut Context<'_, Self>) {
+        if self.suspended || !matches!(self.active(), Some(TabKey::Session(_))) {
+            return;
+        }
+        let app = self.app.read(cx);
+        let Some((client, io)) = app
+            .client_of_workspace(self.workspace)
+            .cloned()
+            .zip(app.io().cloned())
+        else {
+            return;
+        };
+        let replaced = |timeline: &&Entity<SessionTimeline>| {
+            let held = timeline.read(cx).client.as_ref();
+            held.is_some_and(|held| !held.same(&client))
+        };
+        let Some(timeline) = self.timeline().filter(replaced).cloned() else {
+            return;
+        };
+        timeline.update(cx, |timeline, cx| {
+            timeline.suspend(cx);
+            timeline.resume(client, &io, cx);
+        });
     }
 
     /// Tells the daemon the user read the open tab's Session, while its

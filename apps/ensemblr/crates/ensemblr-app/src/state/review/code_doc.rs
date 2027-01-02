@@ -18,14 +18,14 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ensemblr_client::{ConflictKind, FileDiff, FileRef, TextAnswer, TextMeta};
+use ensemblr_client::{Client, ConflictKind, FileDiff, FileRef, TextAnswer, TextMeta};
 use ensemblr_core::review::anchor::{Placement, Side};
 use ensemblr_core::review::rows::Expanded;
 use ensemblr_core::review::{ContentHash, DiffSource};
 use ensemblr_core::{RepoPath, WorkspaceId, WorktreeId};
 use gpui::{
-    Context, Entity, FocusHandle, ListAlignment, ListOffset, ListState, SharedString, Subscription,
-    Task, px,
+    App, Context, Entity, FocusHandle, ListAlignment, ListOffset, ListState, SharedString,
+    Subscription, Task, px,
 };
 use gpui_component::Theme;
 use gpui_component::input::TextareaState;
@@ -130,6 +130,8 @@ struct Laid {
 /// One document.
 pub(crate) struct CodeDoc {
     review: Entity<ReviewState>,
+    /// The client its Workspace was last read through.
+    client: Option<Client>,
     preview: Preview,
     content: Content,
     /// What the Markdown preview renders of the content, once it has.
@@ -178,6 +180,9 @@ pub(crate) struct CodeDoc {
     /// The read on its way: a newer one drops it, so an older answer
     /// landing late never replaces a newer one.
     reading: Option<Task<()>>,
+    /// The conflict's marker read on its way: a new read drops it, so its
+    /// tries end with the client it was made on.
+    marking: Option<Task<()>>,
     /// Each side's colouring on its way, old then new: new content or a
     /// newer colouring drops it, so old runs never style new text.
     colouring: [Option<Task<()>>; 2],
@@ -188,18 +193,30 @@ pub(crate) struct CodeDoc {
     _subscriptions: Vec<Subscription>,
 }
 
+/// Returns the client the app of `review`, read through `cx`, reaches
+/// `workspace` with, or `None` without one.
+fn client_of(review: &Entity<ReviewState>, workspace: WorkspaceId, cx: &App) -> Option<Client> {
+    let app = review.read(cx).app.read(cx);
+    app.client_of_workspace(workspace).cloned()
+}
+
 impl CodeDoc {
-    /// The document `preview` names, read through `review`.
+    /// The document `preview` names, read through `review`, which it
+    /// follows. Returns it loading; `cx` is its own.
     pub(crate) fn new(
         review: Entity<ReviewState>,
         preview: Preview,
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let subscriptions = vec![
-            cx.observe(&review, |doc, _, cx| doc.relayout(cx)),
+            cx.observe(&review, |doc, _, cx| {
+                doc.follow_client(cx);
+                doc.relayout(cx);
+            }),
             cx.observe_global::<Theme>(Self::restyle),
         ];
         let mut doc = Self {
+            client: client_of(&review, preview.workspace(), cx),
             review,
             preview,
             content: Content::Loading,
@@ -230,6 +247,7 @@ impl CodeDoc {
             showing_markers: false,
             picture: Picture::None,
             reading: None,
+            marking: None,
             colouring: [None, None],
             tasks: Vec::new(),
             #[cfg(test)]
@@ -238,6 +256,20 @@ impl CodeDoc {
         };
         doc.load(cx);
         doc
+    }
+
+    /// Reads again through the Workspace's client once that one is made
+    /// anew, or first there: a read on its way would go on over the old one.
+    /// A spell with no client keeps the last one. `cx` is the document's.
+    fn follow_client(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(now) = client_of(&self.review, self.workspace(), cx) else {
+            return;
+        };
+        let replaced = !self.client.as_ref().is_some_and(|held| held.same(&now));
+        self.client = Some(now);
+        if replaced {
+            self.load(cx);
+        }
     }
 
     /// The document with `content` already read: snapshots' and view

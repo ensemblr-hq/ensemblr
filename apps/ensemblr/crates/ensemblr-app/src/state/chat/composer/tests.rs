@@ -720,3 +720,28 @@ fn an_open_composer_and_settings_take_a_new_list_of_models(cx: &mut TestAppConte
 
     wait_until(cx, |cx| both_list(2, cx));
 }
+
+#[gpui::test]
+fn a_model_list_dropped_with_the_connection_is_asked_for_again(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let (release, hold) = crate::state::fake_daemon::gate();
+    let first = AtomicBool::new(true);
+    let fake = fake(Vec::new(), move |request| {
+        (request["type"] == "list_models").then(|| {
+            if first.swap(false, Ordering::SeqCst) {
+                hold();
+            }
+            listed(&["small"])
+        })
+    });
+    let (app, _runtime) = connected(&fake, 0, cx);
+    let composer =
+        cx.new(|cx| ComposerState::new(app, workspace_id(1), TabKey::Draft(1), None, cx));
+    wait_until(cx, |_| !fake.requests("list_models").is_empty());
+    fake.drop_connections();
+    release.send(()).unwrap();
+
+    wait_until(cx, |cx| {
+        composer.read_with(cx, |composer, _| count(composer.catalogue()) == 1)
+    });
+}

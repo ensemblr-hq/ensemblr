@@ -21,6 +21,7 @@ use crate::model::chat::timeline::Row;
 use crate::state::app::AppState;
 use crate::state::chat::composer::ComposerState;
 use crate::state::chat::timeline::SessionTimeline;
+use crate::state::retry::{RETRY_FIRST, retried};
 use crate::strings::failures;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -574,9 +575,16 @@ async fn follow_queue(client: Client, sender: UnboundedSender<Vec<JobView>>) {
 }
 
 /// Sends the opening jobs and every change from `client` through `sender`.
+/// A first subscription lost to a dropped connection is asked for again.
 /// Returns when the sender closes or a permanent subscription failure occurs.
 async fn pump(client: &Client, sender: &UnboundedSender<Vec<JobView>>) {
-    let mut feed = match client.subscribe_queue().await {
+    let opened = retried(
+        || client.subscribe_queue(),
+        RETRY_FIRST,
+        |error, _| tracing::debug!(%error, "the compute queue is asked for again"),
+    )
+    .await;
+    let mut feed = match opened {
         Ok(feed) => feed,
         Err(error) => {
             tracing::warn!(%error, "the compute queue can't be followed");
@@ -598,6 +606,23 @@ async fn pump(client: &Client, sender: &UnboundedSender<Vec<JobView>>) {
         if sender.send(jobs).is_err() {
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod queue_tests {
+    use serde_json::json;
+
+    use crate::state::fake_daemon::retry::first_after_a_drop;
+
+    /// Checks that the queue receives its jobs after its first subscription drops.
+    #[test]
+    fn the_queue_is_followed_when_its_first_subscription_is_dropped() {
+        let first = first_after_a_drop(
+            json!({"ok": {"type": "agent", "agent": "jobs", "jobs": []}}),
+            super::follow_queue,
+        );
+        assert!(first.is_some_and(|jobs| jobs.is_empty()));
     }
 }
 
