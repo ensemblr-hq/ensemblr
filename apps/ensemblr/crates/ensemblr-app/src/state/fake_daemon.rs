@@ -5,6 +5,7 @@
 
 pub(crate) mod activity;
 pub(crate) mod cloning;
+pub(crate) mod retry;
 
 use std::ops::Deref;
 use std::os::unix::net::{UnixListener, UnixStream};

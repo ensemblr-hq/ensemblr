@@ -35,6 +35,7 @@ use crate::model::setup::{
 use crate::runtime::Io;
 use crate::state::app::AppState;
 use crate::state::layout::Layout;
+use crate::state::retry::{RETRY_FIRST, retried};
 use crate::state::{dock, toast};
 use crate::strings::setup as words;
 
@@ -492,10 +493,18 @@ impl Setup {
     }
 }
 
-/// Follows the checks on `client`, handing each report to `sender`, until
-/// nobody listens or the daemon speaks another version.
+/// Follows the checks on `client`, handing each report to `sender`. Returns
+/// when nobody listens or a failure waiting won't fix ends it, such as a
+/// daemon on another version; a first subscription lost to a dropped
+/// connection is asked for again.
 async fn pump(client: ensemblr_client::Client, sender: UnboundedSender<SetupReport>) {
-    let Ok(mut subscription) = client.subscribe_setup().await else {
+    let opened = retried(
+        || client.subscribe_setup(),
+        RETRY_FIRST,
+        |error, _| tracing::debug!(%error, "the setup checks are asked for again"),
+    )
+    .await;
+    let Ok(mut subscription) = opened else {
         return;
     };
     if sender.send(subscription.start().clone()).is_err() {

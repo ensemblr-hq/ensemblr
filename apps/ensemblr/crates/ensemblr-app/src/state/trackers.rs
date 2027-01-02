@@ -26,6 +26,7 @@ use crate::model::trackers::{Backlog, Standing, seed_message};
 use crate::runtime::Io;
 use crate::state::app::{AppState, Feed};
 use crate::state::environments::EnvironmentConn;
+use crate::state::retry::{RETRY_FIRST, retried};
 use crate::strings::failures;
 use crate::strings::integrations::trackers as words;
 use ensemblr_core::message::Message;
@@ -344,10 +345,18 @@ async fn follow_trackers(client: Client, sender: UnboundedSender<Fed>) {
     }
 }
 
-/// Hands on the Backlog at the start, then each change; a feed that can't
-/// be followed says so.
+/// Hands on the Backlog of `client` to `sender` at the start, then each
+/// change; a feed that can't be followed says so. A first subscription lost
+/// to a dropped connection is asked for again. Returns when a failure waiting
+/// won't fix ends it or nobody listens.
 async fn pump(client: &Client, sender: &UnboundedSender<Fed>) {
-    let mut feed = match client.subscribe_trackers().await {
+    let opened = retried(
+        || client.subscribe_trackers(),
+        RETRY_FIRST,
+        |error, _| tracing::debug!(%error, "the Backlog is asked for again"),
+    )
+    .await;
+    let mut feed = match opened {
         Ok(feed) => feed,
         Err(error) => {
             tracing::warn!(%error, "the Backlog can't be followed");

@@ -17,6 +17,7 @@ use serde_json::json;
 
 use crate::model::dock::DockTab;
 use crate::model::onboarding::testing::none_ready;
+use crate::state::fake_daemon::retry::first_after_a_drop;
 use crate::model::settings::{Pane, Route};
 use crate::model::setup::{GIT_POLL, RECHECK_LIMIT, TERMINAL_POLL};
 use crate::model::workspaces::testing::{project, workspace, workspace_id};
@@ -145,10 +146,26 @@ fn stop_runs_ends_only_the_runs_that_go_on(cx: &mut TestAppContext) {
     assert_eq!(stopped[0]["program"], json!({"program": "gh"}));
 }
 
+/// Checks that setup receives its report after its first subscription drops.
+#[test]
+fn the_checks_are_followed_when_their_first_subscription_is_dropped() {
+    let report = serde_json::to_value(none_ready()).expect("a report serializes");
+    let first = first_after_a_drop(
+        json!({"ok": {"type": "setup_subscribed", "report": report}}),
+        super::pump,
+    );
+    assert!(first.is_some());
+}
+
 #[gpui::test]
 fn checking_again_restarts_a_setup_feed_that_ended(cx: &mut TestAppContext) {
-    let (_runtime, fake, _app, setup) = connected(cx);
-    // The fake answers the subscription with "done": the feed ends at once.
+    let (_runtime, fake, _app, setup) = connected_with(cx, |request| {
+        if request["type"] == "subscribe_setup" {
+            json!({"err": {"code": "unsupported"}})
+        } else {
+            done()
+        }
+    });
     wait_until(cx, |cx| {
         !fake.requests("subscribe_setup").is_empty()
             && setup.read_with(cx, |setup, _| setup.pump.is_none())
