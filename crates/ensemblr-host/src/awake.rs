@@ -1,6 +1,7 @@
 //! Noticing that the Machine slept. [`std::time::Instant`], and every tokio
 //! timer with it, stands still while it does.
 
+use std::pin::pin;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
@@ -22,8 +23,8 @@ const COUNTS_SLEEP: ClockId = ClockId::Monotonic;
 /// together. It can hide a sleep shorter than this.
 pub const SLEEP: Duration = Duration::from_secs(5);
 
-/// How long [`rest`] goes without looking at the clocks, and so how late it
-/// notices a wake.
+/// How long [`rest`] and [`unless_slept`] go without looking at the clocks, and
+/// so how late they notice a wake.
 const STEP: Duration = Duration::from_secs(1);
 
 /// The clock that counts sleep less the one that doesn't: it grows by the time
@@ -41,6 +42,27 @@ pub fn slept() -> Duration {
         u32::try_from(now.tv_nsec).unwrap_or_default(),
     );
     counting.saturating_sub(started.elapsed())
+}
+
+/// Runs `work`, looking at `slept` every second and once `work` ends. Returns
+/// its output, or `None` when the Machine slept meanwhile: `work` is dropped
+/// then, whatever it came to, so that the caller can start it over. Needs a
+/// tokio runtime with timers.
+pub async fn unless_slept<T>(
+    work: impl Future<Output = T>,
+    slept: impl Fn() -> Duration,
+) -> Option<T> {
+    let since = slept();
+    let mut work = pin!(work);
+    loop {
+        let done = tokio::time::timeout(STEP, work.as_mut()).await;
+        if slept().saturating_sub(since) >= SLEEP {
+            return None;
+        }
+        if let Ok(output) = done {
+            return Some(output);
+        }
+    }
 }
 
 /// A pause of `pause` that a wake cuts short, after an attempt that started

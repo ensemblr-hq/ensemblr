@@ -1,7 +1,7 @@
 //! One connection to the daemon, on `ensemblr-socket`'s [`Connection`]:
 //! this client's dial, its handshake and its errors (ADR 0204).
 
-use ensemblr_host::awake::SLEEP;
+use ensemblr_host::awake::unless_slept;
 use ensemblr_protocol::frame::{read_message, write_message};
 use ensemblr_protocol::handshake::{AGENT_PROCESS, HANDSHAKE_TIMEOUT, Hello, HelloReply};
 use ensemblr_protocol::{
@@ -27,9 +27,6 @@ const PULSE: Pulse<Wire> = Pulse {
     woken: Duration::from_secs(3),
     slept: ensemblr_host::awake::slept,
 };
-
-/// How often a connection being opened to another Machine looks for a wake.
-const WAKE_STEP: Duration = Duration::from_secs(1);
 
 /// Ensemblr's protocol, as `ensemblr-socket` carries it.
 pub(crate) enum Wire {}
@@ -124,10 +121,10 @@ impl Connection {
     ///
     /// # Remarks
     ///
-    /// On a route to another Machine, a dial or handshake this Machine slept
-    /// during starts over, whatever it came to: its timers stood still, its
-    /// link is likely gone, and an answer read before the sleep proves
-    /// nothing now (ADR 0334).
+    /// On a route to another Machine, a handshake this Machine slept during
+    /// starts the open over, whatever it came to: its time limit stood still,
+    /// and an answer read before the sleep proves nothing now. The dial before
+    /// it isn't cut off, as an `ssh` may be waiting for a password (ADR 0334).
     async fn open_by(
         route: &dyn Dial,
         client: &str,
@@ -135,22 +132,29 @@ impl Connection {
     ) -> Result<Self, ClientError> {
         let watched = route.can_go_silent();
         let (reader, writer, daemon) = loop {
-            let since = slept();
-            let woke = || watched && slept().saturating_sub(since) >= SLEEP;
-            let mut greeting = Box::pin(greet(route, client));
-            let greeted = loop {
-                match timeout(WAKE_STEP, greeting.as_mut()).await {
-                    Err(_elapsed) if !woke() => {}
-                    greeted => break greeted,
-                }
+            let (mut reader, mut writer) = route.dial().await.map_err(|error| match error {
+                DialError::Socket { socket, source } => ClientError::Unreachable { socket, source },
+                other => ClientError::Unroutable(other),
+            })?;
+            let hello = Box::pin(timeout(
+                HANDSHAKE_TIMEOUT,
+                handshake(&mut reader, &mut writer, client),
+            ));
+            let greeted = if watched {
+                unless_slept(hello, &slept).await
+            } else {
+                Some(hello.await)
             };
-            match greeted {
-                Ok(greeted) if !woke() => break greeted?,
-                _ => tracing::debug!(
-                    route = %route.describe(),
-                    "the Machine slept while connecting, starting over"
-                ),
+            if let Some(greeted) = greeted {
+                let daemon = greeted.map_err(|_| {
+                    ClientError::Handshake("it didn't answer the handshake in time".to_owned())
+                })??;
+                break (reader, writer, daemon);
             }
+            tracing::debug!(
+                route = %route.describe(),
+                "the Machine slept while connecting, starting over"
+            );
         };
         let socket = if watched {
             ensemblr_socket::Connection::start_watched(reader, writer, PULSE)
@@ -215,22 +219,6 @@ impl Connection {
     ) -> Result<Response, ClientError> {
         Ok(self.socket.request_with_updates(request, each).await?)
     }
-}
-
-/// Dials `route` and runs the handshake as `client`. Returns the two halves
-/// of the connection and the daemon's version, or why there is none.
-async fn greet(route: &dyn Dial, client: &str) -> Result<(Reader, Writer, String), ClientError> {
-    let (mut reader, mut writer) = route.dial().await.map_err(|error| match error {
-        DialError::Socket { socket, source } => ClientError::Unreachable { socket, source },
-        other => ClientError::Unroutable(other),
-    })?;
-    let daemon = timeout(
-        HANDSHAKE_TIMEOUT,
-        handshake(&mut reader, &mut writer, client),
-    )
-    .await
-    .map_err(|_| ClientError::Handshake("it didn't answer the handshake in time".to_owned()))??;
-    Ok((reader, writer, daemon))
 }
 
 /// Sends the named client's hello and returns the daemon version from its
@@ -362,8 +350,9 @@ mod tests {
     /// What one dial of a [`Scripted`] route comes to.
     #[derive(Debug, Clone, Copy)]
     enum Reach {
-        /// The dial never returns.
-        Nothing,
+        /// The dial takes 10 seconds, as `ssh` does while it waits for a
+        /// password, and then reaches a daemon that welcomes the client.
+        Held,
         /// It connects, and the hello gets no answer.
         Silence,
         /// A daemon of this version welcomes the client.
@@ -422,7 +411,8 @@ mod tests {
     async fn daemon(mut stream: tokio::io::DuplexStream, reach: Reach, slept: Arc<AtomicU64>) {
         let _hello: Option<Hello> = read_message(&mut stream).await.unwrap();
         let reply = match reach {
-            Reach::Nothing | Reach::Silence => return std::future::pending().await,
+            Reach::Silence => return std::future::pending().await,
+            Reach::Held => welcome("late"),
             Reach::Welcome(daemon) => welcome(daemon),
             Reach::WelcomeAfterSleep(daemon) => {
                 slept.fetch_add(600, Ordering::SeqCst);
@@ -454,8 +444,8 @@ mod tests {
                 self.reaches[(*dials - 1).min(self.reaches.len() - 1)]
             };
             Box::pin(async move {
-                if matches!(reach, Reach::Nothing) {
-                    std::future::pending::<()>().await;
+                if matches!(reach, Reach::Held) {
+                    sleep(Duration::from_secs(10)).await;
                 }
                 let (client, server) = tokio::io::duplex(1024);
                 tokio::spawn(daemon(server, reach, self.slept.clone()));
@@ -476,8 +466,8 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_dial_a_sleep_fell_into_starts_over() {
-        let route = Scripted::new([Reach::Nothing, Reach::Welcome("fresh")]);
+    async fn a_dial_a_sleep_fell_into_is_not_made_again() {
+        let route = Scripted::new([Reach::Held]);
         let started = Instant::now();
 
         let (daemon, ()) = tokio::join!(
@@ -485,9 +475,9 @@ mod tests {
             route.sleeps_after(Duration::from_millis(3_500))
         );
 
-        assert_eq!(daemon.unwrap(), "fresh");
-        assert_eq!(route.dials(), 2);
-        assert_eq!(started.elapsed(), Duration::from_secs(4));
+        assert_eq!(daemon.unwrap(), "late");
+        assert_eq!(route.dials(), 1);
+        assert_eq!(started.elapsed(), Duration::from_secs(10));
     }
 
     #[tokio::test(start_paused = true)]
