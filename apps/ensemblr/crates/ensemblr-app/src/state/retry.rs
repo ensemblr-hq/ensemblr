@@ -32,5 +32,5 @@ where
 /// refused: a feed it ended opens again once its client connects anew
 /// (ADR 0334).
 pub(crate) const fn route_failed(error: &ClientError) -> bool {
-    matches!(error, ClientError::Unroutable(_)) || error.is_transient()
+    matches!(error, ClientError::Unroutable(_))
 }

@@ -158,6 +158,7 @@ pub(crate) struct AppState {
     away: Option<(ensemblr_core::EnvironmentId, Task<()>)>,
     /// A test's reading of how long this computer slept, in place of
     /// `ensemblr_host::awake::slept`.
+    #[cfg(test)]
     slept: Option<fn() -> std::time::Duration>,
     /// Every Workspace's chat tabs and drafts (phase 8).
     chat: ChatTabs,

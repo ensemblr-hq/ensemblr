@@ -39,7 +39,9 @@ impl AppState {
         if away == self.away.as_ref().map(|(env, _)| *env) {
             return;
         }
-        let slept = self.slept.unwrap_or(ensemblr_host::awake::slept);
+        let slept = ensemblr_host::awake::slept;
+        #[cfg(test)]
+        let slept = self.slept.unwrap_or(slept);
         self.away = away.map(|env| {
             let wait = cx.spawn(async move |this, cx| {
                 loop {
