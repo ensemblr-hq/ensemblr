@@ -81,5 +81,6 @@ pub(crate) fn facts(workspace: WorkspaceId, terminals: Vec<TerminalInfo>) -> Doc
         },
         scripts: scripts(),
         worktrees: Vec::new(),
+        setup_asking: None,
     }
 }

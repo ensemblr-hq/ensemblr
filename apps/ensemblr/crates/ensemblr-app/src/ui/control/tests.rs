@@ -89,7 +89,7 @@ fn a_confirmation_shows_in_the_asking_tab_and_answers(cx: &mut TestAppContext) {
         app.select(workspace_id(1), cx);
     });
     let layout = cx.new(|_| Layout::in_memory());
-    cx.update(|cx| super::start(&app, &layout, cx));
+    cx.update(|cx| super::start(&app, cx));
 
     let chat_app = app.clone();
     let (_, cx) = cx.add_window_view(move |window, cx| {
@@ -146,7 +146,7 @@ pub(super) fn crowded_main(
             .any(|summary| summary.id == workspace_id(2))),
         "Workspace 2 is live too"
     );
-    cx.update(|cx| super::start(&app, &layout, cx));
+    cx.update(|cx| super::start(&app, cx));
     let main_app = app.clone();
     let main_layout = layout.clone();
     let made: Rc<RefCell<Option<Entity<MainWindow>>>> = Rc::default();
@@ -244,6 +244,25 @@ fn a_focus_request_never_switches_the_user_to_another_workspace(cx: &mut TestApp
     // The Concierge Bridge's focus_workspace asks for the Workspace itself.
     request(cx, workspace_id(2), FocusTarget::Workspace);
     cx.update(|_, cx| assert_eq!(app.read(cx).selected(), Some(workspace_id(2))));
+}
+
+#[gpui::test]
+fn a_dock_request_for_another_workspace_waits_there_for_the_user(cx: &mut TestAppContext) {
+    let (app, layout, _, cx) = crowded_main(cx);
+    let terminal = crate::model::dock::testing::terminal_id(3);
+
+    request(cx, workspace_id(2), FocusTarget::DockTab { terminal });
+
+    cx.update(|_, cx| {
+        assert_eq!(
+            app.read(cx).selected(),
+            Some(workspace_id(1)),
+            "the user stays where they are"
+        );
+        assert!(!layout.read(cx).saved().dock_open(workspace_id(2)));
+        let asked = app.read(cx).asked_terminal(workspace_id(2));
+        assert_eq!(asked, Some(terminal));
+    });
 }
 
 /// Confirmation `n`, of `workspace`, or of none: a Task's creating one.

@@ -11,7 +11,7 @@ use gpui::{AppContext as _, AssetSource as _, Focusable as _, Modifiers, TestApp
 use super::{DockView, run_icon};
 use crate::model::Connection;
 use crate::model::dock::DockTab;
-use crate::model::dock::testing::{facts, terminal, terminal_id};
+use crate::model::dock::testing::{exited, facts, terminal, terminal_id};
 use crate::model::environment::Reach;
 use crate::model::terminal::fixtures;
 use crate::model::workspaces::testing::{project, workspace, workspace_id};
@@ -154,6 +154,32 @@ fn the_run_scripts_chevron_closes_its_open_menu(cx: &mut TestAppContext) {
     window.simulate_click(at, Modifiers::none());
     window.run_until_parked();
     assert!(open(window), "and opens it again");
+}
+
+#[gpui::test]
+fn a_setup_from_settings_defaults_shows_where_it_asks_for_a_password(cx: &mut TestAppContext) {
+    let setup = ensemblr_client::TerminalInfo {
+        prompt: Some("[sudo] password for you:".to_owned()),
+        ..terminal(1, TerminalKind::Setup)
+    };
+    let mut asks = facts(workspace_id(1), vec![setup]);
+    asks.scripts.setup = None;
+    let window = dock_on(DockTab::Setup, asks, cx);
+    assert!(window.debug_bounds("setup-stop").is_some(), "its pane");
+    assert!(window.debug_bounds("set-up-scripts").is_none());
+}
+
+#[gpui::test]
+fn only_a_shell_that_ended_offers_to_restart_as_one(cx: &mut TestAppContext) {
+    for (kind, offers) in [
+        (TerminalKind::Shell { ordinal: 1 }, true),
+        (TerminalKind::Setup, false),
+    ] {
+        let ended = exited(terminal(1, kind), 0);
+        let tab = DockTab::Terminal { terminal: ended.id };
+        let window = dock_on(tab, facts(workspace_id(1), vec![ended]), cx);
+        assert_eq!(window.debug_bounds("shell-restart").is_some(), offers);
+    }
 }
 
 /// A dock on `tab` over `facts`, with nothing running, drawn.

@@ -19,6 +19,19 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2027-01-02 · Needs you opens the terminal that waits
+
+- **Phase:** none; asked for directly, on phase 9's dock and phase 12's focus requests.
+- **Decision:** the user asked that the terminal opens when Needs you is about a `sudo` password or input in a terminal. The rest was decided without them:
+  - The dock opens on the script that waits for a password when the user selects its Workspace, by any route, and when the prompt appears in the Workspace on screen. Closed while that prompt waits, it stays closed until the user selects the Workspace again, Jump to Needs You included. A prompt or a terminal in a detail kept from an earlier visit opens nothing until the daemon says it again.
+  - A prompt that appears doesn't take the dock from a Shell on screen. Coming to the Workspace does. The password field still never takes the keyboard by itself.
+  - Of the root's Setup and a Child worktree's, the Setup tab shows the one that waits for a password. While two scripts wait, the dock stays on the first until it is answered.
+  - An agent's `focus_dock_tab` for a Workspace that isn't on screen is kept, one for each Workspace, and its terminal shows when the user goes there, if it still exists. A script that waits for a password there shows instead, and the request is spent. Before, the app dropped it (2026-11-11, focus requests). The user still isn't moved.
+  - A Shell at a password prompt still doesn't make its Workspace Needs you: the detector reads only the cursor line, so a file with a `password:` line open in an editor would set it off.
+- **Why:** Needs you led to a chat with the dock closed, so the prompt had to be looked for. An agent that needs `sudo` runs it in a Shell and asks for that Shell to be brought forward, which was lost whenever the user was in another Workspace.
+- **How to undo:** `show_waiting` and `show_asked` in `ensemblr-app`'s `state/dock.rs`, and the `DockTab` lines in `ui/control/focus.rs`. Minutes.
+- **ADR:** none.
+
 ### 2026-12-31 · A Machine that went to sleep, and its open Workspace (PS-527)
 
 - **Phase:** 19 (TSC-408), PS-527.

@@ -16,7 +16,6 @@ use crate::runtime::{self, Io};
 use crate::state::app::{AppState, Feed};
 use crate::state::control::Confirmations;
 use crate::state::fake_daemon::{FakeDaemon, done, wait_until};
-use crate::state::layout::Layout;
 
 /// The daemon tells the app: Linear's script opened or refused something.
 fn tell(cx: &mut VisualTestContext, update: WorkOnIssue) {
@@ -130,8 +129,7 @@ fn an_opened_new_workspace_puts_its_issue_in_a_draft(cx: &mut TestAppContext) {
                 .any(|summary| summary.id == workspace_id(1))
         })
     });
-    let layout = cx.new(|_| Layout::in_memory());
-    cx.update(|cx| super::start(&app, &layout, cx));
+    cx.update(|cx| super::start(&app, cx));
     cx.update(|cx| {
         Confirmations::of(cx).update(cx, |confirmations, cx| {
             confirmations.receive(ControlEvent::WorkOnIssue(opened(workspace_id(1), true)), cx);

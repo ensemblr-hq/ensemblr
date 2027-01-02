@@ -109,6 +109,8 @@ Ensemblr removes secret values from a terminal's output before the terminal draw
 
 A script cannot take typing, with one exception. When the cursor line of a Setup or Run script names a password or passphrase (in English, German, French, Spanish, Russian or Greek) and ends in a colon, as `sudo`, `doas`, `ssh` and Git over HTTPS do, the tab shows **Waiting for a password** and a masked field labelled **Password** appears over the output. Type the password and choose **Send**. Ensemblr echoes it back as `••••••••`. If the prompt is gone before your answer arrives, nothing is sent and you see **The prompt closed before the answer arrived.**
 
+The Dock opens on the script's tab by itself: as soon as the prompt appears in the Workspace on screen, and for any other Workspace when you go there, from **Needs you**, the sidebar, the Board, the tray or the notification. Close the Dock and it stays closed while that prompt waits, unless you select the Workspace again. If the Dock is showing a shell when the prompt appears, it stays on the shell, since you may be typing in it, and only the script's tab shows that it needs you.
+
 ![The Setup tab waiting at a sudo password prompt, with the masked field and Send button](images/terminals-password-prompt.png)
 
 ## Shell commands from the composer

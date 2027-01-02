@@ -249,7 +249,7 @@ impl TerminalCtx {
             terminal: info.is_some(),
             typing: info.is_some_and(|info| info.kind.takes_input() && dock::runs(info)),
             setup: facts.scripts.setup.is_some(),
-            setup_runs: dock::setup_terminal(&facts.dock).is_some_and(dock::runs),
+            setup_runs: dock::setup_terminal(facts).is_some_and(dock::runs),
             default_script: dock::default_offered(&facts.scripts).is_some(),
             run_runs: dock::run_terminal(&facts.dock).is_some_and(dock::runs),
             scripts: facts

@@ -45,6 +45,9 @@ pub(crate) struct DockFacts {
     /// Its Child worktrees' names, which a Shell's tab shows when the
     /// Shell runs in one.
     pub(crate) worktrees: Vec<(WorktreeId, String)>,
+    /// The setup terminal that asks for a password, which the Setup tab shows
+    /// until it is answered ([`DockFacts::asking_after`]).
+    pub(crate) setup_asking: Option<TerminalId>,
 }
 
 /// The tab shown: one of [`DockTab`]'s, or the default Terminal tab
@@ -118,12 +121,46 @@ pub(crate) enum TabIcon {
     Shell,
 }
 
-/// The Workspace's setup terminal.
-pub(crate) fn setup_terminal(dock: &Dock) -> Option<&TerminalInfo> {
+impl DockFacts {
+    /// These facts, with the Setup tab on the script that asks for a password:
+    /// `asked`, the one that did before, while it still does.
+    pub(crate) fn asking_after(self, asked: Option<TerminalId>) -> Self {
+        let setup_asking = waiting(setups(&self.dock), asked).map(|info| info.id);
+        Self {
+            setup_asking,
+            ..self
+        }
+    }
+}
+
+/// The setup terminals of `dock`, the root's and each Child worktree's, oldest
+/// first.
+fn setups(dock: &Dock) -> impl DoubleEndedIterator<Item = &TerminalInfo> + Clone {
     dock.terminals
         .iter()
-        .rev()
-        .find(|info| info.kind == TerminalKind::Setup)
+        .filter(|info| info.kind == TerminalKind::Setup)
+}
+
+/// The setup terminal the Setup tab shows: the one that asks for a password,
+/// else the latest.
+pub(crate) fn setup_terminal(facts: &DockFacts) -> Option<&TerminalInfo> {
+    setups(&facts.dock)
+        .find(|info| Some(info.id) == facts.setup_asking)
+        .or_else(|| setups(&facts.dock).next_back())
+}
+
+/// The one of `terminals` that waits at a password prompt: `waited`, the one
+/// that did before, while it still does, as the user may be typing its
+/// password; else the first.
+pub(crate) fn waiting<'a>(
+    terminals: impl Iterator<Item = &'a TerminalInfo> + Clone,
+    waited: Option<TerminalId>,
+) -> Option<&'a TerminalInfo> {
+    let mut prompts = terminals.filter(|info| info.prompt.is_some());
+    prompts
+        .clone()
+        .find(|info| Some(info.id) == waited)
+        .or_else(|| prompts.next())
 }
 
 /// The run terminal the Run tab shows: the one running, else the latest.
@@ -256,7 +293,7 @@ pub(crate) fn tabs(facts: &DockFacts) -> Vec<Tab> {
         Tab {
             shown: Shown::Setup,
             label: Label::Setup,
-            mark: mark(setup_terminal(dock)),
+            mark: mark(setup_terminal(facts)),
             icon: TabIcon::Setup,
             closes: false,
             tip: None,
@@ -323,8 +360,7 @@ pub(crate) fn shown(facts: &DockFacts, kept: Option<DockTab>) -> Shown {
         }
         Some(DockTab::Terminal { .. }) | None => {}
     }
-    let setup_busy =
-        setup_terminal(&facts.dock).is_some_and(|info| runs(info) || info.prompt.is_some());
+    let setup_busy = setup_terminal(facts).is_some_and(|info| runs(info) || info.prompt.is_some());
     if setup_busy {
         return Shown::Setup;
     }
@@ -347,7 +383,7 @@ pub(crate) fn step(facts: &DockFacts, from: Shown, forward: bool) -> Shown {
 /// The terminal a tab's pane shows, if it has one yet.
 pub(crate) fn terminal_of(facts: &DockFacts, shown: Shown) -> Option<&TerminalInfo> {
     match shown {
-        Shown::Setup => setup_terminal(&facts.dock),
+        Shown::Setup => setup_terminal(facts),
         Shown::Run => run_terminal(&facts.dock),
         Shown::Terminal(terminal) => facts.dock.terminals.iter().find(|info| info.id == terminal),
         Shown::NewShell => None,
@@ -367,7 +403,7 @@ pub(crate) enum SetupAction {
 
 /// The Setup pane's action.
 pub(crate) fn setup_action(facts: &DockFacts) -> SetupAction {
-    match setup_terminal(&facts.dock) {
+    match setup_terminal(facts) {
         Some(info) if runs(info) => SetupAction::Stop,
         _ if facts.scripts.setup.is_none() => SetupAction::SetUp,
         _ => SetupAction::Run,
@@ -428,10 +464,11 @@ pub(crate) fn listening_address(remote: &Remote, port: u16) -> String {
 }
 
 /// Whether `shown` is an empty Setup or Run pane, which says so and offers
-/// Set up scripts under its message.
+/// Set up scripts under its message. `facts` has only the repository's own
+/// scripts, so a Setup that ran from Settings' defaults still shows.
 pub(crate) fn pane_offers_set_up(facts: &DockFacts, shown: Shown) -> bool {
     match shown {
-        Shown::Setup => facts.scripts.setup.is_none(),
+        Shown::Setup => facts.scripts.setup.is_none() && setup_terminal(facts).is_none(),
         Shown::Run => matches!(run_actions(facts), RunActions::SetUp),
         Shown::Terminal(_) | Shown::NewShell => false,
     }

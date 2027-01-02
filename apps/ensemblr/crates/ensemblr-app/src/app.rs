@@ -312,7 +312,7 @@ fn start(
     app_actions(cx);
     crate::state::prefs::Prefs::start(&app, io, cx);
     crate::state::dictation::start(&app, io, cx);
-    crate::ui::control::start(&app, &layout, cx);
+    crate::ui::control::start(&app, cx);
     cx.set_global(Ensemblr::new(
         io.clone(),
         app.clone(),
