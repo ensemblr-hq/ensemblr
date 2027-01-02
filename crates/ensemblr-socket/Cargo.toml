@@ -13,6 +13,8 @@ publish.workspace = true
 test-support = []
 
 [dependencies]
+# The drift a `Pulse` doesn't take for a sleep.
+ensemblr-host.workspace = true
 rustix = { workspace = true, features = ["fs", "process", "net"] }
 serde.workspace = true
 serde_json.workspace = true

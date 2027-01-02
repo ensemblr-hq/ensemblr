@@ -16,12 +16,15 @@ use crate::error::ClientError;
 
 /// Asks a daemon on another Machine for a sign of life. The two waits
 /// together keep a Machine that fell asleep from counting as connected for
-/// more than 45 seconds (PS-527). `Status` is the smallest request every
-/// daemon of this protocol version answers.
+/// more than 45 seconds (PS-527). Once this Machine woke from a sleep, the
+/// daemon is asked at once and has 3 seconds (ADR 0334). `Status` is the
+/// smallest request every daemon of this protocol version answers.
 const PULSE: Pulse<Wire> = Pulse {
     quiet: Duration::from_secs(15),
     patience: Duration::from_secs(25),
     ask: || Request::Status,
+    woken: Duration::from_secs(3),
+    slept: ensemblr_host::awake::slept,
 };
 
 /// Ensemblr's protocol, as `ensemblr-socket` carries it.

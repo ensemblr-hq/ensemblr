@@ -2,18 +2,25 @@
 //!
 //! A Machine that falls asleep closes nothing, so its connection looks like
 //! one on which nothing happens. The reader asks the daemon for a sign of
-//! life once nothing has arrived for a while, and ends when none comes.
+//! life once nothing has arrived for a while, and ends when none comes. It
+//! asks too when its own Machine woke from a sleep, and then waits less.
 
 use std::io;
+use std::mem;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
+use ensemblr_host::awake::SLEEP;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::time::{Instant, Sleep, sleep};
 
 use super::{Protocol, lock};
+
+/// How often a watched connection is woken to look for a wake, and so how late
+/// it notices one on which nothing arrives.
+const TICK: Duration = Duration::from_secs(1);
 
 /// When a quiet connection is asked for a sign of life, and how.
 #[derive(Debug)]
@@ -27,6 +34,11 @@ pub struct Pulse<P: Protocol> {
     pub patience: Duration,
     /// The request that asks. Its answer goes to nobody.
     pub ask: fn() -> P::Request,
+    /// How long the daemon has to send something once this Machine woke from
+    /// a sleep, counted as [`Self::patience`] is.
+    pub woken: Duration,
+    /// The clock a wake is read from: `ensemblr_host::awake::slept`.
+    pub slept: fn() -> Duration,
 }
 
 /// The question on its way out, as the writer tells the reader: a big request
@@ -124,8 +136,14 @@ pub(super) struct Watched<P: Protocol, R, S> {
     question: Arc<Question>,
     /// Whether the daemon was asked since something last arrived.
     asked: bool,
+    /// How long the daemon has to answer the question that is out.
+    patience: Duration,
     /// Ends the quiet, or the patience once asked.
     limit: Pin<Box<Sleep>>,
+    /// Wakes the reader to look at [`Pulse::slept`].
+    tick: Pin<Box<Sleep>>,
+    /// What [`Pulse::slept`] last said.
+    slept: Duration,
 }
 
 impl<P: Protocol, R, S: Fn(P::Request)> Watched<P, R, S> {
@@ -137,9 +155,19 @@ impl<P: Protocol, R, S: Fn(P::Request)> Watched<P, R, S> {
             send,
             question,
             asked: false,
+            patience: pulse.patience,
             limit: Box::pin(sleep(pulse.quiet)),
+            tick: Box::pin(sleep(TICK)),
+            slept: (pulse.slept)(),
             pulse,
         }
+    }
+
+    /// Asks the daemon, which then has `patience` to send something.
+    fn ask(&mut self, patience: Duration) {
+        self.asked = true;
+        self.patience = patience;
+        (self.send)((self.pulse.ask)());
     }
 }
 
@@ -149,7 +177,16 @@ where
     R: AsyncRead + Unpin,
     S: Fn(P::Request) + Unpin,
 {
-    /// Reads into `buf`, waking `cx` for what arrives and for the limits.
+    /// Reads into `buf`, waking `cx` for what arrives, for the limits and for
+    /// the next look at the clock.
+    ///
+    /// # Remarks
+    ///
+    /// The clock is read only once the reader has nothing more, so what
+    /// arrived before a sleep and is read after the wake doesn't answer the
+    /// question the wake raises. The question is asked even when one is out
+    /// already: a connection that didn't survive the sleep took that one with
+    /// it.
     fn poll_read(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -161,14 +198,21 @@ where
             this.limit.as_mut().reset(Instant::now() + this.pulse.quiet);
             return Poll::Ready(read);
         }
+        while this.tick.as_mut().poll(cx).is_ready() {
+            this.tick.as_mut().reset(Instant::now() + TICK);
+        }
+        let slept = (this.pulse.slept)();
+        if slept.saturating_sub(mem::replace(&mut this.slept, slept)) >= SLEEP {
+            this.ask(this.pulse.woken);
+            this.limit.as_mut().reset(Instant::now() + this.patience);
+        }
         while this.limit.as_mut().poll(cx).is_ready() {
             let now = Instant::now();
             if !this.asked {
-                this.asked = true;
-                (this.send)((this.pulse.ask)());
+                this.ask(this.pulse.patience);
             }
             let since = this.question.waiting_since().unwrap_or(now);
-            let limit = since + this.pulse.patience;
+            let limit = since + this.patience;
             if limit <= now {
                 return Poll::Ready(Err(io::Error::new(
                     io::ErrorKind::TimedOut,

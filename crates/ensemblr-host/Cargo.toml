@@ -1,6 +1,6 @@
 [package]
 name = "ensemblr-host"
-description = "What any of our processes does with the machine it runs on: private files and folders, logging, and desktop notifications on Linux"
+description = "What any of our processes does with the machine it runs on: private files and folders, logging, noticing that it slept, and desktop notifications on Linux"
 license = "Apache-2.0"
 version.workspace = true
 edition.workspace = true
@@ -13,16 +13,19 @@ publish.workspace = true
 test-support = []
 
 [dependencies]
+# The clock that counts the time the Machine sleeps.
+rustix = { workspace = true, features = ["time"] }
+tokio = { workspace = true, features = ["time"] }
 tracing-subscriber.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 serde.workspace = true
-tokio = { workspace = true, features = ["time"] }
 zbus.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
 
 [lints]
 workspace = true

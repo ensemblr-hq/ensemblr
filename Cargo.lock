@@ -2697,6 +2697,7 @@ version = "0.3.8"
 dependencies = [
  "ensemblr-core",
  "ensemblr-desktop",
+ "ensemblr-host",
  "ensemblr-protocol",
  "ensemblr-socket",
  "objc2-foundation 0.3.2",
@@ -2945,6 +2946,7 @@ dependencies = [
 name = "ensemblr-host"
 version = "0.3.8"
 dependencies = [
+ "rustix",
  "serde",
  "tempfile",
  "tokio",
@@ -3197,6 +3199,7 @@ dependencies = [
 name = "ensemblr-socket"
 version = "0.3.8"
 dependencies = [
+ "ensemblr-host",
  "rustix",
  "serde",
  "serde_json",
