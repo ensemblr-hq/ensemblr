@@ -285,7 +285,7 @@ crates/                    shared ensemblr-* crates, Apache-2.0:
   ensemblr-update-client/  both desktop apps' local update subscriptions, restart approval, and Quit deferral (ADR 0220)
   ensemblr-lang/           the languages both UIs speak: the one on screen, the system's, each crate's Fluent catalogue and its test (ADR 0212)
   ensemblr-fake-harness/   a Harness that plays scripts, for the bench and tests: no tokens spent (ADR 0108)
-  ensemblr-host/           what any of our processes does with the machine it runs on: private files and folders, staged files and their sweep, replacing a file in one durable step, the log set-up and log file, and on Linux the notification transport and a private bus for its tests
+  ensemblr-host/           what any of our processes does with the machine it runs on: private files and folders, staged files and their sweep, replacing a file in one durable step, the log set-up and log file, noticing that it slept, and on Linux the notification transport and a private bus for its tests
   ensemblr-desktop/        what keeps an app in reach with no window open: the tray, open at login, the single instance, and replacing a file whole (ADR 0105)
   ensemblr-runtime/        the UIs' handle on the tokio runtime their client runs on, which GPUI awaits
   ensemblr-socket/         what both daemon sockets share: instance locks, private listeners, the server pump, the frame, a client's connection and both clients' update operations, and the tasks a stopping daemon drops (ADR 0012, 0204, 0267, 0273)

@@ -19,6 +19,18 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2027-01-02 · A wake is noticed within seconds (ADR 0334)
+
+- **Phase:** 19 (TSC-408). No issue; the user reported it.
+- **Decision:** chosen without the user:
+  - After a wake a connection to another Machine has 3 seconds to send a byte, and Concierge's push socket 5.
+  - A sleep under 5 seconds counts as no sleep.
+  - The open Workspace waits 30 seconds for its Machine, up from 10.
+  - `ssh`'s shared master stays open when silence ends a connection, although a dial through a dead one hangs for up to about 45 seconds.
+- **Why:** 3 seconds keeps a wake to about 4 seconds of a dead connection. Closing the master could ask for a password again while the login still worked.
+- **How to undo:** `PULSE` in `ensemblr-client/src/connection.rs`, `WOKEN_LIMIT` in `ensemblr-sync/src/client/push.rs`, `SLEEP` in `ensemblr-host/src/awake.rs`, `AWAY_WAIT` in `ensemblr-app/src/state/app/away.rs`. Minutes.
+- **ADR:** 0334.
+
 ### 2027-01-02 · Needs you opens the terminal that waits
 
 - **Phase:** none; asked for directly, on phase 9's dock and phase 12's focus requests.
@@ -37,7 +49,7 @@ Newest first.
 - **Phase:** 19 (TSC-408), PS-527.
 - **Decision:** chosen without the user:
   - A connection to another Machine counts as gone after 40 seconds in which nothing arrived: 15 before the client asks for `Status`, 25 for any answer, counted from when the question has left the app. The issue only says "soon"; triage read that as 45 seconds, what `ssh` is set to.
-  - The open Workspace closes 10 seconds after that. No notice says why: the Environments popover shows which Machines are away.
+  - The open Workspace closes 30 seconds after that (10 until 2027-01-02, ADR 0334). No notice says why: the Environments popover shows which Machines are away.
   - The Workspace doesn't open by itself when its Machine is back.
   - The chat tabs hold still while the Machine is away. Before, a Workspace with a New chat tab jumped to it.
   - A Workspace on this computer never closes this way.
