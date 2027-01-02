@@ -8,6 +8,7 @@
 use std::io;
 use std::mem;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -35,17 +36,35 @@ pub struct Pulse<P: Protocol> {
     /// The request that asks. Its answer goes to nobody.
     pub ask: fn() -> P::Request,
     /// How long the daemon has to send something once this Machine woke from
-    /// a sleep, counted as [`Self::patience`] is.
+    /// a sleep, counted as [`Self::patience`] is. It is also how long a woken
+    /// connection stays quiet before it is asked again, until the daemon
+    /// answered twice. A question behind a big upload keeps
+    /// [`Self::patience`].
     pub woken: Duration,
     /// The clock a wake is read from: `ensemblr_host::awake::slept`.
     pub slept: fn() -> Duration,
 }
 
+/// How much written since the daemon was last heard counts as an upload that
+/// may still sit in the buffers on the way, with the question behind it. A key
+/// press, a message or a question is far smaller.
+const BUFFERED: usize = 32 * 1024;
+
+/// How many questions asked after a wake have to be answered before the daemon
+/// gets the usual waits again: what arrives first may have waited in a relay
+/// since before the sleep.
+const ANSWERS_AFTER_A_WAKE: u8 = 2;
+
 /// The question on its way out, as the writer tells the reader: a big request
 /// on a slow link holds the question up behind it, which says nothing about
 /// the daemon.
 #[derive(Debug, Default)]
-pub(super) struct Question(Mutex<Option<Leaving>>);
+pub(super) struct Question {
+    /// The last question queued.
+    leaving: Mutex<Option<Leaving>>,
+    /// The bytes written since the daemon was last heard.
+    unheard: AtomicUsize,
+}
 
 /// A question that was queued.
 #[derive(Debug)]
@@ -61,7 +80,7 @@ struct Leaving {
 impl Question {
     /// The request under `id` asks, and is about to be queued.
     pub(super) fn ask(&self, id: u64) {
-        *lock(&self.0) = Some(Leaving {
+        *lock(&self.leaving) = Some(Leaving {
             id,
             moved: Instant::now(),
             sent: false,
@@ -70,22 +89,44 @@ impl Question {
 
     /// All of the request under `id` went out.
     pub(super) fn sent(&self, id: u64) {
-        if let Some(leaving) = lock(&self.0).as_mut().filter(|leaving| leaving.id == id) {
+        if let Some(leaving) = lock(&self.leaving)
+            .as_mut()
+            .filter(|leaving| leaving.id == id)
+        {
             leaving.sent = true;
         }
     }
 
-    /// Some bytes went out. Those after the question don't count: a daemon
+    /// `bytes` went out. Those after the question don't move it on: a daemon
     /// that is gone still takes what fits in the buffers on the way.
-    fn moved(&self) {
-        if let Some(leaving) = lock(&self.0).as_mut().filter(|leaving| !leaving.sent) {
+    fn moved(&self, bytes: usize) {
+        self.unheard.fetch_add(bytes, Ordering::Relaxed);
+        if let Some(leaving) = lock(&self.leaving)
+            .as_mut()
+            .filter(|leaving| !leaving.sent)
+        {
             leaving.moved = Instant::now();
         }
     }
 
+    /// The daemon answered for what was written before.
+    fn heard(&self) {
+        self.unheard.store(0, Ordering::Relaxed);
+    }
+
+    /// Whether the question went out behind so much that it may still wait in
+    /// the buffers on the way. A question the writer can't get out doesn't
+    /// count: nothing is taking what is ahead of it.
+    fn is_buffered(&self) -> bool {
+        self.unheard.load(Ordering::Relaxed) > BUFFERED
+            && lock(&self.leaving)
+                .as_ref()
+                .is_some_and(|leaving| leaving.sent)
+    }
+
     /// When the wait for the answer started; `None` before the first question.
     fn waiting_since(&self) -> Option<Instant> {
-        lock(&self.0).as_ref().map(|leaving| leaving.moved)
+        lock(&self.leaving).as_ref().map(|leaving| leaving.moved)
     }
 }
 
@@ -107,8 +148,8 @@ impl<W: AsyncWrite + Unpin> AsyncWrite for Paced<W> {
     ) -> Poll<io::Result<usize>> {
         let this = self.get_mut();
         let written = Pin::new(&mut this.writer).poll_write(cx, buf);
-        if let Poll::Ready(Ok(1..)) = written {
-            this.question.moved();
+        if let Poll::Ready(Ok(bytes @ 1..)) = written {
+            this.question.moved(bytes);
         }
         written
     }
@@ -136,8 +177,9 @@ pub(super) struct Watched<P: Protocol, R, S> {
     question: Arc<Question>,
     /// Whether the daemon was asked since something last arrived.
     asked: bool,
-    /// How long the daemon has to answer the question that is out.
-    patience: Duration,
+    /// How many answers the daemon still owes since this Machine woke, until
+    /// which it gets the waits of a wake.
+    doubt: u8,
     /// Ends the quiet, or the patience once asked.
     limit: Pin<Box<Sleep>>,
     /// Wakes the reader to look at [`Pulse::slept`].
@@ -155,7 +197,7 @@ impl<P: Protocol, R, S: Fn(P::Request)> Watched<P, R, S> {
             send,
             question,
             asked: false,
-            patience: pulse.patience,
+            doubt: 0,
             limit: Box::pin(sleep(pulse.quiet)),
             tick: Box::pin(sleep(TICK)),
             slept: (pulse.slept)(),
@@ -163,11 +205,35 @@ impl<P: Protocol, R, S: Fn(P::Request)> Watched<P, R, S> {
         }
     }
 
-    /// Asks the daemon, which then has `patience` to send something.
-    fn ask(&mut self, patience: Duration) {
+    /// Asks the daemon for a sign of life.
+    fn ask(&mut self) {
         self.asked = true;
-        self.patience = patience;
         (self.send)((self.pulse.ask)());
+    }
+
+    /// How long the daemon has for the question that is out: a wake's
+    /// patience while it is in doubt, unless the question may wait behind an
+    /// upload in the buffers.
+    fn patience(&self) -> Duration {
+        if self.doubt == 0 || self.question.is_buffered() {
+            self.pulse.patience
+        } else {
+            self.pulse.woken
+        }
+    }
+
+    /// Something arrived. It ends the wait for an answer, and counts as one of
+    /// the answers a woken daemon owes if a question was out. Returns how long
+    /// the connection may now stay quiet.
+    fn heard(&mut self) -> Duration {
+        if mem::take(&mut self.asked) {
+            self.doubt = self.doubt.saturating_sub(1);
+        }
+        if self.doubt > 0 {
+            return self.pulse.woken;
+        }
+        self.question.heard();
+        self.pulse.quiet
     }
 }
 
@@ -194,8 +260,8 @@ where
     ) -> Poll<io::Result<()>> {
         let this = self.get_mut();
         if let Poll::Ready(read) = Pin::new(&mut this.reader).poll_read(cx, buf) {
-            this.asked = false;
-            this.limit.as_mut().reset(Instant::now() + this.pulse.quiet);
+            let quiet = this.heard();
+            this.limit.as_mut().reset(Instant::now() + quiet);
             return Poll::Ready(read);
         }
         while this.tick.as_mut().poll(cx).is_ready() {
@@ -203,16 +269,18 @@ where
         }
         let slept = (this.pulse.slept)();
         if slept.saturating_sub(mem::replace(&mut this.slept, slept)) >= SLEEP {
-            this.ask(this.pulse.woken);
-            this.limit.as_mut().reset(Instant::now() + this.patience);
+            this.doubt = ANSWERS_AFTER_A_WAKE;
+            this.ask();
+            let limit = Instant::now() + this.patience();
+            this.limit.as_mut().reset(limit);
         }
         while this.limit.as_mut().poll(cx).is_ready() {
             let now = Instant::now();
             if !this.asked {
-                this.ask(this.pulse.patience);
+                this.ask();
             }
             let since = this.question.waiting_since().unwrap_or(now);
-            let limit = since + this.patience;
+            let limit = since + this.patience();
             if limit <= now {
                 return Poll::Ready(Err(io::Error::new(
                     io::ErrorKind::TimedOut,

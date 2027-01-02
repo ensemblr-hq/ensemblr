@@ -459,19 +459,42 @@ async fn a_question_from_before_the_sleep_is_asked_again_after_the_wake() {
     assert_eq!(received(reader).await, ["alive?", "alive?"]);
 }
 
+/// Two answers, as what arrives first after a wake may have waited in a
+/// relay since before the sleep.
 #[tokio::test(start_paused = true)]
-async fn a_daemon_that_answers_after_a_wake_gets_the_usual_patience_again() {
+async fn a_daemon_that_answers_twice_after_a_wake_gets_the_usual_patience_again() {
     let (connection, (mut reader, mut writer)) = watched();
     sleep(Duration::from_millis(1_500)).await;
     sleep_machine(Duration::from_mins(2));
-    let (id, asked): (u64, String) = read_message(&mut reader).await.unwrap().unwrap();
-    assert_eq!(asked, "alive?");
-
-    write_message(&mut writer, &(id, "alive")).await.unwrap();
+    for _ in 0..2 {
+        let (id, asked): (u64, String) = read_message(&mut reader).await.unwrap().unwrap();
+        assert_eq!(asked, "alive?");
+        write_message(&mut writer, &(id, "alive")).await.unwrap();
+    }
     let answered = Instant::now();
     connection.ended().await;
 
     assert_eq!(answered.elapsed(), PULSE.quiet + PULSE.patience);
+}
+
+/// The local daemon of a Fleet route hands on what it held from before the
+/// sleep, after the question of the wake went out, and its link is dead.
+#[tokio::test(start_paused = true)]
+async fn a_byte_that_arrives_late_after_a_wake_does_not_restore_the_long_waits() {
+    let (connection, (mut reader, mut writer)) = watched();
+    sleep(Duration::from_millis(1_500)).await;
+    sleep_machine(Duration::from_mins(2));
+    let woke = Instant::now();
+    let _asked: Option<(u64, String)> = read_message(&mut reader).await.unwrap();
+    write_message(&mut writer, &(99, "held")).await.unwrap();
+
+    connection.ended().await;
+
+    assert!(
+        woke.elapsed() <= Duration::from_secs(7),
+        "{:?}",
+        woke.elapsed()
+    );
 }
 
 /// What the daemon sent before the sleep is read after the wake, and says
@@ -526,8 +549,8 @@ async fn an_upload_stuck_through_a_sleep_ends_the_connection_after_the_wake() {
 }
 
 /// The connection that survived the sleep still carries the upload, so the
-/// question behind it waits its turn as on any slow link. The link here empties
-/// its buffers within the patience of a wake.
+/// question behind it waits its turn as on any slow link, though the buffers
+/// on the way take longer to empty than a wake's patience.
 #[tokio::test(start_paused = true)]
 async fn an_upload_that_moves_again_after_a_wake_stays_connected() {
     let (connection, (mut reader, mut writer)) = watched();
@@ -540,7 +563,7 @@ async fn an_upload_that_moves_again_after_a_wake_stays_connected() {
             .unwrap()
             .len();
         while left > 0 {
-            sleep(Duration::from_millis(500)).await;
+            sleep(Duration::from_secs(1)).await;
             let size = left.min(part.len());
             tokio::io::AsyncReadExt::read_exact(&mut reader, &mut part[..size])
                 .await
