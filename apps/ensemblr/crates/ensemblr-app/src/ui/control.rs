@@ -34,7 +34,6 @@ use crate::model::chat::TabKey;
 use crate::model::control::{Shown, shown};
 use crate::state::app::AppState;
 use crate::state::control::{Confirmations, Focus};
-use crate::state::layout::Layout;
 use crate::strings::chat::tabs::label;
 use crate::strings::chat::timeline::position;
 use crate::strings::control::{self as words, Asker};
@@ -42,12 +41,12 @@ use crate::ui::chat::approval::header;
 
 /// Opens the app's control subscription and brings forward what agents
 /// ask for, for as long as the app runs.
-pub(crate) fn start(app: &Entity<AppState>, layout: &Entity<Layout>, cx: &mut App) {
+pub(crate) fn start(app: &Entity<AppState>, cx: &mut App) {
     let confirmations = Confirmations::start(app, cx);
-    let (app, layout) = (app.clone(), layout.clone());
+    let app = app.clone();
     cx.subscribe(&confirmations, {
         let app = app.clone();
-        move |_, request: &Focus, cx| focus::bring(&app, &layout, request, cx)
+        move |_, request: &Focus, cx| focus::bring(&app, request, cx)
     })
     .detach();
     cx.subscribe(&confirmations, move |_, update: &WorkOnIssue, cx| {

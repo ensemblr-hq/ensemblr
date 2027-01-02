@@ -6,8 +6,10 @@
 //! It folds the selected Workspace's detail into [`DockFacts`], which
 //! `AppState` keeps for the commands' availability, and starts the Shell
 //! behind the default Terminal tab the first time that tab shows (phase 9
-//! Q3). The requests the dock and its commands make go through
-//! [`request`], which says a refusal in the window.
+//! Q3). It opens the dock where the user is needed: on a script that waits
+//! for a password, and on the terminal an agent asked to bring forward. The
+//! requests the dock and its commands make go through [`request`], which
+//! says a refusal in the window.
 
 #[cfg(any(test, feature = "ui-snapshots"))]
 use std::collections::HashMap;
@@ -68,6 +70,11 @@ pub(crate) struct DockState {
     /// The user started a terminal: the view gives it the keyboard when it
     /// shows.
     focus_next: bool,
+    /// The visit it last saw ([`AppState::visits`]).
+    visit: u64,
+    /// The terminal that waited for a password when last seen: the dock opens
+    /// once for each prompt, so closing it over one holds.
+    waited: Option<TerminalId>,
     /// No daemon: snapshots and view tests feed it.
     offline: bool,
     /// What each terminal shows, offline.
@@ -108,6 +115,8 @@ impl DockState {
             starting: None,
             shells: None,
             focus_next: false,
+            visit: 0,
+            waited: None,
             offline: window.is_none(),
             #[cfg(any(test, feature = "ui-snapshots"))]
             outputs: HashMap::new(),
@@ -193,6 +202,10 @@ impl DockState {
             });
         }
         self.shells = shells;
+        if self.is_current(cx) {
+            self.show_asked(cx);
+            self.show_waiting(cx);
+        }
         let (wanted, start) = self.wanted(cx);
         if let Some(workspace) = start {
             self.start_shell(workspace, cx);
@@ -218,6 +231,61 @@ impl DockState {
             Some(model)
         });
         cx.notify();
+    }
+
+    /// Whether the dock on screen is what the daemon says now. One kept from
+    /// an earlier visit may hold a prompt or a terminal long gone.
+    fn is_current(&self, cx: &App) -> bool {
+        let model = self.app.read(cx).selected_model();
+        self.offline || model.is_some_and(|model| model.read(cx).is_current())
+    }
+
+    /// Opens the dock on the terminal an agent asked to bring forward in the
+    /// selected Workspace, once it has that terminal: on its tab, or by itself
+    /// when that tab shows another worktree's Setup.
+    fn show_asked(&self, cx: &mut Context<'_, Self>) {
+        let app = self.app.read(cx);
+        let asked = selected_dock(app).and_then(|facts| {
+            let terminal = app.asked_terminal(facts.workspace)?;
+            let mut terminals = facts.dock.terminals.iter();
+            let own = tab_of(terminals.find(|info| info.id == terminal)?);
+            let on_it = dock::terminal_of(facts, dock::shown(facts, Some(own)));
+            let hidden = on_it.is_some_and(|info| info.id != terminal);
+            let tab = if hidden {
+                DockTab::Terminal { terminal }
+            } else {
+                own
+            };
+            Some((facts.workspace, tab))
+        });
+        if let Some((workspace, tab)) = asked {
+            self.app.update(cx, |app, _| app.terminal_shown(workspace));
+            show_tab(&self.layout, workspace, tab, cx);
+        }
+    }
+
+    /// Opens the dock on the script that waits for a password in the selected
+    /// Workspace: when the user comes there, and when the prompt appears
+    /// while they are there. A prompt that appears leaves a dock showing a
+    /// Shell be, as the user may be typing in it.
+    fn show_waiting(&mut self, cx: &mut Context<'_, Self>) {
+        let app = self.app.read(cx);
+        let Some(facts) = selected_dock(app) else {
+            return;
+        };
+        let arrived = std::mem::replace(&mut self.visit, app.visits()) != app.visits();
+        let waiting = dock::waiting(facts.dock.terminals.iter(), self.waited);
+        let newly = waiting.map(|info| info.id) != self.waited;
+        self.waited = waiting.map(|info| info.id);
+        let in_a_shell = self
+            .shown
+            .as_ref()
+            .is_some_and(|shown| shown.read(cx).takes_input());
+        if let Some(info) = waiting
+            && (arrived || newly && !in_a_shell)
+        {
+            show_tab(&self.layout, facts.workspace, tab_of(info), cx);
+        }
     }
 
     /// The terminal that should be on screen, with whether it takes typing;
@@ -317,6 +385,7 @@ impl DockState {
             dock: detail.dock.clone(),
             scripts: detail.settings.scripts.clone(),
             worktrees: worktree_names(&detail.summary),
+            setup_asking: None,
         };
         let names = facts
             .scripts
@@ -365,6 +434,25 @@ pub(crate) fn select(layout: &Entity<Layout>, workspace: WorkspaceId, shown: Sho
     });
 }
 
+/// The dock of the selected Workspace, once `app` has it.
+fn selected_dock(app: &AppState) -> Option<&DockFacts> {
+    app.dock()
+        .filter(|facts| Some(facts.workspace) == app.selected())
+}
+
+/// Opens `workspace`'s Dock in `layout` on `tab`; `cx` saves it.
+fn show_tab(layout: &Entity<Layout>, workspace: WorkspaceId, tab: DockTab, cx: &mut App) {
+    layout.update(cx, |layout, cx| {
+        layout.update(
+            |saved| {
+                saved.set_dock_open(workspace, true);
+                saved.dock_tabs.insert(workspace, tab);
+            },
+            cx,
+        );
+    });
+}
+
 /// Opens `workspace`'s Dock in `layout` on the tab of `terminal`; `cx` saves it.
 pub(crate) fn show_terminal_tab(
     layout: &Entity<Layout>,
@@ -372,17 +460,7 @@ pub(crate) fn show_terminal_tab(
     terminal: TerminalId,
     cx: &mut App,
 ) {
-    layout.update(cx, |layout, cx| {
-        layout.update(
-            |saved| {
-                saved.set_dock_open(workspace, true);
-                saved
-                    .dock_tabs
-                    .insert(workspace, DockTab::Terminal { terminal });
-            },
-            cx,
-        );
-    });
+    show_tab(layout, workspace, DockTab::Terminal { terminal }, cx);
 }
 
 /// Starts `start` in `workspace`, then does what `after` says.

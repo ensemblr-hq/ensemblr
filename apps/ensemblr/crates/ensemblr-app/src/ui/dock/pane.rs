@@ -75,7 +75,7 @@ pub(super) fn pane(
         _ => body,
     };
     let column = match shown {
-        Shown::Setup if facts.scripts.setup.is_none() => {
+        Shown::Setup if dock::pane_offers_set_up(facts, *shown) => {
             column.child(empty(&ctx, body, words::NO_SETUP_SCRIPT.get(), cx))
         }
         Shown::Setup => column
@@ -102,9 +102,10 @@ pub(super) fn pane(
             .when_some(info.filter(|info| info.restored), |column, _| {
                 column.child(notice(&ctx, cx))
             })
-            .when_some(info.filter(|info| !dock::runs(info)), |column, info| {
-                column.child(ended(&ctx, info, cx))
-            })
+            .when_some(
+                info.filter(|info| info.kind.takes_input() && !dock::runs(info)),
+                |column, info| column.child(ended(&ctx, info, cx)),
+            )
             .child(output(body)),
         Shown::NewShell => column.child(body),
     };

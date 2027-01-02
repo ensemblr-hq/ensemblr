@@ -4,8 +4,10 @@
 //! tab. A comment shows Checks, where the comments are listed.
 //!
 //! A request never moves the user: one for a Workspace that isn't on screen
-//! is dropped, as is one for a Workspace the app doesn't know live. Only
-//! the Concierge Bridge's request for a Workspace itself selects it.
+//! is dropped, as is one for a Workspace the app doesn't know live. A dock's
+//! terminal is kept instead, and shows when the user goes there, as it may
+//! wait for what only they can type. Only the Concierge Bridge's request for
+//! a Workspace itself selects it.
 
 use ensemblr_client::{FileRef, FocusPanel, FocusTarget, OpenView, SessionState};
 use ensemblr_core::review::DiffSource;
@@ -18,26 +20,23 @@ use crate::model::chat::TabKey;
 use crate::model::review::PanelTab;
 use crate::state::app::AppState;
 use crate::state::control::Focus;
-use crate::state::dock::show_terminal_tab;
-use crate::state::layout::Layout;
 use crate::state::review::{Preview, ReviewState};
 use crate::ui::main_window::MainWindow;
 
-/// Brings forward what `request` names, in `app` and `layout`, with `cx`. The
+/// Brings forward what `request` names, in `app`, with `cx`. The
 /// user may be typing elsewhere, so an agent never switches them away: only a
 /// request for the Workspace itself reaches one that isn't on screen. A tab its
 /// agent just reopened may be ahead of its summary: it opens once the summary
 /// shows it open.
-pub(super) fn bring(
-    app: &Entity<AppState>,
-    layout: &Entity<Layout>,
-    request: &Focus,
-    cx: &mut App,
-) {
+pub(super) fn bring(app: &Entity<AppState>, request: &Focus, cx: &mut App) {
     let workspace = request.workspace;
     let state = app.read(cx);
     if !state.store().live().any(|summary| summary.id == workspace) {
         tracing::debug!(%workspace, "a focus request for a Workspace that isn't live");
+        return;
+    }
+    if let FocusTarget::DockTab { terminal } = request.target {
+        app.update(cx, |app, cx| app.ask_for_terminal(workspace, terminal, cx));
         return;
     }
     let on_screen = state.view() == View::Workspace && state.selected() == Some(workspace);
@@ -60,8 +59,10 @@ pub(super) fn bring(
             }
             cx.notify();
         }),
-        FocusTarget::DockTab { terminal } => show_terminal_tab(layout, workspace, *terminal, cx),
-        FocusTarget::Panel { .. } | FocusTarget::Workspace | FocusTarget::OpenView { .. } => {}
+        FocusTarget::DockTab { .. }
+        | FocusTarget::Panel { .. }
+        | FocusTarget::Workspace
+        | FocusTarget::OpenView { .. } => {}
     }
     if !on_screen {
         app.update(cx, |app, cx| app.select(workspace, cx));

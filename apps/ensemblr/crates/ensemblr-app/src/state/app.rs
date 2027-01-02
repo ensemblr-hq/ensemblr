@@ -165,6 +165,11 @@ pub(crate) struct AppState {
     >,
     /// The dock of the Workspace on screen (phase 9, `app/dock.rs`).
     dock: Option<crate::model::dock::DockFacts>,
+    /// The terminal an agent last asked to bring forward in each Workspace,
+    /// until the dock shows it there (`app/dock.rs`).
+    terminal_asks: BTreeMap<WorkspaceId, ensemblr_core::terminal::TerminalId>,
+    /// How many times a Workspace was selected (`app/dock.rs`).
+    visits: u64,
     /// The Issues view's accounts, rows and detail (phase 14).
     pub(super) issues: IssuesModel,
     /// Linear's own sign-in and script row.
@@ -650,6 +655,7 @@ impl AppState {
         if let Some(previous) = previous.filter(|previous| *previous != key) {
             self.close(previous.id, cx);
         }
+        self.visits += 1;
         self.view = View::Workspace;
         self.end_left_link();
         self.sync_visible_refresh(cx);

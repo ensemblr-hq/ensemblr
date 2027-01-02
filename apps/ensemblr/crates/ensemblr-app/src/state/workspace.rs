@@ -29,6 +29,9 @@ enum DetailFeed {
 pub(crate) struct WorkspaceModel {
     workspace: WorkspaceId,
     detail: Option<Box<WorkspaceDetail>>,
+    /// The detail came from the subscription it follows, not an earlier one.
+    /// Whatever ends the subscription clears it.
+    current: bool,
     follow: Option<Task<()>>,
 }
 
@@ -49,6 +52,7 @@ impl WorkspaceModel {
         Self {
             workspace,
             detail: None,
+            current: false,
             follow: None,
         }
     }
@@ -60,8 +64,17 @@ impl WorkspaceModel {
         Self {
             workspace: detail.summary.id,
             detail: Some(Box::new(detail)),
+            current: false,
             follow: None,
         }
+    }
+
+    /// Takes in `detail` and notifies `cx`, as from a subscription it
+    /// follows.
+    #[cfg(test)]
+    pub(crate) fn hear(&mut self, detail: WorkspaceDetail, cx: &mut Context<'_, Self>) {
+        self.follow = Some(Task::ready(()));
+        self.receive(DetailFeed::Detail(Box::new(detail)), cx);
     }
 
     /// The last detail, from this subscription or an earlier one: the dock
@@ -73,6 +86,12 @@ impl WorkspaceModel {
     /// It follows its Workspace's detail now.
     pub(crate) const fn is_following(&self) -> bool {
         self.follow.is_some()
+    }
+
+    /// Whether its detail is what the daemon says now, rather than one kept
+    /// from an earlier visit.
+    pub(crate) const fn is_current(&self) -> bool {
+        self.current
     }
 
     /// Follows the detail through `client` on `io`, unless it does.
@@ -98,12 +117,14 @@ impl WorkspaceModel {
     /// Stops following: the subscription ends, the last detail stays.
     pub(crate) fn close(&mut self, cx: &mut Context<'_, Self>) {
         if self.follow.take().is_some() {
+            self.current = false;
             cx.notify();
         }
     }
 
     /// Takes in `feed`, what the subscription handed over, and notifies `cx`.
     fn receive(&mut self, feed: DetailFeed, cx: &mut Context<'_, Self>) {
+        self.current = matches!(feed, DetailFeed::Detail(_));
         match feed {
             DetailFeed::Detail(detail) => self.detail = Some(detail),
             DetailFeed::Removed => {

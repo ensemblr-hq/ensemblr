@@ -39,6 +39,38 @@ fn only_losing_the_last_shell_of_the_same_workspace_closes_the_dock() {
 }
 
 #[test]
+fn of_two_setup_scripts_the_tab_shows_the_one_that_waits_for_a_password() {
+    let mut root = terminal(1, TerminalKind::Setup);
+    let mut child = terminal(2, TerminalKind::Setup);
+    let both = facts(workspace_id(1), vec![root.clone(), child.clone()]);
+    assert_eq!(super::setup_terminal(&both), Some(&child));
+
+    root.prompt = Some("Password:".to_owned());
+    let asks = facts(workspace_id(1), vec![root.clone(), child.clone()]).asking_after(None);
+    assert_eq!(super::setup_terminal(&asks), Some(&root));
+
+    child.prompt = Some("Password:".to_owned());
+    let both_ask = facts(workspace_id(1), vec![root, child.clone()]).asking_after(Some(child.id));
+    assert_eq!(super::setup_terminal(&both_ask), Some(&child));
+}
+
+#[test]
+fn a_second_prompt_waits_while_the_first_is_being_answered() {
+    let mut setup = terminal(1, TerminalKind::Setup);
+    let mut dev = run(2, "dev");
+    dev.prompt = Some("Password:".to_owned());
+    assert_eq!(super::waiting([&setup, &dev].into_iter(), None), Some(&dev));
+
+    setup.prompt = Some("Password:".to_owned());
+    let kept = super::waiting([&setup, &dev].into_iter(), Some(dev.id));
+    assert_eq!(kept, Some(&dev));
+
+    dev.prompt = None;
+    let next = super::waiting([&setup, &dev].into_iter(), Some(dev.id));
+    assert_eq!(next, Some(&setup));
+}
+
+#[test]
 fn a_fresh_dock_has_setup_run_and_a_terminal_yet_to_start() {
     let dock = facts(workspace_id(1), Vec::new());
     let shown: Vec<Shown> = tabs(&dock).iter().map(|tab| tab.shown).collect();
