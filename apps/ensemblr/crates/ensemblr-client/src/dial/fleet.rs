@@ -137,6 +137,10 @@ async fn read_answer(stream: &mut UnixStream) -> io::Result<TunnelAnswer> {
 }
 
 impl Dial for FleetDial {
+    /// Opens the tunnel on the real clock, `ensemblr_host::awake::slept`.
+    /// Returns the two halves of the connection, or a `DialError` when the
+    /// tunnel refuses, the socket fails or no answer comes within
+    /// `ANSWER_PATIENCE` on a Machine that stayed awake.
     fn dial(&self) -> Dialing<'_> {
         Box::pin(self.dial_by(ensemblr_host::awake::slept))
     }

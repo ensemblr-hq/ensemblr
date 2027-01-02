@@ -271,6 +271,10 @@ fn a_refused_subscription_keeps_its_fit_so_the_next_paint_does_not_retry(
     });
 }
 
+/// A resize made while the follower is reconnecting resubscribes at the new
+/// size. The daemon hangs up for good, removing its socket, so the client's
+/// first redial fails and sleeps; then the daemon comes back at the same path,
+/// and the follower must subscribe again with the size it was last given.
 #[tokio::test]
 async fn a_resize_while_reconnecting_resubscribes_at_the_new_size() {
     let path = std::env::temp_dir().join(format!(
@@ -285,13 +289,11 @@ async fn a_resize_while_reconnecting_resubscribes_at_the_new_size() {
     let daemon = std::thread::spawn(move || {
         let first = serve_subscribe(&listener).expect("the first subscribe is served");
         let _gone = sizes.send(first.1.clone());
-        // Hang up for good: no connection, no listener, no socket file.
         daemon_commands.recv().ok();
         drop(first);
         drop(listener);
         let _removed = std::fs::remove_file(&daemon_path);
         let _gone = sizes.send(Value::Null);
-        // Come back at the same path.
         daemon_commands.recv().ok();
         let listener = UnixListener::bind(&daemon_path).expect("the socket can be rebound");
         let second = serve_subscribe(&listener).expect("the second subscribe is served");
@@ -313,7 +315,6 @@ async fn a_resize_while_reconnecting_resubscribes_at_the_new_size() {
 
         commands.send(()).expect("the daemon thread listens");
         seen.recv().await.expect("the daemon hangs up");
-        // Long enough for the client's first redial to fail and sleep.
         tokio::time::sleep(Duration::from_millis(400)).await;
         fit_sender.send(fit(100)).expect("the follower listens");
         commands.send(()).expect("the daemon thread listens");
