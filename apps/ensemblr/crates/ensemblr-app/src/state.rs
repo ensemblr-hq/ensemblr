@@ -43,6 +43,7 @@ pub(crate) mod pickup_choices;
 pub(crate) mod prefs;
 pub(crate) mod refresh;
 pub(crate) mod repo_settings;
+pub(crate) mod retry;
 pub(crate) mod review;
 pub(crate) mod secrets;
 pub(crate) mod setup;

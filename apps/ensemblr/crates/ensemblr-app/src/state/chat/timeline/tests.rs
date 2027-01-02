@@ -20,7 +20,8 @@ use crate::model::chat::echo::{Echo, EchoState};
 use crate::model::chat::timeline::Row;
 use crate::model::chat::timeline::window::CAP;
 use crate::runtime::Io;
-use crate::state::fake_daemon::FakeDaemon;
+use crate::state::fake_daemon::{FakeDaemon, Unadmitted, wait_until};
+use serde_json::json;
 
 pub(crate) fn session() -> SessionId {
     SessionId::from_uuid(uuid::Uuid::from_u128(0x8a))
@@ -190,6 +191,52 @@ fn a_page_that_couldnt_be_read_isnt_asked_for_again_at_once(cx: &mut TestAppCont
     timeline.read_with(cx, |timeline, _| {
         assert_eq!(timeline.asked, None, "it waits for the view to move");
         assert!(timeline.stalled);
+    });
+}
+
+#[gpui::test]
+fn a_fresh_view_asks_again_for_a_page_that_couldnt_be_read(cx: &mut TestAppContext) {
+    let timeline = timeline(cx);
+    feed_tail(&timeline, cx);
+    feed(
+        &timeline,
+        TimelineFeed::PageFailed(ensemblr_client::ClientError::Disconnected),
+        cx,
+    );
+
+    feed_tail(&timeline, cx);
+
+    timeline.read_with(cx, |timeline, _| {
+        assert!(!timeline.stalled);
+        assert_eq!(timeline.asked, Some(Asked::Older), "a short view fills");
+    });
+}
+
+#[gpui::test]
+fn a_feed_turned_away_at_the_route_is_followed_again_once_the_client_connects_again(
+    cx: &mut TestAppContext,
+) {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let fake = FakeDaemon::concurrent(|_| json!({"err": {"code": "internal"}}));
+    FakeDaemon::allow(cx);
+    let route = Unadmitted::new(fake.socket());
+    let client = runtime
+        .block_on(Client::dial(route.clone(), "timeline lost"))
+        .unwrap();
+    let timeline = timeline(cx);
+    route.turn_away_once();
+    fake.drop_connections();
+    timeline.update(cx, |timeline, cx| {
+        timeline.resume(client.clone(), &Io::new(runtime.handle().clone()), cx);
+    });
+    wait_until(cx, |_| route.turned_away());
+    let before = fake.requests("subscribe_session").len();
+
+    let _answer = runtime.block_on(client.status());
+
+    wait_until(cx, |cx| {
+        fake.requests("subscribe_session").len() > before
+            && timeline.read_with(cx, |timeline, _| timeline.follow.is_none())
     });
 }
 

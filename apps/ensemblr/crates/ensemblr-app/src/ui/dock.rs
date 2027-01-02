@@ -44,6 +44,7 @@ use crate::model::open_remote::Remote;
 use crate::state::app::AppState;
 use crate::state::dock::DockState;
 use crate::state::layout::Layout;
+use crate::state::terminal::TerminalModel;
 use crate::ui::chat::view::ChatTabsView;
 use crate::ui::terminal::{self, TerminalView};
 use gpui::InteractiveElement as _;
@@ -137,6 +138,12 @@ impl DockView {
         &self.state
     }
 
+    /// Returns the view of the terminal on screen.
+    #[cfg(test)]
+    pub(crate) const fn terminal(&self) -> Option<&Entity<TerminalView>> {
+        self.terminal.as_ref()
+    }
+
     /// Catches up with its state now, and types `value` into the password
     /// field, if one shows: the snapshots' way to show it masked.
     #[cfg(any(test, feature = "ui-snapshots"))]
@@ -195,7 +202,8 @@ impl DockView {
 
     /// Follows the terminal on screen with a view of it in `window`, and the
     /// prompt it waits at with a field. Draws again through `cx` when what
-    /// the dock shows changed, the address of Open :PORT included.
+    /// the dock shows changed, the address of Open :PORT included. A view
+    /// made anew for the same terminal keeps the keyboard the last one had.
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let model = self.state.read(cx).shown().cloned();
         let current = self
@@ -221,12 +229,20 @@ impl DockView {
         self.seen_workspace = selected;
         self.seen_port_remote = port_remote;
         if current != model {
+            let terminal_of = |model: &Option<Entity<TerminalModel>>| {
+                model.as_ref().map(|model| model.read(cx).terminal())
+            };
+            let typing = terminal_of(&current) == terminal_of(&model)
+                && self
+                    .terminal
+                    .as_ref()
+                    .is_some_and(|view| view.read(cx).is_focused(window));
             let font = font.clone().unwrap_or_default();
             let (app, layout) = (self.app.clone(), self.layout.clone());
             self.terminal = model
                 .map(|model| cx.new(|cx| TerminalView::new(model, app, layout, &font, window, cx)));
             let focus = self.state.update(cx, |state, _| state.take_focus_request());
-            if let (true, Some(view)) = (focus, self.terminal.clone()) {
+            if let (true, Some(view)) = (focus || typing, self.terminal.clone()) {
                 view.update(cx, |view, cx| view.focus(window, cx));
             }
         }

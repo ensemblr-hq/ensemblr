@@ -156,6 +156,10 @@ pub(crate) struct AppState {
     /// The Environment of the selected Workspace while it is away, and the
     /// wait that then closes the Workspace (`app/away`).
     away: Option<(ensemblr_core::EnvironmentId, Task<()>)>,
+    /// A test's reading of how long this computer slept, in place of
+    /// `ensemblr_host::awake::slept`.
+    #[cfg(test)]
+    slept: Option<fn() -> std::time::Duration>,
     /// Every Workspace's chat tabs and drafts (phase 8).
     chat: ChatTabs,
     /// Weak references to Workspace tabs for command availability.
@@ -791,20 +795,29 @@ enum Route {
 /// asked again too, as is one whose subscription ended: the other Machine
 /// may be updated, or its daemon restarted, while the app runs. A daemon
 /// that refused this app because an agent started it (ADR 0237) is never
-/// asked again: the app quits on that refusal.
+/// asked again: the app quits on that refusal. Each change goes to `sender`,
+/// from the daemon `route` reaches.
+///
+/// # Remarks
+///
+/// Waiting on the daemon is cancel safe, so this stops the moment nobody
+/// listens rather than at the next thing to send.
 async fn follow_summaries(sender: UnboundedSender<Feed>, route: Route) {
-    // Waiting on the daemon is cancel safe, so stop the moment nobody
-    // listens rather than at the next thing to send.
     tokio::select! {
         () = sender.closed() => {}
         () = pump(&sender, &route) => {}
     }
 }
 
+/// [`follow_summaries`]' loop over `route`, until `sender` closes. A wake cuts
+/// the wait between two tries short and starts the waits over, one that fell
+/// into the try before it too: how long the same reason stood before the sleep
+/// says nothing about the network now.
 async fn pump(sender: &UnboundedSender<Feed>, route: &Route) {
     let mut wait = None;
     let mut reason = String::new();
     loop {
+        let since = ensemblr_host::awake::slept();
         let error = match subscribe(route).await {
             Ok(connected) => {
                 (wait, reason) = (None, String::new());
@@ -822,7 +835,9 @@ async fn pump(sender: &UnboundedSender<Feed>, route: &Route) {
         if sender.send(Feed::Failed(error)).is_err() || refused_for_good {
             return;
         }
-        tokio::time::sleep(next).await;
+        if ensemblr_host::awake::rest(next, since).await {
+            (wait, reason) = (None, String::new());
+        }
     }
 }
 

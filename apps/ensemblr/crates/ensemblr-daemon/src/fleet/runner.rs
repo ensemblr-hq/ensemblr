@@ -25,13 +25,13 @@ mod tests;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use ensemblr_core::ProjectId;
 use ensemblr_core::fleet::automations::{Held, may_fire};
 use ensemblr_core::fleet::{FleetMember, MachineKey};
+use ensemblr_host::awake::{self, SLEEP};
 use ensemblr_protocol::{AutomationFailure, Failure, TunnelFailure};
-use rustix::time::{ClockId, clock_gettime};
 use tokio::sync::{Notify, OwnedMutexGuard};
 
 pub(crate) use host::{answer, reason, refusal};
@@ -40,22 +40,6 @@ pub(super) use settle::run;
 use super::{gossip, items, requests, store};
 use crate::shared::Shared;
 use crate::state::lock;
-
-/// The clock that also counts the time a Machine sleeps, which [`Instant`]
-/// doesn't.
-#[cfg(target_os = "linux")]
-const COUNTS_SLEEP: ClockId = ClockId::Boottime;
-/// The clock that also counts the time a Machine sleeps, which [`Instant`]
-/// doesn't. The system also keeps this one in step with real time, and rustix
-/// has none for macOS that it doesn't, so the two drift apart by seconds over
-/// days without any sleep.
-#[cfg(target_os = "macos")]
-const COUNTS_SLEEP: ClockId = ClockId::Monotonic;
-
-/// How far apart the two clocks have to move to count as a sleep. Their drift
-/// adds up to that much in time, which costs one more ask, and it can hide a
-/// sleep of a few seconds more than this.
-const SLEEP: Duration = Duration::from_secs(5);
 
 /// How long after a start or a wake a Machine that reaches no member goes on
 /// trying before that counts as having asked: a network can take that long to
@@ -87,8 +71,6 @@ pub(super) struct Runner {
     settle: Notify,
     /// Counts the Fleets it joined and left.
     membership: AtomicU64,
-    /// When the clocks started to be compared.
-    started: Instant,
     /// Sleep a test adds.
     #[cfg(test)]
     slept: Mutex<Duration>,
@@ -107,12 +89,11 @@ struct Awake {
 impl Default for Runner {
     /// A Machine that has just started and hasn't asked its Fleet.
     fn default() -> Self {
-        let started = Instant::now();
         Self {
             asked: Mutex::default(),
             origins: Mutex::default(),
             awake: Mutex::new(Awake {
-                slept: counting_sleep().saturating_sub(started.elapsed()),
+                slept: awake::slept(),
                 since: tokio::time::Instant::now(),
             }),
             asking: tokio::sync::Mutex::default(),
@@ -120,20 +101,10 @@ impl Default for Runner {
             admissions: AtomicU64::new(0),
             settle: Notify::new(),
             membership: AtomicU64::new(0),
-            started,
             #[cfg(test)]
             slept: Mutex::default(),
         }
     }
-}
-
-/// What [`COUNTS_SLEEP`] reads now.
-fn counting_sleep() -> Duration {
-    let now = clock_gettime(COUNTS_SLEEP);
-    Duration::new(
-        u64::try_from(now.tv_sec).unwrap_or_default(),
-        u32::try_from(now.tv_nsec).unwrap_or_default(),
-    )
 }
 
 impl Runner {
@@ -152,11 +123,13 @@ impl Runner {
         lock(&self.turned_away).clear();
     }
 
-    /// The clock that counts sleep less the one that doesn't: it grows by the
-    /// time the Machine sleeps, whatever the wall clock does, and otherwise
-    /// moves only by the drift between the two ([`COUNTS_SLEEP`]).
+    /// [`awake::slept`], with the sleep a test adds.
+    #[cfg_attr(
+        not(test),
+        expect(clippy::unused_self, reason = "a test's sleep is kept on self")
+    )]
     fn slept(&self) -> Duration {
-        let slept = counting_sleep().saturating_sub(self.started.elapsed());
+        let slept = awake::slept();
         #[cfg(test)]
         let slept = slept + *lock(&self.slept);
         slept

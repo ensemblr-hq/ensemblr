@@ -49,7 +49,7 @@ ureq = { workspace = true, optional = true }
 rustix = { workspace = true, features = ["process"] }
 serde_json.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "time"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "test-util", "time"] }
 
 [lints]
 workspace = true

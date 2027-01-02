@@ -7,6 +7,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use ensemblr_host::awake::unless_slept;
 use ensemblr_protocol::{
     FleetMember, TUNNEL_LINE_MAX, TunnelAnswer, TunnelFailure, TunnelRequest, parse_tunnel_line,
     tunnel_line,
@@ -83,6 +84,39 @@ impl FleetDial {
     }
 }
 
+impl FleetDial {
+    /// Opens the tunnel on the clock `slept`. Returns the two halves of the
+    /// connection, or why there are none.
+    ///
+    /// # Remarks
+    ///
+    /// A try this Machine slept during is made again, whatever it came to:
+    /// [`ANSWER_PATIENCE`] stood still and the daemon's connect is likely
+    /// dead. It costs no prompt, unlike an SSH dial, and gives a Machine that
+    /// would fall back to SSH the Fleet again (ADR 0334).
+    async fn dial_by(
+        &self,
+        slept: impl Fn() -> Duration + Sync,
+    ) -> Result<(Reader, Writer), DialError> {
+        loop {
+            let opening = tokio::time::timeout(ANSWER_PATIENCE, self.open());
+            let Some(opened) = unless_slept(opening, &slept).await else {
+                tracing::debug!(
+                    member = %self.member.name,
+                    "the Machine slept while dialing, starting over"
+                );
+                continue;
+            };
+            return opened.unwrap_or_else(|_elapsed| {
+                Err(DialError::Fleet {
+                    target: self.describe(),
+                    failure: TunnelFailure::Timeout,
+                })
+            });
+        }
+    }
+}
+
 /// Reads the answer line one byte at a time: whatever follows it is the
 /// member's, and a buffered reader would swallow it.
 async fn read_answer(stream: &mut UnixStream) -> io::Result<TunnelAnswer> {
@@ -103,17 +137,12 @@ async fn read_answer(stream: &mut UnixStream) -> io::Result<TunnelAnswer> {
 }
 
 impl Dial for FleetDial {
+    /// Opens the tunnel on the real clock, `ensemblr_host::awake::slept`.
+    /// Returns the two halves of the connection, or a `DialError` when the
+    /// tunnel refuses, the socket fails or no answer comes within
+    /// `ANSWER_PATIENCE` on a Machine that stayed awake.
     fn dial(&self) -> Dialing<'_> {
-        Box::pin(async move {
-            tokio::time::timeout(ANSWER_PATIENCE, self.open())
-                .await
-                .unwrap_or_else(|_elapsed| {
-                    Err(DialError::Fleet {
-                        target: self.describe(),
-                        failure: TunnelFailure::Timeout,
-                    })
-                })
-        })
+        Box::pin(self.dial_by(ensemblr_host::awake::slept))
     }
 
     fn describe(&self) -> String {
@@ -124,11 +153,13 @@ impl Dial for FleetDial {
 #[cfg(test)]
 mod tests {
     use std::net::IpAddr;
+    use std::sync::atomic::{AtomicU64, Ordering};
 
     use ensemblr_core::EnvironmentId;
     use ensemblr_core::fleet::MachineKey;
     use tokio::io::AsyncBufReadExt;
     use tokio::net::UnixListener;
+    use tokio::time::{Instant, sleep};
 
     use super::*;
 
@@ -265,6 +296,38 @@ mod tests {
         let error = dial.dial().await.err().unwrap();
 
         assert!(matches!(error, DialError::Socket { .. }), "{error:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_dial_a_sleep_fell_into_starts_over() {
+        let directory = tempfile::tempdir().unwrap();
+        let (dial, listener) = dial_in(&directory);
+        tokio::spawn(async move {
+            let (held, _) = listener.accept().await.unwrap();
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut sink = [0_u8; 512];
+            let _ = stream.read(&mut sink).await.unwrap();
+            let answer = tunnel_line(&TunnelAnswer::Open {
+                via: "x".to_owned(),
+            })
+            .unwrap();
+            stream.write_all(&answer).await.unwrap();
+            drop(held);
+        });
+        let slept = AtomicU64::new(0);
+        let asleep = async {
+            sleep(Duration::from_millis(3_500)).await;
+            slept.store(600, Ordering::SeqCst);
+        };
+        let started = Instant::now();
+
+        let (dialed, ()) = tokio::join!(
+            dial.dial_by(|| Duration::from_secs(slept.load(Ordering::SeqCst))),
+            asleep
+        );
+
+        assert!(dialed.is_ok());
+        assert_eq!(started.elapsed(), Duration::from_secs(4));
     }
 
     #[tokio::test(start_paused = true)]

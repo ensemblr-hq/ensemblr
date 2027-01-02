@@ -5,6 +5,7 @@
 
 pub(crate) mod activity;
 pub(crate) mod cloning;
+pub(crate) mod retry;
 
 use std::ops::Deref;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -17,6 +18,80 @@ pub(crate) use ensemblr_ui::fake_daemon::{
 };
 use gpui::{TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
+
+/// A route to a fake daemon that can turn a dial away as a Fleet does when it
+/// doesn't admit this Machine: a failure no retry on a timer fixes.
+#[cfg(test)]
+pub(crate) struct Unadmitted {
+    socket: std::path::PathBuf,
+    turning_away: std::sync::atomic::AtomicBool,
+    turned_away: std::sync::atomic::AtomicBool,
+    shut: std::sync::atomic::AtomicBool,
+}
+
+#[cfg(test)]
+impl Unadmitted {
+    /// A route to `socket` that turns nothing away yet.
+    pub(crate) fn new(socket: impl Into<std::path::PathBuf>) -> std::sync::Arc<Self> {
+        std::sync::Arc::new(Self {
+            socket: socket.into(),
+            turning_away: std::sync::atomic::AtomicBool::default(),
+            turned_away: std::sync::atomic::AtomicBool::default(),
+            shut: std::sync::atomic::AtomicBool::default(),
+        })
+    }
+
+    /// Turns the next dial away.
+    pub(crate) fn turn_away_once(&self) {
+        self.turning_away
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Turns every dial from now on away.
+    pub(crate) fn shut(&self) {
+        self.shut.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Whether a dial was turned away.
+    pub(crate) fn turned_away(&self) -> bool {
+        self.turned_away.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+#[cfg(test)]
+impl ensemblr_client::Dial for Unadmitted {
+    /// Connects to the socket, unless this dial is the one to turn away.
+    fn dial(&self) -> ensemblr_client::Dialing<'_> {
+        Box::pin(async move {
+            let once = self
+                .turning_away
+                .swap(false, std::sync::atomic::Ordering::SeqCst);
+            if once || self.shut.load(std::sync::atomic::Ordering::SeqCst) {
+                self.turned_away
+                    .store(true, std::sync::atomic::Ordering::SeqCst);
+                return Err(ensemblr_client::DialError::Fleet {
+                    target: self.describe(),
+                    failure: ensemblr_client::TunnelFailure::NotAdmitted,
+                });
+            }
+            let socket = ensemblr_client::SocketDial {
+                socket: self.socket.clone(),
+            };
+            let (reader, writer) = socket.dial().await?;
+            Ok((reader, writer))
+        })
+    }
+
+    /// The socket's path.
+    fn describe(&self) -> String {
+        self.socket.display().to_string()
+    }
+
+    /// The fake daemon runs on this Machine.
+    fn can_go_silent(&self) -> bool {
+        false
+    }
+}
 
 /// A daemon that answers on its socket until dropped.
 pub(crate) struct FakeDaemon(FakeServer);

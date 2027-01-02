@@ -143,6 +143,7 @@ pub use ensemblr_protocol::{
 pub use ensemblr_protocol::{
     MoveBusy, MoveCheck, MoveFailure, MoveManifest, MovePrepared, MoveState, PendingArrival,
 };
+pub use ensemblr_socket::retry_from;
 pub use error::{ClientError, Older};
 pub use memory::{MemoryEvent, MemoryFeed};
 pub use review::{

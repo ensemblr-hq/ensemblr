@@ -15,7 +15,7 @@ use crate::model::memory::place_of;
 use crate::state::app::AppState;
 use crate::state::ask::said;
 use crate::state::environments::Slot;
-use crate::state::review::follow::{RETRY_FIRST, retried};
+use crate::state::retry::{RETRY_FIRST, retried};
 use crate::strings::memory::UNANSWERED;
 
 /// What the pane shows in a snapshot, which asks no daemon: the list, `None`
@@ -308,7 +308,7 @@ async fn pump(client: Client, answers: UnboundedSender<Answer>) {
         let _gone = answers.send(Err(said(error)));
     };
     let open = || client.subscribe_memory();
-    let mut feed = match retried(open, RETRY_FIRST, |error, _| failed(error)).await {
+    let mut feed = match retried(open, RETRY_FIRST, failed).await {
         Ok(feed) => feed,
         Err(error) => return failed(&error),
     };

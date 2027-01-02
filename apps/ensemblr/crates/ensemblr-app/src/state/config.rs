@@ -24,6 +24,7 @@ use crate::model::chat::Preferences;
 use crate::model::settings::rows::Pending;
 use crate::runtime::Io;
 use crate::state::app::AppState;
+use crate::state::retry::{RETRY_FIRST, retried};
 use crate::strings::failures;
 
 /// How long a change waits before its row shows a spinner (the design
@@ -566,9 +567,18 @@ impl ConfigModel {
     }
 }
 
-/// Follows the config and hands each snapshot to the model.
+/// Follows the config through `client` and hands each snapshot, dropped link
+/// and final failure to the model through `sender`. Returns when a failure
+/// waiting won't fix ends it or nobody listens; a first subscription lost to
+/// a dropped connection is asked for again.
 async fn pump(client: Client, sender: UnboundedSender<Feed>) {
-    let mut subscription = match client.subscribe_config().await {
+    let opened = retried(
+        || client.subscribe_config(),
+        RETRY_FIRST,
+        |error| tracing::debug!(%error, "config.json is asked for again"),
+    )
+    .await;
+    let mut subscription = match opened {
         Ok(subscription) => subscription,
         Err(error) => {
             let _gone = sender.send(Feed::Failed(error));
@@ -600,6 +610,17 @@ async fn pump(client: Client, sender: UnboundedSender<Feed>) {
 
 #[cfg(test)]
 mod tests {
+    /// Checks that config receives its snapshot after its first subscription drops.
+    #[test]
+    fn the_config_is_followed_when_its_first_subscription_is_dropped() {
+        let snapshot = serde_json::to_value(snapshot(None)).expect("a snapshot serializes");
+        let first = first_after_a_drop(
+            json!({"ok": {"type": "config_subscribed", "snapshot": snapshot}}),
+            super::pump,
+        );
+        assert!(matches!(first, Some(super::Feed::Snapshot(_))));
+    }
+
     use ensemblr_client::settings::ConfigSnapshot;
     use ensemblr_core::EnvironmentId;
     use ensemblr_core::config::resolve::{Resolved, Source};
@@ -611,6 +632,7 @@ mod tests {
     use crate::model::chat::SendKey;
     use crate::model::onboarding::testing::snapshot;
     use crate::state::app::AppState;
+    use crate::state::fake_daemon::retry::first_after_a_drop;
 
     /// A config whose send shortcut is ⌘↩.
     fn mod_enter() -> ConfigSnapshot {

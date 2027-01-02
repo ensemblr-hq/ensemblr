@@ -19,6 +19,7 @@ use crate::model::terminal::Screen;
 #[cfg(any(test, feature = "ui-snapshots"))]
 use crate::model::terminal::fixtures::Output;
 use crate::runtime::Io;
+use crate::state::retry::{RETRY_FIRST, retried, route_failed};
 use crate::strings::failures;
 
 /// What the terminal is shown at: its grid, a cell, the colours.
@@ -57,7 +58,7 @@ enum Feed {
 enum Op {
     /// Act; a refusal is said.
     Act(TerminalOp),
-    /// Act; a refusal isn't worth a word (focus reports).
+    /// Act; a refusal isn't worth a word (focus reports, resizes).
     Quiet(TerminalOp),
     /// Copy the selection.
     Copy(oneshot::Sender<Option<String>>),
@@ -238,6 +239,7 @@ impl TerminalModel {
     /// Shows it at `fit`: subscribes the first time, then asks the daemon
     /// to resize; new colours subscribe again, as the daemon takes them
     /// only then. Called from the view's prepaint, so at most once a frame.
+    /// A resize that fails isn't said: the next one carries the size.
     pub(crate) fn fit(&mut self, fit: Fit) {
         if self.fit == Some(fit) {
             return;
@@ -259,7 +261,7 @@ impl TerminalModel {
                 size: fit.size,
                 cell: fit.cell,
             };
-            let _closed = link.ops.send(Op::Act(resize));
+            let _closed = link.ops.send(Op::Quiet(resize));
             return;
         }
         let (sender, receiver) = watch::channel(fit);
@@ -345,6 +347,8 @@ impl TerminalModel {
         async move { answered.await.ok().flatten() }
     }
 
+    /// Takes in `batch`, what the daemon's lanes sent, and notifies `cx`. A
+    /// follow its route ended is kept: it opens again by itself.
     fn receive(&mut self, batch: Vec<Feed>, cx: &mut Context<'_, Self>) {
         for feed in batch {
             match feed {
@@ -358,7 +362,9 @@ impl TerminalModel {
                 }
                 Feed::Ended(error) => {
                     tracing::debug!(%error, terminal = %self.terminal, "the terminal's frames ended");
-                    self.ended_following();
+                    if !route_failed(&error) {
+                        self.ended_following();
+                    }
                 }
                 Feed::Refused(error) => self.say(&error, cx),
             }
@@ -383,38 +389,68 @@ impl TerminalModel {
     }
 }
 
-/// Follows `terminal`'s frames until nobody listens or it is stopped,
-/// subscribing again at the latest fit after a dropped connection. A fit
-/// that changes while a reopen is still retrying cancels it (the
-/// subscription's `next` is cancel safe) and starts over at the new fit.
+/// Follows `terminal`'s frames from `client` into `sender`, at the latest of
+/// `fit`, until nobody listens, it is stopped or the daemon refused. Frames
+/// their route ended open again once `client` connects anew or the fit
+/// changes.
 async fn follow_frames(
     client: Client,
     terminal: TerminalId,
     mut fit: watch::Receiver<Fit>,
     sender: mpsc::UnboundedSender<Feed>,
 ) {
-    let first = *fit.borrow_and_update();
-    let subscribed = client
-        .subscribe_terminal(terminal, first.size, first.cell, Some(first.palette))
-        .await;
-    let mut subscription = match subscribed {
-        Ok(subscription) => subscription,
-        Err(error) => {
-            let _gone = sender.send(Feed::Ended(error));
+    let mut connections = client.connections();
+    loop {
+        connections.mark_unchanged();
+        let Some(error) = frames(&client, terminal, &mut fit, &sender).await else {
+            return;
+        };
+        let lost = route_failed(&error);
+        if sender.send(Feed::Ended(error)).is_err() || !lost {
             return;
         }
+        tokio::select! {
+            () = sender.closed() => return,
+            Ok(()) = connections.changed() => {}
+            Ok(()) = fit.changed() => {}
+        }
+    }
+}
+
+/// Runs one subscription to `terminal`'s frames, subscribing again at the
+/// latest fit after a dropped connection. A fit that changes while a reopen is
+/// still retrying cancels it (the subscription's `next` is cancel safe) and
+/// starts over at the new fit. Returns the error that ended it, or `None` once
+/// nobody listens.
+async fn frames(
+    client: &Client,
+    terminal: TerminalId,
+    fit: &mut watch::Receiver<Fit>,
+    sender: &mpsc::UnboundedSender<Feed>,
+) -> Option<ClientError> {
+    let subscribed = tokio::select! {
+        () = sender.closed() => return None,
+        subscribed = retried(|| {
+            let first = *fit.borrow();
+            client.subscribe_terminal(terminal, first.size, first.cell, Some(first.palette))
+        }, RETRY_FIRST, |error| {
+            tracing::debug!(%error, "the terminal frames will try again");
+        }) => subscribed,
+    };
+    let mut subscription = match subscribed {
+        Ok(subscription) => subscription,
+        Err(error) => return Some(error),
     };
     if sender
         .send(Feed::Frame(Box::new(subscription.first().clone())))
         .is_err()
     {
-        return;
+        return None;
     }
     loop {
         let event = tokio::select! {
-            () = sender.closed() => return,
+            () = sender.closed() => return None,
             Ok(()) = fit.changed() => {
-                // A reopen still retrying starts over at the newer fit.
                 let now = *fit.borrow_and_update();
                 subscription.remember(now.size, now.cell, Some(now.palette));
                 continue;
@@ -426,13 +462,10 @@ async fn follow_frames(
                 Feed::Frame(frame)
             }
             Ok(TerminalEvent::Disconnected) => continue,
-            Err(error) => {
-                let _gone = sender.send(Feed::Ended(error));
-                return;
-            }
+            Err(error) => return Some(error),
         };
         if sender.send(feed).is_err() {
-            return;
+            return None;
         }
     }
 }
@@ -511,7 +544,7 @@ fn absorb(latest: Op, after: Op) -> Result<Op, (Op, Op)> {
                 select: SelectOp::Update { .. },
             }),
         )
-        | (Op::Act(TerminalOp::Resize { .. }), after @ Op::Act(TerminalOp::Resize { .. })) => {
+        | (Op::Quiet(TerminalOp::Resize { .. }), after @ Op::Quiet(TerminalOp::Resize { .. })) => {
             Ok(after)
         }
         (
@@ -561,265 +594,4 @@ fn coalesce(op: Op, ops: &mut mpsc::UnboundedReceiver<Op>) -> (Op, Option<Op>) {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::os::unix::net::{UnixListener, UnixStream};
-    use std::sync::mpsc as std_mpsc;
-    use std::time::Duration;
-
-    use ensemblr_client::Client;
-    use ensemblr_core::terminal::{
-        CellPx, Frame, GridSize, Modes, Palette, ScrollView, TerminalId,
-    };
-    use serde_json::{Value, json};
-    use tokio::sync::{mpsc, watch};
-
-    use super::{Fit, follow_frames};
-    use crate::state::fake_daemon;
-
-    fn fit(cols: u16) -> Fit {
-        Fit {
-            size: GridSize { cols, rows: 24 },
-            cell: CellPx {
-                width: 8,
-                height: 17,
-            },
-            palette: Palette {
-                dark: true,
-                fg: [255; 3],
-                bg: [0; 3],
-                cursor: [255; 3],
-                ansi: [[0; 3]; 16],
-            },
-        }
-    }
-
-    /// Accepts a client on `listener` and answers its Subscribe with a blank
-    /// screen; returns the connection and the size the client asked for.
-    fn serve_subscribe(listener: &UnixListener) -> Option<(UnixStream, Value)> {
-        let frame = Frame {
-            size: GridSize { cols: 1, rows: 1 },
-            full: true,
-            rows: Vec::new(),
-            cursor: None,
-            selection: None,
-            scroll: ScrollView::default(),
-            modes: Modes::default(),
-        };
-        let outcome = json!({"ok": {
-            "type": "terminal",
-            "answer": "subscribed",
-            "frame": serde_json::to_value(frame).ok()?,
-        }});
-        let (stream, request) = fake_daemon::serve_subscribe(listener, &outcome)?;
-        Some((stream, request["request"]["size"].clone()))
-    }
-
-    #[test]
-    fn queued_motion_sends_only_its_latest_step_and_keeps_what_follows() {
-        use ensemblr_client::TerminalOp;
-        use ensemblr_core::terminal::{Input, Key, Mods, MouseInput, MouseKind};
-
-        use super::{Op, coalesce};
-
-        let moved = |col| {
-            Op::Act(TerminalOp::Input {
-                input: Input::Mouse(MouseInput {
-                    kind: MouseKind::Move,
-                    button: None,
-                    line: 1,
-                    col,
-                    mods: Mods::default(),
-                }),
-            })
-        };
-        let col = |op: &Op| match op {
-            Op::Act(TerminalOp::Input {
-                input: Input::Mouse(mouse),
-            }) => Some(mouse.col),
-            _ => None,
-        };
-        let (sender, mut ops) = mpsc::unbounded_channel();
-        for op in [moved(2), moved(3)] {
-            assert!(sender.send(op).is_ok());
-        }
-        let key = Op::Act(TerminalOp::Input {
-            input: Input::Key {
-                key: Key::Enter,
-                mods: Mods::default(),
-            },
-        });
-        assert!(sender.send(key).is_ok());
-        assert!(sender.send(moved(9)).is_ok());
-
-        let (sent, after) = coalesce(moved(1), &mut ops);
-        assert_eq!(col(&sent), Some(3), "the latest queued step goes");
-        let after = after.expect("the key ends the run");
-        assert!(col(&after).is_none(), "the key goes next, in order");
-        let (last, none) = coalesce(ops.try_recv().expect("one more"), &mut ops);
-        assert_eq!(col(&last), Some(9));
-        assert!(none.is_none());
-    }
-
-    #[test]
-    fn queued_resizes_send_the_latest_and_wheel_notches_add_up() {
-        use ensemblr_client::TerminalOp;
-        use ensemblr_core::terminal::{Input, Key, Mods};
-
-        use super::{Op, coalesce};
-
-        let resized = |cols| {
-            let fit = fit(cols);
-            Op::Act(TerminalOp::Resize {
-                size: fit.size,
-                cell: fit.cell,
-            })
-        };
-        let wheel = |lines, col| {
-            Op::Act(TerminalOp::Wheel {
-                lines,
-                line: 1,
-                col,
-                mods: Mods::default(),
-            })
-        };
-        let key = || {
-            Op::Act(TerminalOp::Input {
-                input: Input::Key {
-                    key: Key::Enter,
-                    mods: Mods::default(),
-                },
-            })
-        };
-        let (sender, mut ops) = mpsc::unbounded_channel();
-        let queued = [
-            resized(90),
-            resized(100),
-            key(),
-            wheel(2, 5),
-            wheel(3, 5),
-            wheel(-1, 5),
-            wheel(1, 7),
-        ];
-        for op in queued {
-            assert!(sender.send(op).is_ok());
-        }
-
-        let (sent, after) = coalesce(resized(80), &mut ops);
-        assert!(
-            matches!(&sent, Op::Act(TerminalOp::Resize { size, .. }) if size.cols == 100),
-            "the latest resize goes"
-        );
-        assert!(
-            matches!(after, Some(Op::Act(TerminalOp::Input { .. }))),
-            "the key between the runs stays in order"
-        );
-        let (sent, after) = coalesce(wheel(1, 5), &mut ops);
-        assert!(
-            matches!(
-                &sent,
-                Op::Act(TerminalOp::Wheel {
-                    lines: 6,
-                    col: 5,
-                    ..
-                })
-            ),
-            "notches one way over one cell add up"
-        );
-        assert!(
-            matches!(after, Some(Op::Act(TerminalOp::Wheel { lines: -1, .. }))),
-            "a notch the other way goes on its own"
-        );
-        let (sent, after) = coalesce(wheel(-1, 5), &mut ops);
-        assert!(matches!(
-            &sent,
-            Op::Act(TerminalOp::Wheel { lines: -1, .. })
-        ));
-        assert!(
-            matches!(after, Some(Op::Act(TerminalOp::Wheel { col: 7, .. }))),
-            "a notch over another cell goes on its own"
-        );
-    }
-
-    #[gpui::test]
-    fn a_refused_subscription_keeps_its_fit_so_the_next_paint_does_not_retry(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        use gpui::AppContext as _;
-
-        use super::{Feed, TerminalModel};
-        use crate::model::dock::testing::terminal_id;
-        use crate::model::terminal::fixtures;
-
-        let model =
-            cx.new(|_| TerminalModel::offline(terminal_id(3), true, fixtures::fresh_shell()));
-        model.update(cx, |model, cx| {
-            model.fit(fit(80));
-            model.receive(
-                vec![Feed::Ended(ensemblr_client::ClientError::Disconnected)],
-                cx,
-            );
-            assert_eq!(model.fitted(), Some(fit(80)));
-        });
-    }
-
-    #[tokio::test]
-    async fn a_resize_while_reconnecting_resubscribes_at_the_new_size() {
-        let path = std::env::temp_dir().join(format!(
-            "ensemblr-app-follow-frames-{}.sock",
-            std::process::id()
-        ));
-        let _stale = std::fs::remove_file(&path);
-        let listener = UnixListener::bind(&path).expect("the test socket can be bound");
-        let (sizes, mut seen) = mpsc::unbounded_channel::<Value>();
-        let (commands, daemon_commands) = std_mpsc::channel::<()>();
-        let daemon_path = path.clone();
-        let daemon = std::thread::spawn(move || {
-            let first = serve_subscribe(&listener).expect("the first subscribe is served");
-            let _gone = sizes.send(first.1.clone());
-            // Hang up for good: no connection, no listener, no socket file.
-            daemon_commands.recv().ok();
-            drop(first);
-            drop(listener);
-            let _removed = std::fs::remove_file(&daemon_path);
-            let _gone = sizes.send(Value::Null);
-            // Come back at the same path.
-            daemon_commands.recv().ok();
-            let listener = UnixListener::bind(&daemon_path).expect("the socket can be rebound");
-            let second = serve_subscribe(&listener).expect("the second subscribe is served");
-            let _gone = sizes.send(second.1.clone());
-            daemon_commands.recv().ok();
-        });
-
-        let run = async {
-            let client = Client::connect(&path, "test")
-                .await
-                .expect("the client connects");
-            let terminal = TerminalId::from_uuid(uuid::Uuid::from_u128(1));
-            let (fit_sender, fit_receiver) = watch::channel(fit(80));
-            let (feeds, _kept_open) = mpsc::unbounded_channel();
-            let follower = tokio::spawn(follow_frames(client, terminal, fit_receiver, feeds));
-
-            let first = seen.recv().await.expect("the first size arrives");
-            assert_eq!(first, serde_json::to_value(fit(80).size).expect("a size"));
-
-            commands.send(()).expect("the daemon thread listens");
-            seen.recv().await.expect("the daemon hangs up");
-            // Long enough for the client's first redial to fail and sleep.
-            tokio::time::sleep(Duration::from_millis(400)).await;
-            fit_sender.send(fit(100)).expect("the follower listens");
-            commands.send(()).expect("the daemon thread listens");
-
-            let second = seen.recv().await.expect("the second size arrives");
-            follower.abort();
-            second
-        };
-        let second = tokio::time::timeout(Duration::from_secs(20), run)
-            .await
-            .expect("the follower subscribes again in time");
-        drop(commands);
-        daemon.join().expect("the daemon thread ends");
-        let _removed = std::fs::remove_file(&path);
-
-        assert_eq!(second, serde_json::to_value(fit(100).size).expect("a size"));
-    }
-}
+mod tests;

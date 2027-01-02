@@ -445,6 +445,7 @@ impl TabsModel {
             self.show_echoes(cx);
             return;
         }
+        self.follow_client(cx);
         let (order, remembered, arrived) = {
             let app = self.app.read(cx);
             let order = tabs::order(app.store(), app.chat(), self.workspace);

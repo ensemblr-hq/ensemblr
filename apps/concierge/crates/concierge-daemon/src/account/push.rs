@@ -5,7 +5,7 @@ use std::sync::Weak;
 use std::time::Duration;
 
 use ensemblr_sync::wire::Push;
-use tokio::time::{Instant, sleep};
+use tokio::time::Instant;
 
 use super::{Account, Signal};
 use crate::sync::Backoff;
@@ -16,7 +16,9 @@ use crate::sync::Backoff;
 const SETTLED: Duration = Duration::from_mins(1);
 
 /// Keeps `account`'s push socket open until the server signs this Machine
-/// out of it, or the task is aborted on sign-out or shutdown.
+/// out of it, or the task is aborted on sign-out or shutdown. A wake cuts the
+/// wait between two tries short and starts the waits over, one that fell into
+/// the try or the open socket before it too (ADR 0334).
 pub(super) async fn run(account: Weak<Account>) {
     let Some((client, token)) = account
         .upgrade()
@@ -27,6 +29,7 @@ pub(super) async fn run(account: Weak<Account>) {
     let server = client.address().to_string();
     let mut backoff = Backoff::default();
     loop {
+        let since = ensemblr_host::awake::slept();
         match client.connect_push(&token).await {
             Ok(mut socket) => {
                 tracing::info!(%server, "the Sync server's push socket is open");
@@ -64,7 +67,9 @@ pub(super) async fn run(account: Weak<Account>) {
         if account.strong_count() == 0 {
             return;
         }
-        sleep(backoff.next_wait()).await;
+        if ensemblr_host::awake::rest(backoff.next_wait(), since).await {
+            backoff.reset();
+        }
     }
 }
 

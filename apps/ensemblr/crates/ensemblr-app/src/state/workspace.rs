@@ -13,6 +13,7 @@ use gpui::{Context, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::runtime::Io;
+use crate::state::retry::{RETRY_FIRST, retried, route_failed};
 
 /// What a detail pump hands the model.
 #[derive(Debug)]
@@ -123,6 +124,7 @@ impl WorkspaceModel {
     }
 
     /// Takes in `feed`, what the subscription handed over, and notifies `cx`.
+    /// A follow its route ended is kept: it opens again by itself.
     fn receive(&mut self, feed: DetailFeed, cx: &mut Context<'_, Self>) {
         self.current = matches!(feed, DetailFeed::Detail(_));
         match feed {
@@ -133,7 +135,9 @@ impl WorkspaceModel {
             }
             DetailFeed::Failed(error) => {
                 tracing::warn!(%error, workspace = %self.workspace, "the detail stopped");
-                self.follow = None;
+                if !route_failed(&error) {
+                    self.follow = None;
+                }
             }
         }
         cx.notify();
@@ -153,17 +157,50 @@ async fn follow_detail(
     }
 }
 
+/// Sends the Workspace's detail from `client` for `workspace` to `sender`.
+/// Returns when the receiver closes, the Workspace is gone or the daemon
+/// refused for good. A feed its route ended opens again once `client` connects
+/// anew.
 async fn pump(client: &Client, workspace: WorkspaceId, sender: &UnboundedSender<DetailFeed>) {
-    let mut subscription = match client.subscribe_workspace(workspace).await {
-        Ok(subscription) => subscription,
-        Err(error) => {
-            let _gone = sender.send(DetailFeed::Failed(error));
+    let mut connections = client.connections();
+    loop {
+        connections.mark_unchanged();
+        let Some(error) = followed(client, workspace, sender).await else {
+            return;
+        };
+        let lost = route_failed(&error);
+        if sender.send(DetailFeed::Failed(error)).is_err()
+            || !lost
+            || connections.changed().await.is_err()
+        {
             return;
         }
+    }
+}
+
+/// Runs one subscription of `client` to `workspace`'s detail, sending the
+/// first and each change to `sender`. Returns the error that ended it, or
+/// `None` once the Workspace is gone or nobody listens.
+async fn followed(
+    client: &Client,
+    workspace: WorkspaceId,
+    sender: &UnboundedSender<DetailFeed>,
+) -> Option<ClientError> {
+    let mut subscription = match retried(
+        || client.subscribe_workspace(workspace),
+        RETRY_FIRST,
+        |error| {
+            tracing::debug!(%error, "the Workspace detail will try again");
+        },
+    )
+    .await
+    {
+        Ok(subscription) => subscription,
+        Err(error) => return Some(error),
     };
     let first = Box::new(subscription.detail().clone());
     if sender.send(DetailFeed::Detail(first)).is_err() {
-        return;
+        return None;
     }
     loop {
         let feed = match subscription.next().await {
@@ -172,14 +209,94 @@ async fn pump(client: &Client, workspace: WorkspaceId, sender: &UnboundedSender<
             }
             Ok(WorkspaceEvent::Removed) => {
                 let _gone = sender.send(DetailFeed::Removed);
-                return;
+                return None;
             }
             Ok(WorkspaceEvent::Disconnected) => continue,
-            Err(error) => DetailFeed::Failed(error),
+            Err(error) => return Some(error),
         };
-        let failed = matches!(feed, DetailFeed::Failed(_));
-        if sender.send(feed).is_err() || failed {
-            return;
+        if sender.send(feed).is_err() {
+            return None;
         }
+    }
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+    use crate::model::workspaces::testing::{workspace, workspace_id};
+    use crate::state::fake_daemon::{FakeDaemon, PATIENCE, Unadmitted, gate, wait_until};
+    use gpui::{AppContext as _, TestAppContext};
+    use serde_json::json;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[gpui::test]
+    fn a_detail_turned_away_at_the_route_is_followed_again_once_the_client_connects_again(
+        cx: &mut TestAppContext,
+    ) {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let fake = FakeDaemon::concurrent(|_| subscribed_detail());
+        FakeDaemon::allow(cx);
+        let route = Unadmitted::new(fake.socket());
+        let client = runtime
+            .block_on(Client::dial(route.clone(), "detail lost"))
+            .unwrap();
+        let model = cx.new(|_| WorkspaceModel::new(workspace_id(2)));
+        route.turn_away_once();
+        fake.drop_connections();
+        model.update(cx, |model, cx| {
+            model.open(client.clone(), &Io::new(runtime.handle().clone()), cx);
+        });
+        wait_until(cx, |_| route.turned_away());
+
+        let _answer = runtime.block_on(client.status());
+
+        wait_until(cx, |cx| model.read_with(cx, |model, _| model.is_current()));
+    }
+
+    /// A fake daemon's answer to a detail subscription.
+    fn subscribed_detail() -> serde_json::Value {
+        json!({"ok": {"type": "workspace_subscribed", "detail": WorkspaceDetail {
+            summary: workspace(2, 1, "Remote"), path: "/remote".into(), port: 0,
+            source: ensemblr_core::Source::DefaultBranch,
+            settings: ensemblr_core::settings::RepoSettings::default(),
+            settings_diagnostics: Vec::new(), files: Vec::new(),
+            watch: ensemblr_client::WatchState::default(), dock: ensemblr_client::Dock::default(),
+        }}})
+    }
+
+    /// Checks that one dropped first detail read returns its snapshot without updates.
+    #[tokio::test]
+    async fn a_dropped_first_workspace_open_recovers_without_an_update() {
+        let (release, hold) = gate();
+        let (entered, waiting) = std::sync::mpsc::channel();
+        let tries = AtomicUsize::new(0);
+        let fake = FakeDaemon::concurrent(move |_| {
+            if tries.fetch_add(1, Ordering::SeqCst) == 0 {
+                entered.send(()).unwrap();
+                hold();
+            }
+            subscribed_detail()
+        });
+        let client = Client::connect(fake.socket(), "workspace retry")
+            .await
+            .unwrap();
+        let (sender, mut details) = tokio::sync::mpsc::unbounded_channel();
+        let task = tokio::spawn(follow_detail(client, workspace_id(2), sender));
+        tokio::task::spawn_blocking(move || waiting.recv_timeout(PATIENCE).unwrap())
+            .await
+            .unwrap();
+        fake.drop_connections();
+        release.send(()).unwrap();
+        let detail = tokio::time::timeout(PATIENCE, details.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            matches!(detail, DetailFeed::Detail(_)),
+            "a detail, not a final failure"
+        );
+        assert_eq!(fake.requests("subscribe_workspace").len(), 2);
+        drop(details);
+        tokio::time::timeout(PATIENCE, task).await.unwrap().unwrap();
     }
 }

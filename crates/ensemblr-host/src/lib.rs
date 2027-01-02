@@ -2,6 +2,7 @@
 //! apps and the Sync server: what neither `ensemblr-base`, which does no
 //! I/O, nor `ensemblr-desktop`, which draws, can hold.
 //!
+//! - [`awake`]: noticing that the Machine slept.
 //! - [`files`]: files and folders only the user may read, and the temporary
 //!   files a crash leaves behind.
 //! - [`logging`]: the log each process sets up, and the log file it is told
@@ -11,6 +12,7 @@
 //! - `test_bus` (Linux, feature `test-support`): a private session bus for
 //!   D-Bus tests.
 
+pub mod awake;
 pub mod files;
 pub mod logging;
 #[cfg(target_os = "linux")]

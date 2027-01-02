@@ -1,6 +1,6 @@
 # A Machine that goes silent is noticed within 45 seconds, and its open Workspace closes
 
-Applies to Ensemblr. Amends [ADR 0193](0193-the-ssh-route-runs-the-systems-ssh-and-the-other-machines-ensemblr-daemon-pipe-and-an-environment-is-known-by-an-id-its-daemon-mints.md). PS-527.
+Applies to Ensemblr. Amends [ADR 0193](0193-the-ssh-route-runs-the-systems-ssh-and-the-other-machines-ensemblr-daemon-pipe-and-an-environment-is-known-by-an-id-its-daemon-mints.md). Amended by [ADR 0334](0334-a-wake-is-noticed-within-seconds-and-the-connections-it-left-dead-end.md): a wake is noticed within seconds, and the open Workspace waits 30 seconds. PS-527.
 
 A Machine that falls asleep closes no connection. Over the Fleet nothing checked for that, so the app went on showing the Machine's Workspaces until TCP gave up on something it had sent. That takes many minutes, and on an idle connection it never happens. When the connection did end, the sidebar and the Board dropped the Workspaces, but the open one stayed selected with nothing behind it: a title, an empty chat, the composer and the dock.
 

@@ -358,16 +358,24 @@ impl Engine {
         }
     }
 
+    /// Takes in `signal` from the Account and marks a round as wanted where it
+    /// calls for one.
+    ///
+    /// # Remarks
+    ///
+    /// A sign-in forgets the divergence and the removal cursor before the first
+    /// round of the session, which would read them, and what another sign-in
+    /// stored of shared events, which says nothing of this one's. An open push
+    /// socket shows the server answers, so the wait after a failed round ends:
+    /// it stands still while this Machine sleeps (ADR 0334). The run loop
+    /// handles a sign-out itself.
     async fn signal(&mut self, signal: Signal) {
         match signal {
             Signal::SignedIn => {
                 let shared = &self.registry.shared;
                 self.account.remember_last(&shared.store).await;
-                // Before the first round of the session, which would read it.
                 round::clear_diverged(&self.registry, self.account.id).await;
                 removal::forget_cursor(&self.registry, self.account.id).await;
-                // What another sign-in stored of shared events says nothing
-                // of this one's.
                 self.lane
                     .set_standing(|standing| *standing = Standing::default());
                 self.signed_in = true;
@@ -377,12 +385,13 @@ impl Engine {
             }
             Signal::SocketOpened => {
                 self.wanted = true;
+                self.retry_at = None;
+                self.backoff.reset();
                 let (registry, account, lane) = self.parts();
                 self.jobs
                     .spawn(async move { socket_opened(&registry, &account, &lane).await });
             }
             Signal::Pushed(push) => self.pushed(push),
-            // The loop handles it.
             Signal::SignedOut => {}
         }
     }
@@ -631,17 +640,20 @@ fn now() -> i64 {
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::path::PathBuf;
     use std::sync::Arc;
+    use std::time::Duration;
 
-    use super::Engine;
+    use tokio::time::Instant;
+
+    use super::{Engine, Signal};
     use crate::layout::Layout;
     use crate::registry::{Registry, Shared};
     use crate::store::StoreHandle;
 
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_round_already_due_stays_due_when_the_debounce_finds_nothing_unsent() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().to_owned();
+    /// An engine of an Account signed in to a server nobody answers, keeping
+    /// its files under `path`.
+    fn engine(path: PathBuf) -> Engine {
         let layout = Layout::new(path.clone(), path.clone());
         let saved = serde_json::json!({"version": 2, "accounts": [{
             "server": "http://127.0.0.1:9",
@@ -655,11 +667,31 @@ mod tests {
         let shared = Shared::for_tests(store, layout, path, "none in this test", 0);
         let registry = Arc::new(Registry::new(shared));
         let account = registry.shared.accounts.all().remove(0);
-        let mut engine = Engine::new(Arc::clone(&registry), account).unwrap();
+        Engine::new(Arc::clone(&registry), account).unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_round_already_due_stays_due_when_the_debounce_finds_nothing_unsent() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut engine = engine(directory.path().to_owned());
         engine.wanted = true;
 
         engine.debounce_due();
 
         assert!(engine.wanted);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_open_push_socket_ends_the_wait_after_a_failed_round() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut engine = engine(directory.path().to_owned());
+        engine.backoff.next_wait();
+        engine.backoff.next_wait();
+        engine.retry_at = Some(Instant::now() + Duration::from_mins(1));
+
+        engine.signal(Signal::SocketOpened).await;
+
+        assert!(engine.retry_at.is_none());
+        assert!(engine.backoff.next_wait() <= Duration::from_secs(1));
     }
 }

@@ -1,6 +1,7 @@
 //! One connection to the daemon, on `ensemblr-socket`'s [`Connection`]:
 //! this client's dial, its handshake and its errors (ADR 0204).
 
+use ensemblr_host::awake::unless_slept;
 use ensemblr_protocol::frame::{read_message, write_message};
 use ensemblr_protocol::handshake::{AGENT_PROCESS, HANDSHAKE_TIMEOUT, Hello, HelloReply};
 use ensemblr_protocol::{
@@ -16,12 +17,15 @@ use crate::error::ClientError;
 
 /// Asks a daemon on another Machine for a sign of life. The two waits
 /// together keep a Machine that fell asleep from counting as connected for
-/// more than 45 seconds (PS-527). `Status` is the smallest request every
-/// daemon of this protocol version answers.
+/// more than 45 seconds (PS-527). Once this Machine woke from a sleep, the
+/// daemon is asked at once and has 3 seconds (ADR 0334). `Status` is the
+/// smallest request every daemon of this protocol version answers.
 const PULSE: Pulse<Wire> = Pulse {
     quiet: Duration::from_secs(15),
     patience: Duration::from_secs(25),
     ask: || Request::Status,
+    woken: Duration::from_secs(3),
+    slept: ensemblr_host::awake::slept,
 };
 
 /// Ensemblr's protocol, as `ensemblr-socket` carries it.
@@ -110,19 +114,49 @@ impl Connection {
     /// answers is [`ClientError::Unreachable`], which `connect_or_start`
     /// matches on to start the daemon.
     pub(crate) async fn open(route: &dyn Dial, client: &str) -> Result<Self, ClientError> {
-        let (mut reader, mut writer) = route.dial().await.map_err(|error| match error {
-            DialError::Socket { socket, source } => ClientError::Unreachable { socket, source },
-            other => ClientError::Unroutable(other),
-        })?;
-        let daemon = timeout(
-            HANDSHAKE_TIMEOUT,
-            handshake(&mut reader, &mut writer, client),
-        )
-        .await
-        .map_err(|_| {
-            ClientError::Handshake("it didn't answer the handshake in time".to_owned())
-        })??;
-        let socket = if route.can_go_silent() {
+        Self::open_by(route, client, ensemblr_host::awake::slept).await
+    }
+
+    /// [`Self::open`] on the clock `slept`.
+    ///
+    /// # Remarks
+    ///
+    /// On a route to another Machine, a handshake this Machine slept during
+    /// starts the open over, whatever it came to: its time limit stood still,
+    /// and an answer read before the sleep proves nothing now. The dial before
+    /// it isn't cut off, as an `ssh` may be waiting for a password (ADR 0334).
+    async fn open_by(
+        route: &dyn Dial,
+        client: &str,
+        slept: impl Fn() -> Duration,
+    ) -> Result<Self, ClientError> {
+        let watched = route.can_go_silent();
+        let (reader, writer, daemon) = loop {
+            let (mut reader, mut writer) = route.dial().await.map_err(|error| match error {
+                DialError::Socket { socket, source } => ClientError::Unreachable { socket, source },
+                other => ClientError::Unroutable(other),
+            })?;
+            let hello = Box::pin(timeout(
+                HANDSHAKE_TIMEOUT,
+                handshake(&mut reader, &mut writer, client),
+            ));
+            let greeted = if watched {
+                unless_slept(hello, &slept).await
+            } else {
+                Some(hello.await)
+            };
+            if let Some(greeted) = greeted {
+                let daemon = greeted.map_err(|_| {
+                    ClientError::Handshake("it didn't answer the handshake in time".to_owned())
+                })??;
+                break (reader, writer, daemon);
+            }
+            tracing::debug!(
+                route = %route.describe(),
+                "the Machine slept while connecting, starting over"
+            );
+        };
+        let socket = if watched {
             ensemblr_socket::Connection::start_watched(reader, writer, PULSE)
         } else {
             ensemblr_socket::Connection::start(reader, writer)
@@ -216,14 +250,19 @@ async fn handshake(
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::{Mutex, PoisonError};
+    use std::time::Duration;
 
     use ensemblr_protocol::frame::{read_message, write_message};
     use ensemblr_protocol::handshake::{Hello, HelloReply};
     use tempfile::TempDir;
     use tokio::net::UnixListener;
+    use tokio::time::{Instant, sleep};
 
     use super::Connection;
-    use crate::dial::SocketDial;
+    use crate::dial::{Dial, Dialing, Reader, SocketDial, Writer};
     use crate::error::ClientError;
 
     /// Something listening on a socket that reads a hello and answers it
@@ -306,5 +345,184 @@ mod tests {
             "{error:?}"
         );
         assert!(error.is_transient());
+    }
+
+    /// What one dial of a [`Scripted`] route comes to.
+    #[derive(Debug, Clone, Copy)]
+    enum Reach {
+        /// The dial takes 10 seconds, as `ssh` does while it waits for a
+        /// password, and then reaches a daemon that welcomes the client.
+        Held,
+        /// It connects, and the hello gets no answer.
+        Silence,
+        /// A daemon of this version welcomes the client.
+        Welcome(&'static str),
+        /// The same, after the Machine slept between hello and answer.
+        WelcomeAfterSleep(&'static str),
+        /// A daemon on another protocol version refuses.
+        Refusal,
+    }
+
+    /// A route to daemons in memory on a clock the test drives.
+    struct Scripted {
+        /// What the dials come to, in order; the last one repeats.
+        reaches: Vec<Reach>,
+        /// How many dials were made.
+        dials: Mutex<usize>,
+        /// How long the Machine has slept, in seconds.
+        slept: Arc<AtomicU64>,
+        /// Whether the daemon can go silent.
+        silent: bool,
+    }
+
+    impl Scripted {
+        /// A route to another Machine whose dials come to `reaches`.
+        fn new(reaches: impl Into<Vec<Reach>>) -> Self {
+            Self {
+                reaches: reaches.into(),
+                dials: Mutex::default(),
+                slept: Arc::default(),
+                silent: true,
+            }
+        }
+
+        /// How many dials were made.
+        fn dials(&self) -> usize {
+            *self.dials.lock().unwrap_or_else(PoisonError::into_inner)
+        }
+
+        /// Opens the route on its own clock and returns the daemon's version
+        /// or why there is no connection.
+        async fn open(&self) -> Result<String, ClientError> {
+            let slept = || Duration::from_secs(self.slept.load(Ordering::SeqCst));
+            let connection = Connection::open_by(self, "test", slept).await?;
+            Ok(connection.daemon_version().to_owned())
+        }
+
+        /// Has the Machine sleep once `after` has passed.
+        async fn sleeps_after(&self, after: Duration) {
+            sleep(after).await;
+            self.slept.fetch_add(600, Ordering::SeqCst);
+        }
+    }
+
+    /// The daemon end of one dial: reads the hello and answers as `reach`
+    /// says, moving `slept` for a sleep. Returns nothing; it never ends.
+    async fn daemon(mut stream: tokio::io::DuplexStream, reach: Reach, slept: Arc<AtomicU64>) {
+        let _hello: Option<Hello> = read_message(&mut stream).await.unwrap();
+        let reply = match reach {
+            Reach::Silence => return std::future::pending().await,
+            Reach::Held => welcome("late"),
+            Reach::Welcome(daemon) => welcome(daemon),
+            Reach::WelcomeAfterSleep(daemon) => {
+                slept.fetch_add(600, Ordering::SeqCst);
+                welcome(daemon)
+            }
+            Reach::Refusal => HelloReply::Rejected {
+                protocol: 99,
+                reason: "protocol_mismatch".to_owned(),
+            },
+        };
+        write_message(&mut stream, &reply).await.unwrap();
+        std::future::pending::<()>().await;
+    }
+
+    /// The welcome of a daemon of version `daemon`.
+    fn welcome(daemon: &str) -> HelloReply {
+        HelloReply::Welcome {
+            protocol: ensemblr_protocol::PROTOCOL_VERSION,
+            daemon: daemon.to_owned(),
+        }
+    }
+
+    impl Dial for Scripted {
+        /// Dials the next daemon of the script.
+        fn dial(&self) -> Dialing<'_> {
+            let reach = {
+                let mut dials = self.dials.lock().unwrap_or_else(PoisonError::into_inner);
+                *dials += 1;
+                self.reaches[(*dials - 1).min(self.reaches.len() - 1)]
+            };
+            Box::pin(async move {
+                if matches!(reach, Reach::Held) {
+                    sleep(Duration::from_secs(10)).await;
+                }
+                let (client, server) = tokio::io::duplex(1024);
+                tokio::spawn(daemon(server, reach, self.slept.clone()));
+                let (reader, writer) = tokio::io::split(client);
+                Ok((Box::new(reader) as Reader, Box::new(writer) as Writer))
+            })
+        }
+
+        /// A name for errors and logs.
+        fn describe(&self) -> String {
+            "scripted".to_owned()
+        }
+
+        /// Whether the script says the daemon can go silent.
+        fn can_go_silent(&self) -> bool {
+            self.silent
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_dial_a_sleep_fell_into_is_not_made_again() {
+        let route = Scripted::new([Reach::Held]);
+        let started = Instant::now();
+
+        let (daemon, ()) = tokio::join!(
+            route.open(),
+            route.sleeps_after(Duration::from_millis(3_500))
+        );
+
+        assert_eq!(daemon.unwrap(), "late");
+        assert_eq!(route.dials(), 1);
+        assert_eq!(started.elapsed(), Duration::from_secs(10));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_handshake_a_sleep_fell_into_starts_over_without_waiting_it_out() {
+        let route = Scripted::new([Reach::Silence, Reach::Welcome("fresh")]);
+        let started = Instant::now();
+
+        let (daemon, ()) = tokio::join!(
+            route.open(),
+            route.sleeps_after(Duration::from_millis(1_500))
+        );
+
+        assert_eq!(daemon.unwrap(), "fresh");
+        assert_eq!(started.elapsed(), Duration::from_secs(2));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_welcome_read_right_after_a_sleep_is_not_trusted() {
+        let route = Scripted::new([Reach::WelcomeAfterSleep("stale"), Reach::Welcome("fresh")]);
+
+        assert_eq!(route.open().await.unwrap(), "fresh");
+        assert_eq!(route.dials(), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn this_machine_s_daemon_is_not_dialed_twice_for_a_sleep() {
+        let route = Scripted {
+            silent: false,
+            ..Scripted::new([Reach::WelcomeAfterSleep("local")])
+        };
+
+        assert_eq!(route.open().await.unwrap(), "local");
+        assert_eq!(route.dials(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_refusal_no_sleep_fell_into_is_the_answer() {
+        let route = Scripted::new([Reach::Refusal]);
+
+        let error = route.open().await.unwrap_err();
+
+        assert!(
+            matches!(error, ClientError::Incompatible { daemon: 99, .. }),
+            "{error:?}"
+        );
+        assert_eq!(route.dials(), 1);
     }
 }
