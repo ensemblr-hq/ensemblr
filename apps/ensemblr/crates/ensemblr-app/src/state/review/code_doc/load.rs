@@ -391,7 +391,12 @@ enum Read {
 }
 
 /// Reads `preview` in `workspace`, or in its Child worktree `worktree`,
-/// leaving out the texts in `have`.
+/// leaving out the texts in `have`. Asks through `client` and keeps what a
+/// picture needs in `blobs`. Returns what was read.
+///
+/// # Errors
+///
+/// The daemon refused the read, or it couldn't be reached.
 async fn read(
     client: Client,
     workspace: WorkspaceId,
