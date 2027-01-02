@@ -653,7 +653,7 @@ mod tests {
 
     /// An engine of an Account signed in to a server nobody answers, keeping
     /// its files under `path`.
-    async fn engine(path: PathBuf) -> Engine {
+    fn engine(path: PathBuf) -> Engine {
         let layout = Layout::new(path.clone(), path.clone());
         let saved = serde_json::json!({"version": 2, "accounts": [{
             "server": "http://127.0.0.1:9",
@@ -673,7 +673,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_round_already_due_stays_due_when_the_debounce_finds_nothing_unsent() {
         let directory = tempfile::tempdir().unwrap();
-        let mut engine = engine(directory.path().to_owned()).await;
+        let mut engine = engine(directory.path().to_owned());
         engine.wanted = true;
 
         engine.debounce_due();
@@ -684,7 +684,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn an_open_push_socket_ends_the_wait_after_a_failed_round() {
         let directory = tempfile::tempdir().unwrap();
-        let mut engine = engine(directory.path().to_owned()).await;
+        let mut engine = engine(directory.path().to_owned());
         engine.backoff.next_wait();
         engine.backoff.next_wait();
         engine.retry_at = Some(Instant::now() + Duration::from_mins(1));

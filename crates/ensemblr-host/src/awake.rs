@@ -115,10 +115,7 @@ mod tests {
             slept.set(Duration::from_mins(2));
         };
 
-        let (woke, ()) = tokio::join!(
-            rest_by(PAUSE, Duration::ZERO, || slept.get()),
-            sleeping
-        );
+        let (woke, ()) = tokio::join!(rest_by(PAUSE, Duration::ZERO, || slept.get()), sleeping);
 
         assert!(woke);
         assert_eq!(started.elapsed(), Duration::from_secs(4));

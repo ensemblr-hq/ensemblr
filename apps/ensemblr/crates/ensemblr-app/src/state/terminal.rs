@@ -951,8 +951,8 @@ mod tests {
             .unwrap();
         let window = cx.add_empty_window().window_handle();
         let io = Io::new(runtime.handle().clone());
-        let model = cx
-            .new(|cx| TerminalModel::new(terminal_id(3), true, client.clone(), io, window, cx));
+        let model =
+            cx.new(|cx| TerminalModel::new(terminal_id(3), true, client.clone(), io, window, cx));
         route.turn_away_once();
         fake.drop_connections();
         model.update(cx, |model, _| model.fit(fit(80)));

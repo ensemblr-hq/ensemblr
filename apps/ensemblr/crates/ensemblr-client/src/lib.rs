@@ -77,7 +77,6 @@ pub use dial::{
     SshDial, SshTarget, TunnelFailure, WebHost, Writer, ssh_control_dir, web_host,
 };
 pub use ensemblr_protocol::SavedSummary;
-pub use ensemblr_socket::retry_from;
 pub use ensemblr_protocol::pipe::{self, Banner};
 pub use ensemblr_protocol::start::StartRefusal;
 #[cfg(feature = "test-support")]
@@ -144,6 +143,7 @@ pub use ensemblr_protocol::{
 pub use ensemblr_protocol::{
     MoveBusy, MoveCheck, MoveFailure, MoveManifest, MovePrepared, MoveState, PendingArrival,
 };
+pub use ensemblr_socket::retry_from;
 pub use error::{ClientError, Older};
 pub use memory::{MemoryEvent, MemoryFeed};
 pub use review::{

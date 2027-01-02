@@ -9,7 +9,6 @@ use ensemblr_protocol::{
     Update,
 };
 use ensemblr_socket::{CallError, Incoming, Protocol, Pulse};
-use std::pin::pin;
 use std::time::Duration;
 use tokio::time::timeout;
 
@@ -138,7 +137,7 @@ impl Connection {
         let (reader, writer, daemon) = loop {
             let since = slept();
             let woke = || watched && slept().saturating_sub(since) >= SLEEP;
-            let mut greeting = pin!(greet(route, client));
+            let mut greeting = Box::pin(greet(route, client));
             let greeted = loop {
                 match timeout(WAKE_STEP, greeting.as_mut()).await {
                     Err(_elapsed) if !woke() => {}
@@ -435,7 +434,7 @@ mod tests {
             },
         };
         write_message(&mut stream, &reply).await.unwrap();
-        std::future::pending().await
+        std::future::pending::<()>().await;
     }
 
     /// The welcome of a daemon of version `daemon`.

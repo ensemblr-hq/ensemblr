@@ -101,10 +101,7 @@ impl Question {
     /// that is gone still takes what fits in the buffers on the way.
     fn moved(&self, bytes: usize) {
         self.unheard.fetch_add(bytes, Ordering::Relaxed);
-        if let Some(leaving) = lock(&self.leaving)
-            .as_mut()
-            .filter(|leaving| !leaving.sent)
-        {
+        if let Some(leaving) = lock(&self.leaving).as_mut().filter(|leaving| !leaving.sent) {
             leaving.moved = Instant::now();
         }
     }
