@@ -413,6 +413,23 @@ async fn requests_after_the_question_buy_a_silent_daemon_no_time() {
     assert!(started.elapsed() <= PULSE.quiet + PULSE.patience + Duration::from_secs(1));
 }
 
+/// Text sent right after opening the lid goes out behind the question of the
+/// wake, which therefore waits behind nothing.
+#[tokio::test(start_paused = true)]
+async fn a_big_request_after_the_question_buys_a_dead_link_no_time() {
+    let (connection, _daemon) = watched();
+    sleep(Duration::from_millis(1_500)).await;
+    sleep_machine(Duration::from_mins(2));
+    let woke = Instant::now();
+    let pasting = async {
+        sleep(Duration::from_secs(2)).await;
+        connection.request("x".repeat(60 * 1024)).await
+    };
+
+    assert_eq!(pasting.await, Err(CallError::Disconnected));
+    assert!(woke.elapsed() <= AFTER_A_WAKE, "{:?}", woke.elapsed());
+}
+
 /// A client keeps a connection that ended until it has a new one, which a
 /// Machine that sleeps on puts off.
 #[tokio::test(start_paused = true)]
@@ -512,6 +529,26 @@ async fn bytes_left_from_before_the_sleep_do_not_hide_the_wake() {
     assert!(woke.elapsed() <= AFTER_A_WAKE, "{:?}", woke.elapsed());
     drop(connection);
     assert_eq!(received(reader).await, ["alive?"]);
+}
+
+/// What is ready at the wake was sent before the sleep and doesn't say the
+/// upload behind it has left the buffers on the way.
+#[tokio::test(start_paused = true)]
+async fn bytes_left_from_before_the_sleep_do_not_count_as_hearing_of_an_upload() {
+    let (connection, (mut reader, mut writer)) = watched();
+    let uploading = connection.request("x".repeat(48 * 1024));
+    let daemon = async {
+        sleep(Duration::from_millis(1_500)).await;
+        sleep_machine(Duration::from_mins(2));
+        write_message(&mut writer, &(99, "update")).await.unwrap();
+        sleep(Duration::from_secs(8)).await;
+        let _upload: Option<(u64, String)> = read_message(&mut reader).await.unwrap();
+        write_message(&mut writer, &(1, "stored")).await.unwrap();
+    };
+
+    let (answer, ()) = tokio::join!(uploading, daemon);
+
+    assert_eq!(answer, Ok("stored".to_owned()));
 }
 
 #[tokio::test(start_paused = true)]

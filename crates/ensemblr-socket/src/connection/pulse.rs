@@ -73,8 +73,10 @@ struct Leaving {
     id: u64,
     /// When something last moved ahead of it, or it went out.
     moved: Instant,
-    /// Whether all of it went out.
-    sent: bool,
+    /// `None` until all of it went out, then whether more than [`BUFFERED`]
+    /// had been written since the daemon was last heard: what is written
+    /// later is behind the question, not ahead of it.
+    behind_upload: Option<bool>,
 }
 
 impl Question {
@@ -83,7 +85,7 @@ impl Question {
         *lock(&self.leaving) = Some(Leaving {
             id,
             moved: Instant::now(),
-            sent: false,
+            behind_upload: None,
         });
     }
 
@@ -93,7 +95,7 @@ impl Question {
             .as_mut()
             .filter(|leaving| leaving.id == id)
         {
-            leaving.sent = true;
+            leaving.behind_upload = Some(self.unheard.load(Ordering::Relaxed) > BUFFERED);
         }
     }
 
@@ -101,7 +103,10 @@ impl Question {
     /// that is gone still takes what fits in the buffers on the way.
     fn moved(&self, bytes: usize) {
         self.unheard.fetch_add(bytes, Ordering::Relaxed);
-        if let Some(leaving) = lock(&self.leaving).as_mut().filter(|leaving| !leaving.sent) {
+        if let Some(leaving) = lock(&self.leaving)
+            .as_mut()
+            .filter(|leaving| leaving.behind_upload.is_none())
+        {
             leaving.moved = Instant::now();
         }
     }
@@ -115,10 +120,9 @@ impl Question {
     /// the buffers on the way. A question the writer can't get out doesn't
     /// count: nothing is taking what is ahead of it.
     fn is_buffered(&self) -> bool {
-        self.unheard.load(Ordering::Relaxed) > BUFFERED
-            && lock(&self.leaving)
-                .as_ref()
-                .is_some_and(|leaving| leaving.sent)
+        lock(&self.leaving)
+            .as_ref()
+            .is_some_and(|leaving| leaving.behind_upload == Some(true))
     }
 
     /// When the wait for the answer started; `None` before the first question.
@@ -220,8 +224,10 @@ impl<P: Protocol, R, S: Fn(P::Request)> Watched<P, R, S> {
     }
 
     /// Something arrived. It ends the wait for an answer, and counts as one of
-    /// the answers a woken daemon owes if a question was out. Returns how long
-    /// the connection may now stay quiet.
+    /// the answers a woken daemon owes if a question was out. Bytes read while
+    /// a wake is still to be noticed were sent before the sleep, so they don't
+    /// say that what was written has arrived. Returns how long the connection
+    /// may now stay quiet.
     fn heard(&mut self) -> Duration {
         if mem::take(&mut self.asked) {
             self.doubt = self.doubt.saturating_sub(1);
@@ -229,7 +235,9 @@ impl<P: Protocol, R, S: Fn(P::Request)> Watched<P, R, S> {
         if self.doubt > 0 {
             return self.pulse.woken;
         }
-        self.question.heard();
+        if (self.pulse.slept)().saturating_sub(self.slept) < SLEEP {
+            self.question.heard();
+        }
         self.pulse.quiet
     }
 }
