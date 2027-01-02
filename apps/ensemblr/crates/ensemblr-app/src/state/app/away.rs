@@ -11,8 +11,10 @@ use gpui::Context;
 
 use super::AppState;
 
-/// How long the open Workspace waits for its Machine to come back.
-const AWAY_WAIT: Duration = Duration::from_secs(10);
+/// How long the open Workspace waits for its Machine to come back. The
+/// connection ends about 4 seconds after this computer wakes, and the network
+/// can need longer than 10 more to return (ADR 0334).
+const AWAY_WAIT: Duration = Duration::from_secs(30);
 
 impl AppState {
     /// Starts the wait that closes the open Workspace once its Environment is
@@ -108,7 +110,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_workspace_closes_ten_seconds_after_its_machine_left(cx: &mut TestAppContext) {
+    fn a_workspace_closes_thirty_seconds_after_its_machine_left(cx: &mut TestAppContext) {
         let app = opened(theirs(), cx);
 
         feed(&app, STUDIO, Feed::Event(WorkspacesEvent::Disconnected), cx);
@@ -118,7 +120,7 @@ mod tests {
                 "the sidebar and the Board drop it at once"
             );
         });
-        pass(9, cx);
+        pass(29, cx);
         feed(&app, STUDIO, Feed::Failed(ClientError::Disconnected), cx);
         assert_eq!(shown(&app, cx), (Some(theirs()), View::Workspace));
 
@@ -144,7 +146,7 @@ mod tests {
         assert_eq!(shown(&app, cx).0, Some(theirs()));
 
         feed(&app, STUDIO, Feed::Event(WorkspacesEvent::Disconnected), cx);
-        pass(10, cx);
+        pass(30, cx);
 
         assert_eq!(shown(&app, cx), (None, View::Workspace));
     }
@@ -155,7 +157,7 @@ mod tests {
 
         for _ in 0..3 {
             feed(&app, STUDIO, Feed::Event(WorkspacesEvent::Disconnected), cx);
-            pass(9, cx);
+            pass(29, cx);
             feed(&app, STUDIO, back(), cx);
         }
         pass(60, cx);
@@ -177,7 +179,7 @@ mod tests {
             app.update(cx, |app, cx| app.show(view, cx));
 
             feed(&app, STUDIO, Feed::Event(WorkspacesEvent::Disconnected), cx);
-            pass(10, cx);
+            pass(30, cx);
             assert_eq!(shown(&app, cx), (None, view));
 
             app.update(cx, |app, cx| app.show(View::Workspace, cx));
