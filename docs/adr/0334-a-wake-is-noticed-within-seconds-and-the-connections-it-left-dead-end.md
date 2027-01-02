@@ -8,15 +8,17 @@ The clock that tokio's timers run on stops while a Machine sleeps, on macOS and 
 
 **A wake is read from two clocks.** `ensemblr_host::awake::slept` is the clock that counts sleep (`CLOCK_BOOTTIME` on Linux, `CLOCK_MONOTONIC` on macOS) less `std::time::Instant`. When it has grown by 5 seconds or more between two looks, the Machine slept. The Fleet's automation runner reads the same clock.
 
-**A connection to another Machine looks every second.** After a wake it sends `Status` at once, even when a question from before the sleep is unanswered, and ends unless a byte arrives within 3 seconds. Any byte brings back the 15 and 25 seconds. It looks only once nothing is left to read, so bytes that arrived before the sleep don't count as the answer. As before, the wait starts when the question has left the app: each write ahead of it starts the 3 seconds again, so an upload that still moves keeps the connection, and one that has stopped ends it.
+**A connection to another Machine looks every second.** After a wake it sends `Status` at once, even when a question from before the sleep is unanswered, and ends unless a byte arrives within 3 seconds. The 15 and 25 seconds come back once the daemon has answered two questions, because the first thing to arrive may have waited in a relay since before the sleep. It looks only once nothing is left to read, so bytes already here don't count as the answer. The wait starts when the question has left the app: each write ahead of it starts the 3 seconds again. A question that went out behind more than 32 KiB written since the daemon was last heard gets the 25 seconds, as that upload may still be in the buffers on the way.
 
-**A wake ends a pause.** `ensemblr_host::awake::rest` sleeps in steps of a second and returns early after a wake. The app uses it before it tries an unreachable Machine again, and Concierge before it opens its push socket again. Both then start their waits over.
+**A connection being opened starts over.** A dial or handshake to another Machine that a sleep fell into is dropped and made again, whatever it came to. Its time limits stood still, and an answer read before the sleep proves nothing now.
 
-**The open Workspace waits 30 seconds for its Machine**, up from 10. The connection now ends about 4 seconds after the wake, and Wi-Fi can take longer than 10 more.
+**A wake ends a pause.** `ensemblr_host::awake::rest` sleeps in steps of a second and returns early after a wake, and at once when the sleep fell into the try before it. The app uses it before it tries an unreachable Machine again, and Concierge before it opens its push socket again. Both then start their waits over.
 
-**Concierge's push socket does the same.** After a wake it pings at once and gives the Sync server 5 seconds instead of 75.
+**The open Workspace waits 30 seconds for its Machine**, up from 10. The connection now ends about 4 seconds after the wake, and Wi-Fi can take longer than 10 more. A wait that this computer slept during starts over.
 
-**A view's first open tries again until its Machine answers.** A chat transcript, a Workspace's detail or a terminal that was first opened on a dead connection asked once and kept the failure. Each now asks again while the Machine is away, as the Review tools already did.
+**Concierge's push socket does the same.** After a wake it pings at once and gives the Sync server 5 seconds instead of 75. A push socket that opens also ends the wait the sync engine was in after a failed round.
+
+**Views come back by themselves.** A first open that fails asks again while the Machine is away: a chat transcript, a Workspace's detail, a terminal, `config.json`, the setup checks, the Backlog, the compute queue and a document's reads. A transcript, detail or terminal whose feed a failed route ended, which a timer can't fix, opens again when the same client next connects. An Environment that gets a new client takes its open views with it. A refusal by the daemon stays final.
 
 ## Considered options
 
@@ -28,7 +30,8 @@ The clock that tokio's timers run on stops while a Machine sleeps, on macOS and 
 
 - A process with a connection to another Machine wakes every second. The cost isn't measured against ADR 0108's budgets.
 - A sleep shorter than 5 seconds isn't noticed, and the usual 40 seconds apply.
-- A connection that survived the sleep ends when nothing arrives for 3 seconds, and is dialed again. That includes one whose upload is still draining from a send buffer over a slow link.
-- Bytes that a relay on the way held from before the sleep, and passes on after the first look, count as an answer. The usual 40 seconds apply then.
-- Over SSH alone, the next dial goes through the shared master, which may be as dead as the connection. The dial hangs until `ssh`'s own keepalive gives the master up (`ServerAliveInterval`, 3 times 15 seconds).
-- A Machine that sleeps while a dial is under way, and not during a pause, waits the whole pause after that dial: up to 30 seconds in the app and a minute in Concierge.
+- A connection that survived the sleep ends when nothing arrives for 3 seconds, and is dialed again.
+- A wake while a big upload is still in the buffers keeps the 25 seconds, even when the connection is dead.
+- SSH stays slow. A dial goes through `ssh`'s shared master, which may be as dead as the connection, and hangs until `ssh`'s own keepalive gives the master up (`ServerAliveInterval`, 3 times 15 seconds). That is about a minute, for an SSH route and for a Fleet Machine that fell back to SSH.
+- An SSH password or passphrase prompt left open over a sleep is followed by a second one, because the dial started over. Answering the first does nothing. Cancelling it still stops the app asking until the user reconnects.
+- A Concierge sync round that was sending or fetching at the sleep is not cancelled. It can take up to 300 seconds to fail, and no other round runs until then.

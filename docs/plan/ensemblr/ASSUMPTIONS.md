@@ -24,6 +24,7 @@ Newest first.
 - **Phase:** 19 (TSC-408). No issue; the user reported it.
 - **Decision:** chosen without the user:
   - After a wake a connection to another Machine has 3 seconds to send a byte, and Concierge's push socket 5.
+  - Two questions have to be answered after a wake before the 15 and 25 seconds come back, and more than 32 KiB written without an answer counts as an upload still on its way.
   - A sleep under 5 seconds counts as no sleep.
   - The open Workspace waits 30 seconds for its Machine, up from 10.
   - `ssh`'s shared master stays open when silence ends a connection, although a dial through a dead one hangs for up to about 45 seconds.
