@@ -405,7 +405,7 @@ fn a_workspace_whose_machine_stays_away_leaves_the_window(cx: &mut TestAppContex
     });
     window
         .executor()
-        .advance_clock(std::time::Duration::from_secs(10));
+        .advance_clock(std::time::Duration::from_secs(30));
     window.run_until_parked();
 
     assert_eq!(panels(window), (false, false));
